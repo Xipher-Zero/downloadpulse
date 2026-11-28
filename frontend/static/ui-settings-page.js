@@ -939,9 +939,12 @@
     }
   }
 
-  function renderPreservingViewport() {
+  // ``after``: what the new drawing needs before its scroll is put back (a late
+  // authentication redraw reopens the cards opened meanwhile, load()).
+  function renderPreservingViewport(after) {
     const snapshot = captureSettingsViewport();
     render();
+    after?.();
     restoreSettingsViewport(snapshot);
     if (typeof window.requestAnimationFrame === 'function') {
       window.requestAnimationFrame(() => restoreSettingsViewport(snapshot));
@@ -9170,7 +9173,9 @@
   let settingsPress = null;
   document.addEventListener('pointerdown', event => {
     const view = root();
-    if (settingsPress || !view || !(event.target instanceof Node) || !view.contains(event.target)) return;
+    // The primary button only: a context menu may take the secondary press's release.
+    if (settingsPress || !event.isPrimary || event.button !== 0 || !view
+        || !(event.target instanceof Node) || !view.contains(event.target)) return;
     settingsPress = new Promise(resolve => {
       const released = () => {
         for (const type of ['pointerup', 'pointercancel']) document.removeEventListener(type, released, true);
@@ -9250,11 +9255,7 @@
         state.activeTab = state.activeTab || 'sources';
         const view = root();
         const kept = view ? {tab: state.activeTab, ...openSections(view)} : null;
-        const snapshot = captureSettingsViewport();
-        render();
-        if (kept) reopen(kept);
-        restoreSettingsViewport(snapshot);
-        if (typeof window.requestAnimationFrame === 'function') window.requestAnimationFrame(() => restoreSettingsViewport(snapshot));
+        renderPreservingViewport(() => { if (kept) reopen(kept); });
         void probeOidcRuntime(auth, authGen);
       }).catch(error => {
         if (generation !== loadGeneration) return;
