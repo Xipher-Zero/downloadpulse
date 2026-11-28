@@ -45,6 +45,9 @@ const workspace = page => page.evaluate(() => {
   const wrap = card.querySelector('.dash-activity-table-wrap');
   const rows = [...wrap.querySelectorAll('#dash-tbody tr[data-torrent-id]')];
   const box = content.getBoundingClientRect(), c = card.getBoundingClientRect(), w = wrap.getBoundingClientRect();
+  // Quick Add's field (empty): its content box holds its two-line placeholder.
+  const field = document.querySelector('#view-dashboard .direct-link-input'), fs = getComputedStyle(field);
+  const fieldRoom = field.clientHeight - parseFloat(fs.paddingTop) - parseFloat(fs.paddingBottom) - 2 * parseFloat(fs.lineHeight);
   return {
     pageOverflow: content.scrollHeight - content.clientHeight,
     contentOverflowY: cs.overflowY,
@@ -54,6 +57,7 @@ const workspace = page => page.evaluate(() => {
     contentBottom: box.top + content.clientTop + content.clientHeight - parseFloat(cs.paddingBottom),
     wrapOverflowY: getComputedStyle(wrap).overflowY, wrapBottom: w.bottom,
     wrapScroll: wrap.scrollHeight - wrap.clientHeight,
+    fieldRoom,
     rows: rows.length, lastBottom: rows.length ? rows.at(-1).getBoundingClientRect().bottom : null,
   };
 });
@@ -76,6 +80,7 @@ function fits(w, where) {
   expect(Math.abs(w.cardBottom - w.contentBottom), `${where}: Download Activity ends at the content inset`).toBeLessThanOrEqual(1);
   expect(w.wrapOverflowY, `${where}: the table viewport scrolls itself`).toBe('auto');
   expect(w.rows, `${where}: rows drawn`).toBeGreaterThanOrEqual(1);
+  expect(w.fieldRoom, `${where}: Quick Add's field shows its two placeholder lines`).toBeGreaterThanOrEqual(-0.5);
   // The rows drawn are the ones the table viewport shows whole; any more scroll inside it, never the page.
   if (w.wrapScroll <= 0) expect(w.lastBottom, `${where}: last row inside the table viewport`).toBeLessThanOrEqual(w.wrapBottom + 0.5);
 }
@@ -97,7 +102,9 @@ test('the Dashboard fits its window after a load at another size: hidden-then-sh
   // A window laid out small (hidden), then shown at its size; maximized, then restored.
   await open(page, {width: 800, height: 600});
   for (const [width, height] of [[1260, 810], [1920, 1140], [1260, 810], [1024, 700], [1440, 900], [1260, 780],
-    [1010, 618], [1536, 824], [1010, 618]]) {
+    [1010, 618], [1536, 824], [1010, 618],
+    // Only the height changes, across the short-window compaction (719/720px) both ways.
+    [1010, 810], [1010, 618], [1010, 810]]) {
     await page.setViewportSize({width, height});
     fits(await settled(page), `after resize to ${width}x${height}`);
   }

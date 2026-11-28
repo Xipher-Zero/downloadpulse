@@ -2103,25 +2103,20 @@ tr[draggable="true"]:active { cursor: grabbing; }
    still does not scroll. A desktop window at a Windows display scale is
    shorter than its size reads: 1262x810 at 125% leaves about 1010x618 of
    page. At their full heights the strip and Quick Add need about 676px of
-   window; compacted (shorter cards and heartbeat, smaller icons, a shorter
-   Quick Add header and field, smaller gaps) about 604px. Below that the
-   page scrolls as before, nothing clipped. */
+   window; compacted (shorter cards and heartbeat, a shorter Quick Add header
+   and field, smaller gaps) about 604px. Below that the page scrolls as
+   before, nothing clipped. The icons keep the shared feature-icon size
+   (ui-feature-icon-contract.css). The field's height stays with its one
+   owner, resizeDebridLinkInput (app.js), which fits it again when this
+   query switches on or off (DASHBOARD_SHORT_WINDOW there). */
+/* DASHBOARD_SHORT_WINDOW */
 @media (min-width: 780px) and (max-height: 719px) {
   #view-dashboard .dash-hero { margin-bottom: 10px; }
   #view-dashboard .dash-hero-stat {
     min-height: 100px;
     padding: 14px 17px 28px;
   }
-  #view-dashboard .dash-hero-stat .dp-card-spark { height: 24px; bottom: 4px; }
-  #view-dashboard .dhs-icon,
-  #view-dashboard .dhs-icon .dp-icon,
-  #view-dashboard .dp-dashboard-quick-add .card-title > .dp-icon,
-  #view-dashboard .dp-dashboard-activity .card-title > .dp-icon {
-    width: 42px !important;
-    min-width: 42px !important;
-    height: 42px !important;
-    flex: 0 0 42px !important;
-  }
+  #view-dashboard .dash-hero-stat .dp-card-spark { height: 24px; }
   #view-dashboard .dp-dashboard-quick-add { margin-bottom: 10px !important; }
   #view-dashboard .dp-dashboard-quick-add .card-header { min-height: 60px; }
   #view-dashboard .dp-dashboard-quick-add > div:last-child { padding: 10px 16px 11px !important; }

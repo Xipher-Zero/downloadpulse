@@ -4809,6 +4809,11 @@ document.addEventListener('DOMContentLoaded', () => {
       quickAddWidth = width;
       resizeDebridLinkInput(quickAdd);
     }).observe(quickAdd);
+    // A short desktop window compacts the field's padding (ui-dashboard.css,
+    // DASHBOARD_SHORT_WINDOW): a change of height alone switches it, so it is
+    // fitted again then too, not only when its width changes.
+    window.matchMedia('(min-width: 780px) and (max-height: 719px)')
+      .addEventListener('change', () => resizeDebridLinkInput(quickAdd));
   }
   // Its header is fitted again whenever its width or Recover All's label
   // (Recovering…) changes; the header and the field's placeholder once the
