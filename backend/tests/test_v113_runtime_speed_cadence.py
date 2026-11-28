@@ -17,7 +17,6 @@ for the slower repository-backed occupancy fact.
 from __future__ import annotations
 
 import asyncio
-import time
 from types import SimpleNamespace
 
 import pytest
@@ -180,9 +179,10 @@ async def test_the_speed_projection_is_delivered_while_occupancy_is_blocked():
                              runtime=SimpleNamespace(configured=10 * MIB), clock=lambda: 1000.0,
                              repository=SimpleNamespace(occupied_execution_slots=occupancy))
     service = ApplicationService(engine)
-    started = time.monotonic()
-    speed = await asyncio.wait_for(service.execution_throughput(), 0.2)
-    assert time.monotonic() - started < 0.2
+    # The occupancy read never answers until released below, so a speed read that waited
+    # for it could not finish at all: the bound is a hang guard, not a timing oracle.
+    speed = await asyncio.wait_for(service.execution_throughput(), 10)
+    assert not blocked.is_set()
     assert speed == {"download_bytes_per_second": 6 * MIB, "sustained_peak_bytes_per_second": None,
                      "max_download_bytes_per_second": 10 * MIB}
     # The slower facts keep their own, unchanged projection.
@@ -247,18 +247,34 @@ async def test_the_durable_sustained_peak_only_ever_rises(acquiring):
 async def test_the_scheduler_samples_throughput_at_presentation_cadence(monkeypatch):
     from core import scheduler
 
-    calls = []
+    # The loop's own clock and sleep, stepped by the test (QUALIFICATION_DETERMINISM):
+    # each sample's work takes the time given, and each sleep is exactly what it asks.
+    from transfers.runtime_telemetry import THROUGHPUT_SAMPLE_SECONDS as CADENCE
+    now = [100.0]
+    work = iter([0.1, 0.0, CADENCE + 0.3, 0.2])
+    starts, sleeps = [], []
 
     async def sample():
-        calls.append(time.monotonic())
-    application = SimpleNamespace(observe_live_executions=sample)
-    monkeypatch.setattr(scheduler, "application", application)
+        starts.append(now[0])
+        now[0] += next(work)
+
+    async def sleep(seconds):
+        sleeps.append(seconds)
+        now[0] += seconds
+        if len(sleeps) == 4:
+            raise asyncio.CancelledError
+
+    monkeypatch.setattr(scheduler, "application", SimpleNamespace(observe_live_executions=sample))
     monkeypatch.setattr(scheduler, "_application_storage_ready", lambda: True)
-    task = asyncio.create_task(scheduler.throughput_sampling_loop())
-    await asyncio.sleep(1.3)
-    task.cancel()
-    gaps = [b - a for a, b in zip(calls, calls[1:])]
-    assert len(calls) >= 3 and max(gaps) <= 0.6
+    monkeypatch.setattr(scheduler, "time", SimpleNamespace(monotonic=lambda: now[0]))
+    monkeypatch.setattr(scheduler, "asyncio", SimpleNamespace(sleep=sleep))
+    with pytest.raises(asyncio.CancelledError):
+        await scheduler.throughput_sampling_loop()
+    # The sample's own time is taken out of the wait, so samples start one cadence apart;
+    # one slower than the cadence is followed by the 0.05 s floor, never a wait of its own length.
+    assert sleeps == pytest.approx([CADENCE - 0.1, CADENCE, 0.05, CADENCE - 0.2])
+    gaps = [b - a for a, b in zip(starts, starts[1:])]
+    assert gaps == pytest.approx([CADENCE, CADENCE, CADENCE + 0.3 + 0.05])
 
 
 @pytest.mark.asyncio
