@@ -557,3 +557,20 @@ def test_a_push_builds_all_three_and_a_dispatch_may_build_one_platform():
         assert line in plan["run"]
     assert JOBS["desktop"]["strategy"]["matrix"] == "${{ fromJSON(needs.inputs.outputs.matrix) }}"
     assert '[[ "$platforms" == *" $os "* ]] || continue' in _run("handover")
+
+
+def test_every_python_package_the_installer_build_installs_is_hash_locked():
+    """1.0.9 (AUDIT-1.0.9 R3-2): the desktop tests run with the shipped interpreter after the
+    layout is assembled and before it is packaged, so their runner is installed from its own hash
+    lock, with no dependency resolved at build time -- never a version range from the index."""
+    installs = [line for job in JOBS for line in _run(job).splitlines() if re.search(r"-m pip install\b", line)]
+    assert installs, "the build installs its test runner"
+    for line in installs:
+        assert "--require-hashes" in line and "--no-deps" in line, line
+    assert "test-runner-requirements.txt" in _run("desktop")
+    lock = (ROOT / "packaging" / "desktop" / "test-runner-requirements.txt").read_text(encoding="utf-8")
+    pins = re.findall(r"(?m)^([a-z0-9-]+)==([^ ;\\]+)", lock)
+    assert {name for name, _ in pins} >= {"pytest", "pytest-asyncio", "pluggy", "iniconfig", "packaging", "pygments",
+                                         "colorama", "typing-extensions"}
+    for block in re.split(r"(?m)^(?=[a-z])", lock)[1:]:
+        assert re.search(r"--hash=sha256:[0-9a-f]{64}", block), block.splitlines()[0]
