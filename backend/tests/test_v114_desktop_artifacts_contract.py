@@ -574,3 +574,14 @@ def test_every_python_package_the_installer_build_installs_is_hash_locked():
                                          "colorama", "typing-extensions"}
     for block in re.split(r"(?m)^(?=[a-z])", lock)[1:]:
         assert re.search(r"--hash=sha256:[0-9a-f]{64}", block), block.splitlines()[0]
+
+
+def test_the_installer_test_runner_lock_keeps_the_versions_the_dev_requirements_pin():
+    """The runner's lock moves with requirements-dev.txt (a dev bump that leaves it behind fails here)."""
+    lock = dict(re.findall(r"(?m)^([a-z0-9-]+)==([^ ;\\]+)",
+                           (ROOT / "packaging" / "desktop" / "test-runner-requirements.txt").read_text(encoding="utf-8")))
+    dev = dict(re.findall(r"(?m)^([a-z0-9-]+)==(\S+)", (ROOT / "backend" / "requirements-dev.txt").read_text(encoding="utf-8")))
+    for name, version in lock.items():
+        if name in dev:
+            assert dev[name] == version, (name, version, dev[name])
+    assert lock["pytest"] == dev["pytest"] and lock["pytest-asyncio"] == dev["pytest-asyncio"]
