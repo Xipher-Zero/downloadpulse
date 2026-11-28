@@ -22,7 +22,7 @@ from __future__ import annotations
 import re
 from typing import Annotated
 
-from fastapi import APIRouter, Body, Depends, Query, Request
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 
 from auth import accounts
@@ -40,6 +40,15 @@ from external.service import BROWSER_SOURCE_KINDS, ExternalClients
 from services import setup_lifecycle
 
 router = APIRouter()
+
+
+def _through_local_port(request: Request) -> None:
+    """The browser protocol, on the desktop application, only through its Local
+    Port (``desktop_listener.browser_request``, 1.0.9): anywhere else it is not
+    there at all."""
+    from application.desktop_listener import browser_request
+    if not browser_request(request):
+        raise HTTPException(404)          # as an address with no route: nothing here says what it is
 
 BROWSER_PROTOCOL = "downloadpulse.browser/1"
 
@@ -77,7 +86,7 @@ def _answer_allowed(request: Request) -> None:
                            code="browser.pairing.rate_limited", headers={"Retry-After": "60"})
 
 
-@router.post("/browser/v1/pairings")
+@router.post("/browser/v1/pairings", dependencies=[Depends(_through_local_port)])
 async def start_browser_pairing(request: Request,
                                 client_name: Annotated[str, Body(embed=True, max_length=256)] = ""):
     """Start a pairing. The extension shows ``user_code`` and opens
@@ -100,7 +109,7 @@ async def start_browser_pairing(request: Request,
             "expires_in": PAIRING_SECONDS, "interval": POLL_INTERVAL_SECONDS}
 
 
-@router.post("/browser/v1/pairings/poll")
+@router.post("/browser/v1/pairings/poll", dependencies=[Depends(_through_local_port)])
 async def poll_browser_pairing(device_code: Annotated[str, Body(embed=True, max_length=256)] = ""):
     """``pending`` | ``slow_down`` | ``denied`` | ``expired`` | ``approved``
     (with the raw token, exactly once)."""
@@ -112,7 +121,7 @@ def _identity_rate_limited() -> DisplayError:
                         code="browser.identity.rate_limited", headers={"Retry-After": "60"})
 
 
-@router.post("/browser/v1/identity")
+@router.post("/browser/v1/identity", dependencies=[Depends(_through_local_port)])
 async def prove_browser_identity(request: Request,
                                  token_id: Annotated[str, Body(embed=True, max_length=64)] = "",
                                  nonce: Annotated[str, Body(embed=True, max_length=128)] = "",
@@ -125,8 +134,11 @@ async def prove_browser_identity(request: Request,
     ``HMAC-SHA256(SHA-256(token), context \\n nonce \\n origin)``
     (``accounts.browser_identity_proof``), which only a holder of the token or
     of this server's record of it can compute."""
+    from application.desktop_listener import local_port_origin
     malformed = not _IDENTITY_NONCE.fullmatch(nonce) or not _IDENTITY_ORIGIN.fullmatch(origin)
-    proof = None if malformed else await accounts.browser_identity_proof(token_id, nonce, origin)
+    # The desktop application vouches only for the address it listens on now (1.0.9, AUDIT-1.0.9 R1-1).
+    proof = (None if malformed or not local_port_origin(origin)
+             else await accounts.browser_identity_proof(token_id, nonce, origin))
     if proof is None:
         # Malformed, or no such browser token: counted per peer and installation-wide.
         if not identity_refusal_limiter.allow(peer_key(request)):
@@ -220,7 +232,7 @@ def _request_context_capabilities() -> dict:
             "referrer": {"max_length": held.MAX_REFERRER, "sources": ["links"]}}
 
 
-@router.get("/browser/v1/session")
+@router.get("/browser/v1/session", dependencies=[Depends(_through_local_port)])
 async def browser_session(request: Request, application: ApplicationService = Depends(get_application)):
     """Which connection this browser token is, and the protocol this server
     speaks: how the extension verifies a pairing and a server's version; and
@@ -244,7 +256,7 @@ async def browser_session(request: Request, application: ApplicationService = De
             "appearance": await account_appearance.load(principal.account_id)}
 
 
-@router.delete("/browser/v1/session")
+@router.delete("/browser/v1/session", dependencies=[Depends(_through_local_port)])
 async def disconnect_this_browser(request: Request):
     """Disconnect the browser this token belongs to, from the browser itself
     (the extension's Disconnect): the token that carries this request is
@@ -257,7 +269,7 @@ async def disconnect_this_browser(request: Request):
     return {"ok": True}
 
 
-@router.post("/browser/v1/application/show")
+@router.post("/browser/v1/application/show", dependencies=[Depends(_through_local_port)])
 async def show_application():
     """The extension's Open DownloadPulse, for DownloadPulse on this computer:
     the installed desktop application brings its own window forward (its
@@ -279,7 +291,7 @@ async def show_application():
 # withdrawal and advisory controls an Integration has, with no delivery.
 
 
-@router.post("/browser/v1/jobs")
+@router.post("/browser/v1/jobs", dependencies=[Depends(_through_local_port)])
 async def submit_browser_job(request: Request, body: Annotated[dict, Body()],
                              application: ApplicationService = Depends(get_application)):
     """Submit one download (``idempotency_key`` required): a retry with the
@@ -288,7 +300,7 @@ async def submit_browser_job(request: Request, body: Annotated[dict, Body()],
     return JSONResponse(status_code=201 if created else 200, content=job)
 
 
-@router.get("/browser/v1/jobs")
+@router.get("/browser/v1/jobs", dependencies=[Depends(_through_local_port)])
 async def list_browser_jobs(request: Request, application: ApplicationService = Depends(get_application),
                             after: Annotated[int, Query(ge=0)] = 0,
                             limit: Annotated[int, Query(ge=1, le=200)] = 100,
@@ -298,13 +310,13 @@ async def list_browser_jobs(request: Request, application: ApplicationService = 
                                                          phase=phase))
 
 
-@router.get("/browser/v1/jobs/{job_id}")
+@router.get("/browser/v1/jobs/{job_id}", dependencies=[Depends(_through_local_port)])
 async def get_browser_job(job_id: str, request: Request,
                           application: ApplicationService = Depends(get_application)):
     return await _call(ExternalClients(application).job(request.state.principal, job_id))
 
 
-@router.post("/browser/v1/jobs/{job_id}/withdraw")
+@router.post("/browser/v1/jobs/{job_id}/withdraw", dependencies=[Depends(_through_local_port)])
 async def withdraw_browser_job(job_id: str, request: Request,
                                application: ApplicationService = Depends(get_application)):
     """Remove: withdraw this browser's request. The download stops only if
@@ -312,7 +324,7 @@ async def withdraw_browser_job(job_id: str, request: Request,
     return await _call(ExternalClients(application).withdraw(request.state.principal, job_id))
 
 
-@router.post("/browser/v1/jobs/{job_id}/controls")
+@router.post("/browser/v1/jobs/{job_id}/controls", dependencies=[Depends(_through_local_port)])
 async def request_browser_control(job_id: str, request: Request, body: Annotated[dict, Body()],
                                   application: ApplicationService = Depends(get_application)):
     """Advisory pause/resume (``{kind, request_key}``): honoured only while

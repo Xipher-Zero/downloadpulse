@@ -110,6 +110,10 @@ class LocalListener:
         process listens on it now."""
         return {"port": configured, "listening": self._server is not None and self._port == configured}
 
+    def listening_port(self) -> int | None:
+        """The port Local Port listens on now, or ``None`` while it is down."""
+        return self._port if self._server is not None else None
+
     def relays(self, client) -> bool:
         """Whether ``client`` -- the address a request reached the backend
         from -- is one of this relay's own connections to it: the request came
@@ -251,3 +255,41 @@ def window_request(request) -> bool:
     client = request.client
     return (internal_port() is not None and client is not None and not listener.relays(client)
             and "x-forwarded-for" not in request.headers and "forwarded" not in request.headers)
+
+
+def _guarded() -> bool:
+    """Whether this backend is the desktop application's, behind its Local Port:
+    a desktop installation its supervisor started on an internal port."""
+    from core.config import desktop_installation
+    return desktop_installation() and internal_port() is not None
+
+
+def browser_request(request) -> bool:
+    """Whether a request may reach the browser protocol (``/api/browser/v1/``,
+    1.0.9, AUDIT-1.0.9 R1-1). On the desktop application only through Local
+    Port: the extension reaches this computer's DownloadPulse there, and
+    nowhere else. Another program listening at an address the extension
+    knows -- Local Port taken before the application started, a port given up
+    by a change, ``[::1]`` -- could otherwise pass what it was sent to the
+    internal port and read it on the way. Decided by the connection the
+    request arrived on (``LocalListener.relays``), never by anything its client
+    sent. A server installation has no Local Port: every request may."""
+    return not _guarded() or listener.relays(request.client)
+
+
+def local_port_origin(origin: str) -> bool:
+    """Whether ``origin`` -- the address an extension knows this server by --
+    names Local Port as it listens now: plain HTTP, a loopback host, that port
+    (1.0.9, AUDIT-1.0.9 R1-1). The identity proof is answered only for it, so a
+    program relaying from an address Local Port no longer holds (a port given
+    up by a change) is never vouched for. A server installation: any origin."""
+    if not _guarded():
+        return True
+    from urllib.parse import urlsplit
+    port = listener.listening_port()
+    try:
+        parts = urlsplit(origin)
+        return (port is not None and parts.scheme == "http" and parts.hostname in ("127.0.0.1", "localhost")
+                and parts.port == port and parts.path in ("", "/") and not parts.query and not parts.fragment)
+    except ValueError:
+        return False
