@@ -2562,7 +2562,7 @@
             ),
             tuningToggle('alldebrid_import_account_downloads', say('settings.provider.import_elsewhere'),
               say('settings.provider.import_elsewhere_hint', {provider: 'AllDebrid'}),
-              allDebridOf(s).import_account_downloads !== false),
+              allDebridOf(s).import_account_downloads === true),
             input('alldebrid_rate_limit_per_minute', say('settings.provider.rate_limit'), allDebridOf(s).rate_limit_per_minute ?? 60, {
               type: 'number', min: 0, max: 600,
               hint: say('settings.provider.alldebrid.rate_limit_hint')
@@ -2594,7 +2594,7 @@
             ),
             tuningToggle('realdebrid_import_account_downloads', say('settings.provider.import_elsewhere'),
               say('settings.provider.import_elsewhere_hint', {provider: 'Real-Debrid'}),
-              realDebridOf(s).import_account_downloads !== false),
+              realDebridOf(s).import_account_downloads === true),
             input('realdebrid_rate_limit_per_minute', say('settings.provider.rate_limit'), realDebridOf(s).rate_limit_per_minute ?? 240, {
               type: 'number', min: 1, max: 250, limitMessage: apiLimitMessage('Real-Debrid', 250),
               hint: say('settings.provider.rate_limit_hint_capped', {provider: 'Real-Debrid', max: 250})
@@ -2638,7 +2638,7 @@
             ),
             tuningToggle('torbox_import_account_downloads', say('settings.provider.import_elsewhere'),
               say('settings.provider.import_elsewhere_hint', {provider: 'TorBox'}),
-              torBoxOf(s).import_account_downloads !== false),
+              torBoxOf(s).import_account_downloads === true),
             tuningToggle('torbox_use_before_usenet', say('settings.provider.before_usenet', {provider: 'TorBox'}),
               say('settings.provider.before_usenet_hint', {provider: 'TorBox'}),
               torBoxOf(s).use_before_usenet === true),
@@ -2693,7 +2693,7 @@
               debridLinkOf(s).prepare_backup_torrents === true),
             tuningToggle('debridlink_import_account_downloads', say('settings.provider.import_elsewhere'),
               say('settings.provider.import_elsewhere_hint', {provider: 'Debrid-Link'}),
-              debridLinkOf(s).import_account_downloads !== false),
+              debridLinkOf(s).import_account_downloads === true),
             input('debridlink_request_timeout_seconds', say('settings.provider.request_timeout'), debridLinkOf(s).request_timeout_seconds ?? 30, {
               type: 'number', min: 5, max: 300,
               hint: say('settings.provider.request_timeout_hint')
@@ -2728,7 +2728,7 @@
               premiumizeOf(s).prepare_backup_torrents === true),
             tuningToggle('premiumize_import_account_downloads', say('settings.provider.import_elsewhere'),
               say('settings.provider.import_elsewhere_hint', {provider: 'Premiumize'}),
-              premiumizeOf(s).import_account_downloads !== false),
+              premiumizeOf(s).import_account_downloads === true),
             tuningToggle('premiumize_use_before_usenet', say('settings.provider.before_usenet', {provider: 'Premiumize'}),
               say('settings.provider.before_usenet_hint', {provider: 'Premiumize'}),
               premiumizeOf(s).use_before_usenet === true),

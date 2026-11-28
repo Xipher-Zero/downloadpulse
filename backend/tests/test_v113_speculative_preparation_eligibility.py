@@ -146,7 +146,7 @@ async def test_t3_7_existing_torbox_options_are_unchanged():
     loaded = canonical_options(SimpleNamespace(integrations={"torbox": SimpleNamespace(options=dict(stored))}))
     assert {key: getattr(loaded, key) for key in stored} == stored    # a pre-existing save reads back unchanged
     assert loaded.prepare_backup_torrents is False
-    assert loaded.import_account_downloads is True                     # 1.0.5: a save without it imports, as before
+    assert loaded.import_account_downloads is False                    # 1.0.9: a save without it doesn't import
     # A stated on is never rewritten either (1.0.13).
     stated = canonical_options(SimpleNamespace(integrations={"torbox": SimpleNamespace(
         options={**stored, "prepare_backup_torrents": True})}))

@@ -30,7 +30,7 @@ class RealDebridOptions(BaseModel):
     # the account's downloads it did not start itself (another installation,
     # the service's website, another app) as its own transfers when the
     # inventory scan finds them. On by default (the inherited behaviour).
-    import_account_downloads: bool = True
+    import_account_downloads: bool = False   # 1.0.9: off unless the person turns it on
     # "Maximum Active Torrents": the operator's own ceiling. Absent (None)
     # follows the account's current Real-Debrid limit; a value only lowers it.
     max_active_torrents: int | None = Field(default=None, ge=1)

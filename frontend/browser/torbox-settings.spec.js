@@ -112,8 +112,8 @@ test('the TorBox card uses the shipped mark, the shared island, and concise Addi
   const tuning = card.locator('.dp-settings-additional-body');
   await expect(tuning.locator('[data-setting]')).toHaveCount(8);
   const imports = tuning.locator('[data-setting="torbox_import_account_downloads"]');
-  // 1.0.5: Import Downloads Started Elsewhere is on by default.
-  await expect(imports).toBeChecked();
+  // Import Downloads Started Elsewhere is off by default (1.0.9; it was on from 1.0.5).
+  await expect(imports).not.toBeChecked();
   await expect(imports).toHaveAttribute('data-commit', 'immediate');
   await expect(imports).toHaveAttribute('data-commit-scope', 'integration:torbox');
   await expect(tuning).toContainText('Import Downloads Started Elsewhere');

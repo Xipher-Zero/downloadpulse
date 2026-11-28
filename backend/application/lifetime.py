@@ -90,6 +90,10 @@ async def prepare_settings_and_migrate():
     from db.migrations.v112 import migrate
 
     await migrate(globally_paused=legacy_paused_input())
+    # 1.0.9: Import Downloads Started Elsewhere off, once (it was on by default since 1.0.5).
+    from db.migrations.v109_import_elsewhere_off import migrate as import_elsewhere_off
+
+    await import_elsewhere_off()
     # A local credential still in the configuration file (a pre-account
     # installation's, or the operator's offline recovery input) now belongs to
     # the default Admin account; only then does it leave the file.

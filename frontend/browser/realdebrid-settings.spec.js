@@ -172,8 +172,8 @@ test('the Real-Debrid card uses the shipped mark and keeps Additional Settings f
   await expect(tuning.locator('.dp-settings-tuning-grid')).toHaveCount(1);
   await expect(tuning.locator('[data-setting]')).toHaveCount(7);
   const imports = tuning.locator('[data-setting="realdebrid_import_account_downloads"]');
-  // 1.0.5: Import Downloads Started Elsewhere is on by default.
-  await expect(imports).toBeChecked();
+  // Import Downloads Started Elsewhere is off by default (1.0.9; it was on from 1.0.5).
+  await expect(imports).not.toBeChecked();
   await expect(imports).toHaveAttribute('data-commit', 'immediate');
   await expect(imports).toHaveAttribute('data-commit-scope', 'integration:realdebrid');
   await expect(tuning).toContainText('Import Downloads Started Elsewhere');

@@ -69,7 +69,7 @@ async def test_a_provider_that_declares_nothing_keeps_importing(core):  # noqa: 
 def test_each_debrid_provider_is_built_with_the_operators_choice(integration, chosen):
     definition = importlib.import_module(f"providers.{integration}.definition")
     options_type = definition.definition.options_model
-    assert options_type().import_account_downloads is True       # on by default
+    assert options_type().import_account_downloads is False      # off by default (1.0.9)
     options = options_type(api_key="key", import_account_downloads=chosen)
     provider = definition.definition.factory(options, SimpleNamespace(commands=None))
     assert provider.imports_account_inventory is chosen

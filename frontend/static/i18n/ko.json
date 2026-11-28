@@ -3741,11 +3741,11 @@
   "help.quickstart.before_begin.setup_wizard.standalone_server": "<b>설정 마법사:</b> 새로 설치하면 설정 마법사가 열려 언어와 다운로드 폴더를 설정하고, 로그인에 사용할 비밀번호를 요구합니다. <b>완료 후 대시보드 열기</b>를 누르면 대시보드가 열립니다. 신뢰하는 네트워크에서 비밀번호 없이 DownloadPulse를 사용하려면, 이후 <b>비밀번호 지우기</b>를 <b>내 계정</b>에서 선택하세요. 설정 마법사는 <b>내 계정</b>에서 다시 실행할 수 있습니다.",
   "settings.provider.import_elsewhere": "다른 곳에서 시작한 다운로드 가져오기",
   "settings.provider.import_elsewhere_hint": "다른 DownloadPulse 설치본이나 {provider} 웹사이트 등 다른 곳에서 시작한 {provider} 계정의 다운로드도 추가합니다.",
-  "help.topic.alldebrid.additional_settings.import_downloads_started": "다른 곳에서 시작한 다운로드 가져오기(기본값: 켜짐): DownloadPulse가 직접 시작하지 않은 AllDebrid 계정의 다운로드(예: 다른 DownloadPulse 설치본이나 AllDebrid 웹사이트에서 시작한 다운로드)도 추가합니다. 여기서 시작한 다운로드만 추가하려면 끄세요. 이미 추가된 다운로드는 그대로 남고, 여기서 시작한 다운로드는 계속 업데이트됩니다.",
-  "help.topic.debridlink.additional_settings.import_downloads_started": "다른 곳에서 시작한 다운로드 가져오기(기본값: 켜짐): DownloadPulse가 직접 시작하지 않은 Debrid-Link 계정의 다운로드(예: 다른 DownloadPulse 설치본이나 Debrid-Link 웹사이트에서 시작한 다운로드)도 추가합니다. 여기서 시작한 다운로드만 추가하려면 끄세요. 이미 추가된 다운로드는 그대로 남고, 여기서 시작한 다운로드는 계속 업데이트됩니다.",
-  "help.topic.premiumize.additional_settings.import_downloads_started": "다른 곳에서 시작한 다운로드 가져오기(기본값: 켜짐): DownloadPulse가 직접 시작하지 않은 Premiumize 계정의 다운로드(예: 다른 DownloadPulse 설치본이나 Premiumize 웹사이트에서 시작한 다운로드)도 추가합니다. 여기서 시작한 다운로드만 추가하려면 끄세요. 이미 추가된 다운로드는 그대로 남고, 여기서 시작한 다운로드는 계속 업데이트됩니다.",
-  "help.topic.realdebrid.additional_settings.import_downloads_started": "다른 곳에서 시작한 다운로드 가져오기(기본값: 켜짐): DownloadPulse가 직접 시작하지 않은 Real-Debrid 계정의 다운로드(예: 다른 DownloadPulse 설치본이나 Real-Debrid 웹사이트에서 시작한 다운로드)도 추가합니다. 여기서 시작한 다운로드만 추가하려면 끄세요. 이미 추가된 다운로드는 그대로 남고, 여기서 시작한 다운로드는 계속 업데이트됩니다.",
-  "help.topic.torbox.additional_settings.import_downloads_started": "다른 곳에서 시작한 다운로드 가져오기(기본값: 켜짐): DownloadPulse가 직접 시작하지 않은 TorBox 계정의 다운로드(예: 다른 DownloadPulse 설치본이나 TorBox 웹사이트에서 시작한 다운로드)도 추가합니다. 여기서 시작한 다운로드만 추가하려면 끄세요. 이미 추가된 다운로드는 그대로 남고, 여기서 시작한 다운로드는 계속 업데이트됩니다."
+  "help.topic.alldebrid.additional_settings.import_downloads_started": "다른 곳에서 시작한 다운로드 가져오기(기본값: 꺼짐): 켜져 있으면 DownloadPulse가 직접 시작하지 않은 AllDebrid 계정의 다운로드(예: 다른 DownloadPulse 설치본이나 AllDebrid 웹사이트에서 시작한 다운로드)도 추가합니다. 꺼져 있으면 여기서 시작한 다운로드만 추가합니다. 이미 추가된 다운로드는 그대로 남고, 여기서 시작한 다운로드는 계속 업데이트됩니다.",
+  "help.topic.debridlink.additional_settings.import_downloads_started": "다른 곳에서 시작한 다운로드 가져오기(기본값: 꺼짐): 켜져 있으면 DownloadPulse가 직접 시작하지 않은 Debrid-Link 계정의 다운로드(예: 다른 DownloadPulse 설치본이나 Debrid-Link 웹사이트에서 시작한 다운로드)도 추가합니다. 꺼져 있으면 여기서 시작한 다운로드만 추가합니다. 이미 추가된 다운로드는 그대로 남고, 여기서 시작한 다운로드는 계속 업데이트됩니다.",
+  "help.topic.premiumize.additional_settings.import_downloads_started": "다른 곳에서 시작한 다운로드 가져오기(기본값: 꺼짐): 켜져 있으면 DownloadPulse가 직접 시작하지 않은 Premiumize 계정의 다운로드(예: 다른 DownloadPulse 설치본이나 Premiumize 웹사이트에서 시작한 다운로드)도 추가합니다. 꺼져 있으면 여기서 시작한 다운로드만 추가합니다. 이미 추가된 다운로드는 그대로 남고, 여기서 시작한 다운로드는 계속 업데이트됩니다.",
+  "help.topic.realdebrid.additional_settings.import_downloads_started": "다른 곳에서 시작한 다운로드 가져오기(기본값: 꺼짐): 켜져 있으면 DownloadPulse가 직접 시작하지 않은 Real-Debrid 계정의 다운로드(예: 다른 DownloadPulse 설치본이나 Real-Debrid 웹사이트에서 시작한 다운로드)도 추가합니다. 꺼져 있으면 여기서 시작한 다운로드만 추가합니다. 이미 추가된 다운로드는 그대로 남고, 여기서 시작한 다운로드는 계속 업데이트됩니다.",
+  "help.topic.torbox.additional_settings.import_downloads_started": "다른 곳에서 시작한 다운로드 가져오기(기본값: 꺼짐): 켜져 있으면 DownloadPulse가 직접 시작하지 않은 TorBox 계정의 다운로드(예: 다른 DownloadPulse 설치본이나 TorBox 웹사이트에서 시작한 다운로드)도 추가합니다. 꺼져 있으면 여기서 시작한 다운로드만 추가합니다. 이미 추가된 다운로드는 그대로 남고, 여기서 시작한 다운로드는 계속 업데이트됩니다."
  },
  "sources": {
   "shell.nav.group.queue": "3b2fe03e36893916",
@@ -7487,10 +7487,10 @@
   "help.quickstart.before_begin.setup_wizard.standalone_server": "b315456dcb51f813",
   "settings.provider.import_elsewhere": "6df6c4c1c393b625",
   "settings.provider.import_elsewhere_hint": "e23ec1a005530126",
-  "help.topic.alldebrid.additional_settings.import_downloads_started": "ff7929e4cf23afb3",
-  "help.topic.debridlink.additional_settings.import_downloads_started": "e7e4a618a30bf11b",
-  "help.topic.premiumize.additional_settings.import_downloads_started": "afa2d28148344730",
-  "help.topic.realdebrid.additional_settings.import_downloads_started": "1370a4292e51a5e3",
-  "help.topic.torbox.additional_settings.import_downloads_started": "a4ae7da9cfa4ce24"
+  "help.topic.alldebrid.additional_settings.import_downloads_started": "dcf14ec35c198346",
+  "help.topic.debridlink.additional_settings.import_downloads_started": "d3a6b6974112e4b6",
+  "help.topic.premiumize.additional_settings.import_downloads_started": "8d0a401bb57a77c3",
+  "help.topic.realdebrid.additional_settings.import_downloads_started": "c5f7f24f15706290",
+  "help.topic.torbox.additional_settings.import_downloads_started": "8916ac43c68ddc40"
  }
 }
