@@ -6,8 +6,9 @@ const { test, expect } = require('@playwright/test');
  * they leave: its card ends at the content box's inset, its table viewport is
  * the one that scrolls, and the page itself never does -- on a fresh load at
  * the window's size and after a load at another size (a window laid out
- * hidden, then shown, or maximized and restored). Only a window too short for
- * the strip, Quick Add and Download Activity's floor (220px) lets the page
+ * hidden, then shown, or maximized and restored). On a short window (a
+ * Windows display scale, 1.0.9) the strip and Quick Add compact. Only a window
+ * too short for them and Download Activity's floor (220px) lets the page
  * scroll, with nothing clipped. Mocked rows only; everything is read from
  * rendered geometry. */
 
@@ -79,7 +80,10 @@ function fits(w, where) {
   if (w.wrapScroll <= 0) expect(w.lastBottom, `${where}: last row inside the table viewport`).toBeLessThanOrEqual(w.wrapBottom + 0.5);
 }
 
-const DESKTOP = [[1260, 780], [1260, 810], [1280, 820], [1440, 900], [1024, 700], [1920, 1080], [1920, 1140]];
+// 1010x618 and 1010x640: a 1262x810 desktop window at Windows' 125% display
+// scale (1.0.9), where the KPI strip and Quick Add compact (max-height 719px).
+const DESKTOP = [[1260, 780], [1260, 810], [1280, 820], [1440, 900], [1024, 700], [1920, 1080], [1920, 1140],
+  [1010, 618], [1010, 640], [1262, 719]];
 
 for (const [width, height] of DESKTOP) {
   test(`the Dashboard fits a ${width}x${height} window with no page scroll, on a fresh load`, async ({page}) => {
@@ -92,7 +96,8 @@ test('the Dashboard fits its window after a load at another size: hidden-then-sh
   test.setTimeout(90_000);
   // A window laid out small (hidden), then shown at its size; maximized, then restored.
   await open(page, {width: 800, height: 600});
-  for (const [width, height] of [[1260, 810], [1920, 1140], [1260, 810], [1024, 700], [1440, 900], [1260, 780]]) {
+  for (const [width, height] of [[1260, 810], [1920, 1140], [1260, 810], [1024, 700], [1440, 900], [1260, 780],
+    [1010, 618], [1536, 824], [1010, 618]]) {
     await page.setViewportSize({width, height});
     fits(await settled(page), `after resize to ${width}x${height}`);
   }
