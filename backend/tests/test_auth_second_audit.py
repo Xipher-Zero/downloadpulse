@@ -251,6 +251,47 @@ async def test_auth_body_limit_rejects_chunked_payload_before_downstream_bufferi
     assert reached_response is False
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mixed", [False, True])
+async def test_the_ceiling_refusal_inside_an_exception_group_is_still_413(mixed):
+    """A route's body read reaches the ceiling through BaseHTTPMiddleware's
+    receive task group, which raises the refusal wrapped in an exception
+    group: that is still 413 (AUDIT-1.0.9 D-1). A group that also holds any
+    other error is re-raised unchanged, never answered as a ceiling refusal."""
+    import main
+
+    other = RuntimeError("not the ceiling")
+
+    async def downstream(scope, receive, send):
+        try:
+            while (await receive()).get("more_body"):
+                pass
+        except main._RequestBodyTooLarge as refused:
+            raise ExceptionGroup("receive", [refused, other] if mixed else [refused]) from None
+
+    limiter = main.RequestBodyLimitMiddleware(downstream, max_bytes=1024 * 1024)
+    chunks = [{"type": "http.request", "body": b"a" * (700 * 1024), "more_body": True},
+              {"type": "http.request", "body": b"b" * (700 * 1024), "more_body": False}]
+    sent = []
+
+    async def receive():
+        return chunks.pop(0)
+
+    async def send(message):
+        sent.append(message)
+
+    scope = {"type": "http", "asgi": {"version": "3.0"}, "http_version": "1.1", "method": "POST",
+             "scheme": "http", "path": "/api/v2/torrents/info", "raw_path": b"/api/v2/torrents/info",
+             "query_string": b"", "headers": [], "client": ("127.0.0.1", 12345), "server": ("127.0.0.1", 80)}
+    if mixed:
+        with pytest.raises(ExceptionGroup) as raised:
+            await limiter(scope, receive, send)
+        assert other in raised.value.exceptions and sent == []
+    else:
+        await limiter(scope, receive, send)
+        assert [message["status"] for message in sent if message["type"] == "http.response.start"] == [413]
+
+
 def test_body_limiter_is_registered_outside_authentication_and_inside_web_security():
     from pathlib import Path
 

@@ -27,6 +27,8 @@ from pathlib import PurePosixPath
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse, PlainTextResponse
 from starlette.datastructures import UploadFile
+from starlette.exceptions import HTTPException
+from starlette.formparsers import MultiPartException
 
 from application.dependencies import get_application
 from application.service import ApplicationService
@@ -111,7 +113,7 @@ async def qbittorrent_api(section: str, method: str, request: Request,
             # Read with GET (query) or POST (form), as qBittorrent takes any argument either way.
             try:
                 arguments = await _arguments(request)
-            except Exception:  # noqa: BLE001 - any unparseable body is one refusal
+            except _UNPARSEABLE:
                 return _text("The request body is not a valid form", 400)
             if call == ("torrents", "info"):
                 return [_torrent(job) for job in await _items(external, principal, arguments.get("category"),
@@ -125,8 +127,12 @@ async def qbittorrent_api(section: str, method: str, request: Request,
         if call == ("torrents", "delete"):
             return await _delete(request, application, external, principal)
         if call == ("torrents", "createCategory"):
-            form = await request.form(max_files=0, max_fields=8)
+            try:
+                form = await request.form(max_files=0, max_fields=8)
+            except _UNPARSEABLE:
+                return _text("The request body is not a valid form", 400)
             category = str(form.get("category") or "").strip()
+            await form.close()
             known = {name for profile in _profiles(client_id) for name in profile.categories}
             # A category is a DownloadPulse delivery profile's: it exists, or
             # it cannot be created by a client.
@@ -289,6 +295,13 @@ def _torrent_filename(value) -> str:
     return name
 
 
+# What a body that is not a valid form raises while it is parsed (Starlette
+# raises HTTPException for a parser error inside an application). Only these
+# are this dialect's refusal: the request body ceiling's own refusal (413) and
+# a disconnect propagate unchanged.
+_UNPARSEABLE = (MultiPartException, HTTPException, UnicodeDecodeError, ValueError)
+
+
 async def _params(request: Request, *, files: int):
     form = await request.form(max_files=files, max_fields=32)
     return form, {**dict(request.query_params), **{key: value for key, value in form.items()
@@ -302,7 +315,7 @@ async def _add(request: Request, external: ExternalClients, principal):
     job and its one demand are durable."""
     try:
         form, params = await _params(request, files=2)
-    except Exception:  # noqa: BLE001 - any unparseable body is one refusal
+    except _UNPARSEABLE:
         return _text("The request body is not a valid form", 400)
     try:
         # Every file part is a torrent, whatever its field name, as qBittorrent takes it
@@ -345,7 +358,7 @@ async def _delete(request: Request, application: ApplicationService, external: E
     try:
         form, params = await _params(request, files=0)
         await form.close()
-    except Exception:  # noqa: BLE001
+    except _UNPARSEABLE:
         return _text("The request body is not a valid form", 400)
     if str(params.get("deleteFiles") or "false").lower() not in {"true", "false"}:
         return _text("deleteFiles must be true or false", 400)

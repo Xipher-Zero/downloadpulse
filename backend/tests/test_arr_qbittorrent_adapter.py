@@ -28,6 +28,7 @@ import pytest_asyncio
 import core.config as config
 import db.database as database
 from auth import accounts
+from external import arr
 from external.intake import MAX_TORRENT_BYTES
 from external.profiles import ExternalDeliverySettings
 from test_arr_sabnzbd_adapter import fail, sab_principal
@@ -615,6 +616,61 @@ async def test_two_file_parts_are_still_one_submission_too_many(qb):
              ("torrent__1", ("b", torrent_file(name=b"B"), "application/x-bittorrent"))]
     response = await qb.client.post(f"{BASE}/torrents/add", data={"category": "tv"}, files=files, headers=qb.headers)
     assert response.status_code == 400 and await jobs() == []
+
+
+# torrents/createCategory is not here: its parser (8 fields, each under 1 MiB) refuses a body
+# at about 9 MiB, before the default 20 MiB ceiling, so only the malformed-form case below
+# applies to it. (With DOWNLOADPULSE_MAX_REQUEST_BYTES lowered below that, the ceiling answers
+# 413 there too, through the same limiter.)
+@pytest.mark.parametrize("path", ["torrents/add", "torrents/info", "torrents/properties", "torrents/delete"])
+async def test_a_streamed_body_past_the_ceiling_is_refused_as_too_large_not_as_a_bad_form(qb, path):
+    """A body sent with no declared length is cut off at the path's ceiling
+    (``external.arr.UPLOAD_CEILINGS`` for an upload, else the general one) and
+    answered 413 by the ceiling -- never taken for a malformed form (400) by
+    the dialect. Nothing is admitted and nothing removed (AUDIT-1.0.9 D-1)."""
+    import main
+
+    kept = await added(await add_magnet(qb))
+    full = f"{BASE}/{path}"
+    ceiling = arr.UPLOAD_CEILINGS.get(full, main._MAX_REQUEST_BODY_BYTES)
+    if path == "torrents/add":
+        # A file part, which no field size limit bounds, carried past the ceiling.
+        boundary = "dpboundary"
+        body = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"category\"\r\n\r\ntv\r\n"
+                f"--{boundary}\r\nContent-Disposition: form-data; name=\"torrents\"; filename=\"a.torrent\"\r\n"
+                "Content-Type: application/x-bittorrent\r\n\r\n").encode() + b"x" * ceiling + \
+            f"\r\n--{boundary}--\r\n".encode()
+        content_type = f"multipart/form-data; boundary={boundary}"
+    else:
+        # A url-encoded form (these calls take no file) past the ceiling, in
+        # fields each under the parser's 1 MiB field limit and few enough for
+        # its field count: only the ceiling can stop it.
+        pads, size = 28, ceiling // 25
+        body = f"hashes={kept}&hash={kept}".encode() + b"".join(
+            f"&pad{index}=".encode() + b"x" * size for index in range(pads))
+        assert size < 1024 * 1024 and len(body) > ceiling
+        content_type = "application/x-www-form-urlencoded"
+
+    async def chunks():
+        for offset in range(0, len(body), 1 << 20):
+            yield body[offset:offset + (1 << 20)]
+    response = await qb.client.post(full, content=chunks(), headers={**qb.headers, "Content-Type": content_type})
+    assert response.status_code == 413, (response.status_code, response.text[:200])
+    assert [job["source_kind"] for job in await jobs()] == ["magnet"]
+    assert [item["hash"] for item in await torrents(qb)] == [kept]
+
+
+@pytest.mark.parametrize("path", ["torrents/add", "torrents/info", "torrents/properties", "torrents/delete",
+                                  "torrents/createCategory"])
+async def test_a_body_that_is_not_a_valid_form_is_the_dialect_s_400_on_every_form_call(qb, path):
+    """A multipart body the parser refuses (here a part with no name) is the
+    dialect's own 400 on every call that reads a form, never a server error."""
+    boundary = "dpboundary"
+    body = (f"--{boundary}\r\nContent-Disposition: form-data\r\n\r\ntv\r\n--{boundary}--\r\n").encode()
+    response = await qb.client.post(f"{BASE}/{path}", content=body,
+                                    headers={**qb.headers, "Content-Type": f"multipart/form-data; boundary={boundary}"})
+    assert (response.status_code, response.text) == (400, "The request body is not a valid form")
+    assert await jobs() == []
 
 
 async def test_reads_take_their_arguments_from_a_post_form_as_qbittorrent_does(qb):

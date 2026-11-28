@@ -271,6 +271,15 @@ class RequestBodyLimitMiddleware:
         except _RequestBodyTooLarge:
             response = Response(content="Request body too large", status_code=413)
             await response(scope, receive, send)
+        except BaseExceptionGroup as group:
+            # A body read by a route arrives through BaseHTTPMiddleware's
+            # receive task group, which raises the ceiling's refusal wrapped
+            # in an exception group. It is still this ceiling's refusal (413),
+            # not a server error, when it is all the group holds.
+            if group.split(_RequestBodyTooLarge)[1] is not None:
+                raise
+            response = Response(content="Request body too large", status_code=413)
+            await response(scope, receive, send)
 
 
 try:
