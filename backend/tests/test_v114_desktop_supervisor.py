@@ -1069,6 +1069,10 @@ def test_a_windows_notice_is_a_toast_under_downloadpulses_application_id():
     script = b64.b64decode(argv[8]).decode("utf-16-le")
     assert script == supervisor.WINDOWS_TOAST_SCRIPT
     assert "CreateToastNotifier($env:DP_NOTICE_APP)" in script
+    # A failure's reason is its own message, not PowerShell's serialized progress records (1.0.9):
+    # progress is off and the trap writes the exception's message alone to stderr, exit 1.
+    assert "$ProgressPreference = 'SilentlyContinue'" in script
+    assert "trap { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }" in script
     # The text reaches the script only as values, made into text nodes: nothing in it is parsed.
     assert "CreateTextNode($env:DP_NOTICE_TITLE)" in script and "CreateTextNode($env:DP_NOTICE_BODY)" in script
     assert (env["DP_NOTICE_APP"], env["DP_NOTICE_TITLE"], env["DP_NOTICE_BODY"]) == \

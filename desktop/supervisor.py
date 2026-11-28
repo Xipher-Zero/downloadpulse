@@ -2290,8 +2290,13 @@ def colorref(value: str) -> int:
 # registers (HKCU\Software\Classes\AppUserModelId\net.downloadpulse.desktop: DisplayName,
 # IconUri), so Windows names it DownloadPulse with its icon. The title and body reach the
 # script only as environment values and become XML text nodes: nothing is parsed from them.
+# A failure says only its own message on stderr (the trap): with progress records off,
+# PowerShell's serialized streams (#< CLIXML, "Preparing modules for first use") no longer
+# fill the logged reason in place of it (1.0.9).
 WINDOWS_TOAST_SCRIPT = r"""
 $ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+trap { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }
 $null = [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]
 $null = [Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime]
 $xml = New-Object Windows.Data.Xml.Dom.XmlDocument
