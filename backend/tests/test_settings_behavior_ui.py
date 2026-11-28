@@ -22,7 +22,7 @@ def test_an_act_that_must_rebuild_settings_never_loses_the_viewport():
     js = source(SETTINGS)
     assert "function captureSettingsViewport()" in js
     assert "function restoreSettingsViewport(snapshot)" in js
-    assert "function renderPreservingViewport()" in js
+    assert "function renderPreservingViewport(after)" in js
     assert "root()?.querySelector('.dp-settings-scroll')" in js
     assert "document.getElementById('content')" in js
     assert "window.requestAnimationFrame(() => restoreSettingsViewport(snapshot))" in js
