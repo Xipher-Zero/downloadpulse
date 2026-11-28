@@ -9117,14 +9117,22 @@
       return {
         shown: settingsActive(), tab: state.activeTab, viewport: captureSettingsViewport(),
         choices: [...disclosureChoices],
-        open: [...view.querySelectorAll('.dp-settings-disclosure:not([data-disclosure-persist])')]
-          .filter(button => button.getAttribute('aria-expanded') === 'true')
-          .map(button => button.getAttribute('aria-controls')).filter(Boolean),
-        additional: [...view.querySelectorAll('details.dp-settings-additional[open]:not([data-dp-closing="1"])')]
-          .map(details => details.parentElement?.closest('[id]')?.id).filter(Boolean),
+        ...openSections(view),
       };
     },
   });
+  // The cards and Additional Settings opened this visit (the remembered choices
+  // are the render's own input): what a released window and a late
+  // authentication redraw (load()) bring back with reopen().
+  function openSections(view) {
+    return {
+      open: [...view.querySelectorAll('.dp-settings-disclosure:not([data-disclosure-persist])')]
+        .filter(button => button.getAttribute('aria-expanded') === 'true')
+        .map(button => button.getAttribute('aria-controls')).filter(Boolean),
+      additional: [...view.querySelectorAll('details.dp-settings-additional[open]:not([data-dp-closing="1"])')]
+        .map(details => details.parentElement?.closest('[id]')?.id).filter(Boolean),
+    };
+  }
   // What a restored entry starts from: its tab and remembered choices are the
   // render's own inputs; the opened bodies and the scroll follow the last render.
   // The remembered choices last the page's lifetime, so they come back whichever
@@ -9154,6 +9162,27 @@
       restoreSettingsViewport(restore.viewport);
       if (typeof window.requestAnimationFrame === 'function') window.requestAnimationFrame(() => restoreSettingsViewport(restore.viewport));
     }
+  }
+
+  // A press under way in Settings (pointerdown to its pointerup or cancel, then
+  // the click it dispatches): a whole-page redraw waits for it, or the press
+  // and its release would land on different controls and click nothing.
+  let settingsPress = null;
+  document.addEventListener('pointerdown', event => {
+    const view = root();
+    if (settingsPress || !view || !(event.target instanceof Node) || !view.contains(event.target)) return;
+    settingsPress = new Promise(resolve => {
+      const released = () => {
+        for (const type of ['pointerup', 'pointercancel']) document.removeEventListener(type, released, true);
+        window.removeEventListener('blur', released);
+        setTimeout(() => { settingsPress = null; resolve(); }, 0);
+      };
+      for (const type of ['pointerup', 'pointercancel']) document.addEventListener(type, released, true);
+      window.addEventListener('blur', released);
+    });
+  }, true);
+  function settingsPressReleased() {
+    return settingsPress || Promise.resolve();
   }
 
   // The one Settings entry (app.js navigation): every entry opens on Services
@@ -9210,11 +9239,22 @@
         if (generation === loadGeneration) showRecordedEvents(recorded);
       });
 
-      void authPromise.then(auth => {
+      // The authentication answer draws the page again, whole. Drawn after any
+      // press under way in it is released (its click reaches what was pressed),
+      // with the cards opened meanwhile opened again, then the scroll restored.
+      void authPromise.then(async auth => {
+        if (generation !== loadGeneration || !settingsActive()) return;
+        await settingsPressReleased();
         if (generation !== loadGeneration || !settingsActive()) return;
         const authGen = acceptAuth(auth, {probe: false});
         state.activeTab = state.activeTab || 'sources';
-        renderPreservingViewport();
+        const view = root();
+        const kept = view ? {tab: state.activeTab, ...openSections(view)} : null;
+        const snapshot = captureSettingsViewport();
+        render();
+        if (kept) reopen(kept);
+        restoreSettingsViewport(snapshot);
+        if (typeof window.requestAnimationFrame === 'function') window.requestAnimationFrame(() => restoreSettingsViewport(snapshot));
         void probeOidcRuntime(auth, authGen);
       }).catch(error => {
         if (generation !== loadGeneration) return;
