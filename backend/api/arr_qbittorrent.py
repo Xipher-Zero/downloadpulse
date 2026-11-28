@@ -45,6 +45,13 @@ router = APIRouter()
 # shapes for the calls *arr makes. *arr reads it to choose content_path
 # (>= 2.6.1), share limits on add (>= 2.8.1) and ``stopped`` (>= 2.11.0).
 WEBAPI_VERSION = "2.15.1"
+# The qBittorrent release whose WebAPI revision that is, as ``app/version``
+# states it (``v``-prefixed). With WEBAPI_VERSION it is the dialect's
+# compatibility identity: a pair qBittorrent itself shipped, fixed, owned here,
+# changed only by a deliberate requalification of the dialect -- never
+# DownloadPulse's release number, which is not a qBittorrent version. See
+# ARR_QBITTORRENT_COMPATIBILITY.md §1.
+APP_VERSION = "v5.2.0"
 TORRENT_KINDS = tuple(sorted(arr.ADAPTER_SOURCE_KINDS[arr.QBITTORRENT]))
 # qBittorrent's own "ETA unknown" value, which *arr reads as no estimate.
 UNKNOWN_ETA = 8640000
@@ -90,16 +97,26 @@ async def qbittorrent_api(section: str, method: str, request: Request,
         call = (section, method)
         if call == ("app", "webapiVersion"):
             return _text(WEBAPI_VERSION)
+        if call == ("app", "version"):
+            # The qBittorrent release this dialect is qualified against
+            # (``APP_VERSION``), never DownloadPulse's release number. Client
+            # libraries call it to prove the API key (qbittorrent-api's login check).
+            return _text(APP_VERSION)
         if call == ("app", "preferences"):
             return _preferences(client_id)
         if call == ("torrents", "categories"):
             return {category: {"name": category, "savePath": profile.effective_import_root}
                     for profile in _profiles(client_id) for category in profile.categories}
-        if call == ("torrents", "info"):
-            return [_torrent(job) for job in await _items(external, principal, request.query_params.get("category"),
-                                                          _hashes(request.query_params.get("hashes")))]
-        if call == ("torrents", "properties"):
-            return await _properties(external, principal, request.query_params.get("hash"))
+        if call in {("torrents", "info"), ("torrents", "properties")}:
+            # Read with GET (query) or POST (form), as qBittorrent takes any argument either way.
+            try:
+                arguments = await _arguments(request)
+            except Exception:  # noqa: BLE001 - any unparseable body is one refusal
+                return _text("The request body is not a valid form", 400)
+            if call == ("torrents", "info"):
+                return [_torrent(job) for job in await _items(external, principal, arguments.get("category"),
+                                                              _hashes(arguments.get("hashes")))]
+            return await _properties(external, principal, arguments.get("hash"))
         if request.method != "POST" and call in {("torrents", "add"), ("torrents", "delete"),
                                                  ("torrents", "createCategory")} | _DECLINED:
             return _text("Method Not Allowed", 405)
@@ -247,6 +264,31 @@ async def _properties(external: ExternalClients, principal, value) -> JSONRespon
     return {"hash": torrent["hash"], "save_path": torrent["save_path"], "seeding_time": 0}
 
 
+async def _arguments(request: Request) -> dict:
+    """A read call's arguments: the query, and on a POST its form too
+    (qBittorrent reads any argument from either; client libraries send a
+    POST form). No file is accepted."""
+    if request.method != "POST":
+        return dict(request.query_params)
+    form, params = await _params(request, files=0)
+    await form.close()
+    return params
+
+
+def _torrent_filename(value) -> str:
+    """The name an uploaded torrent is handed to the native intake under. The
+    file part's name says nothing about its bytes -- qBittorrent itself takes
+    the bytes of any file part, whatever its field or file name, and client
+    libraries upload from bytes or temporary files under generated names
+    (``torrent__0``, a digest, none) -- so a name without the ``.torrent``
+    suffix the native intake requires is given it here. The bytes are still
+    judged by the native intake alone (``external.intake``)."""
+    name = PurePosixPath(str(value or "").replace("\\", "/")).name
+    if not name.lower().endswith(".torrent"):
+        name = f"{name[:240] or 'upload'}.torrent"
+    return name
+
+
 async def _params(request: Request, *, files: int):
     form = await request.form(max_files=files, max_fields=32)
     return form, {**dict(request.query_params), **{key: value for key, value in form.items()
@@ -263,7 +305,9 @@ async def _add(request: Request, external: ExternalClients, principal):
     except Exception:  # noqa: BLE001 - any unparseable body is one refusal
         return _text("The request body is not a valid form", 400)
     try:
-        uploads = [item for item in form.getlist("torrents") if isinstance(item, UploadFile)]
+        # Every file part is a torrent, whatever its field name, as qBittorrent takes it
+        # (``torrents`` from *arr; client libraries name theirs, e.g. ``torrent__0``).
+        uploads = [item for _field, item in form.multi_items() if isinstance(item, UploadFile)]
         urls = [line.strip() for line in str(params.get("urls") or "").splitlines() if line.strip()]
         if len(uploads) + len(urls) != 1:
             return _text("Submit exactly one magnet or one .torrent per request", 400)
@@ -285,9 +329,8 @@ async def _add(request: Request, external: ExternalClients, principal):
             if len(data) > MAX_TORRENT_BYTES:
                 return _text(f"The torrent exceeds the {format_bytes(MAX_TORRENT_BYTES)} limit "
                              f"(source_too_large)", 413)
-            filename = PurePosixPath(str(uploads[0].filename or "").replace("\\", "/")).name or "upload.torrent"
             source = {"kind": "torrent", "torrent_base64": base64.b64encode(data).decode("ascii"),
-                      "filename": filename}
+                      "filename": _torrent_filename(uploads[0].filename)}
     finally:
         await form.close()
     job, _created = await external.submit_live(principal, {"category": category, "source": source})

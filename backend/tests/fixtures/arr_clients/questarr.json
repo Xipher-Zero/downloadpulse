@@ -1,0 +1,319 @@
+{
+  "client": "Questarr",
+  "source": {
+    "repo": "https://github.com/Doezer/Questarr",
+    "commit": "99f3028f000b6f27148341a3e22d3b2956dd05a1",
+    "commit_date": "2026-11-26T19:56:28+01:00",
+    "branch": "main",
+    "package_version": "1.6.0",
+    "identity_check": "Repo description: 'Questarr is an *Arr-inspired game manager that helps you discover, track, and automatically download the games you want.' (owner Doezer; the other search hits are HA cards, docker wrappers, forks).",
+    "files": [
+      "server/downloaders/qbittorrent.ts",
+      "server/downloaders/sabnzbd.ts",
+      "server/downloaders/utils.ts",
+      "server/downloaders/types.ts",
+      "server/cron.ts",
+      "server/services/ImportManager.ts",
+      "shared/schema.ts"
+    ]
+  },
+  "qbittorrent": {
+    "auth": {
+      "mechanism": "cookie session via POST /api/v2/auth/login (form username,password); SID cookie matched by /((?:QBT_)?SID(?:_[^=;]+)?)=([^;]+)/ and replayed as Cookie header",
+      "bearer_supported": false,
+      "api_key_option": null,
+      "config_fields": ["downloaders.username", "downloaders.password", "downloaders.url", "downloaders.port", "downloaders.urlPath", "downloaders.useSsl"],
+      "login_skippable": true,
+      "login_skip_condition": "username or password blank: no login, no Cookie, no Authorization header at all (qbittorrent.ts:1351-1355)",
+      "login_success": "HTTP 2xx and body '' or 'Ok.' (any other body throws); missing SID cookie tolerated (cookie=null)",
+      "reauth": "any 401/403 on an API call -> forced re-login once, then retry once; still non-2xx (except 409) throws",
+      "custom_headers_supported": false,
+      "user_agent": "Questarr/1.0",
+      "can_authenticate_to_bearer_only_dialect": false
+    },
+    "calls": [
+      {
+        "purpose": "login (only when username and password are both set)",
+        "method": "POST",
+        "path": "/api/v2/auth/login",
+        "query": {},
+        "form": {"username": "admin", "password": "secret"},
+        "multipart": null,
+        "headers": {"Content-Type": "application/x-www-form-urlencoded", "User-Agent": "Questarr/1.0"},
+        "response_requirements": {"status": "2xx", "body": "'' or 'Ok.'", "set_cookie": "optional SID/QBT_SID*", "on_non_2xx": "throws 'Authentication failed: <status>'"}
+      },
+      {
+        "purpose": "connection test / version probe (testConnection, logVersionInfo)",
+        "method": "GET",
+        "path": "/api/v2/app/version",
+        "query": {},
+        "form": null,
+        "multipart": null,
+        "headers": {"Cookie": "SID=... (if any)"},
+        "response_requirements": {"status": "2xx (non-2xx except 409 throws -> test fails)", "body": "text, trimmed, shown as 'Connected successfully to qBittorrent <body>'", "content_checked": false}
+      },
+      {
+        "purpose": "submit magnet or torrent URL (always tried first)",
+        "method": "POST",
+        "path": "/api/v2/torrents/add",
+        "query": {},
+        "form": {
+          "urls": "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=Game (single value, never multiple)",
+          "savepath": "/downloads/games (sent when request.downloadPath or downloader.downloadPath is set)",
+          "category": "games (request.category || downloader.category; schema default 'games')",
+          "paused": "false ('true' when settings.initialState=='stopped' or addStopped)",
+          "tags": "questarr-add-<uuid> (always)"
+        },
+        "multipart": null,
+        "headers": {"Content-Type": "application/x-www-form-urlencoded"},
+        "response_requirements": {
+          "json_branch": "only if Content-Type contains application/json: success if success_count>=1, or pending if pending_count>=1 && failure_count==0; hash = added_torrent_ids[0]; if absent polls torrents/info?tag= up to 10x1s",
+          "text_branch": "'Ok.' or '' = accepted -> verify via torrents/info?hashes=<btih>; 'Fails.' = treated as duplicate if hash found",
+          "status_409": "treated as SUCCESS 'Download already exists' with no id (qbittorrent.ts:420-428)",
+          "other_non_2xx": "makeRequest throws; magnet -> failure, http URL -> falls back to .torrent upload"
+        }
+      },
+      {
+        "purpose": "submit .torrent upload (fallback for non-magnet URLs when URL add fails/unexpected)",
+        "method": "POST",
+        "path": "/api/v2/torrents/add",
+        "query": {},
+        "form": null,
+        "multipart": {
+          "file_field": "torrents",
+          "filename": "from indexer Content-Disposition (sanitized) else 'torrent.torrent'",
+          "content_type": "application/x-bittorrent",
+          "fields": {"savepath": "/downloads/games (if configured)", "category": "games", "paused": "false", "tags": "questarr-fallback-<uuid> (only after a pending URL add never materialized)"},
+          "boundary": "----QuestarboundaryFormData<ms>"
+        },
+        "headers": {"Content-Type": "multipart/form-data; boundary=..."},
+        "response_requirements": {
+          "json_branch": "Content-Type application/json: ok if success_count>=1 or added_torrent_ids non-empty; failure if failure_count>=1",
+          "text_branch": "ok if 2xx and body 'Ok.' or ''; 'Fails.' -> duplicate path",
+          "status_409": "treated as success 'already exists' (qbittorrent.ts:868-878)",
+          "post_check": "GET torrents/info?hashes=<hash> must return >=1 item else 'not found after adding' failure"
+        }
+      },
+      {
+        "purpose": "verify after add / status poll / details",
+        "method": "GET",
+        "path": "/api/v2/torrents/info",
+        "query": {"hashes": "0123456789abcdef0123456789abcdef01234567"},
+        "form": null,
+        "multipart": null,
+        "headers": {},
+        "response_requirements": {"body": "JSON array; downloads[0] used", "fields": {"hash": "string", "name": "string", "state": "string", "progress": "float 0..1", "dlspeed": "int", "upspeed": "int", "eta": "int (valid only 0<eta<8640000)", "size": "int", "downloaded": "int", "ratio": "float", "num_seeds/num_leechs/num_complete/num_incomplete": "int", "category": "string", "save_path": "string (becomes downloadDir)"}}
+      },
+      {
+        "purpose": "resolve async add by correlation tag",
+        "method": "GET",
+        "path": "/api/v2/torrents/info",
+        "query": {"tag": "questarr-add-<uuid>"},
+        "response_requirements": {"body": "JSON array; matches item whose comma-separated 'tags' contains the tag; if the server ignored the filter (non-matching items listed) falls back to title/recency"}
+      },
+      {
+        "purpose": "find recently added (fallback heuristic)",
+        "method": "GET",
+        "path": "/api/v2/torrents/info",
+        "query": {"sort": "added_on", "reverse": "true"},
+        "response_requirements": {"body": "JSON array; uses name (fuzzy title match) and added_on (within 5 s)"}
+      },
+      {
+        "purpose": "poll all (cron tick)",
+        "method": "GET",
+        "path": "/api/v2/torrents/info",
+        "query": {},
+        "response_requirements": {"body": "JSON array, each mapped via state/progress"}
+      },
+      {
+        "purpose": "remove correlation tag after add (best effort, errors logged)",
+        "method": "POST",
+        "path": "/api/v2/torrents/removeTags",
+        "form": {"hashes": "<hash>", "tags": "questarr-add-<uuid>"},
+        "headers": {"Content-Type": "application/x-www-form-urlencoded"},
+        "response_requirements": {"any": "failure only warned"}
+      },
+      {
+        "purpose": "force-start after add (only settings.initialState=='force-started')",
+        "method": "POST",
+        "path": "/api/v2/torrents/setForceStart",
+        "form": {"hashes": "<hash>", "value": "true"},
+        "response_requirements": {"any": "failure only warned; 409 does not throw"}
+      },
+      {
+        "purpose": "download details for import path (getDownloadDetails)",
+        "method": "GET",
+        "path": "/api/v2/torrents/properties",
+        "query": {"hash": "<hash>"},
+        "response_requirements": {"body": "JSON object; reads addition_date, completion_date, peers_total, peers", "on_error": "whole getDownloadDetails returns null"}
+      },
+      {
+        "purpose": "download details: file list (used to find content root for import)",
+        "method": "GET",
+        "path": "/api/v2/torrents/files",
+        "query": {"hash": "<hash>"},
+        "response_requirements": {"body": "JSON array of {name, size, progress, priority}", "on_error": "getDownloadDetails returns null -> completed download set to manual_review_required"}
+      },
+      {
+        "purpose": "download details: trackers",
+        "method": "GET",
+        "path": "/api/v2/torrents/trackers",
+        "query": {"hash": "<hash>"},
+        "response_requirements": {"body": "JSON array of {url, tier, status, num_seeds, num_leeches, msg}", "on_error": "getDownloadDetails returns null"}
+      },
+      {
+        "purpose": "pause (user action)",
+        "method": "POST",
+        "path": "/api/v2/torrents/pause",
+        "form": {"hashes": "<hash>"},
+        "response_requirements": {"status": "2xx (note: qBittorrent 5 removed this name; no stop fallback)"}
+      },
+      {
+        "purpose": "resume (user action)",
+        "method": "POST",
+        "path": "/api/v2/torrents/resume",
+        "form": {"hashes": "<hash>"},
+        "response_requirements": {"status": "2xx (no start fallback)"}
+      },
+      {
+        "purpose": "remove (user action, or auto-delete after import with deleteFiles=true)",
+        "method": "POST",
+        "path": "/api/v2/torrents/delete",
+        "form": {"hashes": "<hash>", "deleteFiles": "true|false"},
+        "headers": {"Content-Type": "application/x-www-form-urlencoded"},
+        "response_requirements": {"status": "2xx (or 409) = success; body ignored"}
+      },
+      {
+        "purpose": "free space: save path",
+        "method": "GET",
+        "path": "/api/v2/app/preferences",
+        "response_requirements": {"body": "JSON; save_path string", "on_error": "ignored"}
+      },
+      {
+        "purpose": "free space (1st choice)",
+        "method": "GET",
+        "path": "/api/v2/app/free_space",
+        "query": {"path": "<save_path>"},
+        "response_requirements": {"body": "JSON free_space_on_disk number", "on_error": "ignored, next fallback"}
+      },
+      {
+        "purpose": "free space (2nd choice)",
+        "method": "GET",
+        "path": "/api/v2/sync/maindata",
+        "query": {"rid": "0"},
+        "response_requirements": {"body": "JSON server_state.free_space_on_disk", "on_error": "ignored, next fallback"}
+      },
+      {
+        "purpose": "free space (3rd choice)",
+        "method": "GET",
+        "path": "/api/v2/transfer/info",
+        "response_requirements": {"body": "JSON free_space_on_disk", "on_error": "returns 0"}
+      }
+    ],
+    "state_mapping": {
+      "seeding": ["uploading", "stalledUP", "checkingUP", "forcedUP", "queuedUP"],
+      "completed": ["pausedUP", "stoppedUP"],
+      "downloading": ["downloading", "stalledDL", "checkingDL", "forcedDL", "queuedDL", "allocating", "metaDL", "checkingResumeData"],
+      "paused": ["pausedDL", "stoppedDL", "unknown", "<any other string, e.g. moving>"],
+      "error": ["error", "missingFiles"],
+      "progress_override": "progress===1: downloading->seeding, paused->completed",
+      "done_rule": "cron: status completed or seeding, or progress>=100 and not unpacking/repairing"
+    },
+    "finished_files": "downloadDir = torrent.save_path; import path = save_path + common top-level folder of torrents/files names (single file -> that file name; none -> torrent name); content_path is NOT read for qBittorrent",
+    "version_checks": "none (app/version only displayed); behaviour switches on response Content-Type and 'Ok.'/'Fails.' text",
+    "dialect_gaps": {
+      "unanswered_calls": ["POST auth/login", "GET app/version", "GET torrents/files", "GET torrents/trackers", "POST torrents/removeTags", "POST torrents/pause", "POST torrents/resume", "GET app/free_space", "GET sync/maindata", "GET transfer/info"],
+      "declined_409": ["POST torrents/setForceStart (only with initialState=force-started; harmless)"],
+      "ignored_params": ["torrents/info tag, sort, reverse", "torrents/add tags"],
+      "response_requirements_failed": [
+        "no Bearer -> every call 401 (or 403 in open mode); testConnection fails",
+        "app/version 404 -> testConnection fails even if auth were solved",
+        "DP answers 409 for savepath / unknown category / duplicate / declined kinds; Questarr treats any 409 on torrents/add as 'already exists' SUCCESS with no hash -> silent lost grab",
+        "torrents/files 404 -> getDownloadDetails null -> every completed download goes to manual_review_required when post-processing is enabled",
+        "DP state checkingUP (downloaded, not importable yet) maps to Questarr 'seeding' = complete -> import attempted early",
+        "torrent fields dlspeed/upspeed/downloaded/num_*/added_on/tags absent (undefined in UI; added_on recency heuristic unusable)",
+        "torrents/properties lacks addition_date/completion_date/peers (only used if files/trackers succeed)"
+      ]
+    }
+  },
+  "sabnzbd": {
+    "auth": {
+      "mechanism": "apikey query parameter on every request (URL built by getApiUrl); the API key is stored in the downloader's 'username' field (schema refine requires it)",
+      "location": "query",
+      "form_field": false,
+      "can_authenticate_to_dialect": true
+    },
+    "base_path": "/api, or <urlPath>/api when urlPath set",
+    "common_query": {"apikey": "<key>", "mode": "<mode>", "output": "json"},
+    "calls": [
+      {
+        "purpose": "connection test / version probe",
+        "method": "GET",
+        "path": "/api",
+        "query": {"apikey": "<key>", "mode": "version", "output": "json"},
+        "response_requirements": {"status": "2xx else throws", "body": "JSON with truthy 'version' (string shown as 'Connected to SABnzbd v<version>')"}
+      },
+      {
+        "purpose": "submit NZB (Questarr fetches the NZB itself, always addfile, never addurl)",
+        "method": "POST",
+        "path": "/api",
+        "query": {"apikey": "<key>", "mode": "addfile", "output": "json", "nzbname": "<release title> (ALWAYS sent)", "cat": "games (request.category || downloader.category || 'games')", "priority": "0 (request.priority||0)", "password": "<archive password> (only when configured/resolved)"},
+        "form": null,
+        "multipart": {"file_field": "name", "filename": "<title with \" and \\ replaced by _>.nzb", "content_type": "application/x-nzb", "fields": {}},
+        "headers": {"Content-Type": "multipart/form-data; boundary=questarr<hex ms>"},
+        "response_requirements": {"status": "2xx else failure 'HTTP <status>'", "body": "JSON: status===true -> nzo_ids[0] is the id (status true with no id = 'likely duplicate'); status false with error containing 'duplicate' -> success; else failure with error text"}
+      },
+      {
+        "purpose": "status poll (queue first)",
+        "method": "GET",
+        "path": "/api",
+        "query": {"apikey": "<key>", "mode": "queue", "output": "json"},
+        "response_requirements": {"body": "queue.slots[] (required, .find on it), slot fields nzo_id, filename, status, percentage, mb, mbleft, timeleft ('H:MM:SS'), cat, avg_age; queue.speed (MB/s), queue.diskspace1 (GB, free space)", "status_map": {"downloading|fetching": "downloading", "paused": "paused", "repairing": "repairing", "extracting|unpacking": "unpacking", "completed": "completed", "failed": "error", "<other>": "downloading"}}
+      },
+      {
+        "purpose": "status poll (history: by id, then full scan; active then archive)",
+        "method": "GET",
+        "path": "/api",
+        "query_sequence": [
+          {"mode": "history", "nzo_ids": "<nzo_id>"},
+          {"mode": "history", "limit": "1000"},
+          {"mode": "history", "nzo_ids": "<nzo_id>", "archive": "1"},
+          {"mode": "history", "limit": "1000", "archive": "1"}
+        ],
+        "response_requirements": {"body": "history.slots[] with nzo_id, name, status ('Completed' / 'Failed' exact case; anything else = paused), fail_message, bytes, category, path, storage", "finished_files": "storage (preferred; if it lies under path-with-/incomplete/->/complete/, that completed path), else path"}
+      },
+      {
+        "purpose": "remove (queue or history item; Questarr only ever uses mode=queue)",
+        "method": "GET",
+        "path": "/api",
+        "query": {"apikey": "<key>", "mode": "queue", "name": "delete", "value": "<nzo_id>", "output": "json"},
+        "response_requirements": {"body": "JSON status===true = removed; del_files never sent"}
+      },
+      {
+        "purpose": "pause (user action)",
+        "method": "GET",
+        "path": "/api",
+        "query": {"mode": "pause", "value": "<nzo_id>"},
+        "response_requirements": {"body": "status===true"}
+      },
+      {
+        "purpose": "resume (user action)",
+        "method": "GET",
+        "path": "/api",
+        "query": {"mode": "resume", "value": "<nzo_id>"},
+        "response_requirements": {"body": "status===true"}
+      }
+    ],
+    "dialect_gaps": {
+      "unanswered_modes": ["pause", "resume (both answer status false; user-visible failure only)"],
+      "ignored_params": ["history nzo_ids", "history archive", "history limit>500 capped"],
+      "response_requirements_failed": [
+        "addfile carries password=<...> whenever an archive password is configured/resolved -> DP refuses 'password is not supported' -> Questarr reports failure for that grab",
+        "(resolved in the dialect as of 2026-11-28 03:20: nzbname is now taken as the display name; an earlier revision refused it, which blocked every Questarr NZB)",
+        "queue slot avg_age, queue.speed, queue.diskspace1 absent (speed 0, free space 0)",
+        "DP queue may report percentage 100 while status is Verifying/Grabbing (mapped to 'downloading'); Questarr cron treats progress>=100 as complete, then finds no history storage -> manual_review_required",
+        "history slot 'path' absent (storage present for Completed, which is what Questarr prefers)"
+      ]
+    }
+  }
+}

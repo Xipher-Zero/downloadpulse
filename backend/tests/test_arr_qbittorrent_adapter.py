@@ -585,3 +585,111 @@ async def test_a_torrent_beyond_16_mb_is_refused_on_both_routes(qb):
         "source": {"kind": "torrent", "torrent_base64": base64.b64encode(data).decode(), "filename": "x.torrent"}})
     assert refused.status_code == 413
     assert await jobs() == [] and await demands() == []
+
+
+# ── 1.0.9: torrent uploads and reads as qBittorrent itself takes them ──────
+
+@pytest.mark.parametrize("field,filename", [
+    ("torrents", "bf6f11012331ffb717e779ac379a880a"),     # a temporary file's name (no extension)
+    ("torrent__0", "torrent__0"),                         # a client library's generated part from bytes
+    ("torrents", "Show.S01.TORRENT"),
+    ("torrents", "dir/Show.S01.torrent")])
+async def test_a_torrent_is_taken_from_any_file_part_whatever_it_is_called(qb, field, filename):
+    data = torrent_file()
+    response = await post(qb, "torrents/add", category="tv",
+                          files={field: (filename, data, "application/octet-stream")})
+    assert await added(response) == info_hash(data)
+    [job] = await jobs()
+    assert job["source_kind"] == "torrent"
+
+
+@pytest.mark.parametrize("data", [b"d8:announce1:xe", b"", b"not bencode at all"])
+async def test_a_torrent_under_any_name_is_still_judged_by_its_bytes(qb, data):
+    response = await add_file(qb, data, filename="bf6f11012331ffb717e779ac379a880a")
+    assert response.status_code in {400, 415}, response.text
+    assert await jobs() == [] and await demands() == []
+
+
+async def test_two_file_parts_are_still_one_submission_too_many(qb):
+    files = [("torrents", ("a", torrent_file(name=b"A"), "application/x-bittorrent")),
+             ("torrent__1", ("b", torrent_file(name=b"B"), "application/x-bittorrent"))]
+    response = await qb.client.post(f"{BASE}/torrents/add", data={"category": "tv"}, files=files, headers=qb.headers)
+    assert response.status_code == 400 and await jobs() == []
+
+
+async def test_reads_take_their_arguments_from_a_post_form_as_qbittorrent_does(qb):
+    tv = await added(await add_magnet(qb))
+    assert (await post(qb, "torrents/info", category="tv")).json()[0]["hash"] == tv
+    assert (await post(qb, "torrents/info", category="nothing-here")).json() == []
+    assert [item["hash"] for item in (await post(qb, "torrents/info", hashes=tv)).json()] == [tv]
+    assert (await post(qb, "torrents/info", hashes=OTHER_HASH)).json() == []
+    properties = await post(qb, "torrents/properties", hash=tv)
+    assert properties.status_code == 200 and properties.json()["hash"] == tv
+    assert (await post(qb, "torrents/properties", hash=OTHER_HASH)).status_code == 404
+    # The query still works, and another client's item is never in either.
+    assert [item["hash"] for item in await torrents(qb, category="tv")] == [tv]
+    assert (await post(qb, "torrents/info", headers=qb.other, hashes=tv)).json() == []
+
+
+# ── 1.0.9: independently developed qBittorrent clients ─────────────────────
+# Restated from each client's own source (provenance:
+# tests/fixtures/arr_clients/<client>.json and .md). The dialect takes an
+# Integration token as a Bearer API key and nothing else: a client that can
+# only log in with a username and password (Mylar3, LazyLibrarian, Questarr,
+# ReadMeABook, AutoBangumi) cannot use it, by design.
+
+def _client_fixture(name: str) -> dict:
+    return json.loads((Path(__file__).parent / "fixtures" / "arr_clients" / f"{name}.json").read_text())
+
+
+async def test_flexget_connects_checks_for_a_duplicate_and_adds_a_torrent_and_a_magnet(qb):
+    """FlexGet's qbittorrent output (plugins/clients/qbittorrent.py:128-137 and
+    the fixture): ``api_key`` as Bearer; webapiVersion; a duplicate check by
+    ``info?hashes=``; the .torrent from its temporary file -- named by an md5
+    digest, no extension, no part content type -- in field ``torrents`` with
+    ``category`` and ``label``; a magnet as a multipart form without a file."""
+    calls = {call["purpose"]: call for call in _client_fixture("flexget")["qbittorrent"]["calls"]}
+    upload = next(call for purpose, call in calls.items() if purpose.startswith("submit .torrent"))
+    assert upload["multipart"]["file_field"] == "torrents" and "NO extension" in upload["multipart"]["filename"]
+    version = await get(qb, "app/webapiVersion")
+    assert version.status_code == 200
+    data = torrent_file()
+    expected = info_hash(data)
+    duplicate = await get(qb, "torrents/info", hashes=expected)
+    assert duplicate.status_code == 200 and duplicate.json() == []
+    response = await qb.client.post(f"{BASE}/torrents/add", headers=qb.headers,
+                                    data={"category": "tv", "label": "tv"},
+                                    files={"torrents": ("c4ca4238a0b923820dcc509a6f75849b", data)})
+    assert 200 <= response.status_code < 300 and response.json()["added_torrent_ids"] == [expected]
+    assert [item["hash"] for item in (await get(qb, "torrents/info", hashes=expected)).json()] == [expected]
+    magnet = await qb.client.post(f"{BASE}/torrents/add", headers=qb.headers,
+                                  files={"urls": (None, MAGNET), "category": (None, "tv"), "label": (None, "tv")})
+    assert 200 <= magnet.status_code < 300 and magnet.json()["added_torrent_ids"] == [HASH]
+
+
+async def test_the_qbittorrent_api_library_s_api_key_check_reads_and_upload_work(qb):
+    """qbittorrent-api with ``api_key`` (auth.py:49-68, 92-101): its login
+    check POSTs app/version and needs a 2xx; its reads send filters as a POST
+    form; an upload from bytes is the part ``torrent__0``."""
+    version = await post(qb, "app/version")
+    assert version.status_code == 200 and version.text.startswith("v")
+    assert (await get(qb, "app/version")).text == version.text
+    data = torrent_file()
+    response = await post(qb, "torrents/add", category="tv",
+                          files={"torrent__0": ("torrent__0", data, "application/x-bittorrent")})
+    assert await added(response) == info_hash(data)
+    assert [item["hash"] for item in (await post(qb, "torrents/info", category="tv")).json()] == [info_hash(data)]
+
+
+@pytest.mark.parametrize("client", ["mylar3", "lazylibrarian", "questarr", "readmeabook", "autobangumi"])
+async def test_a_client_that_only_logs_in_with_a_password_gets_no_session(qb, client):
+    """These clients authenticate only by ``auth/login`` and its session
+    cookie (each fixture's ``qbittorrent.auth``); ReadMeABook without
+    credentials still sends an empty Basic header. The dialect has no login,
+    issues no cookie and takes no Basic credential: none of them is let in."""
+    assert "login" in json.dumps(_client_fixture(client)["qbittorrent"]["auth"]).lower()
+    login = await qb.client.post(f"{BASE}/auth/login", data={"username": "admin", "password": "adminadmin"})
+    assert login.status_code in {401, 404} and "set-cookie" not in login.headers
+    assert (await qb.client.get(f"{BASE}/app/version", headers={"Authorization": "Basic Og=="})).status_code == 401
+    assert (await qb.client.get(f"{BASE}/torrents/info")).status_code == 401
+    assert await jobs() == []

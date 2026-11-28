@@ -1,0 +1,275 @@
+{
+  "client": "ReadMeABook",
+  "source": {
+    "repo": "https://github.com/kikootwo/ReadMeABook",
+    "commit": "b095c05a947979ffac7e56a0d005d645da9cf7c5",
+    "commit_date": "2026-11-16T09:28:28-05:00",
+    "branch": "main",
+    "package_version": "1.3.0",
+    "files": [
+      "src/lib/integrations/qbittorrent.service.ts",
+      "src/lib/integrations/qbittorrent-ids.ts",
+      "src/lib/integrations/torrent-probe.ts",
+      "src/lib/integrations/sabnzbd.service.ts",
+      "src/lib/integrations/sabnzbd-categories.ts",
+      "src/lib/integrations/sabnzbd-duplicates.ts",
+      "src/lib/services/download-client-manager.service.ts",
+      "src/lib/utils/download-category.ts",
+      "src/lib/processors/monitor-download.processor.ts",
+      "src/lib/processors/post-import-category.ts",
+      "src/lib/processors/cleanup-seeded-torrents.processor.ts",
+      "src/lib/utils/seeding-policy.ts",
+      "src/app/api/admin/settings/download-clients/route.ts"
+    ]
+  },
+  "qbittorrent": {
+    "auth": {
+      "mechanism": "cookie session via POST /api/v2/auth/login; first Set-Cookie value (cookies[0].split(';')[0]) replayed as Cookie; login also carries HTTP Basic of the same username/password (reverse-proxy support) and Referer/Origin = base URL",
+      "bearer_supported": false,
+      "api_key_option": null,
+      "config_fields": ["url", "username", "password", "disableSSLVerify", "category (default 'readmeabook')", "customPath", "remotePathMappingEnabled/remotePath/localPath", "postImportCategory"],
+      "login_skippable": true,
+      "login_skip_condition": "username and password both empty = 'auth-optional mode' (IP-whitelist / Decypharr); no login, no Cookie. NOTE the axios instance still has auth:{username:'',password:''}, so every API call carries 'Authorization: Basic Og==' (qbittorrent.service.ts:186-196)",
+      "login_success": "any 2xx with a Set-Cookie header; no Set-Cookie -> throws 'Failed to authenticate'. Body is not checked",
+      "reauth": "403 on add/probe -> one re-login and retry (credentialed mode only)",
+      "custom_headers_supported": false,
+      "can_authenticate_to_bearer_only_dialect": false
+    },
+    "base_path": "<url>/api/v2",
+    "calls": [
+      {
+        "purpose": "login (credentialed mode)",
+        "method": "POST",
+        "path": "/api/v2/auth/login",
+        "form": {"username": "admin", "password": "secret"},
+        "headers": {"Content-Type": "application/x-www-form-urlencoded", "Referer": "<baseUrl>", "Origin": "<baseUrl>", "Authorization": "Basic base64(username:password)"},
+        "response_requirements": {"status": "2xx (axios throws otherwise)", "set_cookie": "REQUIRED (any cookie)", "body": "not checked"}
+      },
+      {
+        "purpose": "connection test",
+        "method": "GET",
+        "path": "/api/v2/app/version",
+        "headers": {"Cookie": "SID=... (credentialed)", "Authorization": "Basic ..."},
+        "response_requirements": {"credentialed": "best effort (login already proved connectivity)", "auth_optional": "REQUIRED 2xx; 401/403 -> 'qBittorrent requires authentication'", "body": "string, leading 'v' stripped, shown as version"}
+      },
+      {
+        "purpose": "ensure category (before every add, only if the category is RMAB-owned: default 'readmeabook' or the recorded ownedCategory)",
+        "method": "GET",
+        "path": "/api/v2/torrents/categories",
+        "response_requirements": {"body": "JSON object keyed by exact category name, values {savePath|save_path}; array/other -> throws (caught; add then uses Manual mode)"}
+      },
+      {
+        "purpose": "create category (when missing from torrents/categories)",
+        "method": "POST",
+        "path": "/api/v2/torrents/createCategory",
+        "form": {"category": "readmeabook", "savePath": "/downloads (RMAB download_dir [+customPath], reverse path-mapped)"},
+        "response_requirements": {"status": "2xx = category ensured -> add uses autoTMM=true; non-2xx -> caught, add uses autoTMM=false + savepath"}
+      },
+      {
+        "purpose": "re-path category (when existing savePath differs from RMAB's download dir)",
+        "method": "POST",
+        "path": "/api/v2/torrents/editCategory",
+        "form": {"category": "readmeabook", "savePath": "/downloads"},
+        "response_requirements": {"status": "2xx -> autoTMM=true; non-2xx -> caught, add uses autoTMM=false + savepath"}
+      },
+      {
+        "purpose": "pre-add presence check (per candidate id v1/v2, then one unfiltered list; fail-closed if the list can't be read)",
+        "method": "GET",
+        "path": "/api/v2/torrents/info",
+        "query_sequence": [{"hashes": "<v1 hex>"}, {"hashes": "<truncated v2>"}, {}],
+        "response_requirements": {"strict_list": "HTTP 200 and JSON array, else TorrentListUnavailableError (nothing added)", "match": "hash or infohash_v1 equal (case-insensitive)"}
+      },
+      {
+        "purpose": "submit magnet",
+        "method": "POST",
+        "path": "/api/v2/torrents/add",
+        "form": {
+          "urls": "magnet:?xt=urn:btih:<hash>&dn=... (single, decoded form)",
+          "category": "readmeabook",
+          "autoTMM": "true (category ensured)  |  'false' + savepath=/downloads (category not ensured or not RMAB-owned)",
+          "paused": "false ('true' if options.paused)",
+          "ratioLimit": "-1",
+          "seedingTimeLimit": "-1",
+          "tags": "audiobook (every add via addDownload/addTorrentData)"
+        },
+        "headers": {"Content-Type": "application/x-www-form-urlencoded"},
+        "response_requirements": {
+          "accepted": "'Ok.' text, OR JSON object with success_count===1 && failure_count===0 && pending_count===0 && added_torrent_ids.length===1 && added_torrent_ids[0] (lowercased) equal to the v1 or v2 candidate",
+          "status_409": "conflict -> re-check presence; present = 'already in client' (taken over), else throws 'qBittorrent rejected magnet link: <body> (HTTP 409)'",
+          "other": "anything else (e.g. pending_count 1) -> re-check presence then throw"
+        }
+      },
+      {
+        "purpose": "submit .torrent (fetched from indexer, or admin upload); same fields as magnet",
+        "method": "POST",
+        "path": "/api/v2/torrents/add",
+        "multipart": {
+          "file_field": "torrents",
+          "filename": "<v1 infohash>.torrent (fixed)",
+          "content_type": "application/x-bittorrent",
+          "fields": {"category": "readmeabook", "autoTMM": "true | false (+ savepath)", "paused": "false", "ratioLimit": "-1", "seedingTimeLimit": "-1", "tags": "audiobook"}
+        },
+        "response_requirements": {"same_as": "magnet add"}
+      },
+      {
+        "purpose": "status poll (monitor job; getDownload retries 'not found' 3x with 500/1000/2000 ms)",
+        "method": "GET",
+        "path": "/api/v2/torrents/info",
+        "query": {"hashes": "<stored id>"},
+        "response_requirements": {
+          "body": "JSON array (non-array throws); first attempt may also do one unfiltered list",
+          "fields": {"hash": "string", "infohash_v1": "string", "name": "string", "size": "int", "progress": "float 0..1", "dlspeed": "int", "downloaded": "int", "eta": "int", "state": "string", "category": "string", "save_path": "string", "content_path": "string (preferred download path)", "completion_on": "unix int", "added_on": "unix int (ownership check)", "seeding_time": "int s", "ratio": "float"},
+          "done_states": ["uploading", "stalledUP", "pausedUP", "queuedUP", "forcedUP", "stoppedUP"],
+          "failed_states": ["error", "missingFiles"],
+          "other": "downloading/stalledDL/allocating/metaDL/forcedDL/forcedMetaDL/moving -> downloading; pausedDL/stoppedDL -> paused; queuedDL -> queued; checkingDL/checkingUP/checkingResumeData -> checking; unknown -> downloading",
+          "finished_files": "downloadPath = content_path || join(save_path, name); must be equal to or under save_path, else waits up to MAX_PATH_WAIT polls ('TempPathEnabled' relocation) then organizes anyway; then remote->local path mapping"
+        }
+      },
+      {
+        "purpose": "seeding cleanup strict probe / post-import-category probe",
+        "method": "GET",
+        "path": "/api/v2/torrents/info",
+        "query": {"hashes": "<id>"},
+        "response_requirements": {"strict": "HTTP 200 + JSON array, else throws (nothing changed)", "seeding_rule": "met when seeding_time >= N min and ratio >= R (missing seeding_time = 0)"}
+      },
+      {
+        "purpose": "remove (seeding requirement met, request delete, or cancel), deleteFiles=true",
+        "method": "POST",
+        "path": "/api/v2/torrents/delete",
+        "form": {"hashes": "<single id, never a list or 'all'>", "deleteFiles": "true"},
+        "response_requirements": {"status": "2xx else throws 'Failed to delete torrent'", "body": "ignored"}
+      },
+      {
+        "purpose": "post-import category (only when postImportCategory configured and RMAB added the torrent)",
+        "method": "POST",
+        "path": "/api/v2/torrents/setCategory",
+        "form": {"hashes": "<id>", "category": "<postImportCategory>"},
+        "response_requirements": {"status": "2xx; failure logged as warning only"}
+      },
+      {
+        "purpose": "list categories on client save (custom category name only)",
+        "method": "GET",
+        "path": "/api/v2/torrents/categories",
+        "response_requirements": {"body": "JSON object; failure blocks saving the client (400)"}
+      },
+      {"purpose": "pause (admin action)", "method": "POST", "path": "/api/v2/torrents/pause", "form": {"hashes": "<id>"}, "response_requirements": {"status": "2xx else throws; no stop fallback"}},
+      {"purpose": "resume (admin action)", "method": "POST", "path": "/api/v2/torrents/resume", "form": {"hashes": "<id>"}, "response_requirements": {"status": "2xx else throws; no start fallback"}},
+      {"purpose": "file list (getFiles; legacy helper)", "method": "GET", "path": "/api/v2/torrents/files", "query": {"hash": "<id>"}, "response_requirements": {"body": "JSON array"}},
+      {"purpose": "list by category (getTorrents)", "method": "GET", "path": "/api/v2/torrents/info", "query": {"category": "readmeabook"}, "response_requirements": {"body": "JSON array"}}
+    ],
+    "version_checks": "none; behaviour keyed on 'Ok.' vs JSON receipt and on HTTP 409 (5.2 semantics). autoTMM needs qB >= 4.1.5 (comment only)",
+    "dialect_gaps": {
+      "unanswered_calls": ["POST auth/login", "GET app/version", "POST torrents/editCategory", "POST torrents/pause", "POST torrents/resume", "GET torrents/files"],
+      "declined_409": ["POST torrents/setCategory (post-import category; warning only)", "POST torrents/createCategory for an unknown category (DP 409)"],
+      "response_requirements_failed": [
+        "no Bearer: credentialed mode needs login + Set-Cookie (DP 401/403); auth-optional mode sends 'Basic Og==' -> DP 401 (Basic challenge) -> app/version probe fails",
+        "every add sends autoTMM=true (category ensured) or autoTMM=false + savepath (not ensured / not owned): DP refuses both with 409 -> RMAB throws 'qBittorrent rejected ...' -> no torrent can be added",
+        "ensureCategory: DP category savePath must equal RMAB's reverse-mapped download dir, otherwise editCategory (404) -> Manual mode -> savepath -> 409",
+        "DP torrents/info lacks dlspeed, downloaded, completion_on, added_on, seeding_time, tags: seeding cleanup with a time limit never fires; legacy-row ownership (added_on) can't be established",
+        "app/version 404 also fails the setup-wizard auth-optional probe"
+      ],
+      "ok": ["torrents/add JSON receipt shape matches acceptedAddId exactly (success 1, failure 0, pending 0, one lowercase v1 id)", "torrents/delete", "torrents/categories shape", "completed DP job: stoppedUP + content_path under save_path"]
+    }
+  },
+  "sabnzbd": {
+    "auth": {
+      "mechanism": "apikey parameter; API key stored in the client's 'password' field (required)",
+      "location": "query for GET calls; MULTIPART FORM FIELD (not query) for addfile",
+      "can_authenticate_to_dialect": "GET calls yes; addfile no (key only in body)"
+    },
+    "base_path": "<url>/api",
+    "calls": [
+      {
+        "purpose": "connection test step 1 (requires valid key)",
+        "method": "GET",
+        "path": "/api",
+        "query": {"mode": "queue", "output": "json", "apikey": "<key>"},
+        "response_requirements": {"body": "JSON; status===false or any 'error' -> failure ('API Key' in text -> invalid key message)"}
+      },
+      {
+        "purpose": "connection test step 2",
+        "method": "GET",
+        "path": "/api",
+        "query": {"mode": "version", "output": "json", "apikey": "<key>"},
+        "response_requirements": {"body": "JSON truthy 'version' else throws"}
+      },
+      {
+        "purpose": "read config (ensureCategory before every add; getCategories on client save; getCategoryFolder in shared-category cleanup)",
+        "method": "GET",
+        "path": "/api",
+        "query": {"mode": "get_config", "output": "json", "apikey": "<key>"},
+        "response_requirements": {"body": "config.misc.complete_dir string; config.categories array of {name, dir} (or object keyed by name) that MUST contain a '*' entry, else throws 'SABnzbd category list has no \"*\" entry'", "on_error": "ensureCategory swallows; getCategories throws -> custom-category client save refused (400); cleanup skipped"}
+      },
+      {
+        "purpose": "create / re-path category (owned category only, when missing or dir differs)",
+        "method": "GET",
+        "path": "/api",
+        "query": {"mode": "set_config", "section": "categories", "keyword": "readmeabook", "dir": "<relative to complete_dir, or absolute, or ''>", "output": "json", "apikey": "<key>"},
+        "response_requirements": {"body": "not checked"}
+      },
+      {
+        "purpose": "submit NZB (RMAB fetches the NZB; always addfile, never addurl)",
+        "method": "POST",
+        "path": "/api",
+        "query": {},
+        "multipart": {
+          "file_field": "nzbfile",
+          "filename": "from Content-Disposition, else URL basename, else 'download.nzb' (always ends .nzb)",
+          "content_type": "application/x-nzb",
+          "fields": {"mode": "addfile", "cat": "readmeabook", "priority": "0 (low -1, high 1, force 2)", "pp": "3", "output": "json", "apikey": "<key>"}
+        },
+        "headers": {"Content-Type": "multipart/form-data; boundary=<form-data>"},
+        "response_requirements": {"body": "JSON nzo_ids non-empty -> nzo_ids[0]; status false or no ids -> (if no error text) duplicate lookup, else throws error text", "post_add": "duplicateOfNewJob: queue lookup of the new id; if queued and not 'Paused' -> done; else history nzo_ids lookup"}
+      },
+      {
+        "purpose": "status poll (queue first)",
+        "method": "GET",
+        "path": "/api",
+        "query": {"mode": "queue", "output": "json", "apikey": "<key>"},
+        "response_requirements": {"body": "queue.slots[] (missing = []): nzo_id, filename, mb, mbleft, percentage, status, timeleft, cat, priority", "status_map": "contains paused->paused, queued->queued, extracting|unpacking->processing, repairing|verifying->processing, percentage>=100->processing, else downloading"}
+      },
+      {
+        "purpose": "status poll (history: newest 100, then by id active/archive)",
+        "method": "GET",
+        "path": "/api",
+        "query_sequence": [{"mode": "history", "limit": "100"}, {"mode": "history", "limit": "20", "nzo_ids": "<id>"}, {"mode": "history", "limit": "20", "nzo_ids": "<id>", "archive": "1"}],
+        "response_requirements": {"body": "history.slots[]: nzo_id, name, category, status (contains 'completed' / 'failed', case-insensitive; else downloading), bytes, fail_message, storage, completed, download_time", "finished_files": "storage, then remote->local path mapping"}
+      },
+      {
+        "purpose": "acknowledge after organize (postProcess = archive from history)",
+        "method": "GET",
+        "path": "/api",
+        "query": {"mode": "history", "name": "delete", "value": "<nzo_id>", "output": "json", "apikey": "<key>"},
+        "response_requirements": {"body": "status===false throws; anything else ok"}
+      },
+      {
+        "purpose": "remove (deleteDownload)",
+        "method": "GET",
+        "path": "/api",
+        "query": {"mode": "queue", "name": "delete", "value": "<nzo_id>", "del_files": "0|1", "output": "json", "apikey": "<key>"},
+        "response_requirements": {"body": "status===false throws"}
+      },
+      {
+        "purpose": "cancel (deleteQueuedDownload)",
+        "method": "GET",
+        "path": "/api",
+        "query": {"mode": "queue", "name": "delete", "value": "<nzo_id>", "del_files": "1", "output": "json", "apikey": "<key>"},
+        "response_requirements": {"body": "nzo_ids including the id = deleted; else re-reads queue/history"}
+      },
+      {"purpose": "pause (admin)", "method": "GET", "path": "/api", "query": {"mode": "pause", "value": "<nzo_id>"}, "response_requirements": {"body": "not checked"}},
+      {"purpose": "resume (admin)", "method": "GET", "path": "/api", "query": {"mode": "resume", "value": "<nzo_id>"}, "response_requirements": {"body": "not checked"}}
+    ],
+    "dialect_gaps": {
+      "unanswered_modes": ["set_config (not checked; harmless)", "pause", "resume (not checked; silent no-op)"],
+      "response_requirements_failed": [
+        "addfile puts apikey AND mode in the multipart body, not the query: DP's /api auth reads apikey from the query only -> {status:false,error:'API Key Required'} -> RMAB throws; even past auth DP reads mode from the query -> 'not implemented'",
+        "addfile also carries cat/priority/pp in the body: DP reads cat from the query only -> even with the key in the query it would answer 'A category is required'",
+        "addfile sends pp=3: DP refuses 'pp' -- harmless today (DP reads only the query), but fixing body parsing without exempting pp would refuse every RMAB NZB",
+        "(file field 'nzbfile' is accepted by the dialect as of 2026-11-28 03:20; an earlier revision accepted only 'name')",
+        "get_config categories has no '*' entry -> parseSabCategories throws: ensureCategory no-ops (ok), but saving a client with a custom category name fails, and shared-category cleanup is skipped",
+        "history slot 'completed' timestamp absent (completedAt becomes epoch 0 because '0' default is truthy)",
+        "history/queue ignore nzo_ids/archive (harmless: RMAB filters client-side)"
+      ]
+    }
+  }
+}

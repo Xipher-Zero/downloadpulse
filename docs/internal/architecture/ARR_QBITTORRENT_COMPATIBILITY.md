@@ -33,6 +33,39 @@ log in through `/api/v2/auth/login` with a cookie. DownloadPulse provides no suc
 login, so their Test fails at authentication. Upgrade, or use the SABnzbd
 dialect for NZBs.
 
+**Other applications (1.0.9).** Any application that targets the supported part
+of the qBittorrent WebUI API **and can send an API key as `Authorization:
+Bearer`** may use the dialect the same way; there is no application-specific
+behavior. Qualified from each client's source (fixtures:
+`backend/tests/fixtures/arr_clients/`):
+
+| Application | qBittorrent dialect |
+|---|---|
+| FlexGet (`qbittorrent` output with `api_key`, from v3.22.4) | Works: connection, duplicate check, `.torrent` and magnet adds, listing |
+| Clients built on `qbittorrent-api` with `api_key` | Works: its API-key check (`app/version`), POST-form reads, uploads from bytes |
+| Mylar3, LazyLibrarian, Questarr, ReadMeABook, AutoBangumi | **Not usable**: they log in only with a username and password (a cookie session). DownloadPulse supports API tokens only, by design. |
+
+### The compatibility version (1.0.9)
+
+`app/version` answers `v5.2.0` and `app/webapiVersion` `2.15.1`
+(`api.arr_qbittorrent.APP_VERSION`, `WEBAPI_VERSION`): the pair qBittorrent 5.2.0
+itself reports, the first release with API-key (Bearer) authentication and the
+WebAPI revision this dialect answers. Together they are the dialect's **protocol
+compatibility identity**, not a capability claim and not DownloadPulse's release
+number:
+
+- Sonarr, Radarr and Lidarr never read `app/version`; they select calls by
+  `webapiVersion` (content path from 2.6.1, share limits on add from 2.8.1,
+  `stopped` from 2.11.0), which must be exactly `2.15.1` (.NET `Version.Parse`).
+  qbittorrent-api has `v5.2.0`/`2.15.1` in its supported map. LazyLibrarian
+  (`startswith('v5')` → `torrents/stop`) and AutoBangumi branch on it but cannot
+  authenticate (above).
+- Both are fixed, owned by the dialect, and change together only when the
+  dialect is deliberately requalified against a newer qBittorrent WebAPI. They
+  unlock no fabricated figure: no seeding, swarm, speed or disk data is reported.
+- DownloadPulse's own interfaces keep reporting DownloadPulse's release version.
+  Before 1.0.9 `app/version` answered `v<DownloadPulse version>`.
+
 ### How the key is used
 
 When **API Key** is filled in, both applications behave as follows
@@ -121,9 +154,10 @@ All are under `/api/v2/` (and, identically, `/api/qbittorrent/api/v2/`).
 
 | Call | Behavior |
 |---|---|
-| `POST torrents/add` | One magnet (`urls`) or one `.torrent` (multipart `torrents`, ≤ 16 MB, DownloadPulse's own torrent upload ceiling), with `category`. Answer: `{"success_count":1,"failure_count":0,"pending_count":0,"added_torrent_ids":["<hash>"]}`, given only once the job and its one demand are durable. |
-| `GET torrents/info?category=&hashes=` | One item per info-hash (§5) |
-| `GET torrents/properties?hash=` | `{hash, save_path, seeding_time: 0}`; unknown: `404` |
+| `GET app/version` | `v5.2.0`: the fixed compatibility version (below). API-key clients call it to check the key (GET or POST). |
+| `POST torrents/add` | One magnet (`urls`) or one `.torrent`, with `category`. The `.torrent` is taken from **any** multipart file part, whatever its field name (`torrents` from *arr; `torrent__0` from client libraries) or file name: as qBittorrent itself does, the name says nothing about the bytes, and a name without the `.torrent` suffix (a temporary file's) is given it before the native intake judges the bytes (≤ 16 MB, DownloadPulse's own torrent upload ceiling). Answer: `{"success_count":1,"failure_count":0,"pending_count":0,"added_torrent_ids":["<hash>"]}`, given only once the job and its one demand are durable. |
+| `torrents/info` (`category`, `hashes`) | One item per info-hash (§5). Arguments from the query (GET) or a form (POST), as qBittorrent takes them. |
+| `torrents/properties` (`hash`) | `{hash, save_path, seeding_time: 0}`; unknown: `404`. GET or POST, as above. |
 | `POST torrents/delete hashes=…&deleteFiles=…` | §6 |
 | `POST torrents/createCategory` | as above |
 | `POST torrents/setCategory`, `setShareLimits`, `topPrio`, `setForceStart` | `409`, declined. *arr only logs these failures (`QBittorrent.cs:52-180`). |
@@ -138,7 +172,8 @@ nothing:
   - an `http(s)` URL (DownloadPulse fetches no URL here);
   - an invalid or non-canonical `.torrent`;
   - a v2-only torrent.
-- **400** (Bad Request): more than one source in one add.
+- **400** (Bad Request): more than one source in one add (several `urls` lines
+  or file parts; real qBittorrent takes several, DownloadPulse one per call).
 - **409** (Conflict):
   - `savepath` or `downloadPath`;
   - `stopped`, `paused`, `useDownloadPath` or `autoTMM` set to `true` (DownloadPulse
@@ -284,6 +319,14 @@ delete anything.
 - Client-chosen save path, start state, priority or category changes.
 - Seeding, ratio and seeding time.
 - No qBittorrent state maps to Failed in *arr (see §5).
+- Not answered (`404`), seen in other clients' requests: `torrents/files`,
+  `trackers`, `tags`/`addTags`/`removeTags`, `renameFile`, `setLocation`,
+  `editCategory`, `pause`/`stop`/`resume`/`start`, `sync/maindata`,
+  `transfer/info`, `app/buildInfo`. Per-file listings and tags would need
+  information or state DownloadPulse does not project to clients today; the
+  others are client control DownloadPulse owns.
+- Rows carry no swarm, speed or tracker figures (`num_seeds`, `dlspeed`,
+  `magnet_uri`, ...): none exists to report.
 
 ## 8. Live verification (after deployment only)
 

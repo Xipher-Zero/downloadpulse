@@ -9,9 +9,11 @@ SABnzbd download client with an Integration token as its API key; the
 authentication boundary verifies that key exactly as a Bearer token, on those
 two exact paths only (``external.arr.QUERY_KEY_PATHS``).
 
-Only what Sonarr and Radarr call is answered: ``version``, ``get_config``,
-``addfile``, ``queue``, ``history`` and their ``name=delete``. Everything else
-is declined explicitly. Refusals are SABnzbd's ``{"status": false, "error"}``
+Answered: ``version``, ``auth``, ``get_config``, ``get_cats``, ``addfile``,
+``addurl``, ``queue``, ``history`` (with SABnzbd's ``nzo_ids`` and ``search``
+filters) and their ``name=delete`` -- what Sonarr and Radarr call, and what other
+SABnzbd clients use to connect, submit and follow their items. Everything else is
+declined explicitly. Refusals are SABnzbd's ``{"status": false, "error"}``
 with HTTP 200, the form *arr reports. A ``nzo_id`` is the native job ID: stable
 from queue to history, across restarts and across whatever transfer serves it.
 The full protocol mapping is ``docs/internal/architecture/ARR_SABNZBD_COMPATIBILITY.md``.
@@ -19,18 +21,19 @@ The full protocol mapping is ``docs/internal/architecture/ARR_SABNZBD_COMPATIBIL
 from __future__ import annotations
 
 import base64
+from datetime import datetime
+from decimal import Decimal
 import math
 import posixpath
 from pathlib import PurePosixPath
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import JSONResponse
-from starlette.datastructures import UploadFile
 
 from application.dependencies import get_application
 from application.service import ApplicationService
 from core.config import get_settings
-from core.version import read_version
+from api import arr_sabnzbd_protocol as sabnzbd_protocol
 from external import arr
 from core.units import format_bytes
 from external.intake import MAX_NZB_BYTES
@@ -40,17 +43,39 @@ from transfers.errors import TransferError
 
 router = APIRouter()
 
+# The dialect's fixed protocol identity (``api.arr_sabnzbd_protocol``).
+SABNZBD_VERSION = sabnzbd_protocol.SABNZBD_VERSION
+
 _MIB = 1024 * 1024
 # The most items one history or delete request names.
 MAX_HISTORY_PAGE = 500
 MAX_DELETE_IDS = 100
-# The source kinds this dialect lists: only what it accepts (an uploaded NZB).
-# A job of another kind the same client submitted in the same category -- a
-# torrent through the qBittorrent dialect -- is never this dialect's item.
+# The source kinds this dialect lists: only what it accepts (an uploaded or a
+# linked NZB). A job of another kind the same client submitted in the same
+# category -- a torrent through the qBittorrent dialect -- is never this
+# dialect's item.
 NZB_KINDS = tuple(sorted(arr.ADAPTER_SOURCE_KINDS[arr.SABNZBD]))
-# SABnzbd fields a submission may not carry: DownloadPulse owns post-processing,
-# scripts, naming and archive passwords for its own work.
-_UNSUPPORTED_SUBMIT_FIELDS = ("pp", "script", "nzbname", "password")
+# SABnzbd fields a submission may not carry: a user script would be code
+# DownloadPulse runs for the client, and an archive password a secret it would
+# have to apply; DownloadPulse owns both for its own work. (``nzbname`` is the
+# job's name as the client lists it: the native display name. ``pp``, the
+# post-processing level a client asks for, is accepted as ``priority`` is and
+# never honored: DownloadPulse's own extraction setting decides -- see
+# ``_POST_PROCESSING``.)
+_UNSUPPORTED_SUBMIT_FIELDS = ("script", "password")
+# SABnzbd's ``pp`` values: -1 or empty (the category's default), 0 to 3 (none,
+# +repair, +unpack, +delete). Any other is SABnzbd's category default too.
+_POST_PROCESSING = frozenset({"", "-1", "0", "1", "2", "3"})
+# SABnzbd's default category: always listed first, the defaults a submission
+# without a category takes. DownloadPulse has none -- every submission names
+# one of the client's categories -- so it is listed (as SABnzbd always lists
+# it, with SABnzbd's own empty folder, meaning ``complete_dir``) and refused as
+# a submission's category.
+DEFAULT_CATEGORY = "*"
+# SABnzbd's "no script" value, in its history slots: DownloadPulse runs none.
+_NO_SCRIPT = "None"
+# The multipart fields SABnzbd takes an uploaded NZB from.
+_NZB_FIELDS = ("name", "nzbfile")
 # SABnzbd's "add paused" priority: there is no client-held paused submission.
 _PAUSED_PRIORITY = "-2"
 # A native queue reason -> the SABnzbd slot status *arr reads. Each is in
@@ -85,19 +110,43 @@ def _category(params) -> str | None:
 @router.api_route("", methods=["GET", "POST"], include_in_schema=False)
 @router.api_route("/sabnzbd/api", methods=["GET", "POST"])
 async def sabnzbd_api(request: Request, application: ApplicationService = Depends(get_application)):
-    params = request.query_params
-    mode = params.get("mode", "")
+    # The query string and a POST form body alike (``api.arr_sabnzbd_protocol``):
+    # parsed once -- by the authentication boundary, which read the key from it.
+    wire = await sabnzbd_protocol.read(request)
+    try:
+        return await _answer(request, wire, application)
+    finally:
+        await wire.close()
+
+
+async def _answer(request: Request, wire: sabnzbd_protocol.SabnzbdRequest, application: ApplicationService):
+    if wire.problem is not None:
+        return _error(wire.problem)
+    params, mode = wire.params, wire.mode
+    if mode in sabnzbd_protocol.KEYLESS_ANSWERS:
+        # ``version`` (the fixed SABnzbd compatibility version, never
+        # DownloadPulse's release number) and ``auth`` (by the API key): the
+        # same answers the authentication boundary gives a keyless request.
+        return sabnzbd_protocol.KEYLESS_ANSWERS[mode]
+    if wire.upload is not None and mode != "addfile":
+        return _error("Only addfile takes a file")
     principal = getattr(request.state, "principal", None)
     external = ExternalClients(application)
     try:
         client_id = client_of(principal)
-        if mode == "version":
-            # DownloadPulse's own version: SABnzbd's is never claimed.
-            return {"version": read_version()}
         if mode == "get_config":
             return _config(client_id)
+        if mode == "get_cats":
+            named = sorted({entry["name"] for entry in _config(client_id)["config"]["categories"]} - {DEFAULT_CATEGORY})
+            return {"categories": [DEFAULT_CATEGORY, *named]}
+        if mode in {"status", "fullstatus"}:
+            # The one status figure this dialect states: where completed jobs
+            # are (``completedir``), the folder ``get_config`` names. No speed,
+            # disk, server or warning figures: DownloadPulse has none of
+            # SABnzbd's, and none is invented.
+            return {"status": {"completedir": _config(client_id)["config"]["misc"]["complete_dir"]}}
         if mode == "addfile":
-            return await _addfile(request, external, principal)
+            return await _addfile(request, wire, external, principal)
         if mode in {"queue", "history"}:
             name = params.get("name")
             if name == "delete":
@@ -108,7 +157,7 @@ async def sabnzbd_api(request: Request, application: ApplicationService = Depend
                 return await _queue(external, principal, params)
             return await _history(external, principal, params)
         if mode == "addurl":
-            return _error("addurl is not supported; submit the NZB file with addfile")
+            return await _addurl(external, principal, params)
         return _error("not implemented")
     except ExternalRefused as exc:
         return _error(f"{exc.message} ({exc.code})")
@@ -127,45 +176,100 @@ def _config(client_id: str) -> dict:
         "misc": {"complete_dir": posixpath.commonpath(roots) if roots else "/", "pre_check": False,
                  "history_retention": "", "history_retention_option": "days-delete",
                  "history_retention_number": days},
-        "categories": [{"name": category, "dir": profile.effective_import_root, "pp": "", "script": "",
-                        "priority": 0} for profile in profiles for category in profile.categories],
+        "categories": [{"name": DEFAULT_CATEGORY, "dir": "", "pp": "", "script": "", "priority": 0},
+                       *({"name": category, "dir": profile.effective_import_root, "pp": "", "script": "",
+                          "priority": 0} for profile in profiles for category in profile.categories)],
         "sorters": [],
     }}
 
 
-async def _addfile(request: Request, external: ExternalClients, principal):
+async def _addfile(request: Request, wire: sabnzbd_protocol.SabnzbdRequest, external: ExternalClients, principal):
     """One uploaded NZB, received whole, then submitted through the native
     contract (``submit_live``). Success -- its ``nzo_id`` -- is answered only
     once the job and its one demand are durable."""
-    params = request.query_params
+    params = wire.params
     if request.method != "POST":
         return _error("addfile requires a multipart POST")
+    refused = _submission_refused(params)
+    if refused is not None:
+        return refused
+    category, refused = _submission_category(params)
+    if refused is not None:
+        return refused
+    upload = wire.upload if wire.upload_field in _NZB_FIELDS else None
+    if upload is None:
+        return _error("The NZB must be the multipart file field 'name' or 'nzbfile'")
+    data = await upload.read(MAX_NZB_BYTES + 1)
+    given = PurePosixPath(str(upload.filename or "").replace("\\", "/")).name
+    if len(data) > MAX_NZB_BYTES:
+        return _error(f"The NZB exceeds the {format_bytes(MAX_NZB_BYTES)} limit (source_too_large)")
+    # The native intake takes an uploaded NZB under a ``*.nzb`` name; the file
+    # part's name says nothing about its bytes (the NZB reader judges them), so
+    # a name without that suffix -- a temporary file's -- is given it here. A
+    # ``*.nzb`` name is kept exactly as sent (it is part of the submission's
+    # identity).
+    named = given.lower().endswith(".nzb")
+    stem = given[:-4] if named else given
+    filename = given if named else f"{stem[:250] or 'upload'}.nzb"
+    job, _created = await external.submit_live(principal, {
+        "category": category, "display_name": _display_name(params, stem),
+        "source": {"kind": "nzb", "nzb_base64": base64.b64encode(data).decode("ascii"), "filename": filename}})
+    return {"status": True, "nzo_ids": [job["id"]]}
+
+
+def _submission_refused(params) -> JSONResponse | None:
+    """What neither submission mode takes: a paused add, a script or an
+    archive password, which DownloadPulse owns for its own work, and a ``pp``
+    that is no SABnzbd post-processing level. (A valid ``pp`` is accepted and,
+    as ``priority``, not honored: DownloadPulse's own extraction setting
+    decides what a delivery holds.)"""
     if params.get("priority") == _PAUSED_PRIORITY:
         return _error("adding a paused job is not supported")
     for field in _UNSUPPORTED_SUBMIT_FIELDS:
         if params.get(field):
             return _error(f"{field} is not supported")
+    if str(params.get("pp") or "").strip() not in _POST_PROCESSING:
+        return _error("pp must be -1, 0, 1, 2 or 3")
+    return None
+
+
+def _submission_category(params) -> tuple[str, JSONResponse | None]:
+    """The category a submission names. SABnzbd's default (``*``, or none)
+    is no category of DownloadPulse's: refused, never mapped to one."""
     category = (params.get("cat") or params.get("category") or "").strip()
-    if not category:
-        return _error("A category is required")
-    try:
-        form = await request.form(max_files=1, max_fields=16)
-    except Exception:  # noqa: BLE001 - any unparseable body is one refusal
-        return _error("The request body is not a valid multipart form")
-    try:
-        upload = form.get("name")
-        if not isinstance(upload, UploadFile):
-            return _error("The NZB must be the multipart file field 'name'")
-        data = await upload.read(MAX_NZB_BYTES + 1)
-        filename = PurePosixPath(str(upload.filename or "").replace("\\", "/")).name or "upload.nzb"
-    finally:
-        await form.close()
-    if len(data) > MAX_NZB_BYTES:
-        return _error(f"The NZB exceeds the {format_bytes(MAX_NZB_BYTES)} limit (source_too_large)")
-    display_name = filename[:-4] if filename.lower().endswith(".nzb") else filename
+    if category in ("", DEFAULT_CATEGORY):
+        return category, _error("A category is required: name one of this client's categories "
+                                "(DownloadPulse has no default category)")
+    return category, None
+
+
+def _display_name(params, fallback: str = "") -> str:
+    """The job's name as the client lists it: SABnzbd's ``nzbname`` when
+    given, else the fallback (an uploaded NZB's file name)."""
+    return (str(params.get("nzbname") or "").strip() or fallback)[:256]
+
+
+async def _addurl(external: ExternalClients, principal, params):
+    """A remote NZB (``name`` is its http(s) link), submitted as the native
+    NZB link (``nzb_link``): the native intake normalizes it, and DownloadPulse
+    itself fetches it under its network-safety owner and reads it with the
+    one NZB reader before anything is admitted -- this dialect fetches
+    nothing. The delivery profile must permit NZB links: one that permits
+    only NZB files refuses it (``source_kind_not_permitted``). Success -- its
+    ``nzo_id`` -- is answered once the job and its one demand are durable;
+    the job is then listed in the queue and history as an uploaded NZB is."""
+    refused = _submission_refused(params)
+    if refused is not None:
+        return refused
+    url = str(params.get("name") or "").strip()
+    if not url:
+        return _error("name (the NZB's URL) is required")
+    category, refused = _submission_category(params)
+    if refused is not None:
+        return refused
     job, _created = await external.submit_live(principal, {
-        "category": category, "display_name": display_name[:256],
-        "source": {"kind": "nzb", "nzb_base64": base64.b64encode(data).decode("ascii"), "filename": filename}})
+        "category": category, "display_name": _display_name(params),
+        "source": {"kind": "nzb_link", "url": url}})
     return {"status": True, "nzo_ids": [job["id"]]}
 
 
@@ -173,10 +277,41 @@ def _name(job: dict) -> str:
     return job["display_name"] or str((job.get("source") or {}).get("name") or "") or job["id"]
 
 
+def _filters(params):
+    """SABnzbd's item filters a client may narrow a listing with: ``nzo_ids``
+    (a comma list) and ``search`` (part of the name, any case). ``None`` when
+    neither is given."""
+    ids = {item.strip() for item in str(params.get("nzo_ids") or "").split(",") if item.strip()}
+    search = str(params.get("search") or "").strip().casefold()
+    if not ids and not search:
+        return None
+    return lambda job: (not ids or job["id"] in ids) and (not search or search in _name(job).casefold())
+
+
+async def _listing(external: ExternalClients, principal, params, *, settled: bool, start: int, limit: int | None):
+    """The client's visible items of this dialect (``external.visible``), one
+    page: as listed, or -- with a filter -- every visible item read page by
+    page, the filter applied, then the page taken, so the total and the page
+    are the filtered ones."""
+    category, keep = _category(params), _filters(params)
+    if keep is None:
+        return await external.visible(principal, settled=settled, category=category, start=start,
+                                      kinds=NZB_KINDS, **({"limit": limit} if limit else {}))
+    matched, offset, first = [], 0, None
+    while True:
+        page = await external.visible(principal, settled=settled, category=category, start=offset,
+                                      limit=MAX_HISTORY_PAGE, kinds=NZB_KINDS)
+        first = first or page
+        matched.extend(job for job in page["jobs"] if keep(job))
+        offset += len(page["jobs"])
+        if not page["jobs"] or offset >= page["total"]:
+            break
+    return {**first, "jobs": matched[start:start + limit] if limit else matched[start:], "total": len(matched)}
+
+
 async def _queue(external: ExternalClients, principal, params) -> dict:
     start, limit = _int(params, "start", 0), _int(params, "limit", 0)
-    listing = await external.visible(principal, settled=False, category=_category(params), start=start,
-                                     kinds=NZB_KINDS, **({"limit": limit} if limit else {}))
+    listing = await _listing(external, principal, params, settled=False, start=start, limit=limit or None)
     slots = []
     for index, job in enumerate(listing["jobs"], start=start):
         progress = job.get("progress") or {}
@@ -203,8 +338,24 @@ async def _queue(external: ExternalClients, principal, params) -> dict:
             "mb": mb, "mbleft": mbleft, "timeleft": _timeleft(job.get("estimate")),
             "percentage": str(int(percent or 0)),
         })
-    return {"queue": {"paused": bool(listing["globally_paused"]), "noofslots": len(slots),
-                      "noofslots_total": listing["total"], "slots": slots}}
+    # SABnzbd's queue-wide figures, from the slots' own: the queue's state
+    # (``Downloading`` only while an item is downloading, as SABnzbd says it),
+    # what is known to remain (only executor-counted bytes; an unknown size
+    # adds nothing, never an estimate), and the time until its last item is
+    # done (the longest of DownloadPulse's own estimates, else unknown).
+    paused = bool(listing["globally_paused"])
+    known = [(Decimal(slot["mb"]), Decimal(slot["mbleft"])) for slot in slots]
+    seconds = [_seconds(slot["timeleft"]) for slot in slots]
+    return {"queue": {"paused": paused, "status": "Paused" if paused else (
+                          "Downloading" if any(slot["status"] == "Downloading" for slot in slots) else "Idle"),
+                      "mb": "%.2f" % sum(mb for mb, _left in known), "mbleft": "%.2f" % sum(left for _mb, left in known),
+                      "timeleft": _timeleft({"seconds": max(seconds, default=0)}),
+                      "noofslots": len(slots), "noofslots_total": listing["total"], "slots": slots}}
+
+
+def _seconds(timeleft: str) -> int:
+    hours, minutes, seconds = (int(part) for part in timeleft.split(":"))
+    return hours * 3600 + minutes * 60 + seconds
 
 
 def _timeleft(estimate) -> str:
@@ -219,12 +370,18 @@ def _timeleft(estimate) -> str:
 async def _history(external: ExternalClients, principal, params) -> dict:
     start = _int(params, "start", 0)
     limit = min(_int(params, "limit", 60) or MAX_HISTORY_PAGE, MAX_HISTORY_PAGE)
-    listing = await external.visible(principal, settled=True, category=_category(params), start=start, limit=limit,
-                                     kinds=NZB_KINDS)
+    listing = await _listing(external, principal, params, settled=True, start=start, limit=limit)
     slots = []
     for job in listing["jobs"]:
+        # ``nzb_name``: the NZB's file name when the client uploaded one (a
+        # link's NZB has none of its own here). ``script``: SABnzbd's
+        # "no script" -- DownloadPulse runs none. ``stage_log``: no SABnzbd
+        # post-processing stages are run, so none is reported. ``completed``:
+        # when the delivery was committed (Completed only), else unknown (0).
+        source = job.get("source") or {}
         slot = {"nzo_id": job["id"], "name": _name(job), "category": job["category"], "bytes": 0,
-                "fail_message": "", "storage": ""}
+                "fail_message": "", "storage": "", "script": _NO_SCRIPT, "stage_log": [], "completed": 0,
+                "nzb_name": str(source.get("name") or "") if source.get("kind") == "nzb" else ""}
         if arr.release_failed(job):
             slot.update(status="Failed", fail_message=f"DownloadPulse: {job['reason']}")
         elif job["phase"] == "failed":
@@ -239,9 +396,20 @@ async def _history(external: ExternalClients, principal, params) -> dict:
                 # no single folder holds it): never offered as Completed.
                 slot["status"] = "Verifying"
             else:
-                slot.update(status="Completed", storage=location[0], bytes=location[1])
+                slot.update(status="Completed", storage=location[0], bytes=location[1],
+                            completed=_unix(job["delivery"].get("committed_at")))
         slots.append(slot)
     return {"history": {"noofslots": listing["total"], "slots": slots}}
+
+
+def _unix(stamp) -> int:
+    """A delivery's ISO timestamp as SABnzbd's integer Unix time; 0 if none."""
+    if not stamp:
+        return 0
+    try:
+        return int(datetime.fromisoformat(str(stamp).replace("Z", "+00:00")).timestamp())
+    except ValueError:
+        return 0
 
 
 async def _delete(application: ApplicationService, external: ExternalClients, principal, params):

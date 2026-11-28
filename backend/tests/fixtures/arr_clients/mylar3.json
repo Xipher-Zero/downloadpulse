@@ -1,0 +1,231 @@
+{
+  "client": "Mylar3",
+  "source": {
+    "repo": "https://github.com/mylar3/mylar3",
+    "branch": "master (default)",
+    "commit": "cdc94a44425b6f3f9cdb9b6e5f9d88ae2fee3316",
+    "tag": "v0.8.3 (2025-08-17)",
+    "files": [
+      "mylar/torrent/clients/qbittorrent.py",
+      "lib/qbittorrent/client.py (bundled python-qbittorrent; Mylar.py:26 puts lib/ on sys.path)",
+      "mylar/rsscheck.py (torsend2client)",
+      "mylar/webserve.py (testqbit, SABtest)",
+      "mylar/sabnzbd.py",
+      "mylar/search.py (SAB submission)",
+      "mylar/helpers.py (nzb_monitor / cdh_monitor)",
+      "mylar/__init__.py (startup SAB version check)"
+    ],
+    "notes": "Branch python3-dev (3ea9b99730) is 80 commits ahead; in the relevant files it only adds a None-guard on history 'script' and regex raw strings. Wire behaviour is identical."
+  },
+  "qbittorrent": {
+    "auth": {
+      "modes": [
+        {
+          "mode": "username_password",
+          "wire": "Client(host) first does an UNAUTHENTICATED GET /api/v2/app/preferences on a fresh session; then TorrentClient.connect always calls login(username, password): a NEW requests.Session POSTs /api/v2/auth/login form username,password; relies on SID cookie",
+          "success": "_is_authenticated becomes True only if login body == 'Ok.' exactly; otherwise it stays whatever the preferences probe set (True only if that probe returned 200 without credentials, e.g. localhost bypass)",
+          "config_options": "QBITTORRENT_HOST (full URL incl. any base path), QBITTORRENT_USERNAME, QBITTORRENT_PASSWORD"
+        }
+      ],
+      "api_key_support": "none - no config option, no header injection point",
+      "can_skip_login": "no - login() is always called; it simply has no effect if the unauthenticated preferences probe already returned 200",
+      "bearer_only_compatible": false
+    },
+    "calls": [
+      {
+        "purpose": "client construction probe (every connect)",
+        "method": "GET",
+        "path": "/api/v2/app/preferences",
+        "query": {}, "form": {}, "multipart": null,
+        "headers": {"(none)": "no cookie, no auth"},
+        "response_requirements": {
+          "200": "_is_authenticated=True",
+          "404": "RuntimeError('only supports qBittorrent > 4.1.0') -> connect returns {'status': False}",
+          "other": "_is_authenticated=False, continue to login"
+        }
+      },
+      {
+        "purpose": "login (every connect)",
+        "method": "POST",
+        "path": "/api/v2/auth/login",
+        "query": {},
+        "form": {"username": "admin", "password": "adminadmin"},
+        "multipart": null,
+        "headers": {"Content-Type": "application/x-www-form-urlencoded"},
+        "response_requirements": {"success": "body exactly 'Ok.'; anything else (incl. empty 204, JSON) is NOT success and is returned as text, not raised", "cookie": "SID in new session"}
+      },
+      {
+        "purpose": "connection test (webserve.testqbit only)",
+        "method": "GET",
+        "path": "/api/v2/app/version",
+        "query": {}, "form": {}, "multipart": null,
+        "headers": {"Cookie": "SID=..."},
+        "response_requirements": {"body": "any; logged as [v<body>]", "status": "raise_for_status: non-2xx -> exception -> connect returns {'status': False} ('Error establishing connection')", "auth": "if _is_authenticated False -> LoginRequired raised before the request"}
+      },
+      {
+        "purpose": "duplicate check before add",
+        "method": "GET",
+        "path": "/api/v2/torrents/properties",
+        "query": {"hash": "0123456789abcdef0123456789abcdef01234567"},
+        "form": {}, "multipart": null,
+        "headers": {"Cookie": "SID=..."},
+        "response_requirements": {"exists": "any 2xx with a truthy body (JSON dict or non-empty text)", "not_exists": "non-2xx (raise_for_status) or empty body -> proceeds to add", "hash": "Mylar computes uppercase v1 SHA1 of bencoded info (or btih from magnet) and lowercases it here"}
+      },
+      {
+        "purpose": "submit .torrent file",
+        "method": "POST",
+        "path": "/api/v2/torrents/add",
+        "query": {}, "form": {},
+        "multipart": {
+          "file_field": "torrents",
+          "filename": "the FULL local path string as given, e.g. '/config/mylar/cache/Series_Name_12_2020.torrent' (requests uses the tuple's name verbatim). Built as filesafe(series)+'_'+issue+'_'+year, '.torrent' appended ONLY if the indexer link does not already end in 'torrent' (rsscheck.py:1127-1134) - so it can lack the extension",
+          "file_content_type": "none sent",
+          "fields_optional": {"category": "<QBITTORRENT_LABEL>", "savepath": "<QBITTORRENT_FOLDER>", "paused": "true (QBITTORRENT_LOADACTION == 'pause')"}
+        },
+        "headers": {"Cookie": "SID=..."},
+        "response_requirements": {"success": "2xx (raise_for_status); body parsed as JSON if possible, else text, and ignored", "failure": "exception -> {'status': False}"}
+      },
+      {
+        "purpose": "submit magnet",
+        "method": "POST",
+        "path": "/api/v2/torrents/add",
+        "query": {}, "form": {},
+        "multipart": {"file_field": null, "fields": {"urls": "magnet:?xt=urn:btih:<hash>&...", "category": "<label>", "savepath": "<folder>", "paused": "true"}},
+        "headers": {"Cookie": "SID=..."},
+        "response_requirements": {"success": "2xx; body ignored"},
+        "quirk": "for a 32-char base32 btih, Mylar's hash is BYTES (b16encode(...).lower().upper()); requests still encodes it correctly as a query/form value, so the wire format is unaffected, but the stored torrent_info['hash'] is bytes"
+      },
+      {
+        "purpose": "force start (only QBITTORRENT_LOADACTION == 'force_start')",
+        "method": "POST",
+        "path": "/api/v2/torrents/setForceStart",
+        "query": {},
+        "form": {"hashes": "0123456789abcdef0123456789abcdef01234567", "value": "true"},
+        "multipart": null,
+        "headers": {"Cookie": "SID=..."},
+        "response_requirements": {"failure": "any exception is caught and only warned"}
+      },
+      {
+        "purpose": "verify added (after sleep 5)",
+        "method": "GET",
+        "path": "/api/v2/torrents/properties",
+        "query": {"hash": "<lowercase hash>"},
+        "form": {}, "multipart": null,
+        "headers": {"Cookie": "SID=..."},
+        "response_requirements": {
+          "body": "JSON object; Mylar reads tinfo['total_size'] (int bytes), tinfo['save_path'] (str), tinfo['addition_date'] (unix int) with [] -> KeyError if missing",
+          "failure": "get_torrent catches exceptions and returns False -> later tinfo['total_size'] on False raises TypeError -> rsscheck catches -> 'fail'"
+        }
+      },
+      {
+        "purpose": "file list (after verify)",
+        "method": "GET",
+        "path": "/api/v2/torrents/files",
+        "query": {"hash": "<lowercase hash>"},
+        "form": {}, "multipart": null,
+        "headers": {"Cookie": "SID=..."},
+        "response_requirements": {"body": "JSON list; if len == 1 uses files[0]['name'] as the name, else properties save_path", "failure": "non-2xx raises -> torsend2client returns 'fail'"}
+      }
+    ],
+    "status_polling": "none via the qBittorrent API; Mylar relies on its own post-processing (folder monitor / scripts). torrent_info {hash, files, name, total_filesize, folder, time_started} is stored at snatch time",
+    "removal": "none"
+  },
+  "sabnzbd": {
+    "auth": {
+      "apikey": "submission (addurl): FORM field in a POST body (requests.post(data=params)); all other calls: query parameter",
+      "ma_username_ma_password": "never sent to /api (sabparse.py only scrapes the SAB web UI login/ config/general pages to discover the API key)",
+      "unauthenticated_call": "GET /api?mode=version is sent WITHOUT apikey (SABtest)",
+      "config_options": "SAB_HOST (base URL, '/api' appended), SAB_APIKEY, SAB_CATEGORY, SAB_PRIORITY, SAB_CLIENT_POST_PROCESSING, SAB_REMOVE_COMPLETED, SAB_REMOVE_FAILED, SAB_TO_MYLAR, SAB_DIRECTORY, SAB_MOVING_DELAY, SAB_VERSION"
+    },
+    "calls": [
+      {
+        "purpose": "connection test step 1 / startup version check (when SAB_VERSION unset)",
+        "method": "GET",
+        "path": "/api",
+        "query": {"mode": "version"},
+        "form": {}, "multipart": null, "headers": {},
+        "response_requirements": {"200": "version = json['version'], else (KeyError/non-JSON) version = raw body text", "non-200": "version stays 'Unknown'"}
+      },
+      {
+        "purpose": "connection test step 2 (validates the FULL api key and overwrites the stored key)",
+        "method": "GET",
+        "path": "/api",
+        "query": {"mode": "get_config", "section": "misc", "output": "json", "keyword": "api_key", "apikey": "<SAB_APIKEY>"},
+        "form": {}, "multipart": null, "headers": {},
+        "response_requirements": {
+          "required": "200 and JSON config.misc.api_key (string). Mylar then sets SAB_APIKEY = that value and SAB_VERSION = version from step 1, and writes both to config",
+          "failure": "non-200 or missing config.misc.api_key -> 'Invalid API Key provided.'"
+        }
+      },
+      {
+        "purpose": "submit NZB (Mylar hosts the NZB itself; SAB fetches it)",
+        "method": "POST",
+        "path": "/api",
+        "query": {},
+        "form": {
+          "apikey": "<SAB_APIKEY>",
+          "mode": "addurl",
+          "name": "http://<mylar_host>:<port>/<root>/api?apikey=<DOWNLOAD_APIKEY>&cmd=downloadNZB&nzbname=<nzbname>",
+          "cmd": "downloadNZB",
+          "nzbname": "<nzbname>",
+          "output": "json",
+          "priority": "'-100' | '-1' | '0' | '1' | '-2' (Paused); default '0'",
+          "cat": "<SAB_CATEGORY> (only if set)"
+        },
+        "multipart": null,
+        "headers": {"Content-Type": "application/x-www-form-urlencoded"},
+        "response_requirements": {
+          "body": "JSON (parsed unconditionally; non-JSON raises out of sender)",
+          "success": "json['status'] is True (identity check: must be boolean true); nzo_id = ''.join(json['nzo_ids'])",
+          "failure": "status not True -> 'sab-fail'; transport exception -> {'status': False}"
+        }
+      },
+      {
+        "purpose": "queue paused check (nzb_monitor, only while items wait in RETURN_THE_NZBQUEUE)",
+        "method": "GET",
+        "path": "/api",
+        "query": {"apikey": "<key>", "mode": "queue", "start": "0", "limit": "5", "output": "json"},
+        "form": {}, "multipart": null, "headers": {},
+        "response_requirements": {"required": "json['queue']['status'] (str); 'paused' (case-insensitive) => queue paused. KeyError here is NOT caught inside sender() and propagates into the monitor thread loop"}
+      },
+      {
+        "purpose": "completed-download handling: queue poll (after sleep 5), repeated every 5 s while downloading",
+        "method": "GET",
+        "path": "/api",
+        "query": {"mode": "queue", "output": "json", "nzo_ids": "SABnzbd_nzo_abc123", "category": "<SAB_CATEGORY if set>", "apikey": "<key>"},
+        "form": {}, "multipart": null, "headers": {},
+        "response_requirements": {
+          "reads": "json['noofslots'] at TOP level (real SAB has it under 'queue', so this KeyErrors and Mylar falls back to queueinfo = json['queue']); then queueinfo['status'], queueinfo['mbleft'], queueinfo['timeleft']",
+          "loop": "continues while status in ('Downloading','Idle','Queued') and float(mbleft) > 0",
+          "paused": "status == 'Paused' -> {'status': 'queue_paused'} (requeued)",
+          "missing_fields": "KeyError on status/mbleft is caught -> treated as 'File has now downloaded!' -> history check immediately"
+        }
+      },
+      {
+        "purpose": "completed-download handling: history lookup",
+        "method": "GET",
+        "path": "/api",
+        "query": {"mode": "history", "failed": "0", "output": "json", "apikey": "<key>", "category": "<SAB_CATEGORY if set>", "nzo_ids": "<nzo_id> (only if SAB_VERSION >= 3.2.0)", "limit": "200 (if SAB_VERSION < 3.2.0 or unparsable)"},
+        "form": {}, "multipart": null, "headers": {},
+        "response_requirements": {
+          "reads": "history.slots[]: nzo_id, status, script (str; evaluated for every slot whose nzo_id matches - KeyError/None -> caught -> {'status': False}), storage, nzb_name, stage_log[{name, actions[]}] (Failed only), bytes (Extracting only)",
+          "done": "status 'Completed' or 'Running' (or script contains 'comicrn' -> double-pp)",
+          "failed": "status 'Failed' -> inspects stage_log for Unpack/Repair failures",
+          "transitional": "Queued, Moving, Extracting, QuickCheck, Repairing, Verifying -> sleep SAB_MOVING_DELAY and retry once (Extracting: several, by bytes/25MB)",
+          "other_status": "e.g. 'Paused' -> 'unhandled status' and the history item is removed (if SAB_REMOVE_COMPLETED)",
+          "location": "storage must be a FILE path that os.path.isfile() on the Mylar host (name = basename, location = parent dir); else if SAB_TO_MYLAR + SAB_DIRECTORY, storage is remapped and must then be a file; else 'file not found'. storage == '' -> one retry after SAB_MOVING_DELAY",
+          "not_found": "no slot with nzo_id -> sleep, one retry, then 'nzb removed' (not requeued)"
+        }
+      },
+      {
+        "purpose": "acknowledge: remove from history (if SAB_REMOVE_COMPLETED, or Failed + SAB_REMOVE_FAILED)",
+        "method": "GET",
+        "path": "/api",
+        "query": {"mode": "history", "name": "delete", "value": "<nzo_id>", "output": "json", "apikey": "<key>", "del_files": "1 (only if SAB_REMOVE_FAILED)"},
+        "form": {}, "multipart": null, "headers": {},
+        "response_requirements": {"success": "json['status'] is True; otherwise only a warning"}
+      }
+    ],
+    "version_checks": "SAB_VERSION >= 3.2.0 (packaging.version.parse) => history filtered by nzo_ids; otherwise limit=200. Unparsable version -> limit=200"
+  }
+}

@@ -493,18 +493,20 @@ POST /api/external/v1/jobs/job_…/delivery/ack {"delivery_id":"dlv_…","genera
 ### Live submission (in-process, for a protocol without request IDs)
 
 `ExternalClients.submit_live` serves a client protocol whose caller sends no
-request identity: the SABnzbd dialect's `addfile` and the qBittorrent
-dialect's `torrents/add`.
+request identity: the SABnzbd dialect's `addfile` and `addurl`, and the
+qBittorrent dialect's `torrents/add`.
 
-- **Source kind.** It takes an `nzb`, `magnet` or `torrent` source and no
-  idempotency key.
+- **Source kind.** It takes an `nzb`, `nzb_link` (1.0.9), `magnet` or `torrent`
+  source and no idempotency key. The delivery profile must permit the kind, as
+  for every submission.
 - **Torrent identity.** For a magnet or `.torrent`, the identity is the v1
   info-hash the intake computed. One client holds at most one visible job per
   hash: the same hash in the same category answers that job while it is live;
   while it is visible but failed, or under another category, the submission is
   refused (`409 duplicate_torrent`); once it has left the view, it is a new job.
 - **Derived key.** This owner derives the key from the client and the exact NZB
-  bytes, category and filename, plus a sequence number.
+  bytes (or the normalized NZB link), category and filename, plus a sequence
+  number.
 - **Reuse.** An identical submission answers the latest such job only while that
   job is still live: not withdrawn, failed, acknowledged or expired. Otherwise it
   is a new job. Concurrent identical submissions serialize on that identity.

@@ -21,6 +21,7 @@ from starlette.routing import compile_path
 
 import auth.accounts as accounts_module
 import db.database as database
+from api import arr_sabnzbd
 from external import arr
 from test_arr_default_endpoints import QB_BASES, SAB_PATHS, served_routes
 from test_arr_sabnzbd_adapter import NZB, sab  # noqa: F401 - fixture
@@ -109,6 +110,8 @@ async def assert_hidden(gate, adapter, keys=()):
         paths = list(SAB_PATHS)
         params = [{"mode": "get_config", "output": "json", **({"apikey": key} if key else {})}
                   for key in (None, "dp_wrong", *keys)]
+        # A keyless mode is no exception: hidden is Not Found before any mode is read.
+        params += [{"mode": mode} for mode in ("version", "auth")]
     else:
         paths = [f"{base}/{call}" for base in QB_BASES for call in ("app/webapiVersion", "torrents/add")]
         params = [{}]
@@ -168,14 +171,14 @@ async def test_a_profile_that_is_not_usable_exposes_nothing(gate, variant):
     elif variant == "deleted_account":
         assert (await gate.client.delete(f"/api/accounts/{gate.account}", headers=gate.admin)).status_code == 200
     else:
-        kinds = ["links", "nzb_link"]
+        kinds = ["links"]            # (an NZB link exposes the SABnzbd dialect from 1.0.9: addurl)
     await put_catalog(gate.sab, profile(world, "music", kinds, clients, categories))
     await assert_hidden(gate, arr.SABNZBD, keys=(token["token"],))
     await assert_hidden(gate, arr.QBITTORRENT, keys=(token["token"],))
 
 
 @pytest.mark.parametrize("kinds,expected", [
-    (["nzb"], (True, False)), (["nzb_link"], (False, False)), (["links"], (False, False)),
+    (["nzb"], (True, False)), (["nzb_link"], (True, False)), (["links"], (False, False)),
     (["magnet"], (False, True)), (["torrent"], (False, True)), (["nzb", "torrent"], (True, True)),
     (["links", "magnet", "nzb_link", "nzb", "torrent"], (True, True))])
 async def test_each_dialect_is_exposed_by_its_own_source_kinds_alone(gate, kinds, expected):
@@ -197,14 +200,19 @@ async def test_an_exposed_dialect_keeps_its_authentication_and_client_isolation(
     await put_catalog(sab, profile(world, "music", ["nzb", "magnet"], [owner["client_id"]]))
     assert await exposure(gate, owner["token"]) == (True, True)
     for path in SAB_PATHS:
-        assert (await sab_get(gate, path, None)).json() == {"status": False, "error": "API Key Required"}
+        assert (await sab_get(gate, path, None, mode="queue")).json() == {"status": False, "error": "API Key Required"}
         assert (await sab_get(gate, path, "dp_wrong")).json() == {"status": False, "error": "API Key Incorrect"}
         # No session, Basic or browser stands in for the key.
         for headers in (gate.admin, BASIC):
-            assert (await sab_get(gate, path, None, headers=headers)).json()["error"] == "API Key Required"
+            assert (await sab_get(gate, path, None, headers=headers, mode="queue")).json()["error"] == "API Key Required"
+        # SABnzbd's keyless modes are answered once the dialect is exposed,
+        # with its fixed protocol identity and nothing of any client.
+        assert (await sab_get(gate, path, None)).json() == {"version": arr_sabnzbd.SABNZBD_VERSION}
         categories = (await sab_get(gate, path, owner["token"], mode="get_config")).json()["config"]["categories"]
-        assert [item["name"] for item in categories] == ["music"]
-        assert (await sab_get(gate, path, stranger["token"], mode="get_config")).json()["config"]["categories"] == []
+        assert [item["name"] for item in categories] == ["*", "music"]
+        # The stranger's: only SABnzbd's default entry, which no submission may name.
+        assert [item["name"] for item in (await sab_get(gate, path, stranger["token"], mode="get_config")).json()[
+            "config"]["categories"]] == ["*"]
     for base in QB_BASES:
         assert (await qb_get(gate, base, None)).status_code == 401
         assert (await qb_get(gate, base, "dp_wrong")).status_code == 401

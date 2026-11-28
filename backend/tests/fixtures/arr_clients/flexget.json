@@ -1,0 +1,214 @@
+{
+  "client": "FlexGet",
+  "source": {
+    "repo": "https://github.com/Flexget/Flexget",
+    "branch": "develop",
+    "commit": "881fc079ba0f47eaa67ab7a34ec44477278c9bb9",
+    "commit_date": "2026-11-24",
+    "version_at_commit": "3.22.15.dev (latest release v3.22.14)",
+    "files": [
+      "flexget/plugins/clients/qbittorrent.py",
+      "flexget/plugins/output/sabnzbd.py",
+      "flexget/plugins/output/download.py (temp-file naming for .torrent uploads)"
+    ],
+    "dependency_read": {
+      "repo": "https://github.com/rmartin16/qbittorrent-api",
+      "tag": "v2026.11.0",
+      "commit": "d8e371cf2e280e26c8ae39bef821d01cade60bad",
+      "why": "from_qbittorrent input plugin uses qbittorrentapi.Client; FlexGet pins qbittorrent-api~=2026.8 (pyproject.toml:122)",
+      "files": ["src/qbittorrentapi/auth.py", "src/qbittorrentapi/request.py", "src/qbittorrentapi/torrents.py"]
+    },
+    "notes": "SABnzbd plugin lives at flexget/plugins/output/sabnzbd.py, not plugins/clients/."
+  },
+  "qbittorrent": {
+    "auth": {
+      "modes": [
+        {
+          "mode": "api_key",
+          "config_option": "qbittorrent: api_key: <key>  (also from_qbittorrent: api_key)",
+          "wire": "Authorization: Bearer <api_key> set on the requests.Session for every call; no /auth/login call",
+          "since": "commit 1c12f3bb34 'feat(qbittorrent): support API key authentication' (2026-10-14); first release v3.22.4",
+          "failure_detection": "only if GET /api/v2/app/webapiVersion returns 401 or 403 -> PluginError"
+        },
+        {
+          "mode": "username_password",
+          "config_option": "username, password",
+          "wire": "POST /api/v2/auth/login form username,password; relies on SID cookie in the requests.Session",
+          "success": "any 2xx (response.ok) since commit 7ce7c00089 (2026-05-13); earlier versions required body == 'Ok.'"
+        },
+        {
+          "mode": "none",
+          "config_option": "no api_key and no username/password",
+          "wire": "login is skipped entirely (intended for qBittorrent localhost bypass)"
+        }
+      ],
+      "bearer_only_compatible": true,
+      "bearer_only_requirement": "FlexGet >= v3.22.4 with api_key set"
+    },
+    "calls": [
+      {
+        "purpose": "connect / API detection (output plugin 'qbittorrent', once per task run)",
+        "method": "GET",
+        "path": "/api/v2/app/webapiVersion",
+        "query": {},
+        "form": {},
+        "multipart": null,
+        "headers": {"Authorization": "Bearer <api_key>"},
+        "response_requirements": {
+          "body": "ignored",
+          "status": "anything except 404 selects the v2 API paths; if 404, falls back to GET /version/api (legacy v1 API). With api_key, 401/403 -> PluginError. Any other status (incl. 5xx) is treated as connected.",
+          "version_check": "none - the version string is never parsed"
+        }
+      },
+      {
+        "purpose": "legacy fallback, only if webapiVersion returned 404",
+        "method": "GET",
+        "path": "/version/api",
+        "query": {}, "form": {}, "multipart": null,
+        "headers": {"Authorization": "Bearer <api_key>"},
+        "response_requirements": {"status": "non-404 selects /login, /command/upload, /command/download, /query/torrents; 404 -> PluginError"}
+      },
+      {
+        "purpose": "login (only when no api_key and both username and password set)",
+        "method": "POST",
+        "path": "/api/v2/auth/login",
+        "query": {},
+        "form": {"username": "admin", "password": "secret"},
+        "multipart": null,
+        "headers": {"Content-Type": "application/x-www-form-urlencoded"},
+        "response_requirements": {"status": "2xx (response.ok); otherwise PluginError('Not connected.')", "cookie": "SID cookie kept by requests.Session"}
+      },
+      {
+        "purpose": "duplicate check before each add (skipped if entry has no torrent_info_hash string)",
+        "method": "GET",
+        "path": "/api/v2/torrents/info",
+        "query": {"hashes": "0123456789abcdef0123456789abcdef01234567"},
+        "form": {}, "multipart": null,
+        "headers": {"Authorization": "Bearer <api_key>"},
+        "response_requirements": {
+          "status": "must be 200 else logged and treated as 'not present'",
+          "body": "JSON; a non-empty list means 'already in client' and the entry is silently skipped. Non-JSON 200 body raises (response.json())",
+          "hash_case": "hash lower-cased by FlexGet before sending"
+        }
+      },
+      {
+        "purpose": "submit .torrent file",
+        "method": "POST",
+        "path": "/api/v2/torrents/add",
+        "query": {},
+        "form": {},
+        "multipart": {
+          "file_field": "torrents",
+          "filename": "basename of FlexGet's temp file: md5(url) hex digest, NO extension, e.g. 'c4ca4238a0b923820dcc509a6f75849b' (download.py:280-281 tempfile.mkdtemp + md5)",
+          "file_content_type": "none sent (requests omits part Content-Type for an open file object)",
+          "fields_all_optional": {
+            "savepath": "<path> (config path)",
+            "downloadPath": "<path> (config incomplete_path)",
+            "label": "<label> (qBittorrent <=3.3.3)",
+            "category": "<label> (same value as label)",
+            "tags": "a,b",
+            "paused": "true (only when add_paused)",
+            "stopped": "true (only when add_paused)",
+            "skip_checking": "true",
+            "upLimit": "<KiB*1024 int>",
+            "dlLimit": "<KiB*1024 int>",
+            "ratioLimit": "1.5",
+            "seedingTimeLimit": "<minutes int>",
+            "inactiveSeedingTimeLimit": "<minutes int>"
+          },
+          "note": "non-file fields are sent as multipart parts with no filename ((None, value) tuples)"
+        },
+        "headers": {"Authorization": "Bearer <api_key>", "Content-Type": "multipart/form-data; boundary=..."},
+        "response_requirements": {
+          "success": "any 2xx (response.ok); body ignored (JSON or 'Ok.' both fine)",
+          "failure": "non-2xx -> entry.fail('Error adding file ...'); no retry"
+        }
+      },
+      {
+        "purpose": "submit magnet",
+        "method": "POST",
+        "path": "/api/v2/torrents/add",
+        "query": {}, "form": {},
+        "multipart": {
+          "file_field": null,
+          "fields": {"urls": "magnet:?xt=urn:btih:...&dn=...", "category": "<label>", "label": "<label>", "...": "same optional fields as the .torrent add"},
+          "note": "multipart/form-data with only non-file parts; urls is the single magnet string (entry['url'])"
+        },
+        "headers": {"Authorization": "Bearer <api_key>"},
+        "response_requirements": {"success": "any 2xx; body ignored", "failure": "non-2xx -> entry.fail"}
+      },
+      {
+        "purpose": "from_qbittorrent input plugin: list torrents (separate plugin; via qbittorrent-api)",
+        "method": "POST",
+        "path": "/api/v2/torrents/info",
+        "query": {},
+        "form": {"(empty)": "qbittorrent-api sends filter/category/hashes as FORM fields, None values dropped; FlexGet passes none"},
+        "multipart": null,
+        "headers": {"Authorization": "Bearer <api_key>"},
+        "response_requirements": {
+          "body": "JSON list; per torrent FlexGet reads with [] (KeyError if missing): name, magnet_uri, size, infohash_v1, infohash_v2, num_seeds, num_leechs, ratio, category, state, eta, added_on (unix int), completion_on (unix int), content_path, download_path, save_path, dlspeed, upspeed",
+          "state_semantics": "qbittorrentapi TorrentState: is_complete for 'completed: yes' filter; uploading/stalledUP/stoppedUP/pausedUP/queuedUP/forcedUP/checkingUP are complete",
+          "auth": "api_key -> Bearer header, no login; 403 not retried"
+        }
+      },
+      {
+        "purpose": "from_qbittorrent: per-torrent file list (torrent.files)",
+        "method": "POST",
+        "path": "/api/v2/torrents/files",
+        "query": {},
+        "form": {"hash": "0123456789abcdef0123456789abcdef01234567"},
+        "multipart": null,
+        "headers": {"Authorization": "Bearer <api_key>"},
+        "response_requirements": {"body": "JSON list of objects with 'name'"}
+      }
+    ],
+    "status_polling": "none in the output plugin (fire-and-forget)",
+    "removal": "none"
+  },
+  "sabnzbd": {
+    "auth": {
+      "apikey": "query parameter 'apikey' from config option 'key' (docstring says 'apikey' but schema key is 'key')",
+      "ma_username": "query parameter, only if config 'username' set",
+      "ma_password": "query parameter, only if config 'password' set",
+      "transport": "everything is in the GET query string; config 'url' is used verbatim as prefix, e.g. 'http://host:8080/sabnzbd/api?'"
+    },
+    "calls": [
+      {
+        "purpose": "submit NZB by URL (entry url not file://)",
+        "method": "GET",
+        "path": "<config url>  e.g. /api? or /sabnzbd/api?",
+        "query": {
+          "apikey": "<key>",
+          "cat": "<config category, or entry['category'] ASCII-stripped>",
+          "script": "<config script, optional>",
+          "pp": "<config pp, optional>",
+          "priority": "<int, optional>",
+          "ma_username": "<optional>",
+          "ma_password": "<optional>",
+          "name": "https://indexer.example/getnzb/123.nzb (entry url, ASCII-stripped)",
+          "nzbname": "Entry Title (always sent, ASCII-stripped)",
+          "mode": "addurl"
+        },
+        "form": {}, "multipart": null,
+        "headers": {},
+        "response_requirements": {
+          "format": "no 'output' parameter is sent, so real SABnzbd answers its default plain text ('ok\\n' + nzo id lines)",
+          "success": "response text does NOT contain the substring 'error' (case-insensitive); nothing else parsed, nzo_ids ignored",
+          "failure": "text containing 'error' -> entry.fail(text). Non-2xx: task.requests raises HTTPError (a RequestException) -> entry.fail('sabnzbd unreachable')"
+        }
+      },
+      {
+        "purpose": "submit local NZB (entry url starts with file://)",
+        "method": "GET",
+        "path": "<config url>",
+        "query": {"mode": "addlocalfile", "name": "/path/on/sab/host/file.nzb (entry['location'])", "apikey": "<key>", "nzbname": "Entry Title", "cat": "..."},
+        "form": {}, "multipart": null, "headers": {},
+        "response_requirements": {"success": "no 'error' substring in body"}
+      }
+    ],
+    "connection_test": "none",
+    "status_polling": "none",
+    "removal": "none",
+    "version_checks": "none"
+  }
+}

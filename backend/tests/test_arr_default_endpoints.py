@@ -111,7 +111,7 @@ async def test_radarrs_default_connection_test_reaches_the_sabnzbd_adapter(sab):
     observed = await sab.client.get("/api", params={"mode": "get_config", "apikey": sab.key, "output": "json"})
     assert observed.status_code == 200 and not observed.is_redirect
     config_body = observed.json()["config"]
-    assert [(item["name"], item["dir"]) for item in config_body["categories"]] == [("tv", "/imports/tv")]
+    assert [(item["name"], item["dir"]) for item in config_body["categories"]] == [("*", ""), ("tv", "/imports/tv")]
     for mode in ("get_config", "version", "queue", "history", "nonsense", ""):
         default, prefixed = [(await sab_call(sab, path, mode)).json() for path in SAB_PATHS]
         assert default == prefixed, mode

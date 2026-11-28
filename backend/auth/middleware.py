@@ -37,6 +37,7 @@ from auth.transitions import (
     settings_transition_rejection,
 )
 from core.branding import APP_SHORT_NAME
+from api import arr_sabnzbd_protocol as sabnzbd_protocol
 from core.config import get_settings
 from external.arr import QUERY_KEY_PATHS, adapter_of, available
 
@@ -327,26 +328,70 @@ def _protocol_key_refusal(message: str) -> Response:
 
 
 async def _authenticate_query_key(request: Request, call_next: CallNext, cfg) -> Response:
-    """A download-client protocol endpoint (``QUERY_KEY_PATHS``) whose client
-    can send the Integration token only as an ``apikey`` query parameter (or
-    as a Bearer header). The key is verified exactly as a Bearer token is --
-    the same ``resolve_token``, the same Integration principal -- in every
-    authentication mode. Nothing else authenticates here: no session cookie
-    (so no browser can be made to act through it), no password, and never the
-    open-mode standalone principal."""
-    auth_header = str(request.headers.get("Authorization", "") or "")
-    provided = (_decode_bearer_token(auth_header) if _has_bearer_scheme(auth_header)
-                else str(request.query_params.get("apikey") or "").strip() or None)
-    if provided is None:
-        return _protocol_key_refusal("API Key Required")
+    """A download-client protocol endpoint (``QUERY_KEY_PATHS``: SABnzbd's)
+    whose client carries the Integration token as SABnzbd's ``apikey`` -- in
+    the query string or in a POST form body, as SABnzbd itself reads it
+    (``api.arr_sabnzbd_protocol``) -- or as a Bearer header. The key is
+    verified exactly as a Bearer token is -- the same ``resolve_token``, the
+    same Integration principal -- in every authentication mode. Nothing else
+    authenticates here: no session cookie (so no browser can be made to act
+    through it), no password, and never the open-mode standalone principal.
+
+    Every key the request presents must be the same one: two different keys
+    (header and query, query and body, or twice in one) are refused, never
+    chosen between. A key in the header or query is verified before the body
+    is read, so a wrong one is refused with its body unread. Only SABnzbd's
+    keyless modes (``KEYLESS_MODES``) are answered to a request that presents
+    no key at all."""
+    try:
+        return await _authenticate_sabnzbd_key(request, call_next, cfg)
+    finally:
+        await sabnzbd_protocol.close(request)
+
+
+async def _protocol_principal(provided: str) -> Principal | None:
     if len(provided) > 4096 or any(ch.isspace() for ch in provided):
-        return _protocol_key_refusal("API Key Incorrect")
+        return None
     resolved = await resolve_token(provided)
     # Only an Integration token speaks a download-client protocol; a person's
     # browser token is refused here exactly as an unknown key is.
     if resolved is None or resolved[3] != TOKEN_KIND_INTEGRATION:
+        return None
+    return Principal.integration_token(*resolved)
+
+
+async def _authenticate_sabnzbd_key(request: Request, call_next: CallNext, cfg) -> Response:
+    auth_header = str(request.headers.get("Authorization", "") or "")
+    presented: set[str] = set()
+    if _has_bearer_scheme(auth_header):
+        header_key = _decode_bearer_token(auth_header)
+        if header_key is None:
+            return _protocol_key_refusal("API Key Required")
+        presented.add(header_key)
+    presented |= {value.strip() for value in request.query_params.getlist(sabnzbd_protocol.KEY) if value.strip()}
+    if len(presented) > 1:
         return _protocol_key_refusal("API Key Incorrect")
-    principal = Principal.integration_token(*resolved)
+    principal = None
+    if presented:
+        principal = await _protocol_principal(next(iter(presented)))
+        if principal is None:
+            return _protocol_key_refusal("API Key Incorrect")
+    wire = await sabnzbd_protocol.read(request)
+    presented |= wire.keys
+    if len(presented) > 1:
+        return _protocol_key_refusal("API Key Incorrect")
+    if principal is None and presented:
+        principal = await _protocol_principal(next(iter(presented)))
+        if principal is None:
+            return _protocol_key_refusal("API Key Incorrect")
+    if principal is None:
+        keyless = sabnzbd_protocol.keyless_answer(request)
+        if keyless is not None:
+            # Answered to anyone the dialect is exposed to, as by SABnzbd,
+            # here at the boundary: the request stays anonymous and reaches
+            # no routed action and nothing of any client.
+            return keyless
+        return _protocol_key_refusal("API Key Required")
     _attach_principal(request, principal)
     return await _admit_authenticated(request, call_next, principal, cfg)
 

@@ -34,9 +34,11 @@ _QBITTORRENT_PATH = re.compile(r"/api(?:/qbittorrent/api)?/v2/[^/]+/[^/]+")
 SABNZBD = "sabnzbd"
 QBITTORRENT = "qbittorrent"
 # The external source kinds each dialect actually accepts: SABnzbd takes an
-# uploaded NZB (``addfile``), qBittorrent a magnet or a .torrent. Nothing else
-# a profile permits (links, an NZB link) makes either dialect usable.
-ADAPTER_SOURCE_KINDS = {SABNZBD: frozenset({"nzb"}), QBITTORRENT: frozenset({"magnet", "torrent"})}
+# uploaded NZB (``addfile``) or an NZB link (``addurl``), qBittorrent a magnet
+# or a .torrent. Nothing else a profile permits (links) makes either dialect
+# usable. Each kind is still the profile's to permit: a profile that permits
+# NZB files and not NZB links takes ``addfile`` and refuses ``addurl``.
+ADAPTER_SOURCE_KINDS = {SABNZBD: frozenset({"nzb", "nzb_link"}), QBITTORRENT: frozenset({"magnet", "torrent"})}
 NATIVE_JOBS_PATH = "/api/external/v1/jobs"
 # The request body ceiling of each path that carries an external client's
 # uploaded file: the native external upload ceiling of its kind plus room for

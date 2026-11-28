@@ -1,0 +1,204 @@
+{
+  "client": "AutoBangumi",
+  "source": {
+    "repo": "https://github.com/EstrellaXD/Auto_Bangumi",
+    "commit": "a091029c252077cf286c4f375b6cfe7b85193bdd",
+    "commit_date": "2026-11-19T21:18:18+01:00",
+    "commit_subject": "Merge pull request #1166 from EstrellaXD/4.0-dev",
+    "branch": "main",
+    "package_version": "4.0.1 (backend/pyproject.toml)",
+    "files": [
+      "backend/src/module/downloader/client/qb_downloader.py",
+      "backend/src/module/downloader/download_client.py",
+      "backend/src/module/downloader/path.py",
+      "backend/src/module/manager/renamer.py",
+      "backend/src/module/manager/torrent.py",
+      "backend/src/module/checker/checker.py",
+      "backend/src/module/api/setup.py",
+      "backend/src/module/ab_decorator/__init__.py"
+    ]
+  },
+  "qbittorrent": {
+    "auth": {
+      "mechanism": "cookie session: POST /api/v2/auth/login (form username,password) through one long-lived httpx client whose cookie jar keeps SID",
+      "bearer_supported": false,
+      "api_key_option": null,
+      "config_fields": ["downloader.host", "downloader.username", "downloader.password", "downloader.ssl", "downloader.path"],
+      "login_skippable": false,
+      "login_success": "HTTP 200 with body starting 'Ok', or HTTP 204 (qB >= 5.2)",
+      "login_failure": "200 'Fails...' or 401 -> 'credentials' (no retry, latched until settings change); 403 -> 'banned'; other -> 'unreachable', retry 3x every 5 s",
+      "reauth": "any 403 on an API call -> single-flight re-login, retry once; re-login failure raises ConnectionError",
+      "tls": "verify=False always",
+      "custom_headers_supported": false,
+      "can_authenticate_to_bearer_only_dialect": false
+    },
+    "calls": [
+      {
+        "purpose": "setup-wizard test (api/setup.py test_downloader): fetch WebUI root, then login",
+        "method": "GET",
+        "path": "/",
+        "response_requirements": {"body": "must contain 'qbittorrent' or 'vuetorrent' (case-insensitive) else 'does not appear to be qBittorrent'"}
+      },
+      {
+        "purpose": "login (connection check = Checker.check_downloader_detail -> DownloadClient.__aenter__ -> auth)",
+        "method": "POST",
+        "path": "/api/v2/auth/login",
+        "form": {"username": "admin", "password": "adminadmin"},
+        "response_requirements": {"status_body": "200 + 'Ok...' or 204", "cookie": "SID kept by the httpx cookie jar"}
+      },
+      {
+        "purpose": "logout on shutdown / settings change (errors ignored)",
+        "method": "POST",
+        "path": "/api/v2/auth/logout",
+        "response_requirements": {"any": "ignored"}
+      },
+      {
+        "purpose": "submit magnet(s) or .torrent file(s)",
+        "method": "POST",
+        "path": "/api/v2/torrents/add",
+        "form": {
+          "savepath": "/downloads/Bangumi/<Official Title> (<year>)/Season 1 (ALWAYS sent: per-series path from save_path_for)",
+          "category": "Bangumi (fixed; plugins may change)",
+          "paused": "false",
+          "stopped": "false",
+          "autoTMM": "false",
+          "contentLayout": "NoSubfolder",
+          "tags": "ab:<bangumi id> (when bangumi.id set)",
+          "urls": "magnet:?xt=urn:btih:... ; a list is joined with '\\n' (multiple magnets in one request for season collection)"
+        },
+        "multipart": {
+          "file_field": "torrents (single file) | torrents_0, torrents_1, ... (list)",
+          "filename": "torrent.torrent (single) | torrent_<i>.torrent (list)",
+          "content_type": "application/x-bittorrent",
+          "note": "magnets and files are never mixed; a .torrent URL is fetched by AB and uploaded"
+        },
+        "headers": {"Content-Type": "application/x-www-form-urlencoded or multipart/form-data (httpx)"},
+        "response_requirements": {
+          "added": "200 + 'Ok.' exactly, or 200/202 with JSON dict containing 'success_count' where success_count or pending_count is truthy",
+          "duplicate": "200/202 not-added -> DUPLICATE only if every magnet btih / file infohash is present in torrents/info?hashes=a|b; 409 -> DUPLICATE for any file upload, for magnets only if present",
+          "failure": "otherwise raises ConnectionError -> AddResult.FAILED (retried later)",
+          "network_retry": "3 attempts, 2 s apart"
+        }
+      },
+      {
+        "purpose": "duplicate confirmation",
+        "method": "GET",
+        "path": "/api/v2/torrents/info",
+        "query": {"hashes": "<hex1>|<hex2>"},
+        "response_requirements": {"body": "JSON array; set of item.hash (lowercase) must include all hashes"}
+      },
+      {
+        "purpose": "renamer poll: pending (completed, Bangumi category)",
+        "method": "GET",
+        "path": "/api/v2/torrents/info",
+        "query": {"filter": "completed", "category": "Bangumi"},
+        "response_requirements": {"body": "JSON array; relies on the server applying filter=completed; fields hash, name, save_path, tags (comma-separated; 'ab:<id>' for offset lookup, 'ab:renamed' terminal marker)"}
+      },
+      {
+        "purpose": "renamer poll: all tasks (owner counting / saga recovery); also UI listing and torrent manager",
+        "method": "GET",
+        "path": "/api/v2/torrents/info",
+        "query": {},
+        "query_variants": [{}, {"category": "Bangumi"}, {"tag": "ab:<id>"}],
+        "response_requirements": {"body": "JSON array; paused/stopped filters done locally on state prefix 'paused'/'stopped'"}
+      },
+      {
+        "purpose": "existence check (rename saga / recovery)",
+        "method": "GET",
+        "path": "/api/v2/torrents/info",
+        "query": {"hashes": "<hash>"},
+        "response_requirements": {"status": ">=300 -> unknown (None)", "body": "JSON list containing item.hash == hash -> True"}
+      },
+      {
+        "purpose": "file list for every pending torrent (rename input; also rename verification)",
+        "method": "GET",
+        "path": "/api/v2/torrents/files",
+        "query": {"hash": "<hash>"},
+        "response_requirements": {"status": ">=300 -> treated as [] (warning; torrent skipped as 'no media file')", "body": "JSON array of {name (relative path), size}; media = .mp4/.mkv, subtitles = .ass/.srt"}
+      },
+      {
+        "purpose": "rename episode/subtitle file in place",
+        "method": "POST",
+        "path": "/api/v2/torrents/renameFile",
+        "form": {"hash": "<hash>", "oldPath": "[Group] Title - 01 [1080p].mkv", "newPath": "Title S01E01.mkv"},
+        "response_requirements": {"success": "2xx then torrents/files must list newPath within 3 tries (0.1/0.2/0.4 s)", "409": "destination exists", "other": "retryable failure"}
+      },
+      {
+        "purpose": "mark renamed",
+        "method": "POST",
+        "path": "/api/v2/torrents/addTags",
+        "form": {"hashes": "<hash>", "tags": "ab:renamed"},
+        "response_requirements": {"any": "not checked"}
+      },
+      {
+        "purpose": "collection complete -> recategorize",
+        "method": "POST",
+        "path": "/api/v2/torrents/setCategory",
+        "form": {"hashes": "<hash>", "category": "BangumiCollection"},
+        "response_requirements": {"409": "assumed 'category does not exist' -> createCategory then setCategory again (second result not checked)"}
+      },
+      {
+        "purpose": "create category (after setCategory 409)",
+        "method": "POST",
+        "path": "/api/v2/torrents/createCategory",
+        "form": {"category": "BangumiCollection", "savePath": ""},
+        "response_requirements": {"any": "not checked"}
+      },
+      {
+        "purpose": "move torrents when a bangumi's path changes (manager/torrent.py)",
+        "method": "POST",
+        "path": "/api/v2/torrents/setLocation",
+        "form": {"hashes": "<h1>|<h2>", "location": "/downloads/Bangumi/<New Title>/Season 1"},
+        "response_requirements": {"any": "not checked"}
+      },
+      {
+        "purpose": "push qBittorrent RSS auto-download rule (rule update)",
+        "method": "POST",
+        "path": "/api/v2/rss/setRule",
+        "form": {"ruleName": "[Group] Title S1", "ruleDef": "<JSON string>"},
+        "response_requirements": {"any": "not checked"}
+      },
+      {
+        "purpose": "remove (UI delete, duplicate cleanup, saga)",
+        "method": "POST",
+        "path": "/api/v2/torrents/delete",
+        "form": {"hashes": "<h1>|<h2>", "deleteFiles": "true|false"},
+        "response_requirements": {"status": "<300 = success (200 or 204)"}
+      },
+      {
+        "purpose": "pause (UI)",
+        "method": "POST",
+        "path": "/api/v2/torrents/stop",
+        "form": {"hashes": "<h1>|<h2>"},
+        "response_requirements": {"404": "falls back to torrents/pause and remembers which naming works"}
+      },
+      {
+        "purpose": "resume (UI)",
+        "method": "POST",
+        "path": "/api/v2/torrents/start",
+        "form": {"hashes": "<h1>|<h2>"},
+        "response_requirements": {"404": "falls back to torrents/resume"}
+      }
+    ],
+    "state_mapping": "No state-to-status mapping: completion is delegated to the server's filter=completed; only state prefixes 'paused'/'stopped' are matched locally",
+    "finished_files": "save_path (from torrents/info) + names from torrents/files; bangumi name and season are parsed from save_path segments (a 'Season N'/'SN' segment and the first segment not in the downloader root) -- files are renamed inside the client, never located on disk by AB",
+    "version_checks": "none; behaviour adapts to response shape ('Ok.' vs JSON vs 204/409) and to 404 on stop/start",
+    "dialect_gaps": {
+      "unanswered_calls": ["GET / (setup wizard only)", "POST auth/login", "POST auth/logout", "GET torrents/files", "POST torrents/renameFile", "POST torrents/addTags", "POST torrents/setLocation", "POST rss/setRule", "POST torrents/stop", "POST torrents/pause", "POST torrents/start", "POST torrents/resume"],
+      "declined_409": ["POST torrents/setCategory (then createCategory 409, setCategory 409 again)"],
+      "ignored_params": ["torrents/info filter=completed", "torrents/info tag", "torrents/add tags, contentLayout"],
+      "response_requirements_failed": [
+        "no Bearer support and login cannot be skipped: DP answers auth/login 401 (403 in open mode) -> AB latches 'credentials' (or 'banned') and never connects",
+        "every add carries a non-empty savepath -> DP 409; AB maps 409 on a FILE upload to DUPLICATE (release recorded as already downloaded, never retried) and on a magnet to FAILED",
+        "category is 'Bangumi' (capital B) -- must be a DP delivery-profile category or DP 409s",
+        "multiple magnets in one urls field (newline) or several files (torrents_0, torrents_1, ...) in one request -> DP 400 'Submit exactly one' -> AB raises -> FAILED (season-collection grabs). A one-element list as torrents_0 is accepted (DP takes any file field name as of 2026-11-28 03:19)",
+        "filter=completed ignored -> unfinished DP jobs enter the renamer",
+        "DP torrent objects carry no 'tags' -> ab:<id> offset lookup by tag impossible (AB also looks up by hash in its DB) and 'ab:renamed' never appears",
+        "DP save_path is the profile import root, not AB's per-series savepath -> path_to_bangumi derives the wrong title/season",
+        "torrents/files 404 -> [] -> every torrent 'has no media file'; renameFile 404 -> rename never succeeds. AB's core function (in-client rename) cannot work against DP"
+      ]
+    }
+  },
+  "sabnzbd": null,
+  "sabnzbd_note": "AutoBangumi has no SABnzbd client (downloader/client contains only qb, aria2, mock)."
+}

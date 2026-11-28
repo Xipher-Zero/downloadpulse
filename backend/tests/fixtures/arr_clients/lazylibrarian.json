@@ -1,0 +1,278 @@
+{
+  "client": "LazyLibrarian",
+  "source": {
+    "repo": "https://gitlab.com/LazyLibrarian/LazyLibrarian",
+    "branch": "master (default)",
+    "commit": "2fffdd55984530c6f2adae7224052e662dce4c3f",
+    "commit_date": "2026-11-28",
+    "files": [
+      "lazylibrarian/qbittorrent.py",
+      "lib/qbittorrent.py (bundled, modified python-qbittorrent)",
+      "lazylibrarian/sabnzbd.py",
+      "lazylibrarian/downloadmethods.py (submission call sites, get_args)",
+      "lazylibrarian/download_client.py (name/folder/progress/delete call sites)"
+    ]
+  },
+  "qbittorrent": {
+    "auth": {
+      "modes": [
+        {
+          "mode": "username_password",
+          "wire": "POST /api/v2/auth/login form username,password on a fresh requests.Session; SID cookie",
+          "success": "body == 'Ok.' OR status 204; anything else raises WrongCredentialsError",
+          "relogin": "any 403 on a later call triggers login() and a retry (up to 3)",
+          "config_options": "QBITTORRENT_HOST, QBITTORRENT_PORT, QBITTORRENT_BASE (URL base path), QBITTORRENT_USER, QBITTORRENT_PASS"
+        },
+        {
+          "mode": "anonymous",
+          "wire": "if user or password empty, login is skipped and requests carry no credentials (whitelist / localhost bypass)"
+        },
+        {
+          "mode": "skip_login (QBITTORRENT_NOAUTH)",
+          "wire": "login skipped; if user/password set they are sent as HTTP Basic auth on every request (for an authenticating reverse proxy); no 403 relogin"
+        }
+      ],
+      "api_key_support": "none - no Bearer option and no custom-header hook",
+      "bearer_only_compatible": false,
+      "workaround": "only via a reverse proxy that injects 'Authorization: Bearer <token>' (with QBITTORRENT_NOAUTH or empty user/pass so LL sends nothing itself)"
+    },
+    "calls": [
+      {
+        "purpose": "login (every get_client(), i.e. before EVERY operation)",
+        "method": "POST",
+        "path": "/api/v2/auth/login",
+        "query": {},
+        "form": {"username": "admin", "password": "adminadmin"},
+        "multipart": null,
+        "headers": {"Content-Type": "application/x-www-form-urlencoded"},
+        "response_requirements": {"success": "text == 'Ok.' or status 204", "failure": "WrongCredentialsError -> get_client returns None -> operation fails ('Failed to login to qbittorrent')"}
+      },
+      {
+        "purpose": "connection/API check (every get_client())",
+        "method": "GET",
+        "path": "/api/v2/app/webapiVersion",
+        "query": {}, "form": {}, "multipart": null,
+        "headers": {"Cookie": "SID=... (or Basic, or nothing)"},
+        "response_requirements": {"required": "2xx (raise_for_status) with a truthy body; text '2.15.1' is fine (JSON-decoded if possible, else text). Empty body -> {} -> falsy -> 'Failed to login'", "version_check": "not compared"}
+      },
+      {
+        "purpose": "connection test only (check_link) and pause_torrent (TORRENT_PAUSED)",
+        "method": "GET",
+        "path": "/api/v2/app/version",
+        "query": {}, "form": {}, "multipart": null,
+        "headers": {},
+        "response_requirements": {"required": "2xx text; in pause_torrent: startswith('v5') selects torrents/stop vs torrents/pause; exceptions in pause are caught", "check_link": "non-2xx raises -> 'login FAILED'"}
+      },
+      {
+        "purpose": "submit .torrent bytes",
+        "method": "POST",
+        "path": "/api/v2/torrents/add",
+        "query": {}, "form": {},
+        "multipart": {
+          "file_field": "torrents",
+          "filename": "'torrents' (requests falls back to the field name because raw bytes have no name) - NO .torrent extension",
+          "file_content_type": "none sent",
+          "fields": {
+            "paused": "'False' or 'True' (Python bool str(); always sent)",
+            "savepath": "<QBITTORRENT_DIR> (only if set)",
+            "category": "<resolved label> (only if a label is configured)",
+            "label": "<same as category> (only if category)",
+            "ratioLimit": "<provider seed_ratio> (optional)",
+            "seedingTimeLimit": "<provider seed_duration> (optional)"
+          }
+        },
+        "headers": {"Cookie": "SID=..."},
+        "response_requirements": {
+          "2xx": "body JSON-decoded if possible; dict with success_count/pending_count/failure_count/added_torrent_ids (WebAPI 2.14+) is classified: failure_count>0 and no success/pending -> rejected; pending_count -> pending (60 s poll); success_count -> accepted (10 s poll); 'Ok.'/empty -> legacy (10 s poll). added_torrent_ids[0], if a 40/64-hex string, REPLACES LL's own computed hash",
+          "409": "treated as 'already in client': looks the hash up via torrents/info (hashes=, then full list) and adopts it if found and category matches; else error with the redacted body",
+          "other_non_2xx": "error"
+        }
+      },
+      {
+        "purpose": "submit magnet or http(s) torrent URL (when LL has no torrent bytes)",
+        "method": "POST",
+        "path": "/api/v2/torrents/add",
+        "query": {}, "form": {},
+        "multipart": {"file_field": null, "fields": {"urls": "magnet:?xt=urn:btih:... (or an http(s) .torrent URL)", "_dummy": "_dummy (dummy part to force multipart)", "paused": "False", "category": "<label>", "savepath": "<dir>", "ratioLimit": "...", "seedingTimeLimit": "..."}},
+        "headers": {"Cookie": "SID=..."},
+        "response_requirements": {"same_as": ".torrent add"}
+      },
+      {
+        "purpose": "confirm the add (wait_for_torrent): poll once per second up to 10 s (60 s if pending)",
+        "method": "GET",
+        "path": "/api/v2/torrents/properties",
+        "query": {"hash": "<id from added_torrent_ids or computed v1 hash, lowercase>"},
+        "form": {}, "multipart": null,
+        "headers": {},
+        "response_requirements": {"found": "2xx with truthy JSON", "404": "keep polling", "other_error": "fail", "timeout": "falls back to full torrents/info scan matching hash/infohash_v1/infohash_v2"}
+      },
+      {
+        "purpose": "pause after add (only TORRENT_PAUSED)",
+        "method": "POST",
+        "path": "/api/v2/torrents/pause or /api/v2/torrents/stop",
+        "query": {}, "form": {"hashes": "<hash>"}, "multipart": null, "headers": {},
+        "response_requirements": {"failure": "logged only"}
+      },
+      {
+        "purpose": "name lookup right after add and when post-processing (get_name, retries 5x2 s)",
+        "method": "GET",
+        "path": "/api/v2/torrents/info",
+        "query": {"hashes": "<lowercase hash>"},
+        "form": {}, "multipart": null, "headers": {},
+        "response_requirements": {"body": "JSON list; element whose hash/infohash_v1/infohash_v2 equals the id (case-insensitive); reads 'name'"}
+      },
+      {
+        "purpose": "status polling (get_progress)",
+        "method": "GET",
+        "path": "/api/v2/torrents/info",
+        "query": {"hashes": "<lowercase hash>"},
+        "form": {}, "multipart": null, "headers": {},
+        "response_requirements": {
+          "reads": "state (str), progress (float 0..1 -> int percent)",
+          "done": "state == 'stoppedUP' or 'pausedUP' (ONLY these; uploading/stalledUP etc. = still seeding)",
+          "failed": "state == 'error' -> wanted row marked Aborted",
+          "not_found": "-1 -> Aborted if Snatched/Seeding"
+        }
+      },
+      {
+        "purpose": "content check (check_contents -> get_files, retries 5x2 s)",
+        "method": "GET",
+        "path": "/api/v2/torrents/files",
+        "query": {"hash": "<lowercase hash>"},
+        "form": {}, "multipart": null, "headers": {},
+        "response_requirements": {"body": "JSON list of {name, size}; empty/error -> '' and the content check is skipped (non-fatal)"}
+      },
+      {
+        "purpose": "locate finished files (get_folder, retries 5x6 s)",
+        "method": "GET",
+        "path": "/api/v2/torrents/info",
+        "query": {"hashes": "<lowercase hash>"},
+        "form": {}, "multipart": null, "headers": {},
+        "response_requirements": {"reads": "content_path (absolute path of the single file or the multi-file folder); empty -> '' after 30 s", "remap": "QBITTORRENT_REMOTE -> QBITTORRENT_LOCAL prefix replace"}
+      },
+      {
+        "purpose": "locate finished files (get_content_path, retries 3x2 s)",
+        "method": "GET",
+        "path": "/api/v2/torrents/info",
+        "query": {"category": "<QBITTORRENT_LABEL> (omitted if empty)"},
+        "form": {}, "multipart": null, "headers": {},
+        "response_requirements": {"reads": "hash (must equal the lowercase id exactly) and content_path"}
+      },
+      {
+        "purpose": "category ownership / seed state checks before removal",
+        "method": "GET",
+        "path": "/api/v2/torrents/info",
+        "query": {"hashes": "<lowercase hash>"},
+        "form": {}, "multipart": null, "headers": {},
+        "response_requirements": {"reads": "category (must equal the category recorded at snatch time, else removal skipped), state ('uploading'/'stalledUP' + SEED_WAIT -> keep), ratio, seeding_time, name, hash"}
+      },
+      {
+        "purpose": "removal",
+        "method": "POST",
+        "path": "/api/v2/torrents/delete",
+        "query": {},
+        "form": {"hashes": "<hash from torrents/info 'hash'>", "deleteFiles": "false | true (json.dumps)"},
+        "multipart": null,
+        "headers": {"Content-Type": "application/x-www-form-urlencoded"},
+        "response_requirements": {"success": "2xx; body ignored (empty -> {})"}
+      }
+    ]
+  },
+  "sabnzbd": {
+    "auth": {
+      "apikey": "query parameter (every call is a GET with all params urlencoded into the URL)",
+      "ma_username_ma_password": "query parameters on addurl, queue, history, delete, delhistory, pause when SAB_USER / SAB_PASS are set (NOT on auth/version/get_cats)",
+      "url": "<SAB_HOST>:<SAB_PORT>[/<SAB_SUBDIR>]/api"
+    },
+    "calls": [
+      {
+        "purpose": "connection test 1",
+        "method": "GET",
+        "path": "/api",
+        "query": {"mode": "auth", "output": "json", "apikey": "<SAB_API>"},
+        "form": {}, "multipart": null, "headers": {},
+        "response_requirements": {"required": "JSON body that is truthy (any non-empty object); non-JSON -> exception -> 'Unable to talk to SABnzbd'"}
+      },
+      {
+        "purpose": "connection test 2 (also lazily on first poll when SAB_VER unknown)",
+        "method": "GET",
+        "path": "/api",
+        "query": {"mode": "version", "output": "json", "apikey": "<SAB_API>"},
+        "form": {}, "multipart": null, "headers": {},
+        "response_requirements": {"reads": "json['version'] -> versiontuple -> lazylibrarian.SAB_VER; missing -> (0,0,0)", "effect": "SAB_VER > (3,2,0) => queue/history filtered by nzo_ids; otherwise by search=<NZBtitle> (or unfiltered)"}
+      },
+      {
+        "purpose": "connection test 3 (API key + category validation)",
+        "method": "GET",
+        "path": "/api",
+        "query": {"mode": "get_cats", "output": "json", "apikey": "<SAB_API>"},
+        "form": {}, "multipart": null, "headers": {},
+        "response_requirements": {"required": "truthy JSON; if SAB_CAT set: json['categories'] non-empty list containing SAB_CAT.split(',')[0], else test fails"}
+      },
+      {
+        "purpose": "submit NZB by URL (always; SAB_EXTERNAL_HOST just makes the URL point at LL's own web server serving a cached nzbfile.nzb)",
+        "method": "GET",
+        "path": "/api",
+        "query": {
+          "mode": "addurl",
+          "output": "json",
+          "name": "https://indexer.example/api?t=get&id=...",
+          "nzbname": "Book Title",
+          "ma_username": "<optional>",
+          "ma_password": "<optional>",
+          "apikey": "<SAB_API>",
+          "category": "<label> (when a label was resolved by the caller) OR cat=<use_label('SABNZBD', library)> (only if SAB_CAT set)",
+          "maxage": "<USENET_RETENTION days> (optional)"
+        },
+        "form": {}, "multipart": null, "headers": {},
+        "response_requirements": {"success": "json.get('status') is True (boolean); download id = json['nzo_ids'][0] if non-empty else 'unknown'", "failure": "anything else -> 'Send to SAB failed: <json>'; non-JSON -> exception -> False"}
+      },
+      {
+        "purpose": "pause after add (only NZB_PAUSED)",
+        "method": "GET",
+        "path": "/api",
+        "query": {"mode": "queue", "output": "json", "name": "pause", "value": "<nzo_id>", "apikey": "<key>"},
+        "form": {}, "multipart": null, "headers": {},
+        "response_requirements": {"note": "result ignored"}
+      },
+      {
+        "purpose": "name / folder / progress polling: queue",
+        "method": "GET",
+        "path": "/api",
+        "query": {"mode": "queue", "limit": "50", "output": "json", "nzo_ids": "<id> (if SAB_VER > 3.2.0)", "search": "<NZBtitle> (if SAB_VER <= 3.2.0 and title known)", "category": "<label> (only if SAB_CAT set)", "ma_username": "...", "ma_password": "...", "apikey": "<key>"},
+        "form": {}, "multipart": null, "headers": {},
+        "response_requirements": {"reads": "queue.slots[]: nzo_id (matched client-side), filename (name), percentage (progress, used as-is)", "missing_queue": "progress -2 (comm error)"}
+      },
+      {
+        "purpose": "name / folder / progress polling: history (when not found in queue)",
+        "method": "GET",
+        "path": "/api",
+        "query": {"mode": "history", "limit": "50", "output": "json", "nzo_ids": "<id> | search=<NZBtitle>", "category": "<label>", "apikey": "<key>"},
+        "form": {}, "multipart": null, "headers": {},
+        "response_requirements": {
+          "reads": "history.slots[]: nzo_id, name, status, fail_message (read with [] -> KeyError if absent), storage (.get)",
+          "done": "status == 'Completed' and fail_message empty -> 100%, finished",
+          "in_progress": "status 'Extracting' or 'Fetching' -> 99%",
+          "failed": "status == 'Failed' or non-empty fail_message -> Aborted with fail_message",
+          "location": "storage: folder, or file (then its parent dir); SAB_REMOTE -> SAB_LOCAL remap"
+        }
+      },
+      {
+        "purpose": "removal (SAB_DELETE): queue delete then history delete",
+        "method": "GET",
+        "path": "/api",
+        "query": {"mode": "queue", "output": "json", "name": "delete", "value": "<nzo_id>", "apikey": "<key>", "del_files": "1 (if remove_data)"},
+        "form": {}, "multipart": null, "headers": {},
+        "response_requirements": {"note": "result not checked"}
+      },
+      {
+        "purpose": "removal (SAB_DELETE): history delete",
+        "method": "GET",
+        "path": "/api",
+        "query": {"mode": "history", "output": "json", "name": "delete", "value": "<nzo_id>", "apikey": "<key>", "del_files": "1 (if remove_data)"},
+        "form": {}, "multipart": null, "headers": {},
+        "response_requirements": {"note": "result not checked"}
+      }
+    ]
+  }
+}

@@ -398,7 +398,8 @@ class ExternalClients:
         serialize on its submission lock, so they resolve to one job and one
         demand. In-process only: the HTTP contract still requires a caller key.
 
-        * An uploaded NZB: the exact bytes, category and filename. An
+        * An NZB, uploaded or linked (the SABnzbd dialect's ``addurl``):
+          the exact bytes or the normalized link, category and filename. An
           identical submission answers the latest job of that identity only
           while that job is still live for the client -- its demand not
           withdrawn, not failed, its delivery neither acknowledged nor
@@ -419,9 +420,10 @@ class ExternalClients:
         intent = self._intent(client_id, body, keyed=False)
         source = intent["source"]
         torrent = source.kind in {"magnet", "torrent"}
-        if source.kind != "nzb" and not torrent:
+        if source.kind not in {"nzb", "nzb_link"} and not torrent:
             raise ExternalRefused("unsupported_source",
-                                  "Only an uploaded NZB, a magnet or a .torrent is submitted without a caller key")
+                                  "Only an NZB (uploaded or linked), a magnet or a .torrent is submitted without "
+                                  "a caller key")
         document = ({"v": 1, "btih": str(source.summary["info_hash"]).lower()} if torrent else
                     {"v": 1, "source": source.identity, "category": intent["category"], "filename": source.filename})
         identity = hashlib.sha256(json.dumps(document, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
