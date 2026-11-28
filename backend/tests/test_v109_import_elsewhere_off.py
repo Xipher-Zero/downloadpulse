@@ -1,90 +1,60 @@
 """1.0.9 (operator, 2026-11-28): Import Downloads Started Elsewhere is off by default,
-and off once for every installation that held it on (``db.migrations.v109_import_elsewhere_off``).
+and off for every installation that held it on unasked.
 
-A real database made current by the 1.0.12 migration (its ``schema_migrations``
-ledger) and a real configuration file: the switch is turned off where it is on,
-on the first start only; a choice made after it is kept.
+It was ``import_account_downloads``, on by default from 1.0.5; settings are
+saved whole, so every installation that saved a premium service since holds an
+"on" nobody chose. The switch is now ``import_started_elsewhere``, off by
+default: the old key is no longer read (an unknown option is dropped), so a
+stored "on" reads off -- a restored older configuration too -- while a choice
+made under the new name is kept. Nothing marks a migration: neither the
+database (a restore point's schema identity) nor the configuration changes
+shape.
 """
 from __future__ import annotations
 
+import copy
 import importlib
-import json
-import sqlite3
+from types import SimpleNamespace
 
 import pytest
 
 import core.config as config
-import db.database as database
-from db.migrations import v109_import_elsewhere_off as step
-from db.migrations import v112
 
 SERVICES = ("alldebrid", "debridlink", "premiumize", "realdebrid", "torbox")
 
 
+def _options(service):
+    return importlib.import_module(f"providers.{service}.definition").definition.options_model
+
+
 @pytest.mark.parametrize("service", SERVICES)
-def test_the_switch_is_off_by_default_for_every_premium_service(service):
-    options = importlib.import_module(f"providers.{service}.definition").definition.options_model
-    assert options().import_account_downloads is False
+def test_the_switch_is_off_by_default_and_a_stored_pre_1_0_9_on_reads_off(service):
+    options = _options(service)
+    assert options().import_started_elsewhere is False
+    assert "import_account_downloads" not in options.model_fields
+    # 1.0.5-1.0.8 saved it on, chosen or not: no longer read, and gone from the next save.
+    stored = options(**{"import_account_downloads": True})
+    assert stored.import_started_elsewhere is False
+    assert "import_account_downloads" not in stored.model_dump()
+    # Turned on from 1.0.9: kept.
+    assert options(import_started_elsewhere=True).import_started_elsewhere is True
 
 
-@pytest.fixture
-def installation(tmp_path, monkeypatch):
-    monkeypatch.setattr(database, "DB_PATH", tmp_path / "downloadpulse.db")
-    path = tmp_path / "config.json"
-    monkeypatch.setattr(config, "CONFIG_PATH", path)
-    before = config.get_settings()
-
-    def configure(integrations: dict):
-        path.write_text(json.dumps({"integrations": integrations}), encoding="utf-8")
-        config.apply_settings(config.load_settings())
-        return path
-
-    yield configure
-    config.apply_settings(before)
+@pytest.mark.parametrize("service", SERVICES)
+def test_each_provider_is_built_with_the_switch_as_stored(service):
+    definition = importlib.import_module(f"providers.{service}.definition").definition
+    for chosen in (False, True):
+        provider = definition.factory(_options(service)(import_started_elsewhere=chosen), SimpleNamespace(commands=None))
+        assert provider.imports_account_inventory is chosen
+    provider = definition.factory(_options(service)(**{"import_account_downloads": True}), SimpleNamespace(commands=None))
+    assert provider.imports_account_inventory is False
 
 
-def _saved(path) -> dict:
-    stored = json.loads(path.read_text(encoding="utf-8"))["integrations"]
-    return {service: stored[service]["options"]["import_account_downloads"] for service in stored if service in SERVICES}
-
-
-@pytest.mark.asyncio
-async def test_on_is_turned_off_once_and_a_later_choice_is_kept(installation):
-    path = installation({
-        "alldebrid": {"options": {"import_account_downloads": True}},
-        "realdebrid": {"options": {"import_account_downloads": True}},
-        "torbox": {"options": {"import_account_downloads": False}},
-    })
-    await v112.migrate()
-    assert await step.migrate() == ["alldebrid", "realdebrid"]
-    saved = _saved(path)
-    assert saved["alldebrid"] is False and saved["realdebrid"] is False and saved["torbox"] is False
-    assert config.get_settings().integrations["alldebrid"].options["import_account_downloads"] is False
-    with sqlite3.connect(database.DB_PATH) as db:
-        assert db.execute("SELECT 1 FROM schema_migrations WHERE version=?", (step.STEP,)).fetchone() == (1,)
-    # The person turns it on again: the next start keeps it.
-    settings = config.get_settings()
-    settings.integrations["alldebrid"].options = {**settings.integrations["alldebrid"].options,
-                                                   "import_account_downloads": True}
-    config.save_settings(settings)
-    assert await step.migrate() == []
-    assert _saved(path)["alldebrid"] is True
-
-
-@pytest.mark.asyncio
-async def test_nothing_on_records_the_step_and_changes_nothing(installation):
-    path = installation({"premiumize": {"options": {"import_account_downloads": False}}})
-    await v112.migrate()
-    before = path.read_text(encoding="utf-8")
-    assert await step.migrate() == []
-    assert path.read_text(encoding="utf-8") == before
-    with sqlite3.connect(database.DB_PATH) as db:
-        assert db.execute("SELECT 1 FROM schema_migrations WHERE version=?", (step.STEP,)).fetchone() == (1,)
-
-
-@pytest.mark.asyncio
-async def test_a_database_without_the_ledger_is_left_alone(installation, tmp_path):
-    path = installation({"alldebrid": {"options": {"import_account_downloads": True}}})
-    sqlite3.connect(database.DB_PATH).close()                 # no 1.0.12 migration yet: no ledger
-    assert await step.migrate() == []
-    assert _saved(path)["alldebrid"] is True
+def test_a_pre_1_0_9_configuration_still_validates_strictly_and_reads_off():
+    # A restore point's configuration from 1.0.5-1.0.8 (validate_settings_document: nothing translated,
+    # clamped or migrated): accepted as it is, the old key dropped, the switch off.
+    document = {"integrations": {service: {"options": {"import_account_downloads": True}} for service in SERVICES}}
+    settings = config.validate_settings_document(copy.deepcopy(document))
+    for service in SERVICES:
+        assert settings.integrations[service].options["import_started_elsewhere"] is False
+        assert "import_account_downloads" not in settings.integrations[service].options

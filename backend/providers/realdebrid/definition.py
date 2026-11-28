@@ -29,8 +29,13 @@ class RealDebridOptions(BaseModel):
     # "Import Downloads Started Elsewhere": whether this installation adds
     # the account's downloads it did not start itself (another installation,
     # the service's website, another app) as its own transfers when the
-    # inventory scan finds them. On by default (the inherited behaviour).
-    import_account_downloads: bool = False   # 1.0.9: off unless the person turns it on
+    # inventory scan finds them. Off by default (1.0.9).
+    # 1.0.9: off unless the person turns it on, under a new name. It was
+    # import_account_downloads, on by default from 1.0.5: every installation that
+    # saved this service since holds an "on" nobody chose. That key is no longer
+    # read (an unknown option is dropped), so it reads off everywhere, a restored
+    # older configuration too, and a choice made from 1.0.9 on is kept.
+    import_started_elsewhere: bool = False
     # "Maximum Active Torrents": the operator's own ceiling. Absent (None)
     # follows the account's current Real-Debrid limit; a value only lowers it.
     max_active_torrents: int | None = Field(default=None, ge=1)
@@ -92,7 +97,7 @@ def build(options, environment):
         notify=getattr(commands, "notify_applicability_changed", None),
         notify_status=getattr(commands, "notify_status_changed", None))
     provider.lifecycle = (provider.hosts, provider.account)
-    provider.imports_account_inventory = options.import_account_downloads
+    provider.imports_account_inventory = options.import_started_elsewhere
     return provider
 
 
