@@ -515,14 +515,36 @@ async def test_reacquisition_serializes_against_concurrent_pause(canonical_core)
     core = canonical_core
     transfer, artifact, entered, release = await _reacquisition_setup_blocked_at_cancel(core)
 
+    # Ordered by events, never by the wall clock (QUALIFICATION_DETERMINISM):
+    # each wait ends when its state transition happens, or when the task that
+    # should make it has finished without it -- then the assertion fails.
+    async def first_of(event: asyncio.Event, task: asyncio.Task):
+        waiter = asyncio.ensure_future(event.wait())
+        await asyncio.wait({waiter, task}, return_when=asyncio.FIRST_COMPLETED)
+        waiter.cancel()
+        return event.is_set()
+
+    # The pause intent's durable write, observed as it returns.
+    recorded = asyncio.Event()
+    write_intent = core.repository.set_pause_and_fence
+
+    async def recording_set_pause_and_fence(transfer_id, paused, *args, **kwargs):
+        result = await write_intent(transfer_id, paused, *args, **kwargs)
+        if int(transfer_id) == transfer.id and paused:
+            recorded.set()
+        return result
+
+    core.repository.set_pause_and_fence = recording_set_pause_and_fence
+
     reacquire_task = asyncio.create_task(operator_reacquire(core, transfer.id))
-    await asyncio.wait_for(entered.wait(), timeout=1)
+    assert await first_of(entered, reacquire_task), "reacquisition finished without reaching its fenced cancel"
 
     pause_task = asyncio.create_task(core.engine.pause(transfer.id))
     # The intent is durably recorded as soon as pause() starts. A completed
     # artifact has no writer for DownloadPulse pause to fence, so pause never
     # touches the (still reacquisition-owned) handle at all.
-    await asyncio.sleep(0.05)
+    assert await first_of(recorded, pause_task), "pause() finished without recording its intent"
+    assert not reacquire_task.done()          # still held at its fenced cancel
     assert (await core.repository.get(transfer.id)).paused
 
     release.set()

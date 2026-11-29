@@ -1234,11 +1234,22 @@ SLOW, FAST = "prov-slow", "prov-fast"
 
 async def _backoff_then_runnable(runtime: Runtime, transfer_id: int, payloads) -> None:
     """``payloads`` failed retryably earlier; their persisted backoff passes
-    now and the running cycle is told so (the one scheduler wake)."""
+    now and the running cycle is told so (the one scheduler wake).
+
+    Parked means the durable backoff AND the end of each failed unit: its own
+    closing census (``_resolution_census(served=...)``) has kept the request as
+    this cycle's work at that deadline, so it is no longer ``admitted``. The
+    backoff is written before that census runs; a clock moved past the
+    deadline in between would have the census record the request as served,
+    and the wake would never offer it again -- an order a real clock cannot
+    produce (the census runs at once, against a real backoff)."""
     async def parked():
+        cycle = runtime.engine._resolution_cycle
         states = {item.request.payload: item for item in await runtime.repository.requests(transfer_id)}
-        return all(states[payload].state == "pending" and states[payload].retry_at > runtime.now[0]
-                   for payload in payloads)
+        return cycle is not None and all(
+            states[payload].state == "pending" and states[payload].retry_at > runtime.now[0]
+            and states[payload].id not in cycle.admitted
+            for payload in payloads)
     await _until(parked)
     runtime.now[0] += 1000
     runtime.engine._resolution_opportunity(transfer_id)
