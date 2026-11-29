@@ -13,6 +13,12 @@ This only decides whether the image is there to qualify. Its identity -- the
 revision it names, its two platform children -- is still verified by the
 calling step, exactly as before.
 
+The reduced hotfix lane (``--hotfix``, docs/RELEASE_PROCESS.md, "Reduced hotfix lane") waits the
+same way for the amd64-only ``sha-<commit>-amd64``, which only Image's explicit
+hotfix dispatch publishes: its publisher runs are that commit's Image
+``workflow_dispatch`` runs instead of its push runs. Without ``--hotfix``
+nothing changes.
+
 Standard library only. ``wait`` takes its observations (the GitHub API's runs,
 the registry's answer, the clock) as functions, so the decision is tested with
 hand-authored facts; the command line supplies the real ones through ``gh`` and
@@ -39,12 +45,13 @@ _SHA = re.compile(r"[0-9a-f]{40}")
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
 
 
-def publishers(runs, sha: str) -> list[dict]:
-    """The Image push runs for exactly ``sha``, newest first. A re-run
+def publishers(runs, sha: str, event: str = "push") -> list[dict]:
+    """The Image push runs for exactly ``sha``, newest first (``event``
+    ``workflow_dispatch``: its dispatch runs, the hotfix lane). A re-run
     updates its own run, so each one's status is its latest attempt's. The
     first is the one authority: an older run, active or not, decides nothing."""
     found = [run for run in runs or () if isinstance(run, dict) and run.get("path") == IMAGE_WORKFLOW
-             and run.get("head_sha") == sha and run.get("event") == "push"]
+             and run.get("head_sha") == sha and run.get("event") == event]
     return sorted(found, key=lambda run: int(run.get("id") or 0), reverse=True)
 
 
@@ -52,7 +59,8 @@ def _named(run: dict) -> str:
     return f"Image run {run.get('id')} (attempt {run.get('run_attempt') or 1})"
 
 
-def verdict(runs, image: str, *, sha: str, waited: float, settled_for: float | None) -> tuple[str, str]:
+def verdict(runs, image: str, *, sha: str, waited: float, settled_for: float | None,
+            event: str = "push") -> tuple[str, str]:
     """``("ready" | "wait" | "fail", why)`` from one observation.
 
     ``runs`` is the API's run list (``None`` when the API did not answer),
@@ -65,7 +73,7 @@ def verdict(runs, image: str, *, sha: str, waited: float, settled_for: float | N
         return "ready", "the exact candidate image is published"
     if runs is None:
         return "wait", f"image {image}; the GitHub API did not answer"
-    found = publishers(runs, sha)
+    found = publishers(runs, sha, event)
     if not found:
         if waited < REGISTRATION:
             return "wait", f"image {image}; no Image push run for this commit yet"
@@ -85,7 +93,7 @@ def verdict(runs, image: str, *, sha: str, waited: float, settled_for: float | N
 
 
 def wait(sha: str, *, fetch_runs, probe, sleep=time.sleep, clock=time.monotonic, cap: float = CAP,
-         poll: float = POLL, log=print) -> tuple[bool, str]:
+         poll: float = POLL, log=print, event: str = "push") -> tuple[bool, str]:
     """Observe until the image is published (``True``), the publisher has
     finished without it, or ``cap`` passes (``False``); with why."""
     start, settled_at = clock(), None
@@ -98,11 +106,11 @@ def wait(sha: str, *, fetch_runs, probe, sleep=time.sleep, clock=time.monotonic,
         except Exception as exc:  # noqa: BLE001 -- an unanswered API is an observation, not a verdict
             log(f"[{int(waited)}s] GitHub API: {type(exc).__name__}")
             runs = None
-        found = publishers(runs, sha) if runs is not None else []
+        found = publishers(runs, sha, event) if runs is not None else []
         finished = bool(found) and found[0].get("status") == "completed"      # the newest run alone
         settled_at = (settled_at if settled_at is not None else now) if finished else None
         state, why = verdict(runs, image, sha=sha, waited=waited,
-                             settled_for=None if settled_at is None else now - settled_at)
+                             settled_for=None if settled_at is None else now - settled_at, event=event)
         log(f"[{int(waited)}s] {why}")
         if state == "ready":
             return True, why
@@ -113,11 +121,11 @@ def wait(sha: str, *, fetch_runs, probe, sleep=time.sleep, clock=time.monotonic,
         sleep(poll)
 
 
-def _fetch_runs(repository: str, sha: str):
+def _fetch_runs(repository: str, sha: str, event: str = "push"):
     def fetch():
         output = subprocess.run(
             ["gh", "api", "-H", "X-GitHub-Api-Version: 2022-11-28",
-             f"repos/{repository}/actions/workflows/image.yml/runs?head_sha={sha}&event=push&per_page=100"],
+             f"repos/{repository}/actions/workflows/image.yml/runs?head_sha={sha}&event={event}&per_page=100"],
             check=True, capture_output=True, text=True, timeout=60).stdout
         return json.loads(output).get("workflow_runs") or []
     return fetch
@@ -142,12 +150,16 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--sha", required=True)
     parser.add_argument("--ref", required=True, help="the exact image reference, ghcr.io/...:sha-<commit>")
+    parser.add_argument("--hotfix", action="store_true",
+                        help="the hotfix lane: the amd64-only sha-<commit>-amd64, published by an Image dispatch")
     args = parser.parse_args(argv)
-    if not _SHA.fullmatch(args.sha) or not args.ref.endswith(f":sha-{args.sha}"):
-        print("::error::The candidate must be a full commit SHA and its own sha-<commit> tag")
+    suffix, event = (f":sha-{args.sha}-amd64", "workflow_dispatch") if args.hotfix else (f":sha-{args.sha}", "push")
+    if not _SHA.fullmatch(args.sha) or not args.ref.endswith(suffix):
+        print("::error::The candidate must be a full commit SHA and its own sha-<commit> tag"
+              + (" (sha-<commit>-amd64 in the hotfix lane)" if args.hotfix else ""))
         return 1
-    ready, why = wait(args.sha, fetch_runs=_fetch_runs(os.environ["GITHUB_REPOSITORY"], args.sha),
-                      probe=_probe(args.ref))
+    ready, why = wait(args.sha, fetch_runs=_fetch_runs(os.environ["GITHUB_REPOSITORY"], args.sha, event),
+                      probe=_probe(args.ref), event=event)
     if not ready:
         print(f"::error::Immutable candidate {args.ref} is not available: {why}")
         return 1

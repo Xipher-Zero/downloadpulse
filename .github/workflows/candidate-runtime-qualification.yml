@@ -12,7 +12,16 @@ on:
     tags:
       - 'v*'
       - 'internal-v*'
+  # The reduced hotfix lane (docs/RELEASE_PROCESS.md, "Reduced hotfix lane"): only this explicit
+  # dispatch, from a 1.0.<n> release branch, qualifies the amd64-only hotfix
+  # candidate sha-<sha>-amd64 (amd64 alone; the predicate says so).
   workflow_dispatch:
+    inputs:
+      hotfix:
+        description: Reduced hotfix lane - qualify the amd64-only candidate sha-<sha>-amd64
+        required: false
+        type: boolean
+        default: false
 
 # Read-only by default: only the evidence job, which signs and pushes the
 # qualification attestation, holds packages/id-token/attestations write.
@@ -47,6 +56,7 @@ jobs:
       amd64_digest: ${{ steps.identity.outputs.amd64_digest }}
       arm64_digest: ${{ steps.identity.outputs.arm64_digest }}
       source_ref: ${{ steps.identity.outputs.source_ref }}
+      hotfix: ${{ steps.identity.outputs.hotfix }}
     steps:
       - name: Checkout exact event revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -83,16 +93,27 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          HOTFIX: ${{ (github.event_name == 'workflow_dispatch' && inputs.hotfix) && 'true' || 'false' }}
         run: |
           set -euo pipefail
           source_ref="${IMAGE_NAME}:sha-${GITHUB_SHA}"
+          waiter_args=()
+          if [ "$HOTFIX" = "true" ]; then
+            # The hotfix lane: the amd64-only candidate, from a release branch only.
+            if [[ ! "$GITHUB_REF" =~ ^refs/heads/1\.0\.[0-9]+$ ]]; then
+              echo "A hotfix candidate is qualified only from a 1.0.<n> release branch, not $GITHUB_REF"
+              exit 1
+            fi
+            source_ref="${source_ref}-amd64"
+            waiter_args=(--hotfix)
+          fi
           manifest_digest=""
           manifest_json=""
 
           # Wait on this commit's own Image run, not on a clock: while it
           # is queued or running (a re-run included) the candidate may still
           # come; once it finished without publishing, fail saying so. Bounded.
-          python3 .github/qualification/candidate_image.py --sha "$GITHUB_SHA" --ref "$source_ref"
+          python3 .github/qualification/candidate_image.py --sha "$GITHUB_SHA" --ref "$source_ref" "${waiter_args[@]}"
           inspect="$(docker buildx imagetools inspect "$source_ref")"
           manifest_json="$(docker buildx imagetools inspect --raw "$source_ref")"
           manifest_digest="$(awk '/^Digest:/ {print $2; exit}' <<< "$inspect")"
@@ -109,15 +130,22 @@ jobs:
 
           amd64_digest="$(jq -r '[.manifests[] | select(.platform.os == "linux" and .platform.architecture == "amd64") | .digest][0] // empty' <<< "$manifest_json")"
           arm64_digest="$(jq -r '[.manifests[] | select(.platform.os == "linux" and .platform.architecture == "arm64") | .digest][0] // empty' <<< "$manifest_json")"
-          for value in "$amd64_digest" "$arm64_digest"; do
-            if [[ ! "$value" =~ ^sha256:[0-9a-f]{64}$ ]]; then
-              echo "Published manifest is missing an expected linux platform child: $value"
+          if [ "$HOTFIX" = "true" ]; then
+            if [[ ! "$amd64_digest" =~ ^sha256:[0-9a-f]{64}$ ]] || [ -n "$arm64_digest" ]; then
+              echo "The hotfix candidate must hold a linux/amd64 child and no linux/arm64 child"
               exit 1
             fi
-          done
-          if [ "$amd64_digest" = "$arm64_digest" ]; then
-            echo "Platform child digests unexpectedly collapse to the same artifact"
-            exit 1
+          else
+            for value in "$amd64_digest" "$arm64_digest"; do
+              if [[ ! "$value" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+                echo "Published manifest is missing an expected linux platform child: $value"
+                exit 1
+              fi
+            done
+            if [ "$amd64_digest" = "$arm64_digest" ]; then
+              echo "Platform child digests unexpectedly collapse to the same artifact"
+              exit 1
+            fi
           fi
 
           # Build provenance: signed by image.yml, GitHub-hosted, for this
@@ -164,6 +192,7 @@ jobs:
           echo "manifest_digest=$manifest_digest" >> "$GITHUB_OUTPUT"
           echo "amd64_digest=$amd64_digest" >> "$GITHUB_OUTPUT"
           echo "arm64_digest=$arm64_digest" >> "$GITHUB_OUTPUT"
+          echo "hotfix=$HOTFIX" >> "$GITHUB_OUTPUT"
 
   runtime:
     name: Qualify exact ${{ matrix.arch }} child
@@ -173,6 +202,9 @@ jobs:
       fail-fast: false
       matrix:
         arch: [amd64, arm64]
+        # A hotfix run qualifies the amd64-only candidate: amd64 alone.
+        exclude:
+          - arch: ${{ needs.identity.outputs.hotfix == 'true' && 'arm64' || 'none' }}
     env:
       APP_VERSION: ${{ needs.identity.outputs.app_version }}
       CHILD_DIGEST: ${{ matrix.arch == 'amd64' && needs.identity.outputs.amd64_digest || needs.identity.outputs.arm64_digest }}
@@ -305,8 +337,29 @@ jobs:
           MANIFEST_DIGEST: ${{ needs.identity.outputs.manifest_digest }}
           AMD64_DIGEST: ${{ needs.identity.outputs.amd64_digest }}
           ARM64_DIGEST: ${{ needs.identity.outputs.arm64_digest }}
+          HOTFIX: ${{ needs.identity.outputs.hotfix }}
         run: |
           set -euo pipefail
+          if [ "$HOTFIX" = "true" ]; then
+            # The hotfix lane's amd64-only candidate: linux/amd64 alone, and the
+            # scope says so (Release Promotion accepts it only in hotfix mode).
+            jq -n \
+              --arg commit_sha "$GITHUB_SHA" \
+              --arg manifest_digest "$MANIFEST_DIGEST" \
+              --arg amd64_digest "$AMD64_DIGEST" \
+              '{
+                schema_version: 1,
+                scope: "hotfix-amd64",
+                commit_sha: $commit_sha,
+                manifest_digest: $manifest_digest,
+                platforms: {
+                  "linux/amd64": {digest: $amd64_digest, runtime: "passed", non_root: "passed"}
+                },
+                result: "success"
+              }' > candidate-runtime-evidence.json
+            cat candidate-runtime-evidence.json
+            exit 0
+          fi
           jq -n \
             --arg commit_sha "$GITHUB_SHA" \
             --arg manifest_digest "$MANIFEST_DIGEST" \

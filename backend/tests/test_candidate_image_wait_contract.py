@@ -187,7 +187,10 @@ def test_both_qualifiers_wait_through_the_one_waiter_then_verify_identity_as_bef
     job, steps = _step(name)
     run = steps["Wait for and resolve exact published candidate"]["run"]
     assert 'python3 .github/qualification/candidate_image.py --sha "$GITHUB_SHA" --ref "$source_ref"' in run
-    assert steps["Wait for and resolve exact published candidate"]["env"] == {"GH_TOKEN": "${{ github.token }}"}
+    # HOTFIX is true only for an explicit dispatch with the hotfix input (the hotfix lane).
+    assert steps["Wait for and resolve exact published candidate"]["env"] == {
+        "GH_TOKEN": "${{ github.token }}",
+        "HOTFIX": "${{ (github.event_name == 'workflow_dispatch' && inputs.hotfix) && 'true' || 'false' }}"}
     # The fixed window is gone; the identity verification after it is unchanged.
     assert "seq 1 120" not in run and "not published for exact SHA" not in run
     order = [run.index(marker) for marker in ('source_ref="${IMAGE_NAME}:sha-${GITHUB_SHA}"', "candidate_image.py",
