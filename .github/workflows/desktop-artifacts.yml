@@ -859,6 +859,63 @@ jobs:
           if-no-files-found: error
           path: ${{ runner.temp }}/sets/complete/
 
+  # Build provenance (AUDIT-1.0.9 R3-4): every published set (each platform's,
+  # and the complete set's, whose source archive, MANIFEST.md and SHA256SUMS are
+  # its own bytes) gets a signed SLSA build provenance attestation over each of
+  # its files, naming this workflow, commit and run, so
+  #   gh attestation verify <file> --repo Xipher-Zero/downloadpulse \
+  #     --signer-workflow Xipher-Zero/downloadpulse/.github/workflows/desktop-artifacts.yml
+  # proves where an installer, its corresponding source or SHA256SUMS was built,
+  # not only that it matches SHA256SUMS. Its own job, as in image.yml: the only
+  # one holding id-token and attestations write, with no checkout and nothing of
+  # the build run, only the attest action over the published artifact. A set
+  # that was not published (a platform that did not pass) is skipped. This job
+  # runs on a GitHub-hosted runner, so its provenance does not say the macOS
+  # build ran on the self-hosted Mac.
+  provenance:
+    name: Build provenance (approved commit only; ${{ matrix.set }})
+    needs: [inputs, handover]
+    if: ${{ !cancelled() && needs.inputs.result == 'success' && vars.DESKTOP_INSTALLERS_UPLOAD_SHA == github.sha }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.inputs.outputs.sets) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+      attestations: write
+    env:
+      # The handover's published name of this set.
+      SET_ARTIFACT: ${{ matrix.set == 'complete' && format('desktop-installers-{0}', github.sha) || format('desktop-installers-{0}-{1}', github.sha, matrix.set) }}
+    steps:
+      - name: Whether the ${{ matrix.set }} set was published
+        id: published
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          count="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=$SET_ARTIFACT" --jq '.total_count')"
+          if [ "$count" = 1 ]; then echo "yes=true" >> "$GITHUB_OUTPUT"; else echo "$SET_ARTIFACT was not published: nothing to attest"; fi
+      - name: The published ${{ matrix.set }} files
+        if: steps.published.outputs.yes == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ env.SET_ARTIFACT }}
+          path: ${{ runner.temp }}/published
+      - name: Attest their build provenance
+        if: steps.published.outputs.yes == 'true'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/published/*
+      - name: Record
+        if: steps.published.outputs.yes == 'true'
+        run: |
+          { echo "### Build provenance: ${{ matrix.set }}"; echo '```'
+            (cd "$RUNNER_TEMP/published" && sha256sum ./*)
+            echo '```'
+            echo "Verify: \`gh attestation verify <file> --repo $GITHUB_REPOSITORY --signer-workflow $GITHUB_REPOSITORY/.github/workflows/desktop-artifacts.yml\`"; } >> "$GITHUB_STEP_SUMMARY"
+
   intermediates:
     name: Delete this run's intermediate artifacts (approved commit only; whatever the handover's outcome)
     needs: [desktop, handover]

@@ -171,6 +171,32 @@ def _plan(variable: str, sha: str, smoke_passed: dict[str, bool]) -> dict:
             "intermediates deleted at the end": approved}
 
 
+def test_every_published_set_is_attested_by_its_own_job_alone():
+    """AUDIT-1.0.9 R3-4: build provenance for each published set, the complete set
+    included, from a job of its own that alone holds id-token and attestations
+    write, checks nothing out and runs nothing of the build."""
+    job = JOBS["provenance"]
+    assert job["needs"] == ["inputs", "handover"]
+    assert job["if"] == "${{ !cancelled() && needs.inputs.result == 'success' && " + APPROVED + " }}"
+    assert job["strategy"] == {"fail-fast": False, "matrix": "${{ fromJSON(needs.inputs.outputs.sets) }}"}
+    assert job["permissions"] == {"contents": "read", "actions": "read", "id-token": "write", "attestations": "write"}
+    writers = [name for name, other in JOBS.items()
+               if {"id-token", "attestations"} & set((other.get("permissions") or {}).keys())]
+    assert writers == ["provenance"]
+    assert job["env"]["SET_ARTIFACT"] == ("${{ matrix.set == 'complete' && format('desktop-installers-{0}', github.sha) || "
+                                          "format('desktop-installers-{0}-{1}', github.sha, matrix.set) }}")
+    uploads = {step["with"]["name"] for step in _steps("handover") if "actions/upload-artifact" in step.get("uses", "")}
+    assert uploads == {"desktop-installers-${{ github.sha }}-macos", "desktop-installers-${{ github.sha }}-windows",
+                       "desktop-installers-${{ github.sha }}-linux", "desktop-installers-${{ github.sha }}"}
+    steps = job["steps"]
+    assert not any("actions/checkout" in step.get("uses", "") for step in steps)
+    attest = next(step for step in steps if "attest-build-provenance" in step.get("uses", ""))
+    pinned = re.search(r"actions/attest-build-provenance@[0-9a-f]{40}",
+                       (ROOT / ".github" / "workflows" / "image.yml").read_text(encoding="utf-8")).group(0)
+    assert attest["uses"].split(" ")[0] == pinned
+    assert attest["with"] == {"subject-path": "${{ runner.temp }}/published/*"}
+
+
 def test_unset_mismatched_and_matching_approvals_with_and_without_a_failed_smoke_check():
     sha = "55d9fbceb5fc95341a5ce61c3425f76cab6d0845"
     passing = {"macos-arm64": True, "windows-x64": True, "linux-x64": True}
