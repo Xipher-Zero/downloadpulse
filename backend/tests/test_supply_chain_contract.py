@@ -194,8 +194,13 @@ def test_image_checks_for_an_existing_candidate_before_publishing():
     publish = _step(workflow, "Build and publish")
     assert "if: steps.existing.outputs.exists != 'true'" in publish
     assert "push: true" in publish
-    # Exactly one push in the whole workflow, and it is the guarded step.
-    assert workflow.count("push: true") == 1
+    # Exactly two pushes in the whole workflow, each the guarded step of its
+    # path: the multi-architecture sha-<sha> and the hotfix lane's sha-<sha>-amd64.
+    assert workflow.count("push: true") == 2
+    hotfix = _step(workflow, "Push the hotfix amd64 candidate")
+    assert "if: steps.hotfix_existing.outputs.exists != 'true'" in hotfix and "push: true" in hotfix
+    assert workflow.index("- name: Check for an existing hotfix amd64 candidate") < workflow.index(
+        "- name: Push the hotfix amd64 candidate")
 
 
 def test_image_reuses_a_valid_existing_candidate_without_overwriting_it():
@@ -331,8 +336,9 @@ def test_one_qualifying_ref_set_is_spelled_identically_across_the_chain():
 
 def test_image_signs_build_provenance_for_exactly_the_digest_it_pushes():
     text = _text("image.yml")
-    assert text.count("actions/attest-build-provenance@") == 1
-    assert PROVENANCE_ACTION in text
+    # attest, and the hotfix lane's hotfix-attest (the amd64-only candidate)
+    assert text.count("actions/attest-build-provenance@") == 2
+    assert text.count(PROVENANCE_ACTION) == 2
     # Its own small job (1.0.8), after publish, on the digest publish pushed.
     jobs = _yaml("image.yml")["jobs"]
     assert jobs["attest"]["needs"] == "publish"
@@ -346,12 +352,18 @@ def test_image_signs_build_provenance_for_exactly_the_digest_it_pushes():
     assert attest["with"]["subject-name"] == "${{ env.IMAGE_NAME }}"
     assert attest["with"]["subject-digest"] == "${{ needs.publish.outputs.pushed_digest }}"
     assert attest["with"]["push-to-registry"] is True
-    # Only the attest job may sign: no other job in Image holds id-token or attestations write
+    # Only the two attest jobs may sign: no other job in Image holds id-token or attestations write
     # (the pull-request path holds no scope at all).
-    assert jobs["attest"]["permissions"] == {"contents": "read", "packages": "write", "id-token": "write",
-                                             "attestations": "write"}
+    signing = {"contents": "read", "packages": "write", "id-token": "write", "attestations": "write"}
+    assert jobs["attest"]["permissions"] == signing and jobs["hotfix-attest"]["permissions"] == signing
+    hotfix_steps = _steps("image.yml", "hotfix-attest")
+    assert list(hotfix_steps) == ["Log in to GHCR to sign the hotfix candidate",
+                                  "Attest hotfix amd64 candidate build provenance"]
+    hotfix_attest = hotfix_steps["Attest hotfix amd64 candidate build provenance"]
+    assert hotfix_attest["with"]["subject-digest"] == "${{ needs.hotfix-publish.outputs.pushed_digest }}"
+    assert hotfix_attest["if"] == "needs.hotfix-publish.outputs.candidate_reused != 'true'"
     for key, job in jobs.items():
-        if key != "attest":
+        if key not in ("attest", "hotfix-attest"):
             granted = job.get("permissions", {})
             assert granted.get("id-token") != "write" and granted.get("attestations") != "write", key
     assert "permissions" not in jobs["build-and-smoke-test"]

@@ -21,6 +21,16 @@ on:
         required: true
         type: boolean
         default: false
+      # The reduced hotfix lane (docs/RELEASE_PROCESS.md, "Reduced hotfix lane"): only this
+      # explicit dispatch, from a 1.0.<n> release branch, publishes the
+      # amd64-only candidate sha-<full-sha>-amd64 (job hotfix-publish), so the
+      # server can be promoted while arm64 follows in the push run's
+      # multi-architecture sha-<full-sha>. Never inferred from anything else.
+      hotfix:
+        description: Reduced hotfix lane - publish the amd64-only candidate sha-<sha>-amd64 from a 1.0.<n> release branch
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -29,8 +39,10 @@ permissions:
 # write-once. Runs for the same source SHA (for example a branch push and a tag
 # push at one commit) are serialized and never cancelled mid-publication, so two
 # runs cannot race through the pre-publish existence check.
+# A hotfix dispatch publishes a different write-once tag (sha-<sha>-amd64), so
+# it has its own group and never waits behind the push run's arm64 build.
 concurrency:
-  group: image-${{ github.sha }}
+  group: image-${{ github.sha }}${{ (github.event_name == 'workflow_dispatch' && inputs.hotfix) && '-hotfix-amd64' || '' }}
   cancel-in-progress: false
 
 env:
@@ -46,7 +58,7 @@ env:
   BUILD_PROVENANCE_PREDICATE_TYPE: https://slsa.dev/provenance/v1
   QUALIFYING_REFS: 'refs/(heads/main|heads/1\.0\.[0-9]+|heads/staging/.+|tags/v.+|tags/internal-v.+)'
 
-# Two event-exclusive paths, so every run has exactly one of them:
+# Three event-exclusive paths, so every run has exactly one of them:
 #
 #   build-and-smoke-test  every event that does not publish (a pull request, a
 #                         dispatch without publish_sha or from another branch):
@@ -62,9 +74,15 @@ env:
 #                         attestations: it signs the pushed digest's build
 #                         provenance) and provenance (read-only: verifies it
 #                         before the testing alias follows).
+#   hotfix-publish        only an explicit dispatch with hotfix (and without
+#                         publish_sha) from a 1.0.<n> release branch: the SAME
+#                         build and smoke steps (aliases again), then the
+#                         write-once amd64-only sha-<sha>-amd64; then
+#                         hotfix-attest and hotfix-provenance, as attest and
+#                         provenance do for the multi-architecture candidate.
 #
-# The two `if:` expressions are exact complements (the condition, and its
-# negation); test_image_job_paths_contract.py holds them to that.
+# build-and-smoke-test's `if:` is the exact negation of the other two joined
+# (publish, or hotfix-publish); test_image_job_paths_contract.py holds them to that.
 jobs:
   build-and-smoke-test:
     name: Build and smoke test
@@ -81,6 +99,11 @@ jobs:
             startsWith(github.ref, 'refs/heads/chore/')
           )
         )
+      ||
+      github.event_name == 'workflow_dispatch' &&
+        inputs.hotfix &&
+        !inputs.publish_sha &&
+        startsWith(github.ref, 'refs/heads/1.0.')
       ) }}
     runs-on: ubuntu-latest
 
@@ -817,3 +840,300 @@ jobs:
       packages: write
       statuses: write
     uses: ./.github/workflows/testing-alias.yml
+
+  # -- The reduced hotfix lane (docs/RELEASE_PROCESS.md, "Reduced hotfix lane") ---------------------------------
+  # The amd64-only candidate: the same build and smoke qualification as every
+  # path (aliases of the anchored steps), then a write-once sha-<sha>-amd64
+  # index holding the linux/amd64 child alone (with its SBOM and provenance).
+  # It never touches sha-<sha>: the push run still publishes the
+  # multi-architecture candidate, which later promotions move the tags to.
+  hotfix-publish:
+    name: Build, smoke test and publish the hotfix amd64 candidate
+    runs-on: ubuntu-latest
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+        inputs.hotfix &&
+        !inputs.publish_sha &&
+        startsWith(github.ref, 'refs/heads/1.0.')
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      candidate_ref: ${{ steps.hotfix_identity.outputs.candidate_ref }}
+      candidate_digest: ${{ steps.hotfix_candidate.outputs.digest }}
+      candidate_reused: ${{ steps.hotfix_candidate.outputs.reused }}
+      pushed_digest: ${{ steps.hotfix_publish.outputs.digest }}
+
+    steps:
+      - *checkout
+      - *read-version
+      - *docker-hub-login
+      - *setup-buildx
+      - *test-image-metadata
+      - *build-test-image
+      - *docker-hub-logout
+      - *smoke-test-image
+
+      - name: Verify the hotfix ref and amd64 tag identity
+        id: hotfix_identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Only a 1.0.<n> release branch (a qualifying ref) publishes a hotfix candidate.
+          if [[ ! "$GITHUB_REF" =~ ^refs/heads/1\.0\.[0-9]+$ ]] || [[ ! "$GITHUB_REF" =~ ^(${QUALIFYING_REFS})$ ]]; then
+            echo "A hotfix candidate is published only from a 1.0.<n> release branch, not $GITHUB_REF"
+            exit 1
+          fi
+          if [[ ! "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "Source revision is not a full 40-character SHA: $GITHUB_SHA"
+            exit 1
+          fi
+          echo "candidate_ref=${IMAGE_NAME}:sha-${GITHUB_SHA}-amd64" >> "$GITHUB_OUTPUT"
+
+      - name: Log in to GHCR for the hotfix amd64 candidate
+        uses: docker/login-action@4907a6ddec9925e35a0a9e82d7399ccc52663121
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Write-once, as sha-<sha> is: an existing valid amd64-only candidate for
+      # this commit is reused, anything else fails closed and is never overwritten.
+      - name: Check for an existing hotfix amd64 candidate
+        id: hotfix_existing
+        shell: bash
+        env:
+          CANDIDATE_REF: ${{ steps.hotfix_identity.outputs.candidate_ref }}
+        run: |
+          set -euo pipefail
+          state="unknown"
+          digest=""
+          for attempt in $(seq 1 5); do
+            if inspect_output="$(docker buildx imagetools inspect "$CANDIDATE_REF" 2>&1)"; then
+              digest="$(awk '/^Digest:/ {print $2; exit}' <<< "$inspect_output")"
+              state="present"
+              break
+            fi
+            if grep -qiE 'denied|unauthorized|forbidden' <<< "$inspect_output"; then
+              echo "Registry refused the existence check for $CANDIDATE_REF: $inspect_output"
+              exit 1
+            fi
+            if grep -qiE 'not found|manifest unknown|no such manifest|name unknown' <<< "$inspect_output"; then
+              state="absent"
+              break
+            fi
+            echo "Existence check for $CANDIDATE_REF inconclusive on attempt ${attempt}/5"
+            sleep 5
+          done
+          if [ "$state" = "unknown" ]; then
+            echo "Unable to determine whether $CANDIDATE_REF exists; refusing to publish"
+            exit 1
+          fi
+          if [ "$state" = "absent" ]; then
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "Existing $CANDIDATE_REF has an invalid digest: ${digest:-<empty>}"; exit 1; }
+          index_json="$(docker buildx imagetools inspect --raw "${IMAGE_NAME}@${digest}")"
+          if [ "$(jq -r '.annotations["org.opencontainers.image.revision"] // empty' <<< "$index_json")" != "$GITHUB_SHA" ]; then
+            echo "Existing $CANDIDATE_REF records another source revision; refusing to reuse or overwrite"
+            exit 1
+          fi
+          if [ "$(jq '[.manifests[] | select(.platform.os == "linux" and .platform.architecture != "unknown")] | map(.platform.architecture)' -c <<< "$index_json")" != '["amd64"]' ]; then
+            echo "Existing $CANDIDATE_REF is not exactly one linux/amd64 child; refusing to reuse or overwrite"
+            exit 1
+          fi
+          echo "Existing $CANDIDATE_REF is valid for $GITHUB_SHA and will be reused unchanged once its build provenance verifies: $digest"
+          echo "exists=true" >> "$GITHUB_OUTPUT"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+
+      - name: Log in to Docker Hub for the hotfix amd64 build
+        if: steps.hotfix_existing.outputs.exists != 'true'
+        env:
+          DOCKERHUB_TOKEN: ${{ secrets.XIPHERZERO_DOCKER_PAT }}
+        run: |
+          if [ -n "$DOCKERHUB_TOKEN" ]; then
+            printf '%s' "$DOCKERHUB_TOKEN" | docker login docker.io --username xipherzero --password-stdin
+          else
+            echo "Docker Hub credentials are not available to this run; pulling anonymously"
+          fi
+
+      - name: Push the hotfix amd64 candidate
+        id: hotfix_publish
+        if: steps.hotfix_existing.outputs.exists != 'true'
+        uses: docker/build-push-action@bcafcacb16a39f128d818304e6c9c0c18556b85f
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.hotfix_identity.outputs.candidate_ref }}
+          # The very labels of the smoke-tested image (the same six OCI labels).
+          labels: ${{ steps.test_meta.outputs.labels }}
+          annotations: |
+            index:org.opencontainers.image.title=DownloadPulse: Universal Transfer Manager
+            index:org.opencontainers.image.description=Universal transfer orchestration for debrid services and Usenet plus direct network and media sources with managed download engines
+            index:org.opencontainers.image.version=${{ steps.version.outputs.version }}
+            index:org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            index:org.opencontainers.image.revision=${{ github.sha }}
+            index:org.opencontainers.image.licenses=GPL-2.0-or-later
+          build-args: |
+            APP_VERSION=${{ steps.version.outputs.version }}
+            VCS_REF=${{ github.sha }}
+          cache-from: type=gha
+          provenance: mode=max
+          sbom: true
+
+      - name: Log out of Docker Hub after the hotfix amd64 build
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          for registry in docker.io index.docker.io https://index.docker.io/v1/; do
+            docker logout "$registry" >/dev/null 2>&1 || true
+          done
+          config="${DOCKER_CONFIG:-$HOME/.docker}/config.json"
+          if [ -f "$config" ]; then
+            jq 'if (.auths | type) == "object" then .auths |= with_entries(select(.key | test("docker\\.io") | not)) else . end' "$config" > "$config.tmp" \
+              && mv "$config.tmp" "$config"
+          fi
+          if [ -f "$config" ] && jq -e '(.auths // {}) | keys | any(test("docker\\.io"))' "$config" >/dev/null; then
+            echo "Docker Hub credentials are still present in $config"
+            exit 1
+          fi
+
+      - name: Select and verify the hotfix amd64 candidate
+        id: hotfix_candidate
+        shell: bash
+        env:
+          CANDIDATE_REF: ${{ steps.hotfix_identity.outputs.candidate_ref }}
+          EXISTING: ${{ steps.hotfix_existing.outputs.exists }}
+          EXISTING_DIGEST: ${{ steps.hotfix_existing.outputs.digest }}
+          PUBLISHED_DIGEST: ${{ steps.hotfix_publish.outputs.digest }}
+          EXPECTED_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          if [ "$EXISTING" = "true" ]; then
+            [ -z "$PUBLISHED_DIGEST" ] || { echo "An existing hotfix candidate was reused but a build also reported a digest; refusing"; exit 1; }
+            digest="$EXISTING_DIGEST"; reused=true
+          else
+            digest="$PUBLISHED_DIGEST"; reused=false
+          fi
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "Invalid or missing hotfix candidate digest: ${digest:-<empty>}"; exit 1; }
+
+          remote_digest=""
+          for attempt in $(seq 1 12); do
+            remote_digest="$(docker buildx imagetools inspect "$CANDIDATE_REF" 2>/dev/null | awk '/^Digest:/ {print $2; exit}' || true)"
+            [ "$remote_digest" = "$digest" ] && break
+            if [ "$attempt" -lt 12 ]; then sleep 5; fi
+          done
+          [ "$remote_digest" = "$digest" ] || { echo "Published tag digest mismatch for $CANDIDATE_REF: expected $digest, got ${remote_digest:-<empty>}"; exit 1; }
+
+          index_json="$(docker buildx imagetools inspect --raw "${IMAGE_NAME}@${digest}")"
+          for check in "revision=$GITHUB_SHA" "version=$EXPECTED_VERSION" "licenses=GPL-2.0-or-later" "source=https://github.com/${GITHUB_REPOSITORY}"; do
+            key="${check%%=*}"; want="${check#*=}"
+            got="$(jq -r --arg k "org.opencontainers.image.$key" '.annotations[$k] // empty' <<< "$index_json")"
+            [ "$got" = "$want" ] || { echo "Published hotfix OCI index $key mismatch: expected $want, got $got"; exit 1; }
+          done
+          platforms="$(jq -c '[.manifests[] | select(.platform.os == "linux" and .platform.architecture != "unknown")] | map(.platform.architecture)' <<< "$index_json")"
+          [ "$platforms" = '["amd64"]' ] || { echo "The hotfix candidate must hold exactly one linux/amd64 child, not $platforms"; exit 1; }
+
+          docker pull --platform linux/amd64 "${IMAGE_NAME}@${digest}"
+          test "$(docker image inspect "${IMAGE_NAME}@${digest}" --format '{{ index .Config.Labels "org.opencontainers.image.version" }}')" = "$EXPECTED_VERSION"
+          test "$(docker image inspect "${IMAGE_NAME}@${digest}" --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}')" = "$GITHUB_SHA"
+
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "reused=$reused" >> "$GITHUB_OUTPUT"
+          {
+            echo "### Hotfix amd64 candidate $CANDIDATE_REF"
+            echo "- digest: \`$digest\` (linux/amd64 only)"
+            echo "- reused existing candidate: $reused"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # Signed SLSA build provenance for the digest hotfix-publish pushed, exactly
+  # as attest signs publish's: the one other job holding id-token/attestations.
+  hotfix-attest:
+    name: Sign hotfix amd64 candidate build provenance
+    needs: hotfix-publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Log in to GHCR to sign the hotfix candidate
+        if: needs.hotfix-publish.outputs.candidate_reused != 'true'
+        uses: docker/login-action@4907a6ddec9925e35a0a9e82d7399ccc52663121
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Attest hotfix amd64 candidate build provenance
+        if: needs.hotfix-publish.outputs.candidate_reused != 'true'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ env.IMAGE_NAME }}
+          subject-digest: ${{ needs.hotfix-publish.outputs.pushed_digest }}
+          push-to-registry: true
+          create-storage-record: false
+
+  # Read-only: the hotfix candidate's provenance verifies as signed by image.yml
+  # for this commit from a qualifying ref (both paths, reuse included).
+  hotfix-provenance:
+    name: Verify hotfix amd64 candidate build provenance
+    needs: [hotfix-publish, hotfix-attest]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+      attestations: read
+    steps:
+      - name: Log in to GHCR to verify the hotfix candidate
+        uses: docker/login-action@4907a6ddec9925e35a0a9e82d7399ccc52663121
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Verify hotfix amd64 candidate build provenance
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_DIGEST: ${{ needs.hotfix-publish.outputs.candidate_digest }}
+        run: |
+          set -euo pipefail
+          signer="^https://github\.com/Xipher-Zero/downloadpulse/\.github/workflows/image\.yml@(${QUALIFYING_REFS})$"
+          subject="oci://${IMAGE_NAME}@${CANDIDATE_DIGEST}"
+          verified=0
+          for attempt in $(seq 1 6); do
+            if gh attestation verify "$subject" \
+              --repo "$GITHUB_REPOSITORY" \
+              --predicate-type "$BUILD_PROVENANCE_PREDICATE_TYPE" \
+              --cert-identity-regex "$signer" \
+              --source-digest "$GITHUB_SHA" \
+              --deny-self-hosted-runners \
+              --limit 100 \
+              --format json > build-provenance.json; then
+              verified=1
+              break
+            fi
+            echo "Build provenance for $subject not verified on attempt ${attempt}/6"
+            if [ "$attempt" -lt 6 ]; then sleep 10; fi
+          done
+          if [ "$verified" -ne 1 ] || ! jq -e \
+            --arg sha "$GITHUB_SHA" \
+            --arg signer "$signer" \
+            --arg refs "^(${QUALIFYING_REFS})$" \
+            'any(.[]; .verificationResult.signature.certificate as $c |
+              (($c.subjectAlternativeName // "") | test($signer)) and
+              (($c.buildSignerURI // "") | test($signer)) and
+              (($c.sourceRepositoryRef // "") | test($refs)) and
+              $c.sourceRepositoryURI == "https://github.com/Xipher-Zero/downloadpulse" and
+              $c.sourceRepositoryDigest == $sha and
+              $c.buildSignerDigest == $sha and
+              $c.runnerEnvironment == "github-hosted")' build-provenance.json >/dev/null; then
+            echo "::error::Hotfix candidate ${IMAGE_NAME}@${CANDIDATE_DIGEST} (sha-${GITHUB_SHA}-amd64) carries no build provenance signed by image.yml for this commit from a qualifying ref; it can never be qualified or promoted."
+            exit 1
+          fi
+          echo "- hotfix amd64 build provenance: verified (image.yml, source ${GITHUB_SHA})" >> "$GITHUB_STEP_SUMMARY"
