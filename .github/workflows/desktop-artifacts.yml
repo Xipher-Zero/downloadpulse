@@ -43,7 +43,7 @@
 # notarization or physical-hardware qualification. Nothing is signed (the DMG
 # is ad hoc signed only) and no secret is used.
 #
-# Runs on every push to 1.0.9 that touches the desktop, its recipes or its
+# Runs on every push to 1.0.10 that touches the desktop, its recipes or its
 # legal files. Each platform builds and smoke-tests its own final installer on
 # its own runner and reports the build identity, hashes and results in its job
 # summary. The Actions cache carries only shareable build inputs
@@ -78,7 +78,7 @@ name: Desktop Artifacts
 on:
   push:
     branches:
-      - '1.0.9'
+      - '1.0.10'
     paths:
       - 'desktop/**'
       - 'packaging/desktop/**'
@@ -375,7 +375,7 @@ jobs:
         run: |
           if [ "$RUNNER_OS" = "Windows" ]; then PY="$RUNNER_TEMP/layout/runtime/python/python.exe"; else PY="$RUNNER_TEMP/layout/runtime/python/bin/python3"; fi
           # The test runner beside the layout, never inside it (the layout is what ships), from its own
-          # hash lock: nothing it runs with the shipped interpreter is resolved at build time (1.0.9, R3-2).
+          # hash lock: nothing it runs with the shipped interpreter is resolved at build time (1.0.10, R3-2).
           "$PY" -m pip install --no-cache-dir --require-hashes --no-deps --target "$RUNNER_TEMP/testdeps" \
             -r ../packaging/desktop/test-runner-requirements.txt
           PYTHONPATH="$RUNNER_TEMP/testdeps" "$PY" -B -m pytest tests/test_v108_desktop_privilege_and_install_folder.py tests/test_v114_desktop_control.py tests/test_v114_desktop_supervisor.py tests/test_v114_desktop_frame.py tests/test_v103_desktop_lifecycle.py tests/test_v105_desktop_window_release.py \
@@ -859,7 +859,7 @@ jobs:
           if-no-files-found: error
           path: ${{ runner.temp }}/sets/complete/
 
-  # Build provenance (AUDIT-1.0.9 R3-4): every published set (each platform's,
+  # Build provenance (AUDIT-1.0.10 R3-4): every published set (each platform's,
   # and the complete set's, whose source archive, MANIFEST.md and SHA256SUMS are
   # its own bytes) gets a signed SLSA build provenance attestation over each of
   # its files, naming this workflow, commit and run, so

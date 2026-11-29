@@ -754,12 +754,22 @@ class SabnzbdExecutor:
         plan_root = str(handle.correlation.get("root") or "")
         storage = str(_get(slot, "storage") or "")
         reported = Path(storage) if storage else None
-        parent = (reported if reported is not None and reported.is_dir()
+        complete = self.configuration.complete_directory
+        # The job's own folder: what SAB reports when that is a folder (a
+        # multi-file job), else the reported file's folder. A reported path that
+        # no longer exists and sits directly in SAB's complete folder is a
+        # multi-file job's folder this executor already delivered (SAB keeps
+        # reporting it after the move): it stays the source, and delivery,
+        # idempotent, finds the plan root already holding it. Taking its parent
+        # would make SAB's complete folder the source (1.0.9 regression).
+        already_delivered = (reported is not None and not reported.exists() and not reported.is_symlink()
+                             and topology.contained(complete, str(reported)) is not None
+                             and reported.resolve().parent == Path(complete).resolve())
+        parent = (reported if reported is not None and (reported.is_dir() or already_delivered)
                   else (reported.parent if reported is not None else None))
         # The job's own folder strictly beneath SAB's complete folder, never that
         # folder itself (a ``storage`` reported as a file directly in it would
         # otherwise move every job's output; 1.0.8, WS-A10).
-        complete = self.configuration.complete_directory
         if parent is None or topology.contained(complete, str(parent)) is None:
             return ExecutionObservation(
                 handle, ExecutionState.UNKNOWN,

@@ -83,3 +83,32 @@ async def test_a_sab_file_reported_directly_in_the_complete_folder_moves_nothing
     observed = (await executor.observe_many((bound,))).observations[0]
     assert observed.state == ExecutionState.UNKNOWN and observed.materialization is None
     assert (other / "theirs.bin").exists() and loose.exists()     # nothing was moved
+
+
+@pytest.mark.asyncio
+async def test_a_delivered_multi_file_job_reported_again_is_still_delivered_not_a_failure(lab):
+    """1.0.9 regression of B7: SAB keeps reporting a multi-file job's folder in
+    its complete folder after DownloadPulse moved it into the plan root. The
+    next observation (core verifies the first one meanwhile) must report the
+    same delivered collection, not take the vanished folder's parent -- SAB's
+    complete folder -- and refuse it as "Materialization failed"."""
+    sab, executor = lab.sab, lab.executor
+    request = request_for(lab.root)
+    handle = executor.prepare(request)
+    bound = (await executor.start(request, handle)).handle
+    nzo = bound.native["nzo_id"]
+    complete = Path(lab.root) / ".dpwork" / "complete"
+    job = sab.finish(nzo)
+    folder = complete / "Some.Album-GRP"
+    folder.mkdir()
+    for index in range(1, 4):
+        (folder / f"obfuscated.part{index:02d}.rar").write_bytes(b"r" * (10 + index))
+    job.storage = str(folder)                       # a multi-file job: SAB reports its folder
+    first = (await executor.observe_many((bound,))).observations[0]
+    assert first.state == ExecutionState.SUCCEEDED, first
+    assert not folder.exists()                      # delivered: moved into the plan root
+    again = (await executor.observe_many((bound,))).observations[0]
+    assert again.state == ExecutionState.SUCCEEDED, again
+    assert again.materialization == first.materialization
+    assert [entry.relative_path for entry in again.materialization.entries] == [
+        "obfuscated.part01.rar", "obfuscated.part02.rar", "obfuscated.part03.rar"]

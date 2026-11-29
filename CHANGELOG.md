@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.0.10] — Usenet downloads of several files complete again
+
+### Fixed
+
+- **A Usenet download of several files no longer fails Local Verification after it has
+  downloaded.** Since 1.0.8, when SABnzbd finished a job of several files (an album of RAR
+  parts, for example), DownloadPulse moved the job's folder into the Download Folder, and
+  checking the job again while it verified the files then refused it as "Local Verification
+  Failed". The download stayed unfinished, kept its place among the active downloads, and the
+  downloads after it never started. A job of a single file was not affected. A job already
+  delivered is now recognised as delivered. Downloads stuck this way finish on their own after
+  the update: their files are already in the Download Folder.
+
 ## [1.0.9] — More apps as download clients, and a tighter browser connection
 
 ### Security

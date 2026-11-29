@@ -98,6 +98,10 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ steps.release.outputs.candidate_sha }}
+          # The whole history and its tags: the hotfix lane compares the candidate
+          # with the last release tag before it.
+          fetch-depth: 0
+          fetch-tags: true
 
       - name: Read expected application version
         id: version
@@ -124,6 +128,21 @@ jobs:
             ["Candidate Runtime Qualification"]=".github/workflows/candidate-runtime-qualification.yml"
             ["Image"]=".github/workflows/image.yml"
           )
+
+          # The hotfix lane: a candidate that changes no interface file since the
+          # last release (no path under frontend/ between the newest v* tag before
+          # it and itself, apart from the browser test package's own version) is
+          # not held for Browser Runtime, which qualifies only the interface. Every
+          # other workflow is required as for any release.
+          previous="$(git describe --tags --abbrev=0 --match 'v*' "${CANDIDATE_SHA}^" 2>/dev/null || true)"
+          if [ -n "$previous" ]; then
+            interface="$(git diff --name-only "$previous" "$CANDIDATE_SHA" -- frontend/ \
+              | grep -v -x -E 'frontend/browser/package(-lock)?\.json' || true)"
+            if [ -z "$interface" ]; then
+              echo "HOTFIX LANE: no interface change since $previous: Browser Runtime is not required"
+              unset 'required[Browser Runtime]'
+            fi
+          fi
 
           endpoint="repos/${GITHUB_REPOSITORY}/actions/runs?head_sha=${CANDIDATE_SHA}&event=push&per_page=100"
           missing=()

@@ -120,6 +120,13 @@ def test_mutable_promotion_requires_exact_sha_workflows_and_signed_digest_eviden
     ):
         assert required in workflow
 
+    # The hotfix lane: only Browser Runtime may be left out, and only for a
+    # candidate with no interface change since the last release tag.
+    assert "unset 'required[Browser Runtime]'" in workflow
+    assert workflow.count("unset 'required[") == 1
+    assert "git diff --name-only \"$previous\" \"$CANDIDATE_SHA\" -- frontend/" in workflow
+    assert "fetch-depth: 0" in workflow
+
     assert "head_sha=${CANDIDATE_SHA}" in workflow
     assert ".head_sha == $sha" in workflow
     assert '.status == "completed"' in workflow
