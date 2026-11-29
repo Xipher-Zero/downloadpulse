@@ -242,7 +242,16 @@ LOCKS = {"locked.example": ("locked-user", "locked-secret"), "other.example": ("
 class RaceVault(VaultExecutor):
     """Two locked sources and one open canonical. After the first answer is
     accepted, sampling of the canonical (the answered source's own
-    equivalence proof) is held until released."""
+    equivalence proof) is held until released.
+
+    The scheduler does not order the answered source's proof against the
+    sibling's evidence boundary: the two are independent units of one cycle.
+    When the sibling's question is recorded first, the answered source's
+    decision waits behind it and makes no early proof attempt that cycle --
+    the same durable outcome, but no proof in flight to hold. This race is
+    the one where the proof IS in flight while the sibling asks, so the
+    sibling's own sample, after the answer, waits until the canonical's is
+    held: ordered by events, never by timing."""
 
     def __init__(self, authorize, **kwargs):
         super().__init__(authorize, **kwargs)
@@ -252,10 +261,13 @@ class RaceVault(VaultExecutor):
         self.release.set()
 
     async def fingerprint(self, subject):
-        if (self._object(subject.candidate).startswith("open.example/") and self.accepted.is_set()
-                and not self.release.is_set()):
-            self.held.set()
-            await self.release.wait()
+        host = self._object(subject.candidate).partition("/")[0]
+        if self.accepted.is_set() and not self.release.is_set():
+            if host == "open.example":
+                self.held.set()
+                await self.release.wait()
+            elif host in self.locks:
+                await self.held.wait()
         return await super().fingerprint(subject)
 
     async def fingerprint_with_input(self, subject, submitted):
@@ -309,6 +321,7 @@ async def test_a3_one_writer_no_overwrite_no_scope_leak_and_no_resurrection(base
         assert not cycle.done()
     finally:
         vault.release.set()
+        vault.held.set()   # a sibling still waiting on the hold is let go too, so a failure leaks no task
     await asyncio.wait_for(cycle, timeout=10)
     for _ in range(8):
         now[0] += 5

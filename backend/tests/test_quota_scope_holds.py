@@ -473,8 +473,15 @@ async def quota_wait_on_debridlink(tmp_path, monkeypatch, *sources):
     promised, so the other provider may have started the file before
     Debrid-Link was ever asked for it: then there is no hold yet, and the
     switch asks Debrid-Link exactly once, is refused, and holds. With the hold
-    already in place, Debrid-Link is not asked at all."""
-    http = DebridLinkHTTP("maxData", warm={HERE: 1})
+    already in place, Debrid-Link is not asked at all.
+
+    The account is out of quota for every host it serves: each of its links
+    is refused once it is asked to download (after its resolution's add).
+    With a mirror among ``sources``, either of the account's hosts may land
+    first and be the one asked; whichever it is, it is refused and the
+    account's hold sends the file elsewhere. (Only the hoster refusing let a
+    mirror that landed first download, with no hold, about 1 run in 13.)"""
+    http = DebridLinkHTTP("maxData", warm={HERE: 1, HERE2: 1})
     engine, repository, executor, clock = await start(tmp_path, monkeypatch, http)
     transfer = await engine.submit(tuple(TransferRequest("https", url, "movie.bin") for url in (HERE, *sources, THERE)),
                                    name="movie", deduplicate=False)
