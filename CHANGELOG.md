@@ -1,6 +1,6 @@
 # Changelog
 
-## [1.0.9] — Development
+## [1.0.9] — More apps as download clients, and a tighter browser connection
 
 ### Security
 
