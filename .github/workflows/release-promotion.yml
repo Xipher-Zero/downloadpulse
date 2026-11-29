@@ -22,6 +22,19 @@ on:
         required: true
         type: boolean
         default: true
+      # The reduced hotfix lane (docs/RELEASE_PROCESS.md, "Reduced hotfix lane"). Only this explicit
+      # dispatch input selects it: a push to main or a tag push is never a hotfix,
+      # and nothing infers one from a version or a branch name. A hotfix promotes
+      # the amd64-only sha-<sha>-amd64 to a version tag (never latest), requiring
+      # Tests (narrowed or full), CodeQL, the Image hotfix dispatch, and Container
+      # Security and Candidate Runtime Qualification of that amd64 candidate --
+      # for the exact SHA. A later ordinary promotion moves the tag to the
+      # multi-architecture sha-<sha> once arm64 and the full suite are done.
+      hotfix:
+        description: Reduced hotfix lane - promote the amd64-only candidate to a version tag (never latest)
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -56,13 +69,16 @@ jobs:
           DISPATCH_SHA: ${{ inputs.candidate_sha }}
           DISPATCH_TARGET: ${{ inputs.target_tag }}
           DISPATCH_DRY_RUN: ${{ inputs.dry_run }}
+          DISPATCH_HOTFIX: ${{ inputs.hotfix }}
         run: |
           set -euo pipefail
+          hotfix="false"
 
           if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
             candidate_sha="$DISPATCH_SHA"
             target_tag="$DISPATCH_TARGET"
             dry_run="$DISPATCH_DRY_RUN"
+            hotfix="${DISPATCH_HOTFIX:-false}"
           elif [ "$GITHUB_REF" = "refs/heads/main" ]; then
             candidate_sha="$GITHUB_SHA"
             target_tag="latest"
@@ -89,10 +105,27 @@ jobs:
             exit 1
           fi
 
+          if [ "$hotfix" != "true" ] && [ "$hotfix" != "false" ]; then
+            echo "Invalid hotfix value: $hotfix"
+            exit 1
+          fi
+          source_tag=sha-${candidate_sha}
+          if [ "$hotfix" = "true" ]; then
+            # latest never names a single-architecture manifest: a hotfix moves a
+            # version tag only, and latest follows with the ordinary promotion.
+            if [[ ! "$target_tag" =~ ^(v[0-9A-Za-z._-]+|internal-v[0-9A-Za-z._-]+)$ ]]; then
+              echo "A hotfix promotes a version tag only (v* or internal-v*), never $target_tag"
+              exit 1
+            fi
+            source_tag="${source_tag}-amd64"
+            echo "HOTFIX LANE: promoting the amd64-only ${source_tag} to ${target_tag}" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+
           echo "candidate_sha=$candidate_sha" >> "$GITHUB_OUTPUT"
           echo "target_tag=$target_tag" >> "$GITHUB_OUTPUT"
           echo "dry_run=$dry_run" >> "$GITHUB_OUTPUT"
-          echo "source_tag=sha-${candidate_sha}" >> "$GITHUB_OUTPUT"
+          echo "hotfix=$hotfix" >> "$GITHUB_OUTPUT"
+          echo "source_tag=$source_tag" >> "$GITHUB_OUTPUT"
 
       - name: Checkout exact candidate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -113,6 +146,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           CANDIDATE_SHA: ${{ steps.release.outputs.candidate_sha }}
+          HOTFIX: ${{ steps.release.outputs.hotfix }}
         run: |
           set -euo pipefail
 
@@ -145,12 +179,48 @@ jobs:
           fi
 
           endpoint="repos/${GITHUB_REPOSITORY}/actions/runs?head_sha=${CANDIDATE_SHA}&event=push&per_page=100"
+
+          # The reduced hotfix lane (dispatch input hotfix only): the same
+          # required set, the same exact SHA, file, qualifying branch and success
+          # rules, but each workflow's run may (or must) be its explicit hotfix
+          # dispatch: Tests its push run (full) or a dispatch (narrowed or full);
+          # Image, Container Security and Candidate Runtime Qualification the
+          # dispatch that published and qualified sha-<sha>-amd64; CodeQL and
+          # Browser Runtime (when required) their push runs. Desktop Artifacts and
+          # WS3 Adversarial are never required, in either mode.
+          declare -A hotfix_events=(
+            ["Tests"]='^(push|workflow_dispatch)$'
+            ["Browser Runtime"]='^push$'
+            ["CodeQL"]='^push$'
+            ["Container Security"]='^workflow_dispatch$'
+            ["Candidate Runtime Qualification"]='^workflow_dispatch$'
+            ["Image"]='^workflow_dispatch$'
+          )
+          if [ "$HOTFIX" = "true" ]; then
+            endpoint="repos/${GITHUB_REPOSITORY}/actions/runs?head_sha=${CANDIDATE_SHA}&per_page=100"
+            echo "HOTFIX LANE: required for ${CANDIDATE_SHA}: ${!required[*]}"
+          fi
           missing=()
           for attempt in $(seq 1 120); do
             payload="$(gh api --paginate "$endpoint" --jq '.workflow_runs[]' | jq -s '{workflow_runs: .}')"
 
             missing=()
             for workflow in "${!required[@]}"; do
+              if [ "$HOTFIX" = "true" ]; then
+                if jq -e \
+                  --arg name "$workflow" \
+                  --arg path "${required[$workflow]}" \
+                  --arg sha "$CANDIDATE_SHA" \
+                  --arg branches "^${QUALIFYING_HEAD_BRANCHES}$" \
+                  --arg events "${hotfix_events[$workflow]}" \
+                  '.workflow_runs[] | select(.name == $name and .path == $path and (.event | test($events)) and ((.head_branch // "") | test($branches)) and .head_sha == $sha and .status == "completed" and .conclusion == "success")' \
+                  <<< "$payload" >/dev/null; then
+                  echo "QUALIFIED (hotfix): $workflow (${required[$workflow]}) @ $CANDIDATE_SHA"
+                else
+                  missing+=("$workflow")
+                fi
+                continue
+              fi
               if jq -e \
                 --arg name "$workflow" \
                 --arg path "${required[$workflow]}" \
@@ -196,6 +266,7 @@ jobs:
           CANDIDATE_SHA: ${{ steps.release.outputs.candidate_sha }}
           SOURCE_TAG: ${{ steps.release.outputs.source_tag }}
           EXPECTED_VERSION: ${{ steps.version.outputs.version }}
+          HOTFIX: ${{ steps.release.outputs.hotfix }}
         run: |
           set -euo pipefail
 
@@ -219,9 +290,15 @@ jobs:
 
           amd64_digest="$(jq -r '[.manifests[] | select(.platform.os == "linux" and .platform.architecture == "amd64") | .digest][0] // empty' <<< "$manifest_json")"
           arm64_digest="$(jq -r '[.manifests[] | select(.platform.os == "linux" and .platform.architecture == "arm64") | .digest][0] // empty' <<< "$manifest_json")"
+          if [ "$HOTFIX" = "true" ]; then
+            # The hotfix candidate is amd64-only, by construction and by check.
+            [[ "$amd64_digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "Missing platform child digest: $amd64_digest"; exit 1; }
+            [ -z "$arm64_digest" ] || { echo "The hotfix candidate $source_ref unexpectedly holds a linux/arm64 child"; exit 1; }
+          else
           for value in "$amd64_digest" "$arm64_digest"; do
             [[ "$value" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "Missing platform child digest: $value"; exit 1; }
           done
+          fi
 
           docker pull --platform linux/amd64 "${IMAGE_NAME}@${amd64_digest}"
           image_version="$(docker image inspect "${IMAGE_NAME}@${amd64_digest}" --format '{{ index .Config.Labels "org.opencontainers.image.version" }}')"
@@ -248,6 +325,7 @@ jobs:
           SOURCE_DIGEST: ${{ steps.source.outputs.source_digest }}
           AMD64_DIGEST: ${{ steps.source.outputs.amd64_digest }}
           ARM64_DIGEST: ${{ steps.source.outputs.arm64_digest }}
+          HOTFIX: ${{ steps.release.outputs.hotfix }}
         run: |
           set -euo pipefail
           subject="oci://${IMAGE_NAME}@${SOURCE_DIGEST}"
@@ -297,6 +375,38 @@ jobs:
             exit 1
           fi
 
+          if [ "$HOTFIX" = "true" ]; then
+            # The amd64-only candidate's own predicates: scope hotfix-amd64,
+            # linux/amd64 alone, every gate passed, for this exact digest.
+            jq -e \
+              --arg sha "$CANDIDATE_SHA" \
+              --arg manifest "$SOURCE_DIGEST" \
+              --arg amd64 "$AMD64_DIGEST" \
+              'any(.[]; .verificationResult.statement.predicate as $p |
+                $p.scope == "hotfix-amd64" and
+                $p.commit_sha == $sha and
+                $p.manifest_digest == $manifest and
+                ($p.platforms | keys) == ["linux/amd64"] and
+                $p.platforms["linux/amd64"].digest == $amd64 and
+                $p.platforms["linux/amd64"].vulnerability_gate == "passed" and
+                $p.result == "success")' security-attestations.json >/dev/null
+            jq -e \
+              --arg sha "$CANDIDATE_SHA" \
+              --arg manifest "$SOURCE_DIGEST" \
+              --arg amd64 "$AMD64_DIGEST" \
+              'any(.[]; .verificationResult.statement.predicate as $p |
+                $p.scope == "hotfix-amd64" and
+                $p.commit_sha == $sha and
+                $p.manifest_digest == $manifest and
+                ($p.platforms | keys) == ["linux/amd64"] and
+                $p.platforms["linux/amd64"].digest == $amd64 and
+                $p.platforms["linux/amd64"].runtime == "passed" and
+                $p.platforms["linux/amd64"].non_root == "passed" and
+                $p.result == "success")' runtime-attestations.json >/dev/null
+            echo "QUALIFIED_DIGEST == PROMOTED_SOURCE_DIGEST (hotfix, linux/amd64 only): $SOURCE_DIGEST"
+            exit 0
+          fi
+
           jq -e \
             --arg sha "$CANDIDATE_SHA" \
             --arg manifest "$SOURCE_DIGEST" \
@@ -328,6 +438,27 @@ jobs:
               $p.result == "success")' runtime-attestations.json >/dev/null
 
           echo "QUALIFIED_DIGEST == PROMOTED_SOURCE_DIGEST: $SOURCE_DIGEST"
+
+      # A hotfix never replaces what an ordinary promotion already moved the tag
+      # to: this commit's multi-architecture manifest (arm64 already landed).
+      - name: Hotfix never replaces the multi-architecture release
+        if: steps.release.outputs.hotfix == 'true'
+        shell: bash
+        env:
+          TARGET_TAG: ${{ steps.release.outputs.target_tag }}
+          CANDIDATE_SHA: ${{ steps.release.outputs.candidate_sha }}
+        run: |
+          set -euo pipefail
+          target_ref="${IMAGE_NAME}:${TARGET_TAG}"
+          if current="$(docker buildx imagetools inspect --raw "$target_ref" 2>/dev/null)"; then
+            revision="$(jq -r '.annotations["org.opencontainers.image.revision"] // empty' <<< "$current")"
+            arm64="$(jq -r '[.manifests[]? | select(.platform.os == "linux" and .platform.architecture == "arm64") | .digest][0] // empty' <<< "$current")"
+            if [ "$revision" = "$CANDIDATE_SHA" ] && [ -n "$arm64" ]; then
+              echo "::error::$target_ref already names the multi-architecture manifest of $CANDIDATE_SHA; a hotfix would drop arm64. Nothing to do."
+              exit 1
+            fi
+          fi
+          echo "$target_ref does not name this commit's multi-architecture manifest; the hotfix may move it (amd64 only)"
 
       - name: Dry-run promotion contract
         if: steps.release.outputs.dry_run == 'true'
