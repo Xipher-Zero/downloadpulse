@@ -1589,7 +1589,9 @@ def test_the_runtime_and_browser_provisioning_caches_are_keyed_by_what_they_buil
 
 def test_the_inventory_jobs_judge_every_shard_and_security_runs_on_its_own() -> None:
     jobs = _workflow(TESTS_WORKFLOW)["jobs"]
-    assert jobs["inventory"]["needs"] == "test" and jobs["inventory"]["if"] == "${{ !cancelled() }}"
+    # Skipped only with the matrix itself: in a narrowed hotfix run (hotfix lane).
+    assert jobs["inventory"]["needs"] == "test"
+    assert jobs["inventory"]["if"] == "${{ !cancelled() && needs.test.result != 'skipped' }}"
     verify = "\n".join(step.get("run", "") for step in jobs["inventory"]["steps"])
     assert "shard_inventory.py pytest-verify" in verify and 'exit "${PIPESTATUS[0]}"' in verify
     assert "needs" not in jobs["security"]
