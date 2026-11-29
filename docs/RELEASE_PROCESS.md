@@ -60,6 +60,50 @@ so it would either fail the gate or force a requalification that promotes a *dif
 image digest than the one that passed every gate. Expected-head PR merging is therefore no
 longer the canonical release path.
 
+## Reduced hotfix lane
+
+A hotfix may ship the server on **linux/amd64** before arm64, the full suite and the desktop
+installers are done. It is selected only by an explicit `workflow_dispatch` input `hotfix: true`
+on each workflow below; a push, a tag, a version or a branch name never selects it, and every run
+without it behaves exactly as described above.
+
+What it requires, for the exact candidate SHA (Release Promotion, `hotfix: true`):
+
+| Gate | Normal | Hotfix |
+|---|---|---|
+| Tests | push run, full suite | push run (full) or a dispatch (narrowed by `.github/qualification/hotfix_test_selection.py`, or the full matrix when it selects the full suite) |
+| CodeQL | push run | push run |
+| Browser Runtime | push run, unless no `frontend/` change since the previous `v*` tag | the same rule |
+| Image | push run: `sha-<sha>` (amd64 + arm64) | the hotfix dispatch: `sha-<sha>-amd64` (amd64 only) |
+| Container Security, Candidate Runtime Qualification | push runs; signed predicates for both children of `sha-<sha>` | hotfix dispatches; signed `scope: hotfix-amd64` predicates for the amd64 child of `sha-<sha>-amd64` |
+| Desktop Artifacts, WS3 Adversarial | not required | not required |
+| Target tag | `latest`, `v*`, `internal-v*` | `v*`, `internal-v*` only (never `latest`) |
+
+The narrowed Tests run is the contract layer of the tests the change since the previous `v*` tag
+reaches (changed tests; tests importing a changed module or any module importing it, except
+through the wiring hubs; tests naming a changed file), plus a fixed core (release, supply-chain
+and qualification contracts, version surface, a server smoke set) and the tree-scanning tests. Any
+shared or infrastructural change, an unmapped path, a mapped `real_runtime` test or a selection
+over half the suite selects the full suite instead.
+
+Steps (`X.Y.Z` the release, `SHA` its full commit, the release branch `X.Y.Z` pushed as usual):
+
+```bash
+gh workflow run tests.yml --ref X.Y.Z -f hotfix=true
+gh workflow run image.yml --ref X.Y.Z -f hotfix=true -f publish_sha=false
+gh workflow run container-security.yml --ref X.Y.Z -f hotfix=true
+gh workflow run candidate-runtime-qualification.yml --ref X.Y.Z -f hotfix=true
+gh workflow run release-promotion.yml -f candidate_sha=SHA -f target_tag=vX.Y.Z -f dry_run=false -f hotfix=true
+```
+
+Then, as for any release: fast-forward `main`, push the `vX.Y.Z` tag, `python3 release.py X.Y.Z`,
+attach the installers when Desktop Artifacts publishes them. The `main` and tag pushes start the
+ordinary promotions of `latest` and `vX.Y.Z`; once arm64 and the full suite pass for `SHA` they move
+both tags to the multi-architecture `sha-<sha>` (a run that times out first is re-dispatched later
+without `hotfix`). Until then `vX.Y.Z` is amd64-only (an arm64 pull of it fails) and `latest`
+still names the previous release. A hotfix promotion refuses to replace a tag that already names
+this commit's multi-architecture manifest.
+
 ## Release identity
 
 Before publication, verify all release surfaces agree:
