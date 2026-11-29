@@ -655,6 +655,13 @@
           'help.topic.delivery_profiles.jobs_files.completed_files',
           'help.topic.delivery_profiles.jobs_files.download_client_interfaces',
         ]},
+        {heading: 'help.topic.heading.connecting_app', list: [
+          'help.topic.delivery_profiles.connecting_app.connection',
+          'help.topic.delivery_profiles.connecting_app.key',
+          'help.topic.delivery_profiles.connecting_app.category',
+          'help.topic.delivery_profiles.connecting_app.source_types',
+          'help.topic.delivery_profiles.connecting_app.applications',
+        ]},
       ],
     },
     'deployment-type': {

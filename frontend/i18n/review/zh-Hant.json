@@ -31125,6 +31125,54 @@
     "ai-review"
    ]
   },
+  "help.topic.heading.connecting_app": {
+   "source": "c4efbccb4b9df36d",
+   "translation": "7d79a50ec5cfeb65",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "help.topic.delivery_profiles.connecting_app.connection": {
+   "source": "79cab7c2f8b28e67",
+   "translation": "95e8f13fa27187cd",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "help.topic.delivery_profiles.connecting_app.key": {
+   "source": "0408e7caf40527ad",
+   "translation": "acd5166c4cf9fa93",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "help.topic.delivery_profiles.connecting_app.category": {
+   "source": "33645359292771de",
+   "translation": "e9f835a675140824",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "help.topic.delivery_profiles.connecting_app.source_types": {
+   "source": "a0f1364058cb8a2b",
+   "translation": "0b4d804967052cea",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "help.topic.delivery_profiles.connecting_app.applications": {
+   "source": "a337375770f62c9a",
+   "translation": "0041eb1ec3022b00",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
   "help.topic.deployment_type.intro.deployment_type_decides": {
    "source": "ab6fe464e2a1e244",
    "translation": "b9c611f95a24e238",
