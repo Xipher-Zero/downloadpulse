@@ -2,6 +2,89 @@
 
 ## [1.0.9] — Development
 
+### Security
+
+- **On the desktop app, the browser extension's connection goes only through Local Port, and
+  DownloadPulse proves itself only for its own address.** Another program on the same computer
+  could stand in front of DownloadPulse and pass on the proof that the extension checks before it
+  sends its connection key (for example while DownloadPulse was not running, or on a second
+  address such as IPv6 `localhost`). The extension's interface now answers only on Local Port,
+  and the proof is given only for the address the request was made to. Extension 1.0.9 always
+  reaches a connection saved as `localhost` at `127.0.0.1`.
+- **A web page can no longer press the extension's in-page buttons for you.** A page could make
+  a selection, or move or cover the button, so that the person's next click counted as a press
+  of DownloadPulse's in-page button and sent the page's links or magnets. A press now counts only
+  after the person's own pointer has come onto the button, judged by the button's own position,
+  and a tap on a touch screen goes to the confirm window. One narrow case remains, on Chromium
+  only: a site written against DownloadPulse, a pointer resting 1–2 px beside the button, and a
+  drift of a few pixels onto it. It can add links or magnets to your DownloadPulse, and nothing
+  comes back to the page.
+- **The extension forgets a connection after a refused sign-in only if it still holds the token
+  that was refused.** An answer to an earlier request could otherwise make it forget a
+  connection that had just been paired again.
+- **The desktop installers now carry a signed record of where they were built.** Each installer
+  and its source archive gets a build provenance attestation from DownloadPulse's own desktop
+  workflow, so `gh attestation verify` can confirm it was built there, not only that it matches
+  `SHA256SUMS`. The macOS build machine now runs its builds in a separate, unprivileged
+  account that is cleaned before and after every build, and the desktop build's test runner is
+  installed from its own hash-locked requirements.
+
+### New
+
+- **More applications can use DownloadPulse as their SABnzbd or qBittorrent download client.**
+  Besides Sonarr and Radarr (and Lidarr, which uses the same code as Sonarr): Mylar3,
+  ReadMeABook, LazyLibrarian, FlexGet, Questarr and the `qbittorrent-api` library, each with
+  its own Integration token, as before. Checked against each application's own source code, not
+  yet in a live installation of each.
+  - The SABnzbd connection takes links to NZBs (`addurl`) when the Delivery Profile allows
+    **NZB Links**. DownloadPulse fetches the link itself, under the same local-network rules as
+    any other link.
+  - The SABnzbd API key may be in the URL or in the request body, as SABnzbd accepts it. A
+    request carrying two different keys, or the same setting twice with different values, is
+    refused.
+  - The qBittorrent connection takes a `.torrent` under any file name and reads its arguments
+    from a form as well as from the URL.
+  - Queue and history answer the filters and fields these applications read (`nzo_ids`,
+    `search`, overall status and sizes, completion time).
+  - Applications that sign in to qBittorrent only with a username and password still cannot use
+    the qBittorrent connection: DownloadPulse accepts only API tokens. Most of them can use the
+    SABnzbd connection.
+- **The download-client connections report fixed versions, whatever DownloadPulse's own
+  version.** The SABnzbd connection reports SABnzbd 5.1.3; before, it reported DownloadPulse's
+  own version, and some applications choose how to talk to SABnzbd by its version, so 1.0.x sent
+  them down their oldest paths. The qBittorrent connection now also answers its application
+  version, v5.2.0, beside the WebAPI 2.15.1 it already reported. `/api/version` and the interface
+  still show DownloadPulse's own version.
+- **Help explains how to connect an application** (Settings › Integration Delivery Profiles),
+  and the website guide "Sonarr, Radarr and other apps" has the notes for each application.
+
+### Changed
+
+- **Import Downloads Started Elsewhere is now off by default, and off after this update.** It
+  was on from 1.0.5 for every installation that saved a premium service, though nobody chose
+  it: DownloadPulse then added downloads it had not started (from the service's website,
+  another app or another installation) to its own list. To keep doing that, turn it on again
+  in each service's settings. A backup or configuration from an earlier version restores with
+  it off too.
+
+### Fixed
+
+- **The Dashboard fits a short window without scrolling.** On Windows at 125% display scaling,
+  a window of about 1262×810 left the bottom of Download Activity cut off. On short windows the
+  overview cards and Quick Add are now more compact.
+- **The extension says when this computer's DownloadPulse is already connected.** Its **+**
+  screen named no server found; it now names the connection you already have.
+- **Settings keeps the cards you opened, and the press you were making, when the sign-in
+  check answers late.** The whole page was drawn again, closing every opened card and losing a
+  click that straddled it.
+- **A Windows notification that fails to show logs its own reason,** not PowerShell's
+  progress output.
+- **An upload sent without a declared size and larger than allowed is refused as too large
+  (413) on every route,** not answered as a server error (500), or on the qBittorrent connection
+  as a bad form (400). The upload was always cut off at the limit.
+- **The SABnzbd connection's version and authentication checks answer without a key,** as
+  SABnzbd does, so an application can identify it before its key is entered.
+
 ## [1.0.8] — A safer desktop, and Windows downloads that keep their names
 
 ### Security
