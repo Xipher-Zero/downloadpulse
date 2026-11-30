@@ -3,7 +3,7 @@
 # UCRT mingw-w64 toolchain and the setuptools DownloadPulse's lock pins.
 # Build context: the repository root.
 #   podman build -f packaging/sabctools/Dockerfile.windows -o <out-dir> .
-FROM python:3.12.14-slim-trixie@sha256:78387bc3881b8273120a12ebe6c1ab22b018ccc2c9adf565ae1ac9b536e184ea AS build
+FROM python:3.12.15-slim-trixie@sha256:a0f57064cbdcd6285fa45f51237ab0b35ea8ebaed06a1f5973e89e19dfb86704 AS build
 COPY backend/requirements.txt /dp/requirements.txt
 COPY packaging/sabctools/ /dp/sabctools/
 RUN set -eux; \
