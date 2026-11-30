@@ -9,7 +9,7 @@
 #
 # Build context: the repository root.
 #   docker buildx build -f packaging/ffmpeg/Dockerfile .
-FROM python:3.12.14-slim-trixie@sha256:78387bc3881b8273120a12ebe6c1ab22b018ccc2c9adf565ae1ac9b536e184ea AS build
+FROM python:3.12.15-slim-trixie@sha256:a0f57064cbdcd6285fa45f51237ab0b35ea8ebaed06a1f5973e89e19dfb86704 AS build
 ARG FFMPEG_SOURCE_VERSION=7:7.1.5-0+deb13u1
 ARG FFMPEG_PACKAGE_VERSION=7:7.1.5-0+deb13u1+dp1
 COPY packaging/ffmpeg/ /dp/ffmpeg/
