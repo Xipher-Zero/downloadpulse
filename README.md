@@ -45,9 +45,19 @@ DownloadPulse Desktop is one person's DownloadPulse on their own computer: no se
 |---|---|
 | **Windows** 10 and 11, 64-bit | An installer that installs for you alone, without administrator rights |
 | **macOS** 13 or later, on Apple silicon | A disk image: open it and drag DownloadPulse to Applications |
-| **Linux**, 64-bit | A Flatpak bundle, installed for your user alone |
+| **Linux**, 64-bit | A Flatpak from DownloadPulse's signed Flatpak repository, installed for your user alone and kept up to date by `flatpak update` |
 
-Download the current release from [downloadpulse.net/desktop](https://downloadpulse.net/desktop) or from the [GitHub Releases page](https://github.com/Xipher-Zero/downloadpulse/releases). The installers are not signed yet: the desktop page explains what to do when Windows or macOS warns you.
+Download the current release from [downloadpulse.net/desktop](https://downloadpulse.net/desktop) or from the [GitHub Releases page](https://github.com/Xipher-Zero/downloadpulse/releases). On Linux, install it from the signed repository:
+
+```sh
+flatpak install --user https://downloadpulse.net/flatpak/downloadpulse.flatpakref
+```
+
+Flatpak checks every version against the repository's key (fingerprint `2D31 A7BD 46F6 CB6E 55B1 2597 F428 5BF6 B1FE 4E5A`), and `flatpak update` brings new releases. The Windows and macOS installers are not signed yet: the desktop page explains what to do when Windows or macOS warns you.
+
+### Code signing policy
+
+Windows releases are to be signed with free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org). What is signed, who approves it, and what DownloadPulse sends where: [downloadpulse.net/code-signing](https://downloadpulse.net/code-signing).
 
 The desktop app is built for one person. For a household or a team, run the [server](#installation): everyone gets their own sign-in.
 

@@ -213,6 +213,12 @@ carries, attached by the operator (a manual step: `release.py` publishes only th
 | `DownloadPulse-X.Y.Z-linux-x86_64.flatpak` | Linux desktop (offered only inside the Flatpak) |
 | `SHA256SUMS` | the SHA-256 of each file above, for people who download by hand |
 
+- **Flatpak Publish** (`.github/workflows/flatpak-publish.yml`) starts when the release is published:
+  it waits up to an hour for the `.flatpak` to be attached, verifies it against its GitHub digest and
+  Desktop Artifacts' build provenance, adds it to the signed Flatpak repository on both servers
+  (https://downloadpulse.net/flatpak/, the newest 5 versions) and checks the served repository offers
+  it. Attached later than that, dispatch it by hand with the tag. Only the release `releases/latest`
+  names is published.
 - The names are exact: `X.Y.Z` is the tag without its `v`. A desktop finds its installer by that
   name alone; any other name is not offered.
 - The hash the desktop verifies is the asset's own GitHub `digest` (`sha256:…`), which GitHub
