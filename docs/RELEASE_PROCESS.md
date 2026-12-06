@@ -210,12 +210,12 @@ carries, attached by the operator (a manual step: `release.py` publishes only th
 |---|---|
 | `DownloadPulse-X.Y.Z-windows-x64.exe` | Windows desktop |
 | `DownloadPulse-X.Y.Z-macos-arm64.dmg` | macOS desktop |
-| `DownloadPulse-X.Y.Z-linux-x86_64.flatpak` | Linux desktop (offered only inside the Flatpak) |
+| `DownloadPulse-X.Y.Z-linux-x86_64.flatpak` | Linux desktop (offered only inside a Flatpak installed from this file; one from the signed Flatpak repository, which carries `/app/share/downloadpulse/flatpak-channel`, is updated by `flatpak update` and gets the notice only) |
 | `SHA256SUMS` | the SHA-256 of each file above, for people who download by hand |
 
 - **Flatpak Publish** (`.github/workflows/flatpak-publish.yml`) starts when the release is published:
   it waits up to an hour for the `.flatpak` to be attached, verifies it against its GitHub digest and
-  Desktop Artifacts' build provenance, adds it to the signed Flatpak repository on both servers
+  Desktop Artifacts' build provenance, adds it, plus the repository marker file, to the signed Flatpak repository on both servers
   (https://downloadpulse.net/flatpak/, the newest 5 versions) and checks the served repository offers
   it. Attached later than that, dispatch it by hand with the tag. Only the release `releases/latest`
   names is published.

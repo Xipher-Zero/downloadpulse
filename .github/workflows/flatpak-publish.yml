@@ -103,6 +103,7 @@ jobs:
           echo "RSYNC_RSH=ssh -i $RUNNER_TEMP/ssh/key -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$GITHUB_WORKSPACE/packaging/desktop/flatpak/known_hosts" >> "$GITHUB_ENV"
 
       - name: Add it to the repository (signed, the newest 5 kept)
+        id: repo
         run: |
           set -euo pipefail
           site="$RUNNER_TEMP/site"; mkdir -p "$site"
@@ -126,12 +127,15 @@ jobs:
       - name: The served repository offers this version, signed
         env:
           VERSION: ${{ steps.release.outputs.version }}
+          COMMIT: ${{ steps.repo.outputs.commit }}
         run: |
           set -euo pipefail
           export FLATPAK_USER_DIR="$RUNNER_TEMP/flatpak-check"; mkdir -p "$FLATPAK_USER_DIR"
           flatpak --user remote-add downloadpulse https://downloadpulse.net/flatpak/downloadpulse.flatpakrepo
           flatpak --user remote-info downloadpulse net.downloadpulse.desktop | tee "$RUNNER_TEMP/info"
-          grep -E "^ *Version: $VERSION$" "$RUNNER_TEMP/info"
+          grep -E "^ *Commit: $COMMIT$" "$RUNNER_TEMP/info"
+          flatpak --user update --appstream downloadpulse
+          [ "$(flatpak --user remote-ls downloadpulse --app --columns=version)" = "$VERSION" ]
           { echo "### Flatpak repository: DownloadPulse $VERSION"; echo '```'; cat "$RUNNER_TEMP/info"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Forget the keys

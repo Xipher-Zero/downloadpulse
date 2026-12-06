@@ -33,6 +33,7 @@ import posixpath
 import re
 import sys
 import time
+from pathlib import Path
 from urllib.parse import urlsplit
 
 import aiohttp
@@ -61,6 +62,12 @@ INSTALLERS = {
     "darwin": ("DownloadPulse-{version}-macos-arm64.dmg", {"arm64", "aarch64"}),
     "linux": ("DownloadPulse-{version}-linux-x86_64.flatpak", {"x86_64", "amd64"}),
 }
+
+# A Flatpak installed from DownloadPulse's signed Flatpak repository (https://downloadpulse.net/flatpak/)
+# carries this marker, which the repository's copy alone has (packaging/desktop/flatpak/publish-repo.sh):
+# flatpak update keeps it current, and the bundle file would not install over it. Such an installation
+# gets the notice only; one installed from the bundle file is offered the bundle.
+FLATPAK_REPOSITORY_MARKER = Path("/app/share/downloadpulse/flatpak-channel")
 
 # The notes shown in the update notice: each release newer than this one, up to
 # the latest, newest first, as its Markdown body. Bounded: a notice is not an archive.
@@ -103,10 +110,19 @@ def _platform_installer_name(version: str) -> str | None:
     platform = "linux" if sys.platform.startswith("linux") else sys.platform
     if platform == "linux" and not _inside_flatpak():
         return None   # a desktop run from source has no installer of its own
+    if platform == "linux" and _from_flatpak_repository():
+        return None   # updated by flatpak update, from the signed repository
     pattern, machines = INSTALLERS.get(platform, (None, ()))
     if pattern is None or _platform.machine().casefold() not in machines:
         return None
     return pattern.format(version=version)
+
+
+def _from_flatpak_repository() -> bool:
+    try:
+        return FLATPAK_REPOSITORY_MARKER.read_text(encoding="utf-8").strip() == "repository"
+    except OSError:
+        return False
 
 
 def _inside_flatpak() -> bool:

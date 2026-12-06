@@ -143,6 +143,29 @@ def test_the_desktop_installer_is_this_platforms_asset_by_exact_name(monkeypatch
                                    "size": 1234}
 
 
+def test_a_flatpak_from_the_signed_repository_gets_the_notice_only(monkeypatch, tmp_path):
+    """flatpak update keeps it current (the repository's copy alone carries the marker);
+    a Flatpak installed from the bundle file, without it, is still offered the bundle."""
+    marker = tmp_path / "flatpak-channel"
+    monkeypatch.setattr(updates, "FLATPAK_REPOSITORY_MARKER", marker)
+    for content, offered in ((None, True), ("repository\n", False), ("something else", True)):
+        if content is not None:
+            marker.write_text(content, encoding="utf-8")
+        _desktop(monkeypatch, "linux")
+        monkeypatch.setattr(updates, "_record", None)
+        monkeypatch.setattr(updates, "_fetch", GitHub((200, "", _release())))
+        record, _notes = asyncio.run(updates.refresh())
+        assert record["update_available"] is True
+        assert (record["installer"] is not None) is offered, content
+
+
+def test_the_repository_marker_is_the_one_publish_repo_writes():
+    script = (Path(__file__).resolve().parents[2] / "packaging/desktop/flatpak/publish-repo.sh").read_text()
+    assert "files/share/downloadpulse/flatpak-channel" in script
+    assert str(updates.FLATPAK_REPOSITORY_MARKER) == "/app/share/downloadpulse/flatpak-channel"
+    assert "printf 'repository\\n'" in script
+
+
 def test_linux_outside_flatpak_and_an_unknown_platform_get_the_notice_only(monkeypatch):
     for platform, flatpak in (("linux", False), ("freebsd14", True)):
         _desktop(monkeypatch, platform, flatpak=flatpak)
