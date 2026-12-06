@@ -212,6 +212,11 @@ jobs:
   desktop:
     name: Desktop (${{ matrix.name }})
     needs: inputs
+    # actions: read for SignPath's connector, which reads this job and downloads the unsigned installer
+    # artifact with this token (Windows, approved commit only).
+    permissions:
+      contents: read
+      actions: read
     strategy:
       fail-fast: false
       # macos-arm64 on the self-hosted Mac, windows-x64 on windows-2025, linux-x64 on ubuntu-24.04: the ones
@@ -515,6 +520,80 @@ jobs:
           cp "$RUNNER_TEMP/layout/BUILD-INFO.json" desktop-build/windows/
           echo "$GITHUB_SHA" > desktop-build/windows/COMMIT; echo "$GITHUB_RUN_ID" > desktop-build/windows/RUN
           cat desktop-build/windows/TOOLCHAIN.txt desktop-build/windows/SHA256SUMS desktop-build/windows/PREREQUISITES.txt
+      # Windows code signing through SignPath Foundation (https://downloadpulse.net/code-signing). Only the
+      # commit DESKTOP_INSTALLERS_UPLOAD_SHA names, and only once SignPath is set up (the SIGNPATH_API_TOKEN
+      # secret and the SIGNPATH_* variables): every other run builds the installer unsigned, as before.
+      # The signing request waits up to 6 hours for the maintainer's approval; the signed installer replaces
+      # the unsigned one before it is install-tested, hashed, handed over and attested. This job runs on a
+      # GitHub-hosted runner and depends only on the hosted inputs job, as SignPath's origin check requires.
+      - name: Whether to sign the installer (approved commit, SignPath set up)
+        id: signing
+        if: runner.os == 'Windows'
+        shell: bash
+        env:
+          APPROVED: ${{ vars.DESKTOP_INSTALLERS_UPLOAD_SHA == github.sha }}
+          HAS_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN != '' }}
+          ORGANIZATION: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          PROJECT: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          POLICY: ${{ vars.SIGNPATH_POLICY_SLUG }}
+        run: |
+          version="$(tr -d '[:space:]' < VERSION)"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [ "$APPROVED" != true ]; then
+            echo "sign=false" >> "$GITHUB_OUTPUT"; echo "Not the approved commit: the installer stays unsigned."
+          elif [ "$HAS_TOKEN" != true ]; then
+            echo "sign=false" >> "$GITHUB_OUTPUT"; echo "SignPath is not set up (no SIGNPATH_API_TOKEN): the installer stays unsigned."
+          elif [ -z "$ORGANIZATION" ] || [ -z "$PROJECT" ] || [ -z "$POLICY" ]; then
+            echo "SIGNPATH_API_TOKEN is set but a SIGNPATH_ORGANIZATION_ID, _PROJECT_SLUG or _POLICY_SLUG variable is not"; exit 1
+          else
+            echo "sign=true" >> "$GITHUB_OUTPUT"; echo "Signing DownloadPulse-$version-windows-x64.exe through SignPath."
+          fi
+      - name: The unsigned installer, for the signing request (approved commit only)
+        id: unsigned
+        if: runner.os == 'Windows' && steps.signing.outputs.sign == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-signing-request-${{ github.sha }}
+          path: desktop-build/windows/DownloadPulse-${{ steps.signing.outputs.version }}-windows-x64.exe
+          retention-days: 1
+          if-no-files-found: error
+      - name: Sign it through SignPath (waits up to 6 hours for the maintainer's approval)
+        if: runner.os == 'Windows' && steps.signing.outputs.sign == 'true'
+        uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3.2
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG }}
+          artifact-configuration-slug: windows-installer
+          github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
+          parameters: |
+            version: ${{ toJSON(steps.signing.outputs.version) }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 21600
+          output-artifact-directory: ${{ runner.temp }}/signed
+      - name: The signed installer replaces the unsigned one (a valid SignPath Foundation signature, the same product)
+        if: runner.os == 'Windows' && steps.signing.outputs.sign == 'true'
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.signing.outputs.version }}
+        run: |
+          $name = "DownloadPulse-$env:VERSION-windows-x64.exe"
+          $signed = Get-ChildItem -Recurse -File "$env:RUNNER_TEMP\signed" | Where-Object Name -eq $name
+          if (@($signed).Count -ne 1) { "expected exactly one signed $name, found $(@($signed).Count)"; exit 1 }
+          $s = Get-AuthenticodeSignature $signed.FullName
+          if ($s.Status -ne 'Valid' -or $s.SignerCertificate.Subject -notmatch 'SignPath Foundation') {
+            "signature $($s.Status) by $($s.SignerCertificate.Subject)"; exit 1 }
+          $info = (Get-Item $signed.FullName).VersionInfo
+          if ($info.ProductName -ne 'DownloadPulse' -or $info.ProductVersion -ne $env:VERSION) {
+            "signed file is $($info.ProductName) $($info.ProductVersion), not DownloadPulse $env:VERSION"; exit 1 }
+          Copy-Item -Force $signed.FullName "desktop-build\windows\$name"
+          $hash = (Get-FileHash "desktop-build\windows\$name" -Algorithm SHA256).Hash.ToLower()
+          # SHA256SUMS (build-installer.sh) names the installer alone: it now names the signed bytes.
+          $lines = @(Get-Content desktop-build\windows\SHA256SUMS | Where-Object { $_ -notmatch [regex]::Escape($name) }) + "$hash  $name"
+          [IO.File]::WriteAllText("$PWD\desktop-build\windows\SHA256SUMS", (($lines -join "`n") + "`n"))
+          "signed by $($s.SignerCertificate.Subject); timestamp $($s.TimeStamperCertificate.Subject); sha256 $hash" |
+            Tee-Object -FilePath desktop-build\windows\SIGNING.txt
       - name: The same EXE installed silently, checked and uninstalled on this runner (the VC++ 14.51 prerequisite first)
         if: runner.os == 'Windows'
         shell: pwsh
@@ -610,7 +689,7 @@ jobs:
             echo '```'
             [ -f "$RUNNER_TEMP/layout/BUILD-INFO.json" ] && cat "$RUNNER_TEMP/layout/BUILD-INFO.json"
             [ -f "$RUNNER_TEMP/tools-SHA256SUMS" ] && cat "$RUNNER_TEMP/tools-SHA256SUMS"
-            for f in TOOLCHAIN.txt SHA256SUMS PREREQUISITES.txt RESULTS.txt; do [ -f "$d/$f" ] && { echo "--- $f"; cat "$d/$f"; }; done
+            for f in TOOLCHAIN.txt SHA256SUMS PREREQUISITES.txt SIGNING.txt RESULTS.txt; do [ -f "$d/$f" ] && { echo "--- $f"; cat "$d/$f"; }; done
             for f in "$d"/*.dmg "$d"/*.exe "$d"/*.flatpak; do [ -f "$f" ] && echo "installer: $(basename "$f") $(wc -c < "$f") bytes"; done
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
@@ -925,10 +1004,10 @@ jobs:
     permissions:
       actions: write
     steps:
-      - name: Delete desktop-intermediate-* of this run, leaving desktop-installers-<sha> the one artifact
+      - name: Delete desktop-intermediate-* and desktop-signing-request-* of this run, leaving desktop-installers-<sha> the one artifact
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" --paginate \
-            --jq '.artifacts[] | select(.name | startswith("desktop-intermediate-")) | "\(.id) \(.name)"' |
+            --jq '.artifacts[] | select(.name | startswith("desktop-intermediate-") or startswith("desktop-signing-request-")) | "\(.id) \(.name)"' |
             while read -r id name; do gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$id"; echo "deleted $name"; done

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  SignPath artifact configuration "windows-installer" (paste it into the SignPath project; SignPath
+  asks that it be kept in the repository). The Desktop Artifacts workflow's Windows job uploads the
+  NSIS installer alone as a GitHub artifact (a ZIP), and only that file is Authenticode-signed:
+  exactly one match, carrying the product name and the release's version (the workflow passes the
+  VERSION file's value as the "version" parameter). The programs inside the installer, ours and
+  upstream's, are not submitted (see https://downloadpulse.net/code-signing).
+-->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <parameters>
+    <parameter name="version" required="true" />
+  </parameters>
+  <zip-file>
+    <pe-file path="DownloadPulse-${version}-windows-x64.exe" product-name="DownloadPulse" product-version="${version}">
+      <authenticode-sign />
+    </pe-file>
+  </zip-file>
+</artifact-configuration>

@@ -81,6 +81,8 @@ BrandingText "DownloadPulse ${VERSION}"
 VIProductVersion "${VERSION}.0"
 VIAddVersionKey "ProductName" "DownloadPulse"
 VIAddVersionKey "FileVersion" "${VERSION}"
+VIAddVersionKey "ProductVersion" "${VERSION}"
+VIAddVersionKey "CompanyName" "DownloadPulse"
 VIAddVersionKey "FileDescription" "DownloadPulse installer"
 VIAddVersionKey "LegalCopyright" "GPL-2.0-or-later"
 
