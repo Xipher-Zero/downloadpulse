@@ -40,7 +40,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: ['1/9', '2/9', '3/9', '4/9', '5/9', '6/9', '7/9', '8/9', '9/9']
+        shard: ['1/11', '2/11', '3/11', '4/11', '5/11', '6/11', '7/11', '8/11', '9/11', '10/11', '11/11']
     env:
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
       PW_SHARD: ${{ matrix.shard }}
@@ -582,7 +582,7 @@ jobs:
     env:
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
       # The browser-runtime matrix's shard count.
-      BROWSER_SHARDS: 9
+      BROWSER_SHARDS: 11
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
