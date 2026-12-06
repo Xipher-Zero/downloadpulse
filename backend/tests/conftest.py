@@ -22,6 +22,12 @@ a pure function of the node id, the layer, the shard count and that committed
 table -- never of what else was collected -- so every shard, and any isolated
 re-run of one node id, computes the same owner.
 
+``DP_TEST_SHARD_SCOPE`` (the reduced hotfix lane's narrowed run, a space-separated list of
+``tests/test_*.py`` paths: the selection it runs) balances the shards over the timed tests of
+those files alone, with no isolated shard: the full suite's plan, balanced for every test, would
+leave a narrowed run's shards lopsided. It is still a pure function of the node id, the layer,
+the shard count, that list and the table.
+
 ``--stall-dump=SECONDS`` writes every thread's stack, and every pending task of
 the running event loop, to stderr once a test has run that long; the test goes
 on and is judged as before. The snapshot is taken holding the GIL, unlike
@@ -177,16 +183,23 @@ def pytest_runtest_protocol(item, nextitem):
 SHARD_TIMINGS = Path(__file__).resolve().parents[2] / ".github" / "qualification" / "pytest_seconds.json"
 
 
+def _scope() -> frozenset[str] | None:
+    value = os.environ.get("DP_TEST_SHARD_SCOPE", "").split()
+    return frozenset(path.replace(os.sep, "/") for path in value) or None
+
+
 @functools.lru_cache(maxsize=None)
-def _shard_plan(layer: str, shards: int) -> tuple[dict, tuple[int, ...]]:
-    """(node id -> shard for the timed tests of ``layer``, the shards hashing spreads the rest over)."""
+def _shard_plan(layer: str, shards: int, scope: frozenset[str] | None = None) -> tuple[dict, tuple[int, ...]]:
+    """(node id -> shard for the timed tests of ``layer`` (within ``scope``'s files, when given),
+    the shards hashing spreads the rest over)."""
     try:
         table = json.loads(SHARD_TIMINGS.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}, tuple(range(1, shards + 1))            # no table: the plain node-id hash
-    seconds = {str(node): float(value) for node, value in (table.get(layer) or {}).items()}
+    seconds = {str(node): float(value) for node, value in (table.get(layer) or {}).items()
+               if scope is None or str(node).split("::", 1)[0] in scope}
     isolated = sorted(node for node in table.get("isolated", ()) if node in seconds)
-    if len(isolated) >= shards:
+    if scope is not None or len(isolated) >= shards:
         isolated = []                                     # too few shards to give any one its own
     plan = {node: index for index, node in enumerate(isolated, start=1)}
     free = tuple(range(len(isolated) + 1, shards + 1))
@@ -200,11 +213,12 @@ def _shard_plan(layer: str, shards: int) -> tuple[dict, tuple[int, ...]]:
     return plan, free
 
 
-def shard_of(node_id: str, shards: int, layer: str = "contract") -> int:
+def shard_of(node_id: str, shards: int, layer: str = "contract", scope: frozenset[str] | None = None) -> int:
     """The 1-based shard a test belongs to: a pure function of its node id, its
-    layer, the shard count and the committed timing table."""
+    layer, the shard count, the selection ``scope`` (``_scope()``: none outside a
+    narrowed hotfix run) and the committed timing table."""
     node = node_id.replace(os.sep, "/")
-    plan, free = _shard_plan(layer, shards)
+    plan, free = _shard_plan(layer, shards, scope)
     if node in plan:
         return plan[node]
     return free[zlib.crc32(node.encode("utf-8")) % len(free)]
@@ -238,9 +252,10 @@ def pytest_collection_modifyitems(config, items):
     if selected is None:
         return
     shard, shards = selected
+    scope = _scope()
     kept, dropped = [], []
     for item in items:
-        (kept if shard_of(item.nodeid, shards, layer_of(item)) == shard else dropped).append(item)
+        (kept if shard_of(item.nodeid, shards, layer_of(item), scope) == shard else dropped).append(item)
     if dropped:
         config.hook.pytest_deselected(items=dropped)
         items[:] = kept

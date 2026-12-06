@@ -106,18 +106,54 @@ def test_tests_narrows_only_in_its_own_jobs_and_keeps_the_matrix_for_everything_
     assert checkout["fetch-depth"] == 0 and checkout["fetch-tags"] is True
 
 
-def test_the_narrowed_run_is_one_contract_layer_invocation_that_blocks_on_any_failure_or_skip():
-    job = _yaml("tests.yml")["jobs"]["hotfix-tests"]
+def test_the_narrowed_run_is_one_sharded_contract_layer_invocation_that_blocks_on_any_failure_or_skip():
+    jobs = _yaml("tests.yml")["jobs"]
+    job = jobs["hotfix-tests"]
     runs = [step.get("run", "") for step in job["steps"]]
-    invocations = [line for run in runs for line in run.splitlines() if "-m pytest" in line]
+    invocations = [line for run in runs for line in run.splitlines()
+                   if "-m pytest" in line and "--collect-only" not in line]
     assert len(invocations) == 1
     assert invocations[0].strip().startswith('python -m pytest $HOTFIX_TESTS -m "not real_runtime"')
-    assert job["env"]["HOTFIX_TESTS"] == "${{ needs.hotfix-select.outputs.tests }}"
-    text = yaml.safe_dump(job)
+    selection = "${{ needs.hotfix-select.outputs.tests }}"
+    assert job["env"]["HOTFIX_TESTS"] == selection
+    # Four runners, balanced over the selection alone (tests/conftest.py DP_TEST_SHARD_SCOPE).
+    assert job["strategy"]["matrix"]["shard"] == [1, 2, 3, 4] and job["strategy"]["fail-fast"] is False
+    assert job["env"]["DP_TEST_SHARD"] == "${{ matrix.shard }}/4" and job["env"]["HOTFIX_SHARDS"] == 4
+    assert job["env"]["DP_TEST_SHARD_SCOPE"] == selection
+    text = yaml.safe_dump(job) + yaml.safe_dump(jobs["hotfix-inventory"])
     for forbidden in ("continue-on-error", "--reruns", "gh run rerun", "gh workflow run", "|| true"):
         assert forbidden not in text, forbidden
     skip = next(step for step in job["steps"] if step["name"] == "No hotfix test skipped")
-    assert skip["if"] == "always()" and "sys.exit(1 if skipped or not cases else 0)" in skip["run"]
+    assert skip["if"] == "always()" and "sys.exit(1 if skipped else 0)" in skip["run"]
+    # Each selected test ran exactly once, in the shard owning it (an empty or missing shard fails).
+    inventory = jobs["hotfix-inventory"]
+    assert inventory["needs"] == "hotfix-tests"
+    assert inventory["if"] == "${{ !cancelled() && needs.hotfix-tests.result != 'skipped' }}"
+    verify = next(step for step in inventory["steps"] if step["name"] == "Every selected test ran exactly once")
+    assert "shard_inventory.py pytest-verify" in verify["run"] and 'exit "${PIPESTATUS[0]}"' in verify["run"]
+    manifest = next(step for step in job["steps"] if step["name"] == "Inventory the selected tests (hotfix)")
+    assert manifest["if"] == "matrix.shard == 1" and '--contract-shards "$HOTFIX_SHARDS"' in manifest["run"]
+    assert "--runtime" not in manifest["run"]
+
+
+def test_a_scoped_shard_plan_balances_the_selection_alone(monkeypatch):
+    import conftest
+    table = json.loads(conftest.SHARD_TIMINGS.read_text(encoding="utf-8"))["contract"]
+    files = sorted({node.split("::")[0] for node in table})[:40]
+    monkeypatch.setenv("DP_TEST_SHARD_SCOPE", " ".join(files))
+    scope = conftest._scope()
+    assert scope == frozenset(files)
+    owners = {node: conftest.shard_of(node, 4, "contract", scope) for node in table if node.split("::")[0] in files}
+    load = dict.fromkeys(range(1, 5), 0.0)
+    for node, shard in owners.items():
+        load[shard] += table[node]
+    # No shard is reserved for an isolated test, and the busiest is within the longest test of the others.
+    assert set(load) == set(owners.values()) or len(owners) < 4
+    assert max(load.values()) - min(load.values()) <= max(table[node] for node in owners)
+    # Without a scope (any caller but collection and the manifest), the full suite's plan.
+    assert all(conftest.shard_of(node, 4) == conftest.shard_of(node, 4, "contract", None) for node in owners)
+    monkeypatch.delenv("DP_TEST_SHARD_SCOPE")
+    assert conftest._scope() is None
 
 
 # -- The selection ----------------------------------------------------------------------------------

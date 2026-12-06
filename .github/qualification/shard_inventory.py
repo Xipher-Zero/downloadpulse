@@ -70,14 +70,15 @@ def node_case(node_id: str) -> tuple[str, str]:
 
 def pytest_manifest(backend: Path, collected: dict[str, Path], shards: dict[str, int]) -> dict:
     sys.path.insert(0, str(backend / "tests"))
-    from conftest import shard_of  # the one partition owner
+    from conftest import _scope, shard_of  # the one partition owner
+    scope = _scope()                          # DP_TEST_SHARD_SCOPE: a narrowed hotfix run's selection
     manifest = {}
     for layer, path in collected.items():
         nodes = sorted({line.strip() for line in path.read_text(encoding="utf-8").splitlines() if "::" in line})
         if not nodes:
             raise SystemExit(f"no {layer} tests collected in {path}")
         manifest[layer] = {"shards": shards[layer],
-                           "nodes": {node: shard_of(node, shards[layer], layer) for node in nodes}}
+                           "nodes": {node: shard_of(node, shards[layer], layer, scope) for node in nodes}}
         empty = sorted(set(range(1, shards[layer] + 1)) - set(manifest[layer]["nodes"].values()))
         if empty:
             # A shard owning nothing (a stale isolated entry, say) would run no test at all.
@@ -236,8 +237,9 @@ def main(argv: list[str] | None = None) -> int:
     manifest.add_argument("--backend", type=Path, default=Path("backend"))
     manifest.add_argument("--contract", type=Path, required=True)
     manifest.add_argument("--contract-shards", type=int, required=True)
-    manifest.add_argument("--runtime", type=Path, required=True)
-    manifest.add_argument("--runtime-shards", type=int, required=True)
+    # Omitted for the reduced hotfix lane's narrowed run, which is the contract layer alone.
+    manifest.add_argument("--runtime", type=Path)
+    manifest.add_argument("--runtime-shards", type=int)
     manifest.add_argument("--out", type=Path, required=True)
     verify = sub.add_parser("pytest-verify")
     verify.add_argument("--manifest", type=Path, required=True)
@@ -255,8 +257,12 @@ def main(argv: list[str] | None = None) -> int:
             print("\n".join(files))
             return 0 if files else 1
         if args.command == "pytest-manifest":
-            data = pytest_manifest(args.backend, {"contract": args.contract, "runtime": args.runtime},
-                                   {"contract": args.contract_shards, "runtime": args.runtime_shards})
+            if (args.runtime is None) != (args.runtime_shards is None):
+                parser.error("--runtime and --runtime-shards go together")
+            collected, shards = {"contract": args.contract}, {"contract": args.contract_shards}
+            if args.runtime is not None:
+                collected["runtime"], shards["runtime"] = args.runtime, args.runtime_shards
+            data = pytest_manifest(args.backend, collected, shards)
             args.out.write_text(json.dumps(data, indent=0, sort_keys=True), encoding="utf-8")
             for layer, layer_data in data.items():
                 counts = {}

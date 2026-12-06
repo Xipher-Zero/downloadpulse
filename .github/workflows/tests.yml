@@ -626,18 +626,27 @@ jobs:
           python3 .github/qualification/hotfix_test_selection.py --candidate "$GITHUB_SHA" \
             --github-output "$GITHUB_OUTPUT" --summary "$GITHUB_STEP_SUMMARY"
 
-  # A narrowed run: one runner, the contract layer of the selected tests, every
-  # failure blocking (no anchor classification: a failure here is re-dispatched
-  # or left to the full suite of the release-branch push), and no skip allowed.
+  # A narrowed run: the contract layer of the selected tests over HOTFIX_SHARDS runners, balanced
+  # over the selection alone (DP_TEST_SHARD_SCOPE, tests/conftest.py), every failure blocking (no
+  # anchor classification: a failure here is re-dispatched or left to the full suite of the
+  # release-branch push), no skip allowed, and hotfix-inventory proving each selected test ran
+  # exactly once.
   hotfix-tests:
-    name: Hotfix tests (narrowed)
+    name: Hotfix tests (narrowed, ${{ matrix.shard }}/4)
     needs: hotfix-select
     if: needs.hotfix-select.outputs.mode == 'narrow'
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     env:
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
       HOTFIX_TESTS: ${{ needs.hotfix-select.outputs.tests }}
+      HOTFIX_SHARDS: 4
+      DP_TEST_SHARD: ${{ matrix.shard }}/4
+      DP_TEST_SHARD_SCOPE: ${{ needs.hotfix-select.outputs.tests }}
     steps:
       - name: Checkout the candidate
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -660,6 +669,7 @@ jobs:
           pip install -r requirements-dev.txt -r requirements-qa.txt
 
       - name: Static checks (hotfix)
+        if: matrix.shard == 1
         run: |
           set -euo pipefail
           cd backend
@@ -670,36 +680,102 @@ jobs:
           node --check frontend/browser/playwright.config.js
           find frontend/browser -maxdepth 1 -name '*.spec.js' -print0 | sort -z | xargs -0 -n1 node --check
 
+      - name: Inventory the selected tests (hotfix)
+        if: matrix.shard == 1
+        run: |
+          set -euo pipefail
+          inventory="$RUNNER_TEMP/hotfix-inventory"
+          mkdir -p "$inventory"
+          cd backend
+          # shellcheck disable=SC2086
+          env -u DP_TEST_SHARD python -m pytest $HOTFIX_TESTS --collect-only -q -p no:cacheprovider -m "not real_runtime" \
+            | grep '::' > "$inventory/contract.txt"
+          python "$GITHUB_WORKSPACE/.github/qualification/shard_inventory.py" pytest-manifest --backend . \
+            --contract "$inventory/contract.txt" --contract-shards "$HOTFIX_SHARDS" \
+            --out "$inventory/manifest.json" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the hotfix test inventory
+        if: matrix.shard == 1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pytest-inventory-hotfix-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/hotfix-inventory/manifest.json
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Run the selected tests (hotfix, contract layer)
         timeout-minutes: 22
         run: |
           set -euo pipefail
           test -n "$HOTFIX_TESTS"
+          mkdir -p "$RUNNER_TEMP/hotfix-run"
+          echo "contract $DP_TEST_SHARD" > "$RUNNER_TEMP/hotfix-run/shard.txt"
           cd backend
           # The selection is a space-separated list of tests/test_*.py paths.
           # shellcheck disable=SC2086
           python -m pytest $HOTFIX_TESTS -m "not real_runtime" -v --tb=short --durations=25 \
-            -o junit_family=xunit1 --junitxml="$RUNNER_TEMP/hotfix-results.xml" 2>&1 | tee "$RUNNER_TEMP/hotfix-pytest.log"
+            -o junit_family=xunit1 --junitxml="$RUNNER_TEMP/hotfix-run/results.xml" 2>&1 | tee "$RUNNER_TEMP/hotfix-run/pytest.log"
 
       - name: No hotfix test skipped
         if: always()
         run: |
-          python3 - "$RUNNER_TEMP/hotfix-results.xml" <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 - "$RUNNER_TEMP/hotfix-run/results.xml" <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
           import sys, xml.etree.ElementTree as ET
           cases = list(ET.parse(sys.argv[1]).getroot().iter("testcase"))
           skipped = [c for c in cases if c.find("skipped") is not None]
-          print(f"### Hotfix tests: {len(cases)} run, {len(skipped)} skipped")
+          print(f"### Hotfix tests, shard {sys.argv[1].split('/')[-2]}: {len(cases)} run, {len(skipped)} skipped")
           print("\n".join(f"- SKIPPED {c.get('classname')}::{c.get('name')}" for c in skipped))
-          sys.exit(1 if skipped or not cases else 0)
+          sys.exit(1 if skipped else 0)
           PY
 
-      - name: Upload the hotfix test log
+      - name: Upload the hotfix shard's results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: hotfix-tests-${{ github.sha }}-attempt-${{ github.run_attempt }}
+          name: pytest-executed-hotfix-${{ github.sha }}-${{ matrix.shard }}-of-4-attempt-${{ github.run_attempt }}
           path: |
-            ${{ runner.temp }}/hotfix-pytest.log
-            ${{ runner.temp }}/hotfix-results.xml
-          if-no-files-found: warn
+            ${{ runner.temp }}/hotfix-run/shard.txt
+            ${{ runner.temp }}/hotfix-run/results.xml
+            ${{ runner.temp }}/hotfix-run/pytest.log
+          if-no-files-found: error
           retention-days: 14
+
+  # Every selected test ran exactly once, in the shard owning it, and none was skipped.
+  hotfix-inventory:
+    name: Hotfix test inventory
+    runs-on: ubuntu-latest
+    needs: hotfix-tests
+    if: ${{ !cancelled() && needs.hotfix-tests.result != 'skipped' }}
+    permissions:
+      contents: read
+      actions: read
+    env:
+      FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download the hotfix test inventory
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: pytest-inventory-hotfix-${{ github.sha }}-attempt-*
+          path: ${{ runner.temp }}/inventory
+          github-token: ${{ github.token }}
+          run-id: ${{ github.run_id }}
+
+      - name: Download every hotfix shard's results
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: pytest-executed-hotfix-${{ github.sha }}-*
+          path: ${{ runner.temp }}/executed
+          github-token: ${{ github.token }}
+          run-id: ${{ github.run_id }}
+
+      - name: Every selected test ran exactly once
+        run: |
+          python3 .github/qualification/shard_inventory.py pytest-verify \
+            --manifest "$RUNNER_TEMP/inventory" --executed "$RUNNER_TEMP/executed" \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+          exit "${PIPESTATUS[0]}"

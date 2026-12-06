@@ -79,7 +79,8 @@ What it requires, for the exact candidate SHA (Release Promotion, `hotfix: true`
 | Desktop Artifacts, WS3 Adversarial | not required | not required |
 | Target tag | `latest`, `v*`, `internal-v*` | `v*`, `internal-v*` only (never `latest`) |
 
-The narrowed Tests run is the contract layer of the tests the change since the previous `v*` tag
+The narrowed Tests run is the contract layer, on four runners balanced over the selection alone and
+proved exactly-once by its own inventory, of the tests the change since the previous `v*` tag
 reaches (changed tests; tests importing a changed module or any module importing it, except
 through the wiring hubs; tests naming a changed file), plus a fixed core (release, supply-chain
 and qualification contracts, version surface, a server smoke set) and the tree-scanning tests. Any
