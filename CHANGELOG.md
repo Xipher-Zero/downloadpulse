@@ -24,6 +24,14 @@
 - **The Windows installer declares its product version and company name** in its file
   properties, beside its product name and file version.
 
+### Security
+
+- **FFmpeg 7.1.6** (Debian's security update 7:7.1.6-0+deb13u1, rebuilt with DownloadPulse's
+  stream-copy-only configuration as before) in the server image and in the desktop apps' tools,
+  fixing high and critical FFmpeg vulnerabilities published since 1.0.10. The desktop apps' aria2
+  is built with **OpenSSL 3.5.10** (Debian 3.5.10-1~deb13u1); the server image already takes
+  Debian's current OpenSSL.
+
 ### Release engineering
 
 - **Windows code signing through SignPath Foundation is prepared.** Once SignPath approves the
