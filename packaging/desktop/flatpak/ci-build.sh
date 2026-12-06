@@ -65,8 +65,8 @@ recorded="$(flatpak run --command=/app/lib/downloadpulse/runtime/python/bin/pyth
 echo "shell provenance (BUILD-INFO.json): $recorded" | tee -a "$results"
 [ "${recorded%% *}" = "$shell" ] || { echo "BUILD-INFO.json names another shell than the one installed" | tee -a "$results"; exit 1; }
 check aria2c '^aria2 version 1\.37\.0' --version
-check ffmpeg '^ffmpeg version 7\.1\.5' -hide_banner -version
-check ffprobe '^ffprobe version 7\.1\.5' -hide_banner -version
+check ffmpeg '^ffmpeg version 7\.1\.6' -hide_banner -version
+check ffprobe '^ffprobe version 7\.1\.6' -hide_banner -version
 check rsync 'rsync +version 3\.5\.2' --version
 check zstd 'Zstandard CLI' --version
 check par2 'par2cmdline version 0\.8\.1' --version
