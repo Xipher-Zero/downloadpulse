@@ -1,0 +1,4 @@
+# The repository's own working state, never served or copied (flatpak-publish.yml).
+/repo/tmp/
+/repo/state/
+/repo/.lock

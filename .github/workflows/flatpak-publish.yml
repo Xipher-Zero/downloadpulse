@@ -1,0 +1,139 @@
+# Flatpak Publish: adds a published release's Flatpak to DownloadPulse's GPG-signed Flatpak
+# repository (https://downloadpulse.net/flatpak/), on both servers, keeping the newest 5 versions.
+#
+# Runs when a release is published (it waits up to an hour for the operator to attach the
+# .flatpak, docs/RELEASE_PROCESS.md), or by hand for a tag. Only the release that
+# releases/latest names is published: an older tag never becomes the newest version here.
+# The bundle must match the digest GitHub states for the asset and carry Desktop Artifacts'
+# build provenance for that tag's commit; packaging/desktop/flatpak/publish-repo.sh then imports
+# it, signs it with the repository key (secret FLATPAK_GPG_PRIVATE_KEY, whose public half is
+# packaging/desktop/flatpak/downloadpulse-flatpak.gpg) and prunes. The served folder is copied
+# from the primary server and back to each server over rrsync (user dpflatpak, secret
+# FLATPAK_DEPLOY_SSH_KEY, host keys in packaging/desktop/flatpak/known_hosts): new objects
+# first, then the refs and the signed summary, then what pruning removed. The standby
+# server is a failover mirror: a failure there is reported, not fatal.
+name: Flatpak Publish
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to publish (vX.Y.Z; must be the latest release)"
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: flatpak-publish
+  cancel-in-progress: false
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+  PRIMARY: 205.185.125.3
+  STANDBY: 40.160.237.88
+  KEY_FPR: 2D31A7BD46F6CB6E55B12597F4285BF6B1FE4E5A
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      attestations: read
+    steps:
+      - name: The release
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::not a release tag: $TAG"; exit 1; }
+          latest="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)"
+          [ "$latest" = "$TAG" ] || { echo "::error::$TAG is not the latest release ($latest)"; exit 1; }
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.release.outputs.tag }}
+          persist-credentials: false
+
+      - name: The release's Flatpak (its GitHub digest and build provenance verified)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.release.outputs.tag }}
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          set -euo pipefail
+          name="DownloadPulse-$VERSION-linux-x86_64.flatpak"
+          for i in $(seq 1 60); do
+            digest="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq ".assets[] | select(.name == \"$name\") | .digest")"
+            [ -n "$digest" ] && break
+            echo "waiting for $name to be attached ($i/60)"; sleep 60
+          done
+          [[ "$digest" == sha256:* ]] || { echo "::error::$name is not attached to $TAG (or has no digest)"; exit 1; }
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -p "$name" -D "$RUNNER_TEMP"
+          echo "${digest#sha256:}  $RUNNER_TEMP/$name" | sha256sum -c -
+          commit="$(git rev-parse HEAD)"
+          gh attestation verify "$RUNNER_TEMP/$name" --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/desktop-artifacts.yml" --source-digest "$commit"
+          echo "BUNDLE=$RUNNER_TEMP/$name" >> "$GITHUB_ENV"
+
+      - name: Tools (flatpak, ostree, rsync)
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends flatpak ostree rsync
+
+      - name: The signing key and the deploy key
+        env:
+          GPG_KEY: ${{ secrets.FLATPAK_GPG_PRIVATE_KEY }}
+          SSH_KEY: ${{ secrets.FLATPAK_DEPLOY_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          [ -n "$GPG_KEY" ] && [ -n "$SSH_KEY" ] || { echo "::error::FLATPAK_GPG_PRIVATE_KEY and FLATPAK_DEPLOY_SSH_KEY are required"; exit 1; }
+          export GNUPGHOME="$RUNNER_TEMP/gnupg"; install -d -m 0700 "$GNUPGHOME"
+          printf '%s\n' "$GPG_KEY" | gpg --batch --quiet --import
+          echo "GNUPGHOME=$GNUPGHOME" >> "$GITHUB_ENV"
+          install -d -m 0700 "$RUNNER_TEMP/ssh"
+          printf '%s\n' "$SSH_KEY" > "$RUNNER_TEMP/ssh/key"; chmod 0600 "$RUNNER_TEMP/ssh/key"
+          echo "RSYNC_RSH=ssh -i $RUNNER_TEMP/ssh/key -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$GITHUB_WORKSPACE/packaging/desktop/flatpak/known_hosts" >> "$GITHUB_ENV"
+
+      - name: Add it to the repository (signed, the newest 5 kept)
+        run: |
+          set -euo pipefail
+          site="$RUNNER_TEMP/site"; mkdir -p "$site"
+          rsync -a "dpflatpak@$PRIMARY:" "$site/"
+          packaging/desktop/flatpak/publish-repo.sh "$BUNDLE" "$site" "$KEY_FPR"
+          echo "SITE=$site" >> "$GITHUB_ENV"
+
+      - name: Upload to the primary server
+        run: |
+          set -euo pipefail
+          rsync -a --exclude-from=packaging/desktop/flatpak/rsync-local.exclude --ignore-existing --exclude '/repo/refs/' --exclude '/repo/summar*' --exclude '/repo/config' "$SITE/" "dpflatpak@$PRIMARY:"
+          rsync -a --exclude-from=packaging/desktop/flatpak/rsync-local.exclude --delay-updates --delete-after "$SITE/" "dpflatpak@$PRIMARY:"
+
+      - name: Upload to the standby server (failover mirror)
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          rsync -a --exclude-from=packaging/desktop/flatpak/rsync-local.exclude --ignore-existing --exclude '/repo/refs/' --exclude '/repo/summar*' --exclude '/repo/config' "$SITE/" "dpflatpak@$STANDBY:"
+          rsync -a --exclude-from=packaging/desktop/flatpak/rsync-local.exclude --delay-updates --delete-after "$SITE/" "dpflatpak@$STANDBY:"
+
+      - name: The served repository offers this version, signed
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          set -euo pipefail
+          export FLATPAK_USER_DIR="$RUNNER_TEMP/flatpak-check"; mkdir -p "$FLATPAK_USER_DIR"
+          flatpak --user remote-add downloadpulse https://downloadpulse.net/flatpak/downloadpulse.flatpakrepo
+          flatpak --user remote-info downloadpulse net.downloadpulse.desktop | tee "$RUNNER_TEMP/info"
+          grep -E "^ *Version: $VERSION$" "$RUNNER_TEMP/info"
+          { echo "### Flatpak repository: DownloadPulse $VERSION"; echo '```'; cat "$RUNNER_TEMP/info"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Forget the keys
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/gnupg" "$RUNNER_TEMP/ssh"
