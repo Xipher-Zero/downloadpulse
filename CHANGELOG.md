@@ -1,5 +1,40 @@
 # Changelog
 
+## [1.0.11] — The Linux app from a signed Flatpak repository
+
+### Added
+
+- **The Linux desktop app installs and updates from DownloadPulse's own signed Flatpak
+  repository.** `flatpak install --user https://downloadpulse.net/flatpak/downloadpulse.flatpakref`
+  (or the **Install for Linux** button on downloadpulse.net/desktop, which a software centre opens)
+  adds the `downloadpulse` remote; Flatpak checks every version against the repository's GPG key
+  (fingerprint `2D31 A7BD 46F6 CB6E 55B1 2597 F428 5BF6 B1FE 4E5A`), and `flatpak update` or the
+  software centre brings each new release. Each release is added to the repository only after its
+  bundle matches the release's checksum and DownloadPulse's signed build provenance. The bundle
+  file stays on each GitHub release.
+
+### Changed
+
+- **The update notice inside a Flatpak installed from the repository no longer offers the bundle
+  download**, which would not install over it: it says which version is available, with its
+  release notes, and the update comes through `flatpak update`. A Flatpak installed from the bundle
+  file is still offered the new bundle. To move a bundle installation to the repository once (your
+  settings, database and downloads are kept): `flatpak uninstall --user net.downloadpulse.desktop`,
+  then the install command above.
+- **The Windows installer declares its product version and company name** in its file
+  properties, beside its product name and file version.
+
+### Release engineering
+
+- **Windows code signing through SignPath Foundation is prepared.** Once SignPath approves the
+  project, the release build submits the Windows installer (only it: the programs inside it are
+  shipped as their publishers release them) for signing and checks the signature before the
+  installer is tested, hashed and attested. Until then the installer is built unsigned, as before.
+  The code signing policy is at https://downloadpulse.net/code-signing.
+- **A reduced hotfix lane** can ship a server fix on linux/amd64 before arm64, the full test suite
+  and the desktop installers are done, only by an explicit choice on each workflow and never onto
+  `latest` (docs/RELEASE_PROCESS.md, "Reduced hotfix lane").
+
 ## [1.0.10] — Usenet downloads of several files complete again
 
 ### Fixed
