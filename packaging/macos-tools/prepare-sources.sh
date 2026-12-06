@@ -18,7 +18,7 @@ apt-get update -qq
 DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends dpkg-dev patch curl ca-certificates \
   autoconf automake autopoint libtool gettext pkg-config >/dev/null
 mkdir -p "$work" "$out"; cd "$work"
-for source in ffmpeg=7:7.1.5-0+deb13u1 c-ares=1.34.9-1~deb13u1 libssh2=1.11.1-1+deb13u2 openssl=3.5.7-1~deb13u3 \
+for source in ffmpeg=7:7.1.6-0+deb13u1 c-ares=1.34.9-1~deb13u1 libssh2=1.11.1-1+deb13u2 openssl=3.5.10-1~deb13u1 \
               par2cmdline=0.8.1-3 libzstd=1.5.7+dfsg-1 aria2=1.37.0+debian-3; do
   apt-get source --only-source -qq "$source" >/dev/null
 done

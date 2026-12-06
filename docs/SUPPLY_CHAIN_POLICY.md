@@ -374,7 +374,7 @@ DownloadPulse image digest  (Image -> Container Security -> Candidate
 
 - **Source:** Debian source package `ffmpeg` at the version named by
   `FFMPEG_SOURCE_VERSION` in `packaging/ffmpeg/Dockerfile`
-  (`7:7.1.5-0+deb13u1`, the version Trixie serves for the pinned base),
+  (`7:7.1.6-0+deb13u1`, the version Trixie serves for the pinned base),
   fetched with `apt-get source` from the signed Debian repository
   configuration the base image uses; apt verifies the `.dsc`, orig and
   debian tarballs against the signed Sources index. Debian's own patches
@@ -389,7 +389,7 @@ DownloadPulse image digest  (Image -> Container Security -> Candidate
   parser alone). No encoder, device, GPU or external library; `ffplay` is not
   built. Nothing GPL is enabled, so the build is LGPL-2.1-or-later.
 - **Package:** Debian's binary package name `ffmpeg`, version
-  `FFMPEG_PACKAGE_VERSION` (`7:7.1.5-0+deb13u1+dp1`, sorting after the
+  `FFMPEG_PACKAGE_VERSION` (`7:7.1.6-0+deb13u1+dp1`, sorting after the
   archive version), recording `Source: ffmpeg (<source version>)` and Debian's
   own `copyright` file, with `Depends` computed by `dpkg-shlibdeps` (libc
   only), so dpkg, the SBOM and vulnerability scanning resolve it as Debian's

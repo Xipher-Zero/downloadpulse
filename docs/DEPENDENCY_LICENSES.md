@@ -236,8 +236,8 @@ licence text the component itself ships.
 | CPython 3.12.14 runtime (python-build-standalone 20260901) and the libraries built into it (OpenSSL, libffi, SQLite, XZ, bzip2, zlib, mpdecimal, expat, Tcl/Tk, ncurses, libedit, libuuid, Berkeley DB) | all | PSF-2.0; Apache-2.0, MIT, BSD, public domain, TCL, X11 | reproduce the notices | `runtime/python/lib/python3.12/LICENSE.txt`, `licenses/desktop/python-build-standalone/` | not copyleft; upstream release |
 | Neutralino 6.10.0 shell and the libraries built into it | all | MIT; Boost (asio), MIT (several), WTFPL (portable-file-dialogs), Apache-2.0 (mbedtls), BSD-3-Clause (websocketpp), Microsoft BSD-style (WebView2 loader, Windows) | reproduce the notices; the bundled base64 header states no licence (an earlier form of an MIT project: provenance inferred) | `licenses/desktop/neutralino/` | not copyleft; upstream tag |
 | aria2 1.37.0 (Debian's source, DownloadPulse's patch, no BitTorrent) | all | GPL-2.0-or-later with the OpenSSL exception | provide the corresponding source | `tools/copyright/aria2` | sources tar |
-| OpenSSL 3.5.7 libcrypto, libssh2 1.11.1, c-ares 1.34.9 (built into aria2; zlib and expat too on Windows) | all | Apache-2.0, BSD-3-Clause, MIT, zlib, MIT | reproduce the notices | `tools/copyright/{openssl,libssh2,c-ares}` (+ `zlib`, `expat` on Windows) | sources tar |
-| FFmpeg/ffprobe 7.1.5 (DownloadPulse's capability set, no GPL parts) | all | LGPL-2.1-or-later | provide the corresponding source | `tools/copyright/ffmpeg` | sources tar |
+| OpenSSL 3.5.10 libcrypto, libssh2 1.11.1, c-ares 1.34.9 (built into aria2; zlib and expat too on Windows) | all | Apache-2.0, BSD-3-Clause, MIT, zlib, MIT | reproduce the notices | `tools/copyright/{openssl,libssh2,c-ares}` (+ `zlib`, `expat` on Windows) | sources tar |
+| FFmpeg/ffprobe 7.1.6 (DownloadPulse's capability set, no GPL parts) | all | LGPL-2.1-or-later | provide the corresponding source | `tools/copyright/ffmpeg` | sources tar |
 | par2cmdline 0.8.1 (par2cmdline-turbo on Windows) | all | GPL-2.0-or-later | provide the corresponding source | `tools/copyright/par2` | sources tar |
 | zstd 1.5.7 | all | BSD-3-Clause OR GPL-2.0 (used under BSD) | reproduce the notice | `tools/copyright/zstd` | sources tar |
 | rsync 3.5.2 | all | GPL-3.0-or-later | provide the corresponding source | `tools/copyright/rsync`; Windows `tools/rsync/licenses/rsync/` | sources tar |
@@ -382,7 +382,7 @@ recorded here as a fact. It is a separate program, covered by the disposition
 recorded in the copyleft section above. Its corresponding source is located in
 `SOURCE_OFFER.md`.
 
-`ffmpeg` (`ffmpeg` and `ffprobe`, package `7:7.1.5-0+deb13u1+dp1`) is the
+`ffmpeg` (`ffmpeg` and `ffprobe`, package `7:7.1.6-0+deb13u1+dp1`) is the
 Media Downloads executor's one local finalizer: DownloadPulse runs it only as a
 separate program, over argv, on files already inside an attempt's private
 workspace, and only to copy native streams into the planned container (`-c

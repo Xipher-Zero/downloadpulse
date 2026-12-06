@@ -11,8 +11,8 @@ src="$1"; work="$2"; out="$3"
 # Absolute paths: the recipe changes directory before it installs into them.
 mkdir -p "$work" "$out"; src="$(cd "$src" && pwd)"; work="$(cd "$work" && pwd)"; out="$(cd "$out" && pwd)"
 mkdir -p "$work" "$out/bin"
-tar -xzf "$src/ffmpeg-7.1.5.tar.gz" -C "$work"
-cd "$work/ffmpeg-7.1.5"
+tar -xzf "$src/ffmpeg-7.1.6.tar.gz" -C "$work"
+cd "$work/ffmpeg-7.1.6"
 # The capability set is build-package.sh's: the options of its one configure
 # line (after --prefix and --extra-version), read from it, never restated.
 options=()
@@ -39,4 +39,4 @@ fi
 for component in VIDEOTOOLBOX AUDIOTOOLBOX AVFOUNDATION COREIMAGE METAL APPKIT SECURETRANSPORT; do
   grep -qx "#define CONFIG_$component 0" config.h
 done
-echo "built ffmpeg 7:7.1.5-0+deb13u1+${DP_SUFFIX} for macOS $(uname -m)"
+echo "built ffmpeg 7:7.1.6-0+deb13u1+${DP_SUFFIX} for macOS $(uname -m)"

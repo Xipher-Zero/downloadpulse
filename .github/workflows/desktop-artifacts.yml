@@ -293,7 +293,7 @@ jobs:
           cp "$work"/aria2/openssl-*/debian/copyright "$tools/copyright/openssl"
           cp "$work/aria2/c-ares-1.34.9/debian/copyright" "$tools/copyright/c-ares"
           cp "$work/aria2/libssh2-1.11.1/debian/copyright" "$tools/copyright/libssh2"
-          cp "$work/ffmpeg/ffmpeg-7.1.5/debian/copyright" "$tools/copyright/ffmpeg"
+          cp "$work/ffmpeg/ffmpeg-7.1.6/debian/copyright" "$tools/copyright/ffmpeg"
           (cd "$tools" && shasum -a 256 aria2c ffmpeg ffprobe par2 zstd rsync 7zz unrar) | tee "$RUNNER_TEMP/tools-SHA256SUMS"
       - name: The Windows rsync helper (packaging/rsync, the WS3 recipe, in its pinned MSYS2 base)
         if: runner.os == 'Windows'

@@ -20,7 +20,7 @@
 set -euo pipefail
 out="$1"; work="$PWD/work"; prefix="$work/prefix"; jobs="$(nproc)"
 mkdir -p "$work" "$prefix/lib" "$prefix/include" "$out/copyright"
-for archive in openssl-source c-ares-1.34.9 libssh2-1.11.1 aria2-macos-source ffmpeg-7.1.5 \
+for archive in openssl-source c-ares-1.34.9 libssh2-1.11.1 aria2-macos-source ffmpeg-7.1.6 \
                par2cmdline-0.8.1 libzstd-1.5.7+dfsg rsync-3.5.2; do
   tar --no-same-owner -xzf "$archive.tar.gz" -C "$work"
 done
@@ -57,7 +57,7 @@ done
 
 # FFmpeg: build-package.sh's capability set (the options of its one configure
 # line after --prefix and --extra-version).
-(cd "$work/ffmpeg-7.1.5"
+(cd "$work/ffmpeg-7.1.6"
  options=()
  while IFS= read -r option; do options+=("$option"); done < <(
    sed -n '/^\.\/configure --prefix=\/usr /,/[^\\]$/p' "$OLDPWD/build-package.sh" | tr -d '\\' | tr -s ' \n' '\n' | tail -n +4)

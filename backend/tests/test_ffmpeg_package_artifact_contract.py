@@ -72,8 +72,8 @@ def test_the_capability_set_is_qualified_from_the_installed_binaries() -> None:
     stages = re.findall(r"^FROM (\S+)", dockerfile, re.M)
     assert stages[-1] == "scratch"
     assert re.fullmatch(r"python:3\.12\.14-slim-trixie@sha256:[0-9a-f]{64}", stages[0])
-    assert set(re.findall(r"^ARG FFMPEG_SOURCE_VERSION=(\S+)$", dockerfile, re.M)) == {"7:7.1.5-0+deb13u1"}
-    assert set(re.findall(r"^ARG FFMPEG_PACKAGE_VERSION=(\S+)$", dockerfile, re.M)) == {"7:7.1.5-0+deb13u1+dp1"}
+    assert set(re.findall(r"^ARG FFMPEG_SOURCE_VERSION=(\S+)$", dockerfile, re.M)) == {"7:7.1.6-0+deb13u1"}
+    assert set(re.findall(r"^ARG FFMPEG_PACKAGE_VERSION=(\S+)$", dockerfile, re.M)) == {"7:7.1.6-0+deb13u1+dp1"}
     assert 'org.opencontainers.image.licenses="LGPL-2.1-or-later"' in dockerfile
 
 
@@ -105,7 +105,7 @@ def test_the_image_and_the_runtime_layer_install_the_one_published_package() -> 
     dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
     (image,) = re.findall(r"^FROM (ghcr\.io/xipher-zero/downloadpulse-ffmpeg@sha256:[0-9a-f]{64}) AS ffmpeg-packages$",
                           dockerfile, re.M)
-    assert "ARG FFMPEG_PACKAGE_VERSION=7:7.1.5-0+deb13u1+dp1" in dockerfile
+    assert "ARG FFMPEG_PACKAGE_VERSION=7:7.1.6-0+deb13u1+dp1" in dockerfile
     workflow = (ROOT / ".github" / "workflows" / "tests.yml").read_text(encoding="utf-8")
     # The runtime layer takes the package from the digest the Dockerfile pins,
     # verifies it as the image does, and never installs the archive's FFmpeg

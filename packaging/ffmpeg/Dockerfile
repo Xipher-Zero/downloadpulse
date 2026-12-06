@@ -10,8 +10,8 @@
 # Build context: the repository root.
 #   docker buildx build -f packaging/ffmpeg/Dockerfile .
 FROM python:3.12.14-slim-trixie@sha256:78387bc3881b8273120a12ebe6c1ab22b018ccc2c9adf565ae1ac9b536e184ea AS build
-ARG FFMPEG_SOURCE_VERSION=7:7.1.5-0+deb13u1
-ARG FFMPEG_PACKAGE_VERSION=7:7.1.5-0+deb13u1+dp1
+ARG FFMPEG_SOURCE_VERSION=7:7.1.6-0+deb13u1
+ARG FFMPEG_PACKAGE_VERSION=7:7.1.6-0+deb13u1+dp1
 COPY packaging/ffmpeg/ /dp/ffmpeg/
 # Build, then qualify the package as it will be installed: the exact version,
 # its recorded Debian source, and the compiled capability set (local
@@ -29,7 +29,7 @@ RUN set -eux; \
     cd /out; find packages source -type f | sort | xargs sha256sum > SHA256SUMS
 
 FROM scratch
-ARG FFMPEG_PACKAGE_VERSION=7:7.1.5-0+deb13u1+dp1
+ARG FFMPEG_PACKAGE_VERSION=7:7.1.6-0+deb13u1+dp1
 LABEL org.opencontainers.image.title="DownloadPulse FFmpeg packages"
 LABEL org.opencontainers.image.description="Debian FFmpeg rebuilt for DownloadPulse: local stream-copy tools only, no encoder, device or network protocol"
 LABEL org.opencontainers.image.version="${FFMPEG_PACKAGE_VERSION}"
