@@ -12,7 +12,7 @@ FROM ghcr.io/xipher-zero/downloadpulse-aria2@sha256:e9c4020d9e62cd71435684565f85
 # local stream copy only (file/pipe protocols, no encoder, device, network
 # protocol or external library), consumed by its multi-arch manifest DIGEST
 # (tag 7.1.6-0-deb13u1-dp1 is only a human alias). This build never compiles it.
-FROM ghcr.io/xipher-zero/downloadpulse-ffmpeg@sha256:0cb904cd4a3bff92afd4d3d2f3161d40a16d86e1c87ff838f4a802a1ead21d8b AS ffmpeg-packages
+FROM ghcr.io/xipher-zero/downloadpulse-ffmpeg@sha256:d1dac889e1003b3ae0f46ac56cbcb21134151d3ab36659c73ce0c3c034e8acf6 AS ffmpeg-packages
 
 FROM python:3.12.14-slim-trixie@sha256:78387bc3881b8273120a12ebe6c1ab22b018ccc2c9adf565ae1ac9b536e184ea
 
