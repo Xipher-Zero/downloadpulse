@@ -458,8 +458,23 @@ test('crossing between the handheld shell and the rail changes the sidebar at on
  * accepted fade when dragged and at once on an abrupt change. */
 test('the labels fade with a dragged change and follow an abrupt one at once', async ({page}) => {
   await open(page, 1600);
+  // The fade is the browser's own opacity transition (90ms to the rail). Its run
+  // and end events say it happened at any frame rate; a frame sampled inside the
+  // 90ms is not guaranteed where requestAnimationFrame slows during resizes.
+  await page.evaluate(() => {
+    const label = document.querySelector('#sidebar .nav-label');
+    window.__dpLabelFade = [];
+    for (const type of ['transitionrun', 'transitionend', 'transitioncancel']) {
+      label.addEventListener(type, event => {
+        if (event.target === label && event.propertyName === 'opacity') window.__dpLabelFade.push([type, event.elapsedTime]);
+      });
+    }
+  });
   const dragged = await framesDuring(page, null, () => drag(page, 1576, 1544, 8));
-  expect(dragged.some(frame => frame.labelOpacity > 0.01 && frame.labelOpacity < 0.99)).toBe(true);
+  const fade = await page.evaluate(() => window.__dpLabelFade);
+  expect(fade.some(([type]) => type === 'transitionrun')).toBe(true);
+  expect(fade.at(-1)?.[0]).toBe('transitionend');     // it ran to its end (never cut short)
+  expect(fade.at(-1)[1]).toBeGreaterThan(0);          // over time, not at once
   expect(dragged.at(-1).labelOpacity).toBe(0);
   const snapped = await framesDuring(page, null, () => page.setViewportSize({width: 1700, height: 1000}));
   for (const frame of snapped.filter(frame => frame.vw === 1700)) expect(frame.labelOpacity).toBe(1);
