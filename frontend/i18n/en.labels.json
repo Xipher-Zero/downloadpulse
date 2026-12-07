@@ -1215,6 +1215,13 @@
     "reason": "The Downloads Order option Newest."
    }
   ],
+  "help.using.downloads_page.queue_position": [
+   {
+    "text": "Queue position:",
+    "kind": "emphasis",
+    "reason": "Bulleted lead-in phrase of the Help text itself, naming the number beside each queued name."
+   }
+  ],
   "help.using.downloads_page.row_actions": [
    {
     "text": "Row actions:",

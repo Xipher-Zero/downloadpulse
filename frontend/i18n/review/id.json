@@ -6682,6 +6682,14 @@
     "ai-review"
    ]
   },
+  "downloads.queue.position": {
+   "source": "e9bdfcf777a717f3",
+   "translation": "a187bff2a2cd5f67",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
   "downloads.bulk.pause": {
    "source": "858e4ba7a29fd38b",
    "translation": "5cf5b9f7006144c6",
@@ -24039,6 +24047,14 @@
   "help.using.downloads_page.order": {
    "source": "99067b52bb79f3c2",
    "translation": "110bc002d081f9c2",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "help.using.downloads_page.queue_position": {
+   "source": "9a0976c436717f93",
+   "translation": "064de97ed608e4dc",
    "provenance": [
     "ai-generated",
     "ai-review"

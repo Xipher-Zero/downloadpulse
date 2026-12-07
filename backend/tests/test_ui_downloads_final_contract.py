@@ -58,9 +58,20 @@ def test_downloads_rows_emit_final_status_and_action_language() -> None:
         "pauseT: (el, event) => { event.stopPropagation(); pauseT(rowTransferId(el), el); },",
         "resumeT: (el, event) => { event.stopPropagation(); resumeT(rowTransferId(el), el); },",
         "deleteT: (el, event) => { event.stopPropagation(); deleteT(rowTransferId(el), event, el); },",
-        "retryT: (el, event) => { event.stopPropagation(); retryT(rowTransferId(el), el); },",
+        "retryT: (el, event) => { event.stopPropagation(); window.DPProcessingPresentation.retry(rowTransferId(el), el); },",
     ):
         assert fragment in downloads
+    # UX-02: Retry's eligibility and action have one owner, used by Downloads and
+    # Download Activity alike; neither list keeps a copy of either.
+    dashboard = read("ui-dashboard-transfer-presentation.js")
+    owner = read("ui-processing-presentation.js")
+    assert "function retryable(item)" in owner and "async function retry(id,button)" in owner
+    assert "AUTO_RECOVERING_PRESENTATION" in owner and "/retry`" in owner
+    for consumer in (downloads, dashboard):
+        assert "window.DPProcessingPresentation.retryable(t)" in consumer
+        assert "window.DPProcessingPresentation.retry(rowTransferId(el), el)" in consumer
+        assert "AUTO_RECOVERING_PRESENTATION" not in consumer and "/retry`" not in consumer
+        assert "async function retryT" not in consumer
     for obsolete in ("⏸ Pause", "▶ Resume", "✕ Remove", "↻ Retry"):
         assert obsolete not in downloads
     assert 'button[data-dp-click="retryT"]' not in desktop

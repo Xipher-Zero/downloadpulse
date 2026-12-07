@@ -24,12 +24,6 @@ const DATE_FORMATS = new Set(['friendly', 'us', 'international', 'iso']);
 // there is no fallback copy here. A missing owner is a visible load-order
 // bug, not something to paper over with a second definition.
 const PAUSEABLE_PRESENTATION = new Set(window.DPProcessingPresentation.PAUSEABLE_PRESENTATION);
-// The subset of PAUSEABLE_PRESENTATION that reflects automatic recovery in
-// progress -- Retry (a user-initiated action) never shows while the
-// universal transfer core is already retrying on its own.
-const AUTO_RECOVERING_PRESENTATION = new Set(
-  ['recovering', 'waiting_for_retry', 'waiting_for_provider', 'waiting_for_storage', 'waiting_for_executor']
-);
 
 // ── List/page state ─────────────────────────────────────────────────────
 let currentFilter = '';
@@ -756,7 +750,8 @@ function rowMarkup(t) {
   const presentation = window.DPProcessingPresentation
     ? window.DPProcessingPresentation.presentationStatus(t, t.status)
     : (t.status || '');
-  const showRetry = t.status === 'error' && !AUTO_RECOVERING_PRESENTATION.has(presentation);
+  // Retry's eligibility and action are the shared owner's, as Download Activity's are.
+  const showRetry = window.DPProcessingPresentation.retryable(t);
   const sourceMarkup = window.DPTransferSourcePresentation ? window.DPTransferSourcePresentation.sourceSlot(t.current_source_identity,
     {providerId: providerChipId(t)}) : '';
   const fileSelectionMarkup = window.DPFileSelection?.chipMarkup?.(t) || '';
@@ -778,10 +773,22 @@ function rowMarkup(t) {
   // primary value and track (app.js progressSummary), the status glyph
   // opening the metadata line, the size closing it.
   const summary = progressSummary(t, presentation);
+  // Its place in the whole queue (the server's queue_position: the canonical
+  // order, whatever this view's filter, search, order or page), in the grip's
+  // own footprint -- above its dots where the row drags, alone where it does
+  // not; settled history has none. Drawn only from the server's answer, so a
+  // move shows its new places once the list is read again.
+  const place = Number.isInteger(t.queue_position) && t.queue_position > 0 && t.queue_member === true
+    ? window.DPI18n.number(t.queue_position) : '';      // the shown language's digits, said and drawn alike
+  const placeId = `dp-queue-position-${rowKey ?? esc(t.id)}`;
+  const placeMarkup = place
+    ? `<span class="dp-queue-position" id="${placeId}" role="img" aria-label="${T('downloads.queue.position', {position: place})}" data-tooltip="${T('downloads.queue.position', {position: place})}" data-digits="${Math.min(5, place.length)}">${esc(place)}</span>`
+    : '';
   const nameCell = movable
-    ? `<td class="dp-downloads-name-cell" data-queue-drag="true" tabindex="0" aria-label="${name}" aria-describedby="dp-queue-help"><div class="dp-downloads-name-line">
-      <span class="dp-queue-grip" aria-hidden="true">${window.DPIcons?.svg?.('grip-vertical') || ''}</span>`
-    : '<td class="dp-downloads-name-cell"><div class="dp-downloads-name-line">';
+    ? `<td class="dp-downloads-name-cell" data-queue-drag="true" tabindex="0" aria-label="${name}" aria-describedby="${place ? `${placeId} ` : ''}dp-queue-help"><div class="dp-downloads-name-line">
+      <span class="dp-queue-grip" aria-hidden="true">${placeMarkup}${window.DPIcons?.svg?.('grip-vertical') || ''}</span>`
+    : `<td class="dp-downloads-name-cell"><div class="dp-downloads-name-line">${place ? `
+      <span class="dp-queue-slot">${placeMarkup}</span>` : ''}`;
   // One Name column, as Download Activity draws it: the name, its secondary
   // bar, then the source, the provider and the candidate controls (and a
   // label, when set) -- closed by the size, which shows there only where the
@@ -1532,15 +1539,6 @@ async function deleteT(id, eventObj, button) {
     document.dispatchEvent(new CustomEvent('downloadpulse:downloads-delete-settled', {detail: {id: targetId}}));
   }
 }
-async function retryT(id, button) {
-  setButtonPending(button, true, 'details.route.retrying');
-  try {
-    await api('POST', `/torrents/${id}/retry`);
-    toast(window.DPI18n.t('downloads.action.retry_queued'), 'success');
-    loadTorrents();
-  } catch (e) { toast(sanitizeErrorMsg(e.message), 'error'); }
-  finally { setButtonPending(button, false); }
-}
 async function confirmDownloadRemoval(ids) {
   const stableIds = [...new Set((Array.isArray(ids) ? ids : []).map(stableDownloadId).filter(id => id !== null))];
   if (!stableIds.length) return null;
@@ -1631,7 +1629,7 @@ function delegateActions(body) {
     reaffirmQueue: (el, event) => { event.stopPropagation(); reaffirmQueue(rowTransferId(el), el); },
     pauseT: (el, event) => { event.stopPropagation(); pauseT(rowTransferId(el), el); },
     resumeT: (el, event) => { event.stopPropagation(); resumeT(rowTransferId(el), el); },
-    retryT: (el, event) => { event.stopPropagation(); retryT(rowTransferId(el), el); },
+    retryT: (el, event) => { event.stopPropagation(); window.DPProcessingPresentation.retry(rowTransferId(el), el); },
     showInFolder: (el, event) => { event.stopPropagation(); window.DPDesktopReveal.show(rowTransferId(el), el); },
     deleteT: (el, event) => { event.stopPropagation(); deleteT(rowTransferId(el), event, el); },
   });

@@ -787,7 +787,8 @@ body.light #view-torrents .empty-icon {
      cell's 14px left padding (its own 14px width), over the whole height of
      the summary and centred on the row, and reserves nothing beside it -- the
      name, its slot and its metadata line start where every row's do. */
-  #view-torrents td[data-queue-drag="true"] .dp-queue-grip {
+  #view-torrents td[data-queue-drag="true"] .dp-queue-grip,
+  #view-torrents .dp-downloads-name-cell .dp-queue-slot {
     align-self: stretch;
     margin-left: calc(-1 * var(--dp-queue-grip-size));
     margin-right: calc(-1 * var(--dp-name-line-gap));
@@ -842,16 +843,47 @@ body.light #view-torrents .empty-icon {
   min-width: 0;
 }
 #view-torrents .dp-downloads-name-copy { flex: 1 1 auto; min-width: 0; }
-#view-torrents .dp-queue-grip {
+#view-torrents :is(.dp-queue-grip, .dp-queue-slot) {
   display: inline-grid;
   place-items: center;
   flex: 0 0 var(--dp-queue-grip-size);
   width: var(--dp-queue-grip-size);
-  margin-left: calc(-1 * var(--dp-queue-grip-overhang));
   color: var(--dp-text-muted);
+}
+#view-torrents .dp-queue-grip {
+  margin-left: calc(-1 * var(--dp-queue-grip-overhang));
   touch-action: none;
 }
+/* Where the row does not drag, the place alone stands in the Name cell's
+   14px start padding, as the handheld grip does: it reserves nothing, so the
+   name starts where it did. Below 780px it takes the grip's own box (above). */
+#view-torrents .dp-queue-slot {
+  align-self: stretch;
+  margin-inline-start: calc(-1 * var(--dp-queue-grip-size));
+  margin-inline-end: calc(-1 * var(--dp-name-line-gap));
+}
 #view-torrents .dp-queue-grip svg { width: 14px; height: 14px; }
+/* The transfer's place in the queue, in the grip's own footprint: above its
+   dots where the row drags (both visible at rest, the drag surface unchanged),
+   alone in the same footprint where it does not. A longer figure gets
+   smaller, tighter type so it stays within the 14px column; it never widens
+   the row or moves the name. */
+#view-torrents .dp-queue-grip:has(.dp-queue-position) {
+  align-content: center;
+  row-gap: 1px;
+}
+#view-torrents .dp-queue-position {
+  justify-self: center;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: inherit;
+}
+#view-torrents .dp-queue-position[data-digits="3"] { font-size: 8.5px; letter-spacing: -0.045em; }
+#view-torrents .dp-queue-position[data-digits="4"] { font-size: 6px; letter-spacing: -0.1em; }
+#view-torrents .dp-queue-position[data-digits="5"] { font-size: 5.5px; letter-spacing: -0.08em; }
 #view-torrents td[data-queue-drag="true"] {
   cursor: grab;
   user-select: none;

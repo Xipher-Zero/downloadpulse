@@ -5374,6 +5374,15 @@
    "owner": "frontend/static/index.html",
    "criticality": "normal"
   },
+  "downloads.queue.position": {
+   "category": "tooltip/aria",
+   "owner": "frontend/static/ui-downloads.js",
+   "criticality": "normal",
+   "args": {
+    "position": "string: the place, already written as a number in the shown language's digits"
+   },
+   "context": "Accessible name and tooltip of the small number drawn in the queue grip beside a transfer's name on Downloads: that transfer's place in the whole operator queue (1 = first), the same in every order, filter and search. Shown only for transfers still in the queue."
+  },
   "downloads.bulk.pause": {
    "category": "action",
    "context": "Bulk action for the selected downloads: Pause.",
@@ -18067,6 +18076,12 @@
    "context": "Field Manual (the Help page), Everyday Use → Downloads page: a list item. Bold words name the interface's own labels and places; use the words the interface itself shows. Some passages have several wordings, each shown only to the readers it fits; translate each as a whole.",
    "owner": "frontend/static/ui-help-page.js",
    "criticality": "normal"
+  },
+  "help.using.downloads_page.queue_position": {
+   "category": "long-form-help",
+   "owner": "frontend/static/ui-help-page.js",
+   "criticality": "normal",
+   "context": "Field Manual (the Help page), Using DownloadPulse → Downloads page: a list item. The bold lead-in names the number drawn beside each name in the queue (downloads.queue.position); use the same words. 'ones' are the transfers listed there."
   },
   "help.using.downloads_page.row_actions": {
    "category": "long-form-help",

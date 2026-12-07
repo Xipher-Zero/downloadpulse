@@ -22,7 +22,7 @@ function row(id, o) {
 }
 // Done's tooltip is its one sentence (status.explained.completed), summarising the Field Manual's definition.
 const DONE_EXPLAINED = 'This download is finished.';
-// Nonterminal, terminal and exceptional statuses, and both actions.
+// Nonterminal, terminal and exceptional statuses, and every row action (Pause, Resume, Retry).
 const BASE = [
   row(9801, {name: 'Downloading.mkv'}),
   row(9802, {name: 'Awaiting.mkv', status: 'input_required', presentation_status: 'input_required',
@@ -124,7 +124,7 @@ test('the controls switch to icon only, together, where the table is 987px or na
   compact.buttons.forEach((button, index) => {
     const before = full.buttons[index];
     expect([button.width, button.height, button.iconShown, button.labelShown], button.id).toEqual([36, 36, true, false]);
-    expect(button.glyph, button.id).toBe(before.label === 'Pause' ? 'pause' : 'play');
+    expect(button.glyph, button.id).toBe({Pause: 'pause', Resume: 'play', Retry: 'refresh'}[before.label]);
     expect([button.background, button.tooltip, button.label], button.id).toEqual([before.background, before.tooltip, before.label]);
   });
   expect(compact.titles).toBe(0);                                      // never a native title
@@ -341,4 +341,102 @@ test('a badge whose label is shown passes the hover to a described element aroun
     document.body.appendChild(host);
   });
   expect(await hoverTooltip(page, '#described-host .badge')).toBe('The enclosing description');
+});
+
+/* UX-02: Download Activity offers Retry exactly where Downloads does -- one
+ * eligibility rule and one action (DPProcessingPresentation.retryable/retry) --
+ * with the same glyph, words and tooltip; a press is one POST, and a refusal is
+ * said as the server said it, on either list. */
+const RETRY_ROWS = [
+  row(9811, {name: 'Failed.bin', status: 'error', presentation_status: 'failed', presentation_label: 'Failed',
+    presentation_badge_status: 'error'}),
+  row(9812, {name: 'Backoff.bin', status: 'error', presentation_status: 'waiting_for_retry',
+    presentation_label: 'Waiting to retry', presentation_badge_status: 'processing'}),
+  row(9813, {name: 'Recovering.bin', status: 'error', presentation_status: 'recovering', presentation_label: 'Recovering',
+    presentation_badge_status: 'processing'}),
+  row(9814, {name: 'Running.bin'}),
+  row(9815, {name: 'Stopped.bin', status: 'paused', presentation_status: 'paused', presentation_label: 'Paused',
+    presentation_badge_status: 'paused'}),
+];
+const retryButtons = (page, body) => page.locator(`${body} button[data-dp-click="retryT"]`).evaluateAll(buttons =>
+  buttons.map(button => ({id: button.closest('tr').dataset.torrentId, glyph: button.querySelector('.dp-row-action-icon')?.dataset.dpLucide,
+    label: button.querySelector('[data-dp-icon-label]')?.textContent, tooltip: button.getAttribute('data-tooltip'),
+    defaultLabel: button.dataset.defaultLabel, className: button.className})));
+
+test('Retry on Download Activity: the same rows, button and single action as Downloads, and the server decides', async ({page}) => {
+  const posts = [];
+  let refusal = null;
+  await page.route(url => /^\/api\/torrents\/\d+\/retry$/.test(url.pathname), route => {
+    posts.push(new URL(route.request().url()).pathname);
+    return refusal ? route.fulfill({status: 409, contentType: 'application/json', body: JSON.stringify({detail: refusal})})
+      : route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({ok: true})});
+  });
+  await open(page, () => [...RETRY_ROWS, BASE[4]]);
+  await expect(page.locator('#dash-tbody tr[data-torrent-id="9811"]')).toBeVisible();
+  const dashboard = await retryButtons(page, '#dash-tbody');
+  // Only the failed row the core is not already recovering; never beside Pause.
+  expect(dashboard.map(button => button.id)).toEqual(['9811']);
+  expect(dashboard[0]).toMatchObject({glyph: 'refresh', label: 'Retry', tooltip: 'Retry this download'});
+  await expect(page.locator('#dash-tbody tr[data-torrent-id="9811"] button[data-dp-click="pauseT"]')).toHaveCount(0);
+
+  // One press, one request; the row does not open Details; the lists are read again.
+  const reads = [];
+  page.on('request', request => { if (new URL(request.url()).pathname === '/api/torrents') reads.push(request.url()); });
+  await page.locator('#dash-tbody tr[data-torrent-id="9811"] button[data-dp-click="retryT"]').click();
+  await expect.poll(() => posts).toEqual(['/api/torrents/9811/retry']);
+  await expect(page.locator('.toast').last()).toHaveText('Queued for retry');
+  await expect.poll(() => reads.length).toBeGreaterThan(0);
+  await expect(page.locator('#overlay')).not.toHaveClass(/\bopen\b/);
+
+  // A stale press: the server's refusal is shown, as Downloads shows it.
+  refusal = 'Transfer is not in a retryable state';
+  await page.locator('#dash-tbody tr[data-torrent-id="9811"] button[data-dp-click="retryT"]').click();
+  await expect(page.locator('.toast.error').last()).toHaveText(refusal);
+  expect(posts).toHaveLength(2);
+
+  // Downloads, same rows and caller: the same eligible rows and the same button.
+  await page.locator('#sidebar .nav-item[data-view="torrents"]').click();
+  await expect(page.locator('#t-tbody tr[data-torrent-id="9811"]')).toBeVisible();
+  const downloads = await retryButtons(page, '#t-tbody');
+  expect(downloads).toEqual(dashboard);
+  await page.locator('#t-tbody tr[data-torrent-id="9811"] button[data-dp-click="retryT"]').click();
+  await expect(page.locator('.toast.error').last()).toHaveText(refusal);
+  expect(posts).toEqual(['/api/torrents/9811/retry', '/api/torrents/9811/retry', '/api/torrents/9811/retry']);
+});
+
+/* G9-R-1 B1: a failed transfer that is also paused offers Resume and Retry
+ * (Downloads' rule, unchanged). Download Activity's action track then holds
+ * both buttons, inside their cell, with no horizontal scroll, at the wide,
+ * compact and handheld widths; a list of one-button rows keeps its track. */
+test('Resume and Retry together stay inside the action cell, with no horizontal scroll, at every width', async ({page}) => {
+  const pausedFailed = row(9821, {name: 'PausedFailed.bin', status: 'error', presentation_status: 'paused',
+    presentation_label: 'Paused', presentation_badge_status: 'paused'});
+  let items = [BASE[0], pausedFailed, BASE[4]];
+  await open(page, () => items);
+  const fit = () => page.evaluate(() => {
+    const wrap = document.querySelector('#view-dashboard .dash-activity-table-wrap');
+    const cell = document.querySelector('#dash-tbody tr[data-torrent-id="9821"] td:last-child');
+    const c = cell.getBoundingClientRect();
+    const buttons = [...cell.querySelectorAll('.actions .btn')].map(button => {
+      const r = button.getBoundingClientRect();
+      return {action: button.dataset.dpClick, inside: r.left >= c.left - 0.5 && r.right <= c.right + 0.5, width: Math.round(r.width)};
+    });
+    return {scroll: wrap.scrollWidth - wrap.clientWidth, buttons};
+  });
+  for (const [width, buttonWidth] of [[1300, 72], [1000, 36], [390, 36]]) {
+    await resize(page, width);
+    await expect.poll(async () => (await fit()).scroll, {message: `${width}px`}).toBe(0);
+    expect((await fit()).buttons, `${width}px`).toEqual([
+      {action: 'resumeT', inside: true, width: buttonWidth}, {action: 'retryT', inside: true, width: buttonWidth}]);
+  }
+  // Without a two-button row, the one-button track is as it was.
+  const track = () => page.evaluate(() => getComputedStyle(document.querySelector('#view-dashboard .dp-dashboard-activity .t-table'))
+    .getPropertyValue('--dp-dashboard-row-action-track').trim());
+  await resize(page, 1300);
+  const twoButtons = await track();
+  items = [BASE[0], BASE[3], BASE[4]];
+  await page.evaluate(() => loadRecent());
+  await expect(page.locator('#dash-tbody tr[data-torrent-id="9821"]')).toHaveCount(0);
+  await expect.poll(track).toBe('116px');                         // the shared action track (ui-dashboard.css)
+  expect(twoButtons).not.toBe('116px');
 });

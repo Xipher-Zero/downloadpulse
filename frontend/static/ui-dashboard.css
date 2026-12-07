@@ -1839,6 +1839,29 @@ body.light #view-dashboard #dash-error-card.dash-hero-stat--quiet {
   }
 }
 
+/* Two row actions. A failed transfer that is also paused offers Resume and
+   Retry, as on Downloads; where any row holds two buttons, the action track
+   holds both (their widths, the 5px between them and the cell's 14px each
+   side), as Downloads' --dp-downloads-action-slots does, and the column that
+   is the complement -- Name wide, Progress compact, the Summary on a
+   handheld -- gives up the room. One button keeps every track as it was.
+   After the compact rule above, so its two-button track wins there. */
+@media (min-width: 780px) {
+  #view-dashboard .dp-dashboard-activity .t-table:has(#dash-tbody .actions > :nth-child(2)) {
+    --dp-dashboard-row-action-track: calc(2 * 72px + 5px + 28px);
+  }
+}
+@container dp-recent-activity (width <= 987px) {
+  #view-dashboard .dp-dashboard-activity .t-table:has(#dash-tbody .actions > :nth-child(2)) {
+    --dp-dashboard-row-action-track: calc(2 * 36px + 5px + 28px);
+  }
+}
+@media (max-width: 779px) {
+  #view-dashboard .dp-dashboard-activity .t-table:has(#dash-tbody .actions > :nth-child(2)) {
+    --dp-dashboard-handheld-action-track: calc(4px + 2 * 36px + 5px + 14px);
+  }
+}
+
 /* Size beside its name. Where the table itself is 756px or narrower -- the
    table the operator marked on the live Dashboard, at about an 874px window
    -- Size leaves its own column (heading, cells and track) and the same

@@ -62,7 +62,11 @@ async function installQueue(page, initial, {victims = {}, consent = {}, topVicti
       let view = order === 'queue' ? items : [...items].sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id - a.id);
       if (status) view = view.filter(item => item.status === status);
       if (search) view = view.filter(item => item.name.toLowerCase().includes(search));
-      return respond(route, 200, {items: clone(view.slice(offset, offset + limit)), total: view.length});
+      // queue_position, as the server derives it: the place in the whole queue
+      // (``items`` is the queue order), whatever this view's filter or order.
+      const places = new Map(items.filter(item => item.queue_member).map((item, index) => [item.id, index + 1]));
+      const placed = item => ({...item, queue_position: places.get(item.id) ?? null});
+      return respond(route, 200, {items: clone(view.slice(offset, offset + limit).map(placed)), total: view.length});
     }
     if (move && method === 'PATCH') {
       const id = Number(move[1]);
@@ -925,4 +929,64 @@ test('C2 cancel and failure keep the selection; a pending action holds the page;
   await expect.poll(() => queue.page().offset).toBe('0');
   await expect.poll(async () => (await renderedIds(page))[0]).toBe(deep);
   await selectionCleared(page);
+});
+
+/* UX-03: each queue member shows its place in the whole queue (the server's
+ * queue_position) inside the grip's 14px footprint, above its dots, in every
+ * view; history shows none; a move shows the server's new places, never a
+ * guess; the place has its own accessible name. */
+const places = page => page.locator('#t-tbody tr[data-torrent-id]').evaluateAll(rows => Object.fromEntries(rows.map(r => {
+  const place = r.querySelector('.dp-queue-position');
+  return [r.dataset.torrentId, place ? place.textContent : null];
+})));
+
+test('U-Q the queue position is the server\'s place in the whole queue, in every view, inside the grip', async ({ page }) => {
+  const queue = await boot(page, [1, 2, 3, 4].map(id => transfer(id)).concat(
+    [transfer(5, {status: 'completed', progress: 100, queue_member: false})]));
+  expect(await places(page)).toEqual({1: '1', 2: '2', 3: '3', 4: '4', 5: null});
+
+  // In the grip, above its dots, in its 14px footprint; both shown at rest.
+  const grip = await nameCell(page, 3).evaluate(cell => {
+    const g = cell.querySelector('.dp-queue-grip'), place = g.querySelector('.dp-queue-position'), dots = g.querySelector('svg');
+    const r = node => node.getBoundingClientRect();
+    return {width: r(g).width, placeBottom: r(place).bottom, dotsTop: r(dots).top, placeShown: getComputedStyle(place).visibility,
+      label: place.getAttribute('aria-label'), role: place.getAttribute('role'), describedby: cell.getAttribute('aria-describedby'),
+      placeId: place.id, center: Math.abs((r(place).left + r(place).right) / 2 - (r(g).left + r(g).right) / 2)};
+  });
+  expect(grip.width).toBe(14);
+  expect(grip.placeBottom).toBeLessThanOrEqual(grip.dotsTop + 0.5);
+  expect(grip.center).toBeLessThan(1);
+  expect([grip.placeShown, grip.role, grip.label]).toEqual(['visible', 'img', 'Queue position 3']);
+  // The drag surface names the place before the move instructions.
+  expect(grip.describedby).toBe(`${grip.placeId} dp-queue-help`);
+  const description = await nameCell(page, 3).evaluate(cell => cell.getAttribute('aria-describedby').split(' ')
+    .map(id => document.getElementById(id)).map(node => node.getAttribute('aria-label') || node.textContent).join(' '));
+  expect(description.startsWith('Queue position 3 Drag a name')).toBe(true);
+
+  // A keyboard move: no place is drawn until the server answers, then its new places.
+  await nameCell(page, 4).focus();
+  await page.keyboard.press('Space');
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('ArrowUp');
+  expect(await places(page)).toEqual({1: '1', 2: '2', 3: '3', 4: '4', 5: null});   // the drop zone moves, not the numbers
+  await page.keyboard.press('Space');
+  await expect.poll(() => queue.log.moves).toEqual([{id: 4, before_id: 1, after_id: null}]);
+  await expect.poll(() => places(page)).toEqual({4: '1', 1: '2', 2: '3', 3: '4', 5: null});
+
+  // Newest order and a search are partial views: no grip, the same places, in the grip's footprint.
+  await page.locator('#torrent-order').selectOption('newest');
+  await expect.poll(() => queue.page().order).toBeUndefined();
+  await expect(page.locator('#t-tbody .dp-queue-grip')).toHaveCount(0);
+  await expect.poll(() => places(page)).toEqual({4: '1', 1: '2', 2: '3', 3: '4', 5: null});
+  const slot = await nameCell(page, 2).evaluate(cell => {
+    const s = cell.querySelector('.dp-queue-slot'), r = node => node.getBoundingClientRect();
+    return {width: r(s).width, label: s.querySelector('.dp-queue-position').getAttribute('aria-label'),
+      hidden: s.closest('[aria-hidden="true"]') !== null};
+  });
+  expect(slot).toEqual({width: 14, label: 'Queue position 3', hidden: false});
+  await page.locator('#torrent-order').selectOption('queue');
+  await page.locator('#torrent-search').fill('item 03');
+  await expect.poll(() => queue.page().search).toBe('item 03');
+  await expect.poll(() => places(page)).toEqual({3: '4'});        // its place, not the list's first row
 });

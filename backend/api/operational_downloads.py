@@ -599,6 +599,9 @@ async def list_operational_torrents(
             for item in presentations
             if item is not None
         ]
+        # Consolidated history has no place in the queue.
+        for item in items:
+            item["queue_position"] = None
         return {"items": await _with_access(request, application, items), "total": page["total"],
                 "search": search_contract.describe(plan)}
     rows, total, route_roots = page["rows"], page["total"], page["route_roots"]
@@ -620,6 +623,9 @@ async def list_operational_torrents(
     for row in rows:
         projected = dict(row)
         projected["queue_member"] = bool(projected.get("queue_member"))
+        # Its place in the whole queue (core's read model), only while it has one.
+        rank = projected.get("queue_position")
+        projected["queue_position"] = int(rank) if projected["queue_member"] and rank is not None else None
         projected["queue_restart_consent"] = projected["queue_member"] and int(projected["id"]) in restart_consent_ids
         current_root_resource_state = projected.pop("_current_root_resource_state", None)
         paused = bool(int(projected.pop("_paused_intent", 0) or 0))

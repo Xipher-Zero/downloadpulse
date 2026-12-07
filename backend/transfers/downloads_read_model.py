@@ -211,6 +211,16 @@ _QUEUE_ORDER = "queue"
 
 _QUEUE_MEMBER = _QUEUE_MEMBER_SQL.replace("status", "t.status")
 
+# Each queue member's place in the whole operator queue (1 = first), in the
+# canonical queue order (``TransferRepository._queue``: priority, then the
+# older transfer) -- whatever filter, search, order or page the list shows.
+# Every caller admitted to the list sees every transfer (no account's rows
+# are withheld from another), so the caller's visible queue IS the whole
+# queue and this rank discloses nothing the list itself does not. One window
+# over the queue members, inside the page statement: no per-row query.
+_QUEUE_RANK_SQL = f"""SELECT id AS transfer_id, ROW_NUMBER() OVER (ORDER BY priority DESC, id) AS queue_position
+            FROM torrents WHERE {_QUEUE_MEMBER_SQL}"""
+
 _QUEUE_ORDER_SQL = f"""CASE WHEN {_QUEUE_MEMBER} THEN 0 ELSE 1 END,
             CASE WHEN {_QUEUE_MEMBER} THEN -t.priority END,
             CASE WHEN {_QUEUE_MEMBER} THEN t.id END,
@@ -384,6 +394,9 @@ async def downloads_page(repository, *, status, plan, limit: int, offset: int, o
     query = f"""
         WITH page AS (
             {page_sql}
+        ),
+        queue_rank AS (
+            {_QUEUE_RANK_SQL}
         ),
         latest_route AS (
             SELECT transfer_id, provider_id, candidate_summary
@@ -1377,10 +1390,13 @@ async def downloads_page(repository, *, status, plan, limit: int, offset: int, o
             page_current_file_selection.manifest_committed_at AS _file_selection_committed_at,
             COALESCE(page_file_selection_manifest_counts.manifest_entry_count, 0) AS _file_selection_entry_count,
             COALESCE(page_file_selection_manifest_counts.independent_members, 0) AS _file_selection_explicit_only,
-            CASE WHEN {_QUEUE_MEMBER} THEN 1 ELSE 0 END AS queue_member
+            CASE WHEN {_QUEUE_MEMBER} THEN 1 ELSE 0 END AS queue_member,
+            queue_rank.queue_position AS queue_position
         FROM page
         JOIN torrents t
           ON t.id = page.id
+        LEFT JOIN queue_rank
+          ON queue_rank.transfer_id = t.id
         LEFT JOIN current_root_resource
           ON current_root_resource.transfer_id = t.id
         LEFT JOIN artifact_presentation_facts
