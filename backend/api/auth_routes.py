@@ -9,6 +9,7 @@ import logging
 import os
 import re
 import secrets
+import sys
 import time
 from pathlib import Path
 from urllib.parse import quote
@@ -813,6 +814,13 @@ async def locale_catalog_script(tag: str, request: Request):
     return Response(content=body, media_type="application/javascript", headers={"ETag": etag})
 
 
+def _desktop_platform() -> str:
+    """This machine's platform, in the one word the desktop window is told."""
+    if sys.platform == "darwin":
+        return "macos"
+    return "windows" if sys.platform == "win32" else "linux"
+
+
 @router.get("/ui-theme-bootstrap.js", include_in_schema=False)
 async def theme_bootstrap_script(request: Request):
     """Serve the first-paint theme owner with this page's appearance.
@@ -835,7 +843,14 @@ async def theme_bootstrap_script(request: Request):
     whether this page is the desktop window's own (``window.downloadPulseWindow``,
     ``desktop_listener.window_request``, 1.0.8): only there are a file saved
     through the Save dialog and the window frame's colours said, never by a
-    browser through Local Port, which keeps the browser's own download."""
+    browser through Local Port, which keeps the browser's own download. And,
+    on that same page only, the platform it runs on
+    (``window.downloadPulseDesktopPlatform``, ``_desktop_platform``, 1.0.12:
+    ``"macos"``, ``"windows"`` or ``"linux"``; ``null`` everywhere else): the
+    window and this backend are one machine, so it is the platform whose
+    folder-access prompt a folder check may raise, which the folder picker
+    says beforehand on macOS. A browser, even through Local Port, never
+    receives it: its machine may not be this one."""
     principal = getattr(request.state, "principal", Principal.anonymous())
     appearance = json.dumps(await _appearance(principal), separators=(",", ":"))
     locale = json.dumps(await _locale(principal), separators=(",", ":"))
@@ -850,13 +865,15 @@ async def theme_bootstrap_script(request: Request):
         resuming = restore_pending() and own_window
     else:
         own_window = resuming = False
+    platform = json.dumps(_desktop_platform() if own_window else None)
     response = Response(
         content=(f"window.downloadPulseLogo={logo};\nwindow.downloadPulseSignalField={field};\n"
                  f"window.downloadPulseAppearance=Object.freeze({appearance});\n"
                  f"window.downloadPulseLocale=Object.freeze({locale});\n"
                  f"window.downloadPulseDesktop={'true' if desktop else 'false'};\n"
                  f"window.downloadPulseResuming={'true' if resuming else 'false'};\n"
-                 f"window.downloadPulseWindow={'true' if own_window else 'false'};\n{script}"),
+                 f"window.downloadPulseWindow={'true' if own_window else 'false'};\n"
+                 f"window.downloadPulseDesktopPlatform={platform};\n{script}"),
         media_type="application/javascript",
     )
     response.headers["Cache-Control"] = "no-store"

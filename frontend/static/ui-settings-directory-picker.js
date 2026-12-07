@@ -12,8 +12,10 @@
  * which sets nothing and commits nothing: its host takes the folder chosen and
  * commits it as it commits. Backup purpose is directory navigation only (see backend
  * GET /settings/directories?purpose=backup); it never calls Download Storage
- * validation, so its selectable wording does not reuse "Selectable as Download
- * Storage".
+ * validation, so its selectable wording does not reuse Download's ("DownloadPulse
+ * can save downloads here"). A folder is checked when it is opened (the
+ * server's write test, transfers/storage.py): a row says "Open to check". In
+ * the desktop window on a Mac, a note says macOS may ask for access first.
  */
 (function () {
   'use strict';
@@ -86,6 +88,11 @@
     let noticeShown = false;
     // The installed desktop application browses this computer's own folders, not a server's.
     const currentKey = window.downloadPulseDesktop === true ? 'directory_picker.current_folder' : 'directory_picker.current';
+    // Opening a folder checks it (a write test), which macOS may first ask the
+    // person to allow: said beforehand, only in the desktop window on a Mac
+    // (window.downloadPulseDesktopPlatform, told to that window alone).
+    const macosNote = window.downloadPulseDesktopPlatform === 'macos'
+      ? `<p class="dp-settings-directory-current-note" data-i18n="directory_picker.macos_access">${esc(t('directory_picker.macos_access'))}</p>` : '';
     body.innerHTML = `
       <div class="dp-settings-directory-browser">
         <div class="dp-settings-directory-notice" data-directory-notice hidden></div>
@@ -95,7 +102,7 @@
           <div class="dp-settings-directory-current-meta">
             <span class="dp-settings-directory-current-state" data-directory-current-state data-selectable="false">${esc(t('directory_picker.not_validated'))}</span>
             <span data-directory-capacity>${esc(t('directory_picker.reason.stat_failed'))}</span>
-          </div>
+          </div>${macosNote}
         </div>
         <div class="dp-settings-directory-toolbar">
           <button class="btn btn-ghost btn-sm" type="button" data-directory-up disabled data-i18n="directory_picker.up">${esc(t('directory_picker.up'))}</button>

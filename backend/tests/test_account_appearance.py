@@ -100,6 +100,9 @@ def _projection(script: str) -> dict:
     # Then whether this is the desktop window's own page (1.0.8; never outside the desktop application).
     own_window, _, rest = rest.partition("\n")
     assert own_window == "window.downloadPulseWindow=false;", own_window
+    # Then the desktop window's platform (1.0.12; only the window's own page is told it).
+    platform, _, rest = rest.partition("\n")
+    assert platform == "window.downloadPulseDesktopPlatform=null;", platform
     match = re.fullmatch(r"window\.downloadPulseAppearance=Object\.freeze\((.*)\);", head)
     assert match, head
     assert rest == BOOTSTRAP.read_text(encoding="utf-8")         # the owner itself, unchanged
@@ -340,3 +343,24 @@ async def test_a_stored_retired_palette_reads_as_its_modes_native_one_and_is_nev
     row = await _stored(alice)
     assert (row["mode"], row["dark_palette"], row["light_palette"]) == (
         "light", effective["dark_palette"], effective["light_palette"])
+
+
+@pytest.mark.parametrize(("platform", "said"), [("darwin", "macos"), ("win32", "windows"), ("linux", "linux")])
+async def test_only_the_desktop_windows_own_page_is_told_its_platform(live, monkeypatch, platform, said):
+    """1.0.12: the folder picker's macOS note rests on this one fact. It is
+    said to the desktop window's own page alone (``window_request``); a
+    browser, Local Port included, is told nothing, whatever this machine is."""
+    from api import auth_routes
+    from application import desktop_control, desktop_listener
+    monkeypatch.setattr(auth_routes, "desktop_installation", lambda: True)
+    monkeypatch.setattr(desktop_control, "restore_pending", lambda: False)
+    monkeypatch.setattr(auth_routes, "sys", SimpleNamespace(platform=platform))
+    told = lambda body: [line for line in body.splitlines() if line.startswith("window.downloadPulseDesktopPlatform=")]
+    monkeypatch.setattr(desktop_listener, "window_request", lambda request: False)
+    browser = await live.client.get(SCRIPT, headers=live.as_("alice"))
+    assert browser.status_code == 200
+    assert "window.downloadPulseDesktop=true;" in browser.text
+    assert told(browser.text) == ["window.downloadPulseDesktopPlatform=null;"]
+    monkeypatch.setattr(desktop_listener, "window_request", lambda request: True)
+    window = await live.client.get(SCRIPT, headers=live.as_("alice"))
+    assert told(window.text) == [f'window.downloadPulseDesktopPlatform="{said}";']

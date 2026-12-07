@@ -2,7 +2,8 @@
  *
  * The ONE owner of what each Settings card's help says. Every Settings card
  * (ui-settings-page.js, the sole Settings markup owner) renders one help chip
- * naming its topic here; activating it calls `DPSettingsHelp.open(topic)`,
+ * naming its topic here -- as do Dashboard's Download Activity and Downloads,
+ * for the status words; activating it calls `DPSettingsHelp.open(topic)`,
  * which presents that topic read-only in the canonical dialog shell
  * (ui-settings-modal.js, `dismiss: true`): its own title, a body, and one
  * Close control, with that shell's focus trap, Escape, focus return, and
@@ -834,6 +835,28 @@
         {heading: 'help.topic.heading.safeguards', list: [
           'help.topic.database_reset.safeguards.reset_database_works',
           'help.topic.database_reset.safeguards.processing_pauses_reset',
+        ]},
+      ],
+    },
+
+    /* ── The status words, from Dashboard's Download Activity and Downloads
+     * (their help chip): the Field Manual's own definitions (How It Works ->
+     * What the status words mean, ui-help-page.js), the same keys in the same
+     * order -- never a second wording. Every reader has both lists. */
+    'download-status': {
+      title: 'help.howitworks.what_status_words.title',
+      sections: [
+        {list: [
+          'help.howitworks.what_status_words.pending_resolving_processing',
+          'help.howitworks.what_status_words.ready_queued_waiting_execution',
+          'help.howitworks.what_status_words.downloading_verifying',
+          'help.howitworks.what_status_words.waiting_provider_waiting_storage',
+          'help.howitworks.what_status_words.input_required',
+          'help.howitworks.what_status_words.awaiting_confirmation',
+          'help.howitworks.what_status_words.paused_recovering',
+          'help.howitworks.what_status_words.extracting',
+          'help.howitworks.what_status_words.done',
+          'help.howitworks.what_status_words.failed_requires_attention_cancelled',
         ]},
       ],
     },

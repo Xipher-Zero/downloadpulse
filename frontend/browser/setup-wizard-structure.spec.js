@@ -212,7 +212,7 @@ test('R02: the language view is a view of the same dialog: Back and Escape retur
     .then(own => window.DPLanguagePicker.language(own.locale)).then(window.DPLanguagePicker.apply));
 });
 
-test('R03: Browse shows the Settings folder browser as a view of the same dialog: Use This Folder fills the field, Cancel keeps it, Next alone saves', async ({page}) => {
+test('R03: Browse shows the Settings folder browser as a view of the same dialog: Use This Folder fills the field, Back keeps it, Next alone saves', async ({page}) => {
   await load(page);
   const original = (await call(page, 'GET', '/api/settings')).body.download_folder;
   // A folder to go into, whatever the Download Folder holds (a fresh
@@ -249,10 +249,11 @@ test('R03: Browse shows the Settings folder browser as a view of the same dialog
   await expect(browser).toBeVisible();
   await title(page, 'directory_picker.download.title');
   await expect(wizard(page).locator('[data-modal-accept]')).toHaveText(await t(page, 'directory_picker.accept'));
-  await expect(wizard(page).locator('[data-modal-cancel]')).toHaveText(await t(page, 'common.cancel'));
+  // FRW-01: the folder view returns with Back, as the language view does -- never Cancel.
+  await expect(wizard(page).locator('[data-modal-cancel]')).toHaveText(await t(page, 'settings.common.back'));
   await expect(browser.locator('[data-directory-current-path]')).toHaveText(original);
   await expect(wizard(page).locator('[data-modal-accept]')).toBeEnabled();
-  // Into a folder, then Cancel: the field as it was.
+  // Into a folder, then Back: the field as it was.
   const child = browser.locator(`[data-directory-row][data-path="${childPath}"]`);
   await child.click();
   await expect(browser.locator('[data-directory-current-path]')).toHaveText(childPath);

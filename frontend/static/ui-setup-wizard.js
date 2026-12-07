@@ -614,8 +614,8 @@
    * (DPSettingsDirectoryPicker.mount, the browser Settings' Browse shows),
    * starting at the folder this page holds. Use This Folder is offered only
    * where the server says the folder shown may be chosen; it fills this
-   * page's field and returns. Cancel returns with the field as it was.
-   * Nothing is saved here. */
+   * page's field and returns. Back returns with the field as it was, as the
+   * language list's does. Nothing is saved here. */
   function openDirectory(wizard) {
     const pickerOwner = window.DPSettingsDirectoryPicker;
     if (wizard.view || !pickerOwner) return;
@@ -636,7 +636,7 @@
       },
     };
     showView(wizard, view, {title: 'directory_picker.download.title', hint: 'setup.directory.browse_hint',
-      accept: 'directory_picker.accept', cancel: 'common.cancel'});
+      accept: 'directory_picker.accept', cancel: 'settings.common.back'});
     handle.setAcceptEnabled(false);
     view.browser = pickerOwner.mount('download', section, {
       path: String(wizard.data.folderDraft ?? wizard.data.folder ?? ''),
@@ -1008,8 +1008,8 @@
         // A provider's view: Cancel (and Escape) return to the list; what was
         // not saved is discarded.
         if (wizard.provider) { closeProvider(wizard); return false; }
-        // A page's own view: Back or Cancel (and Escape) return to the page,
-        // its draft as it was.
+        // A page's own view (the language list, the folder browser): Back
+        // (and Escape) return to the page, its draft as it was.
         if (wizard.view) { closeView(wizard); return false; }
         if (preview) return true;
         if (mode === 'initial') return false;

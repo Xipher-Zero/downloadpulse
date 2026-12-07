@@ -3463,6 +3463,22 @@
     }
    ]
   },
+  "status.explained.ready": {
+   "source": "46ee11290f618759",
+   "translation": "7ecfd3d1a175bd7e",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "status.explained.completed": {
+   "source": "cbecf4817cf3ac27",
+   "translation": "4a18bbe491d0dc38",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
   "status.consolidated": {
    "source": "8315ec2e250e0707",
    "translation": "17d562cdf5d4ed9b",
@@ -9465,8 +9481,8 @@
    ]
   },
   "directory_picker.download.selectable": {
-   "source": "e00c79e035421309",
-   "translation": "c87daadccabfdcb9",
+   "source": "ce235c13f44e45ec",
+   "translation": "e06fb638dccf893c",
    "provenance": [
     "ai-generated",
     "ai-review"
@@ -9537,8 +9553,8 @@
    ]
   },
   "directory_picker.not_validated": {
-   "source": "2773b5c17883ffee",
-   "translation": "c00548529bed80c8",
+   "source": "2654b6b2aac2f8f4",
+   "translation": "12a4d2f7e59ce2ca",
    "provenance": [
     "ai-generated",
     "ai-review"
@@ -9585,8 +9601,8 @@
    ]
   },
   "directory_picker.open_to_validate": {
-   "source": "b35f033d2d8943ee",
-   "translation": "a02fbdb405243202",
+   "source": "e1db4487aa1250de",
+   "translation": "a3705cf8a30bb21e",
    "provenance": [
     "ai-generated",
     "ai-review"
@@ -33860,6 +33876,14 @@
   "directory_picker.current_folder": {
    "source": "1a5db52359a6d813",
    "translation": "57fdd8fe08b60220",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "directory_picker.macos_access": {
+   "source": "e5442dc88749fa84",
+   "translation": "02b60b4aac709ac8",
    "provenance": [
     "ai-generated",
     "ai-review"

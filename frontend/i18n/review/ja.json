@@ -3420,6 +3420,22 @@
     "ai-review"
    ]
   },
+  "status.explained.ready": {
+   "source": "46ee11290f618759",
+   "translation": "d0ad1a4b7c6aa072",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "status.explained.completed": {
+   "source": "cbecf4817cf3ac27",
+   "translation": "c4c788d31fcd0630",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
   "status.consolidated": {
    "source": "8315ec2e250e0707",
    "translation": "e967953cfe6ac148",
@@ -9487,8 +9503,8 @@
    ]
   },
   "directory_picker.download.selectable": {
-   "source": "e00c79e035421309",
-   "translation": "73c04b0fce0eceb7",
+   "source": "ce235c13f44e45ec",
+   "translation": "f1777fd6eff3dbf2",
    "provenance": [
     "ai-generated",
     "ai-review"
@@ -9551,8 +9567,8 @@
    ]
   },
   "directory_picker.not_validated": {
-   "source": "2773b5c17883ffee",
-   "translation": "c8879df6fa3dfaf7",
+   "source": "2654b6b2aac2f8f4",
+   "translation": "b8dcbf7a5b3bfc44",
    "provenance": [
     "ai-generated",
     "ai-review"
@@ -9599,19 +9615,11 @@
    ]
   },
   "directory_picker.open_to_validate": {
-   "source": "b35f033d2d8943ee",
-   "translation": "0f403553c90e37a9",
+   "source": "e1db4487aa1250de",
+   "translation": "d31428fa465c8a79",
    "provenance": [
     "ai-generated",
     "ai-review"
-   ],
-   "findings": [
-    {
-     "kind": "meaning",
-     "note": "Reviewer: 「開いて検証」 reads as a command fragment; the hint means the folder is validated when it is opened.",
-     "status": "resolved",
-     "resolution": "「開くと検証されます」 states the condition and result."
-    }
    ]
   },
   "directory_picker.reason.none": {
@@ -32914,6 +32922,14 @@
   "directory_picker.current_folder": {
    "source": "1a5db52359a6d813",
    "translation": "e29162e846b734df",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "directory_picker.macos_access": {
+   "source": "e5442dc88749fa84",
+   "translation": "3390372b80bfb0d1",
    "provenance": [
     "ai-generated",
     "ai-review"

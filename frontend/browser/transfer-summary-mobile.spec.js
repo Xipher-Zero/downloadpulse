@@ -159,7 +159,9 @@ const read = (page, view) => page.evaluate(view => {
         slot: {height: r(slot).height, shown: shown(slot)},
         legacyBar: shown(cell.querySelector('.dash-row-bar')),
         glyph: glyph && shown(glyph) ? {first: essentials[0] === glyph, name: glyph.getAttribute('aria-label')} : null,
-        badgeLabel: badge?.getAttribute('data-tooltip') ?? null,
+        // The badge's words: its tooltip, or its label where the tooltip is the status's explanation (Ready, Done).
+        badgeLabel: !badge ? null : badge.hasAttribute('data-tooltip-touch') ? badge.querySelector('.dp-status-label').textContent
+          : badge.getAttribute('data-tooltip'),
         sourceIcon: !!meta.querySelector('.dp-source-icon-slot') && shown(meta.querySelector('.dp-source-icon-slot')),
         metaHeight: Math.round(r(meta).height), sizeShown: shown(size) && r(size).top < r(meta).bottom - 0.5,
         stage, full, sized, labelled, painted, userLabel: userLabel ? (shown(userLabel) ? (cut(userLabel) ? 'truncated' : 'whole') : 'omitted') : null,

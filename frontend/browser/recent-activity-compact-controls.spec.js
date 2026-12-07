@@ -20,6 +20,8 @@ function row(id, o) {
     input_required: null, acquisition_eta: null, ...o,
   };
 }
+// Done's tooltip is its one sentence (status.explained.completed), summarising the Field Manual's definition.
+const DONE_EXPLAINED = 'This download is finished.';
 // Nonterminal, terminal and exceptional statuses, and both actions.
 const BASE = [
   row(9801, {name: 'Downloading.mkv'}),
@@ -100,7 +102,8 @@ test('the controls switch to icon only, together, where the table is 987px or na
   expect(full.wrap).toBeGreaterThan(987);
   for (const badge of full.badges) {
     expect(badge.labelShown, badge.id).toBe(true);
-    expect(badge.tooltip, badge.id).toBe(badge.label);               // declared, but shown only while the label is not
+    // Declared, but shown only while the label is not -- save Done's, which is its Help definition (UX-04).
+    expect(badge.tooltip, badge.id).toBe(badge.id === '9805' ? DONE_EXPLAINED : badge.label);
   }
   for (const button of full.buttons) {
     expect([button.width, button.iconShown, button.labelShown], button.id).toEqual([72, false, true]);
@@ -133,7 +136,7 @@ test('compact controls say their status and action in DP tooltips, on hover and 
   await resize(page, 1000);
   expect((await controls(page)).wrap).toBeLessThanOrEqual(987);
   for (const [id, text] of [['9801', 'Downloading'], ['9802', 'Input Required'], ['9803', 'Error'],
-    ['9804', 'Paused'], ['9805', 'Done']]) {
+    ['9804', 'Paused'], ['9805', DONE_EXPLAINED]]) {
     expect(await hoverTooltip(page, `#dash-tbody tr[data-torrent-id="${id}"] .badge`), id).toBe(text);
   }
   expect(await hoverTooltip(page, '#dash-tbody tr[data-torrent-id="9801"] .actions .btn')).toBe('Pause this download');
@@ -334,7 +337,7 @@ test('a badge whose label is shown passes the hover to a described element aroun
     host.id = 'described-host';
     host.setAttribute('data-tooltip', 'The enclosing description');
     host.style.cssText = 'position:fixed;left:40px;top:40px;z-index:9999;padding:8px;background:#222';
-    host.innerHTML = window.DPIcons.statusBadge('completed', 'Completed', '');
+    host.innerHTML = window.DPIcons.statusBadge('paused', 'Paused', '');
     document.body.appendChild(host);
   });
   expect(await hoverTooltip(page, '#described-host .badge')).toBe('The enclosing description');

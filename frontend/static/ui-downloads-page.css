@@ -105,6 +105,12 @@
   display: none;
 }
 
+/* The status words' help chip is drawn only where the header has room for it
+   (below, from 930px of header). */
+#view-torrents > .card > .card-header > .dp-settings-help-chip {
+  display: none;
+}
+
 /* ── Header control placement ────────────────────────────────────────── */
 /* The filter rail never yields width to the identity's wording: the identity
    yields first, down to the number alone. Only then (below) do the filters'
@@ -195,6 +201,15 @@
   }
   @container dp-downloads-header (760px <= width < 884px) {
     #view-torrents [data-dp-copy="tracked"] { display: block; }
+  }
+  /* The status words' help chip (ui-downloads.js) takes the header's
+     upper-right corner, after the filters, only where the full wording still
+     fits beside it: 884px, plus the chip (34px) and the header's gap (10px),
+     plus 2px. */
+  @container dp-downloads-header (width >= 930px) {
+    #view-torrents > .card > .card-header > .dp-settings-help-chip {
+      display: inline-grid;
+    }
   }
   @container dp-downloads-header (738px <= width < 760px) {
     #view-torrents [data-dp-copy="downloads"] { display: block; }

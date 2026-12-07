@@ -129,6 +129,14 @@
   line-height: 1.35;
 }
 
+/* The macOS access note (desktop window on a Mac only): the meta line's voice. */
+.dp-settings-directory-current-note {
+  margin: 7px 0 0;
+  color: var(--dp-text-muted);
+  font-size: 11px;
+  line-height: 1.35;
+}
+
 .dp-settings-directory-current-state[data-selectable="true"] {
   color: var(--dp-state-success);
 }

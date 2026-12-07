@@ -9,8 +9,12 @@ const meta = (query, extra = {}) => ({
   query: query || null, mode: query ? 'text' : 'none', transfer_id: null, status: 'complete', pending: 0,
   finality: 'exact', notice: null, ...extra,
 });
-const invalid = message => ({status: 400, contentType: 'application/json',
-  body: JSON.stringify({detail: {code: 'invalid_query', message}})});
+const invalid = (message, named = null) => ({status: 400, contentType: 'application/json',
+  body: JSON.stringify({detail: {code: 'invalid_query', message, ...(named || {})}})});
+// The real server's too-short refusal names its words (core/search_contract.py):
+// the one refusal the search owner holds until the typing has rested.
+const TOO_SHORT = 'Search needs at least 3 characters, or a transfer ID like #580.';
+const tooShort = () => invalid(TOO_SHORT, {message_code: 'search.too_short', params: {count: 3}});
 
 function transfer(id, name) {
   return {id, name, display_name: name, hash: `hash-${id}`, status: 'completed', progress: 100, size_bytes: 1024,
@@ -103,8 +107,7 @@ test('Downloads: a refresh while typing keeps the committed query, the typing an
 test('Downloads: an invalid query is explained and the last accepted results stay labelled', async ({ page }) => {
   await ready(page);
   const requests = await routeDownloads(page, (route, search) => (
-    search === 'ab' ? route.fulfill(invalid('Search needs at least 3 characters, or a transfer ID like #580.'))
-      : route.fulfill(listAnswer(search))));
+    search === 'ab' ? route.fulfill(tooShort()) : route.fulfill(listAnswer(search))));
   await openDownloads(page);
   const box = page.locator('#torrent-search');
   await box.fill('alpha');
@@ -134,7 +137,7 @@ test('Activity Log shares the lifecycle: newest answer only, invalid explained, 
   await page.route('**/api/events?*', async route => {
     const search = new URL(route.request().url()).searchParams.get('search') || '';
     requests.push(search);
-    if (search === 'ab') return route.fulfill(invalid('Search needs at least 3 characters, or a transfer ID like #580.'));
+    if (search === 'ab') return route.fulfill(tooShort());
     const body = JSON.stringify({items: search ? [{id: search.length, occurred_at: '2026-10-01T12:00:00Z',
       category: 'transfer', type: 'transfer.synthetic', severity: 'info', message: `event for ${search}`}] : [],
       limit: 100, snapshot: 9, has_more: false, next_before: null, newer_available: false,
@@ -158,6 +161,128 @@ test('Activity Log shares the lifecycle: newest answer only, invalid explained, 
   await expect(page.locator('#event-list .emsg')).toHaveText(['event for quick']);
   await expect(box).toBeFocused();
   await expect(box).toHaveValue('ab');
+});
+
+// Every toast the page raises, in order (a toast leaves the page on its own timer).
+async function recordToasts(page) {
+  await page.evaluate(() => {
+    window.__toasts = [];
+    new MutationObserver(records => records.forEach(record => record.addedNodes.forEach(node => {
+      if (node instanceof HTMLElement && node.classList.contains('toast')) window.__toasts.push(node.textContent);
+    }))).observe(document.body, {childList: true, subtree: true});
+  });
+  return () => page.evaluate(() => window.__toasts.filter(text => text.includes('Search needs at least 3 characters')));
+}
+
+test('BEH-02: too short is told 2,000 ms after the last edit, once; a change restarts it, clearing or leaving drops it', async ({ page }) => {
+  // The page's clock moves only when this test moves it.
+  await pauseClockBeforeBoot(page);
+  await ready(page);
+  const requests = await routeDownloads(page, (route, search) => (
+    search && search.length < 3 ? route.fulfill(tooShort()) : route.fulfill(listAnswer(search))));
+  await openDownloads(page);
+  const told = await recordToasts(page);
+  const box = page.locator('#torrent-search');
+  // The server's refusal has arrived: the box says so (aria-invalid) once the edit is committed.
+  const refused = async query => {
+    await expect.poll(() => requests.includes(query)).toBe(true);
+    await expect(box).toHaveAttribute('aria-invalid', 'true');
+  };
+
+  // Typed, committed after 250 ms and refused at once -- but not told until
+  // 2,000 ms after the last edit: nothing at 1,999 ms, one toast at 2,000 ms.
+  await box.click();
+  await box.pressSequentially('ab');
+  await page.clock.runFor(250);
+  await refused('ab');
+  await page.clock.runFor(1749);
+  expect(await told()).toEqual([]);
+  await page.clock.runFor(1);
+  await expect.poll(told).toHaveLength(1);
+  expect((await told())[0]).toContain('Showing all downloads.');
+  // The same text asked again (Enter) is not told again.
+  const asked = requests.length;
+  await box.press('Enter');
+  await expect.poll(() => requests.length).toBeGreaterThan(asked);
+  await page.clock.runFor(5000);
+  expect(await told()).toHaveLength(1);
+
+  // An edit restarts the wait: 'c' refused at 1,000 ms is never told; 'cd' typed
+  // then is told 2,000 ms after that edit, not after the first.
+  await box.fill('');
+  await page.clock.runFor(250);
+  await box.pressSequentially('c');
+  await page.clock.runFor(250);
+  await refused('c');
+  await page.clock.runFor(750);
+  await box.pressSequentially('d');
+  await page.clock.runFor(250);
+  await refused('cd');
+  await page.clock.runFor(1749);
+  expect(await told()).toHaveLength(1);
+  await page.clock.runFor(1);
+  await expect.poll(told).toHaveLength(2);
+  await page.clock.runFor(5000);
+  expect(await told()).toHaveLength(2);
+
+  // Clearing drops a refusal not yet told.
+  await box.fill('');
+  await page.clock.runFor(250);
+  await box.pressSequentially('ef');
+  await page.clock.runFor(250);
+  await refused('ef');
+  await box.fill('');
+  await page.clock.runFor(5000);
+  expect(await told()).toHaveLength(2);
+
+  // Leaving the page drops it too.
+  await box.pressSequentially('gh');
+  await page.clock.runFor(250);
+  await refused('gh');
+  await page.evaluate(() => nav(document.querySelector('[data-view="dashboard"]')));
+  await page.clock.runFor(5000);
+  expect(await told()).toHaveLength(2);
+
+  // A valid search is not held: asked and shown 250 ms after the edit.
+  await openDownloads(page);
+  await box.fill('alpha');
+  await page.clock.runFor(250);
+  await expect.poll(() => rowNames(page)).toEqual(['alpha one', 'alpha two']);
+  await expect(box).toHaveAttribute('aria-invalid', 'false');
+});
+
+test('BEH-02: a refusal that arrives after the text was edited again is never told, nor marks the next answer invalid', async ({ page }) => {
+  await pauseClockBeforeBoot(page);
+  await ready(page);
+  const late = [];
+  const requests = await routeDownloads(page, (route, search) => {
+    if (search === 'al') { late.push(route); return undefined; }
+    return route.fulfill(listAnswer(search));
+  });
+  await openDownloads(page);
+  const told = await recordToasts(page);
+  const box = page.locator('#torrent-search');
+  await expect.poll(() => rowNames(page)).toHaveLength(NAMES.length);
+
+  // 'al' is committed and asked; its refusal is slow.
+  await box.click();
+  await box.pressSequentially('al');
+  await page.clock.runFor(250);
+  await expect.poll(() => late.length).toBe(1);
+  // 'p' is typed, and only then does the refusal of 'al' arrive, before 'alp' commits.
+  await box.pressSequentially('p');
+  await page.clock.runFor(50);
+  const asked = requests.length;
+  await late[0].fulfill(tooShort());
+  await expect.poll(() => requests.length).toBeGreaterThan(asked);   // the list asked for what it showed before
+  // 'alp' commits and is answered; the refusal of a text already left is never told.
+  await page.clock.runFor(200);
+  await expect.poll(() => rowNames(page)).toEqual(['alpha one', 'alpha two']);
+  await page.clock.runFor(5000);
+  expect(await told()).toEqual([]);
+  await expect(box).toHaveValue('alp');
+  await expect(box).toHaveAttribute('aria-invalid', 'false');
+  await expect(box).not.toHaveAttribute('data-dp-search-state', 'invalid');
 });
 
 test('Both lists read the real server\'s one language', async ({ page }) => {

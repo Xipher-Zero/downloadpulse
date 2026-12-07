@@ -2702,6 +2702,18 @@
    "criticality": "normal",
    "geometry": "Status badge in Downloads and Dashboard rows: one to three short words; glyph alone where the column is narrow."
   },
+  "status.explained.ready": {
+   "category": "tooltip/aria",
+   "owner": "frontend/static/operator-title.js",
+   "criticality": "normal",
+   "context": "Tooltip of the Ready status badge (and its glyph) on Dashboard's Download Activity and on Downloads: one sentence saying what Ready means, from the Field Manual's What the status words mean (help.howitworks.what_status_words.ready_queued_waiting_execution); use its words. Maximum Concurrent Downloads is a setting's name: use the interface's own words for it."
+  },
+  "status.explained.completed": {
+   "category": "tooltip/aria",
+   "owner": "frontend/static/operator-title.js",
+   "criticality": "normal",
+   "context": "Tooltip of the Done status badge (and its glyph) on Dashboard's Download Activity and on Downloads: one sentence saying what Done means, from the Field Manual's What the status words mean (help.howitworks.what_status_words.done: \"Done: finished.\"). The full definition stays in Help."
+  },
   "status.consolidated": {
    "category": "status-chip",
    "context": "A transfer's status: merged into an existing download it duplicated.",
@@ -18253,7 +18265,7 @@
   },
   "help.howitworks.what_status_words.ready_queued_waiting_execution": {
    "category": "long-form-help",
-   "context": "Field Manual (the Help page), How It Works → What the status words mean: a list item. Bold words name the interface's own labels and places; use the words the interface itself shows. Some passages have several wordings, each shown only to the readers it fits; translate each as a whole.",
+   "context": "Field Manual (the Help page), How It Works → What the status words mean: a list item. Bold words name the interface's own labels and places; use the words the interface itself shows. Some passages have several wordings, each shown only to the readers it fits; translate each as a whole. The same words, without the bold, are listed in the status-words help that Dashboard's Download Activity and Downloads open from their help chip; the Ready status badge's own tooltip is a one-sentence summary of them (status.explained.ready).",
    "owner": "frontend/static/ui-help-page.js",
    "criticality": "normal"
   },
@@ -18295,7 +18307,7 @@
   },
   "help.howitworks.what_status_words.done": {
    "category": "long-form-help",
-   "context": "Field Manual (the Help page), How It Works → What the status words mean: a list item. Bold words name the interface's own labels and places; use the words the interface itself shows. Some passages have several wordings, each shown only to the readers it fits; translate each as a whole.",
+   "context": "Field Manual (the Help page), How It Works → What the status words mean: a list item. Bold words name the interface's own labels and places; use the words the interface itself shows. Some passages have several wordings, each shown only to the readers it fits; translate each as a whole. The same words, without the bold, are listed in the status-words help that Dashboard's Download Activity and Downloads open from their help chip; the Done status badge's own tooltip is a one-sentence summary of them (status.explained.completed).",
    "owner": "frontend/static/ui-help-page.js",
    "criticality": "normal"
   },
@@ -24047,6 +24059,12 @@
    "context": "Label of the folder shown, in the installed desktop application (this computer's own folders, not a server's).",
    "owner": "frontend/static/ui-settings-directory-picker.js",
    "criticality": "normal"
+  },
+  "directory_picker.macos_access": {
+   "category": "hint",
+   "owner": "frontend/static/ui-settings-directory-picker.js",
+   "criticality": "normal",
+   "context": "A one-line note in the folder picker (Download Folder and Backup Folder), shown only in the desktop application's own window on a Mac: opening a folder may make macOS ask the person to allow DownloadPulse access before DownloadPulse checks whether it can save files there. Keep macOS and DownloadPulse as written."
   },
   "directory_picker.reason.not_persistent": {
    "category": "status-chip",

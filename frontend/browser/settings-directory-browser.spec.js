@@ -448,13 +448,41 @@ test('Backup Folder browsing never invokes Download Storage validation semantics
   await backupField(page).fill('/backups');
   await backupBrowseButton(page).click();
   await expect(directoryDialog(page)).toBeVisible();
-  // Download Storage's own wording/reason set (e.g. "Selectable as Download
-  // Storage", capacity-based reasons) never appears for the backup purpose.
+  // Download Storage's own wording/reason set (e.g. "DownloadPulse can save
+  // downloads here", capacity-based reasons) never appears for the backup purpose.
   await expect(directoryDialog(page).locator('[data-directory-current-state]')).toHaveText('Selectable as Backup Folder');
-  await expect(directoryDialog(page).locator('[data-directory-current-state]')).not.toHaveText('Selectable as Download Storage');
+  await expect(directoryDialog(page).locator('[data-directory-current-state]')).not.toHaveText('DownloadPulse can save downloads here');
   expect(requests.every(r => r.purpose === 'backup')).toBe(true);
   expect(requests.some(r => r.purpose === 'download' || r.purpose === null)).toBe(false);
 });
+
+// The macOS access note rests on one fact the server tells the desktop
+// window alone (window.downloadPulseDesktopPlatform; its proof:
+// test_account_appearance.py). Here it is said as each platform would be.
+for (const platform of ['macos', 'windows', null]) {
+  test(`the folder picker says macOS may ask for access first only on a Mac (${platform})`, async ({ page }) => {
+    await page.route(url => url.pathname === '/ui-theme-bootstrap.js', async route => {
+      const response = await route.fetch();
+      const body = (await response.text()).replace('window.downloadPulseDesktopPlatform=null;',
+        `window.downloadPulseDesktopPlatform=${JSON.stringify(platform)};`);
+      await route.fulfill({response, body});
+    });
+    await installDirectoryFixture(page);
+    await openDownloadsSettings(page);
+    await downloadFolderField(page).fill('/download');
+    await browseButton(page).click();
+    await expect(directoryDialog(page)).toBeVisible();
+    const note = directoryDialog(page).locator('[data-i18n="directory_picker.macos_access"]');
+    if (platform === 'macos') {
+      await expect(note).toHaveText('macOS may ask you to allow access first; DownloadPulse then checks it can save files here.');
+      await expect(note).toBeVisible();
+    } else {
+      await expect(directoryDialog(page).locator('[data-directory-current-state]')).toBeVisible();
+      await expect(note).toHaveCount(0);
+      await expect(directoryDialog(page)).not.toContainText('macOS');
+    }
+  });
+}
 
 test('directory modal traps/restores focus and remains usable in dark, light, and narrow layouts', async ({ page }) => {
   await installDirectoryFixture(page);

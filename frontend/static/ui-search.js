@@ -23,14 +23,20 @@
  * Nothing it does changes the page's geometry: its state is the input's own
  * data-dp-search-state and aria-invalid, and what the operator must be told
  * -- a rejected query, an answer limited to a transfer ID -- is one toast per
- * query, never a line of its own. States: idle (no search), editing (typed,
- * not yet committed), searching, complete, incomplete (the index is still
- * catching up), invalid, unavailable and error.
+ * query, never a line of its own. A query the server refuses as too short
+ * (its message_code, search.too_short: the server alone knows the minimum) is
+ * told only once the typing has rested: TOO_SHORT_MS after the last edit,
+ * unless the text changes, is cleared or restored, or the page navigates
+ * first. States: idle (no search), editing (typed, not yet committed),
+ * searching, complete, incomplete (the index is still catching up), invalid,
+ * unavailable and error.
  */
 (function () {
   'use strict';
 
   const DEBOUNCE_MS = 250;
+  // A too-short refusal waits this long after the last edit (BEH-02).
+  const TOO_SHORT_MS = 2000;
 
   function tell(message, kind) {
     try { window.toast(message, kind); } catch (_) {}
@@ -50,6 +56,15 @@
     // How complete the shown answer is, as the server reported it:
     // 'complete', 'index_incomplete' or 'unavailable'.
     let completeness = 'complete';
+    // When the text was last edited, the refused text already told (or held
+    // to be told), and the held too-short toast's timer.
+    let editedAt = 0;
+    let told = null;
+    let held = null;
+    function release() {
+      if (held) { clearTimeout(held); held = null; }
+      told = null;
+    }
 
     function show(state) {
       input.dataset.dpSearchState = state;
@@ -77,6 +92,8 @@
     show('idle');
     input.addEventListener('input', () => {
       if (timer) clearTimeout(timer);
+      editedAt = Date.now();
+      release();
       rejected = false;
       show('editing');
       timer = setTimeout(commit, DEBOUNCE_MS);
@@ -84,6 +101,8 @@
     input.addEventListener('keydown', event => {
       if (event.key === 'Enter') { event.preventDefault(); commit(); }
     });
+    // Leaving the page drops a refusal not yet told.
+    document.addEventListener('downloadpulse:navigation', () => { if (held) release(); });
 
     return Object.freeze({
       // The query the shown results answer ('' for none).
@@ -131,11 +150,23 @@
           // The refusal's own words in the shown language where the server names them (``api``).
           const message = String((error.localized && error.message) || error.detail.message || error.message
             || window.DPI18n.t('search.invalid'));
-          // ``noun`` names the list ('downloads', 'events'): a whole sentence per list, never the noun spliced in.
-          tell(window.DPI18n.t('search.invalid_kept', {message, kept: accepted
-            ? window.DPI18n.t('search.still_for', {query: accepted})
-            : window.DPI18n.t(noun === 'events' ? 'search.showing_all_events' : 'search.showing_all_downloads')}), 'warn');
-          rejected = true;
+          // A refusal that arrives while the text is being edited is of a
+          // text already left: it is neither told nor kept as the box's state
+          // (the edit's own commit is asked next, and answers for itself).
+          if (!editing()) {
+            // ``noun`` names the list ('downloads', 'events'): a whole sentence per list, never the noun spliced in.
+            const words = window.DPI18n.t('search.invalid_kept', {message, kept: accepted
+              ? window.DPI18n.t('search.still_for', {query: accepted})
+              : window.DPI18n.t(noun === 'events' ? 'search.showing_all_events' : 'search.showing_all_downloads')});
+            // Once per refused text until it is edited; too short waits for the typing to rest.
+            if (ticket.query !== told) {
+              told = ticket.query;
+              const wait = error.detail.message_code === 'search.too_short' ? editedAt + TOO_SHORT_MS - Date.now() : 0;
+              if (wait > 0) held = setTimeout(() => { held = null; tell(words, 'warn'); }, wait);
+              else tell(words, 'warn');
+            }
+            rejected = true;
+          }
           committed = accepted;
           supersede();
           if (!editing()) show('invalid');
@@ -149,6 +180,7 @@
       // list's next request sends (DPWindowState); nothing is sent here.
       restore(text) {
         if (timer) { clearTimeout(timer); timer = null; }
+        release();
         input.value = String(text || '');
         committed = input.value;
         rejected = false;
@@ -158,6 +190,7 @@
       // Clear the search with the list's other filters (Reset Filters).
       clear() {
         if (timer) { clearTimeout(timer); timer = null; }
+        release();
         input.value = '';
         committed = '';
         rejected = false;

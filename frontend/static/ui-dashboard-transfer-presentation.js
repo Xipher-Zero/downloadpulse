@@ -63,14 +63,32 @@ document.addEventListener('downloadpulse:locale-changed',()=>{if(!lastRecent)ret
   const target=(again&&action&&Array.from(again.querySelectorAll('[data-dp-click]')).find(node=>node.getAttribute('data-dp-click')===action))||again||document.getElementById('dash-activity-card');
   if(target){if(!target.matches('button,a,[tabindex]'))target.tabIndex=-1;target.focus({preventScroll:true});}});
 /* A row opens its Details unless the press is on one of its own controls
-   (dpIsInteractiveRowTarget); Pause and Resume stop their click at the button,
-   as their cell does, so the row never also opens. Dispatched by this owner
-   from its list (ui-actions.js). */
+   (dpIsInteractiveRowTarget) or is a tap the tooltip owner took to show a
+   status's explanation (data-tooltip-touch, its click cancelled); Pause and
+   Resume stop their click at the button, as their cell does, so the row never
+   also opens. Dispatched by this owner from its list (ui-actions.js). */
 const rowTransferId=el=>Number(el.closest('tr[data-torrent-id]').dataset.torrentId);
 window.DPActions.delegate(document.getElementById('dash-tbody'), 'click', {
-  openRow: (el, event) => { if (!window.dpIsInteractiveRowTarget(event.target)) window.showDetail(rowTransferId(el)); },
+  openRow: (el, event) => { if (!event.defaultPrevented && !window.dpIsInteractiveRowTarget(event.target)) window.showDetail(rowTransferId(el)); },
   pauseT: (el, event) => { event.stopPropagation(); pauseT(rowTransferId(el), el); },
   resumeT: (el, event) => { event.stopPropagation(); resumeT(rowTransferId(el), el); },
 });
+/* Download Activity's contextual Help: the Settings help chip
+   (DPSettingsPage.helpChip, the one emitter) in the header's control group,
+   opening the status words (DPSettingsHelp topic 'download-status'). The
+   header's right side is otherwise empty, so it moves nothing. Its tooltip is
+   its name, said again with it on a language change. Mounted once every
+   deferred owner has run (DOMContentLoaded: DPSettingsPage loads after this
+   file). */
+function mountStatusHelp(){
+  const group=document.querySelector('#dash-activity-card > .card-header')?.lastElementChild;
+  const markup=window.DPSettingsPage?.helpChip?.('download-status','dashboard.activity.title');
+  if(!group||!markup||group.querySelector('[data-settings-help]'))return;
+  group.insertAdjacentHTML('afterbegin',markup);
+  const chip=group.firstElementChild;
+  chip.dataset.i18nAttr+=';data-tooltip:settings.help_chip';
+  chip.addEventListener('click',()=>window.DPSettingsHelp?.open('download-status'));
+}
+document.addEventListener('DOMContentLoaded',mountStatusHelp,{once:true});
 try{if(typeof window.__dpRegisterRecentRenderer==='function')window.__dpRegisterRecentRenderer(renderRecent);}catch(_){}
 })();

@@ -46,7 +46,10 @@
   };
 
   // Each label is a catalog key (status.<name>); the words are drawn in the
-  // page's language when a badge is made.
+  // page's language when a badge is made. ``explain`` names the one sentence a
+  // status that people confuse carries as its DP tooltip: a summary of its
+  // Help definition (How It Works -> What the status words mean), which stays
+  // whole in Help, a help chip away on both lists.
   const STATUS = Object.freeze({
     pending: {icon: 'clock3', label: 'status.pending', className: 'pending'},
     uploading: {icon: 'upload', label: 'status.uploading', className: 'uploading'},
@@ -56,8 +59,10 @@
     queued: {icon: 'clock3', label: 'status.queued', className: 'queued'},
     paused: {icon: 'pause', label: 'status.paused', className: 'paused'},
     downloading: {icon: 'download', label: 'status.downloading', className: 'downloading'},
-    ready: {icon: 'play', label: 'status.ready', className: 'ready'},
-    completed: {icon: 'circleCheck', label: 'status.completed', className: 'completed'},
+    ready: {icon: 'play', label: 'status.ready', className: 'ready',
+      explain: 'status.explained.ready'},
+    completed: {icon: 'circleCheck', label: 'status.completed', className: 'completed',
+      explain: 'status.explained.completed'},
     consolidated: {icon: 'circleCheck', label: 'status.consolidated', className: 'consolidated'},
     downloading_with_errors: {icon: 'triangleAlert', label: 'status.downloading_with_errors', className: 'partial'},
     completed_with_errors: {icon: 'triangleAlert', label: 'status.completed_with_errors', className: 'partial'},
@@ -109,7 +114,10 @@
 
   /* The badge names its whole status in its label; where a compact table sets
    * that label aside (icon only), DP's tooltip says it (ui-tooltip.js shows a
-   * data-tooltip-label tooltip only while its label is not shown). */
+   * data-tooltip-label tooltip only while its label is not shown). A status
+   * with an explanation (Ready, Done) says that instead, whether or not its
+   * label is shown -- the definition begins with the status's own words --
+   * and on a tap too (data-tooltip-touch). */
   // A status without a descriptor shows its own identifier (it has no words),
   // or 'Unknown' when it has none.
   function statusWords(key, descriptor, label) {
@@ -123,6 +131,11 @@
     return reason ? window.DPI18n.t('transfer.status_with_reason', {status: words, reason: reason}) : words;
   }
 
+  // The one sentence a status carries as its tooltip, or '' for none.
+  function statusExplanation(descriptor, reason) {
+    return descriptor.explain && !reason ? window.DPI18n.t(descriptor.explain) : '';
+  }
+
   /* ``reason`` (optional) is the failure the status is about, in words: shown
    * beneath the badge, and in the tooltip that speaks for a label set aside. */
   function statusBadge(status, label, category, reason) {
@@ -130,8 +143,12 @@
     const descriptor = STATUS[key] || {icon: 'info', className: key || 'pending'};
     const words = statusWords(key, descriptor, label);
     const text = escapeHtml(words);
+    const explanation = statusExplanation(descriptor, reason);
+    const tooltip = explanation
+      ? ' data-tooltip-touch data-tooltip="' + escapeHtml(explanation) + '">'
+      : ' data-tooltip="' + escapeHtml(statusPhrase(words, reason)) + '" data-tooltip-label=".dp-status-label">';
     return '<span class="badge badge-' + escapeHtml(descriptor.className) + '" data-dp-status="' + escapeHtml(key) + '"' + (category ? ' data-dp-failure-code="' + escapeHtml(category) + '"' : '') +
-      ' data-tooltip="' + escapeHtml(statusPhrase(words, reason)) + '" data-tooltip-label=".dp-status-label">' +
+      tooltip +
       lucideSvg(descriptor.icon, 'dp-status-icon') +
       '<span class="dp-status-label">' + text + '</span></span>' +
       (reason ? '<span class="dp-status-reason" data-dp-status-reason="1" data-tooltip-overflow="1" data-tooltip="' +
@@ -140,13 +157,16 @@
 
   /* A status's glyph alone, where a handheld Transfer Summary leads its
    * metadata line with it: the badge's own icon and tone, its label the
-   * glyph's accessible name and DP tooltip. */
+   * glyph's accessible name and DP tooltip -- or, for a status with an
+   * explanation, the badge's explanation as its tooltip, on a tap too. */
   function statusGlyph(status, label, category, reason) {
     const key = String(status == null ? '' : status).trim().toLowerCase();
     const descriptor = STATUS[key] || {icon: 'info', className: key || 'pending'};
     const text = escapeHtml(statusPhrase(statusWords(key, descriptor, label), reason));
+    const explanation = statusExplanation(descriptor, reason);
+    const tooltip = explanation ? ' data-tooltip-touch data-tooltip="' + escapeHtml(explanation) + '"' : ' data-tooltip="' + text + '"';
     return '<span class="dp-status-glyph badge-' + escapeHtml(descriptor.className) + '" data-dp-status="' + escapeHtml(key) + '"' + (category ? ' data-dp-failure-code="' + escapeHtml(category) + '"' : '') +
-      ' role="img" aria-label="' + text + '" data-tooltip="' + text + '">' + lucideSvg(descriptor.icon, 'dp-status-icon') + '</span>';
+      ' role="img" aria-label="' + text + '"' + tooltip + '>' + lucideSvg(descriptor.icon, 'dp-status-icon') + '</span>';
   }
 
   /* A row action's content: its glyph and its label (the label is the

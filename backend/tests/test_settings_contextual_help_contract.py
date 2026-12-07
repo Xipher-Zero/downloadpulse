@@ -214,14 +214,23 @@ def test_every_referenced_topic_exists_and_none_is_orphaned():
         referenced |= {left, right}
     referenced |= set(re.findall(r"helpChip\('([a-z-]+)'", PAGE))
     referenced |= set(_tuning_topics())
-    # My Account's own Help (auth.js), the one topic opened outside Settings.
+    # My Account's own Help (auth.js), opened outside Settings.
     account = (ROOT / "frontend" / "static" / "auth.js").read_text(encoding="utf-8")
     referenced |= set(re.findall(r"DPSettingsHelp\?\.open\('([a-z-]+)'", account))
+    # The status words, from Download Activity and Downloads: each list's chip
+    # (the one emitter) names the topic it opens, and opens only that.
+    for name in ("ui-dashboard-transfer-presentation.js", "ui-downloads.js"):
+        owner = (ROOT / "frontend" / "static" / name).read_text(encoding="utf-8")
+        chips = re.findall(r"DPSettingsPage\?\.helpChip\?\.\('([a-z-]+)'", owner)
+        opened = re.findall(r"DPSettingsHelp\?\.open\('([a-z-]+)'\)", owner)
+        assert chips == opened == ["download-status"], name
+        referenced |= set(chips)
     assert referenced == _topics()
     # 21, one topic for each of the five premium services that had none, and
-    # one for each of the five Transfer Method cards, and My Account's.
-    assert {"alldebrid", "debridlink", "premiumize", "realdebrid", "torbox", "my-account"} <= referenced
-    assert len(referenced) == 33
+    # one for each of the five Transfer Method cards, My Account's, and the
+    # status words'.
+    assert {"alldebrid", "debridlink", "premiumize", "realdebrid", "torbox", "my-account", "download-status"} <= referenced
+    assert len(referenced) == 34
 
 
 def test_the_chip_is_one_icon_only_named_control_in_the_header_rail():

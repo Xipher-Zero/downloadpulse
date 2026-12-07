@@ -3371,6 +3371,22 @@
     }
    ]
   },
+  "status.explained.ready": {
+   "source": "46ee11290f618759",
+   "translation": "b392ff0002c1b41f",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "status.explained.completed": {
+   "source": "cbecf4817cf3ac27",
+   "translation": "3e4911bb94b41ff0",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
   "status.consolidated": {
    "source": "8315ec2e250e0707",
    "translation": "0d822bc28558a35e",
@@ -9405,19 +9421,11 @@
    ]
   },
   "directory_picker.download.selectable": {
-   "source": "e00c79e035421309",
-   "translation": "36b90d44e472faca",
+   "source": "ce235c13f44e45ec",
+   "translation": "a5a571e4326741f1",
    "provenance": [
     "ai-generated",
     "ai-review"
-   ],
-   "findings": [
-    {
-     "kind": "ambiguity",
-     "note": "Translator: harmonized: storage = \"pamięć masowa\"; named domains \"Pamięć aplikacji\" / \"Pamięć pobrań\" (storage.domain.*)",
-     "status": "resolved",
-     "resolution": "The translator chose the wording recorded in the note."
-    }
    ]
   },
   "directory_picker.download.fallback_notice": {
@@ -9469,8 +9477,8 @@
    ]
   },
   "directory_picker.not_validated": {
-   "source": "2773b5c17883ffee",
-   "translation": "9b7b8816b9a5f808",
+   "source": "2654b6b2aac2f8f4",
+   "translation": "afdd10129726469d",
    "provenance": [
     "ai-generated",
     "ai-review"
@@ -9517,7 +9525,7 @@
    ]
   },
   "directory_picker.open_to_validate": {
-   "source": "b35f033d2d8943ee",
+   "source": "e1db4487aa1250de",
    "translation": "2531f5feb568f85d",
    "provenance": [
     "ai-generated",
@@ -34102,6 +34110,14 @@
   "directory_picker.current_folder": {
    "source": "1a5db52359a6d813",
    "translation": "e7f53220854be76d",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "directory_picker.macos_access": {
+   "source": "e5442dc88749fa84",
+   "translation": "0a0c8dcacd31914a",
    "provenance": [
     "ai-generated",
     "ai-review"

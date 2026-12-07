@@ -1044,6 +1044,8 @@ let suppressClick = false;
 
 function onDownloadRowClick(event, id) {
   if (suppressClick) { suppressClick = false; return; }
+  // A tap the tooltip owner took to show a status's explanation (data-tooltip-touch) opens nothing.
+  if (event.defaultPrevented) return;
   if (!dpIsInteractiveRowTarget(event.target)) showDetail(id);
 }
 function announce(text) {
@@ -1659,6 +1661,23 @@ function delegateActions(body) {
     toggleAllCheckboxes: el => toggleAllCheckboxes(el),
   });
 }
+/* Downloads' contextual Help: the Settings help chip (DPSettingsPage.helpChip,
+ * the one emitter) in the header's upper-right corner, after the filters,
+ * opening the status words (DPSettingsHelp topic 'download-status'). It is
+ * drawn only where the header holds the identity's full wording beside it
+ * (ui-downloads-page.css); narrower, it is not drawn and nothing moves, and
+ * the same words stay a tap away in Dashboard's Download Activity and in
+ * Help. Search and the header's measured steps are untouched. Its tooltip is
+ * its name, said again with it on a language change. */
+function mountStatusHelp() {
+  const header = document.querySelector('#view-torrents > .card > .card-header');
+  const markup = window.DPSettingsPage?.helpChip?.('download-status', 'shell.nav.downloads');
+  if (!header || !markup || header.querySelector('[data-settings-help]')) return;
+  header.querySelector('.filter-tabs').insertAdjacentHTML('afterend', markup);
+  const chip = header.querySelector('[data-settings-help]');
+  chip.dataset.i18nAttr += ';data-tooltip:settings.help_chip';
+  chip.addEventListener('click', () => window.DPSettingsHelp?.open('download-status'));
+}
 function init() {
   searchControl();
   ensureDateMenus();
@@ -1700,4 +1719,6 @@ window.DPDownloads = Object.freeze({scheduleCapacityCheck, contextMenu, enter: e
 
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init, {once: true});
 else init();
+// Once every deferred owner has run: DPSettingsPage loads after this file.
+document.addEventListener('DOMContentLoaded', mountStatusHelp, {once: true});
 })();
