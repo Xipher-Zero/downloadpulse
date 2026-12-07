@@ -343,17 +343,21 @@ def installer_field_svg(width: int, height: int) -> str:
 """
 
 
-# The DMG window (points) and where its two icons stand, shared with
-# packaging/desktop/macos/dmg-settings.py.
-DMG_WINDOW, DMG_APP, DMG_APPLICATIONS = (660, 400), (170, 190), (490, 190)
+# The DMG window (points) and where its three icons stand, shared with
+# packaging/desktop/macos/dmg-settings.py: the application and the
+# Applications folder side by side, Install DownloadPulse beneath, centred.
+DMG_WINDOW, DMG_APP, DMG_APPLICATIONS = (660, 540), (170, 190), (490, 190)
+DMG_INSTALLER = (330, 428)
 
 
 def dmg_background_svg() -> str:
     """The DMG window's background: the application's slot and the
     Applications folder's, each in a soft bordered box, and between them an
-    arrow in the favicon's own mark gradient -- drag one onto the other. No
-    words, so nothing to localize; light, so Finder's labels read on it."""
+    arrow in the favicon's own mark gradient -- drag one onto the other --
+    and beneath them Install DownloadPulse's slot, the same box. No words, so
+    nothing to localize; light, so Finder's labels read on it."""
     (width, height), (ax, ay), (bx, by) = DMG_WINDOW, DMG_APP, DMG_APPLICATIONS
+    cx, cy = DMG_INSTALLER
     box = lambda cx, cy: (f'<rect x="{cx - 92}" y="{cy - 96}" width="184" height="200" rx="22" '  # noqa: E731
                           f'fill="#ffffff" fill-opacity=".72" stroke="#c9c8da" stroke-width="2"/>')
     start, end, y = ax + 106, bx - 106, ay - 12
@@ -369,6 +373,7 @@ def dmg_background_svg() -> str:
   <rect width="{width}" height="{height}" fill="url(#field)"/>
   {box(ax, ay)}
   {box(bx, by)}
+  {box(cx, cy)}
   <path d="M{start} {y}h{end - start - 22}" fill="none" stroke="url(#mark)" stroke-width="8" stroke-linecap="round"/>
   <path d="M{end - 26} {y - 15}l26 15-26 15z" fill="#00d4ee" stroke="#00d4ee" stroke-width="4" stroke-linejoin="round"/>
 </svg>

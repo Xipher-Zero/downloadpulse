@@ -57,15 +57,15 @@ def _loopback_destinations(monkeypatch):
 
 def _program(argv) -> list[str]:
     """The program argv behind the owner's identity gate: a native start is
-    exactly ``python -I -S -c <gate> <fd> <program> <argv...>`` -- never a
+    exactly ``python -I -B -S -c <gate> <fd> <program> <argv...>`` -- never a
     shell -- and the gate execs ``<program>`` with ``<argv...>`` unchanged.
     The spy patches ``asyncio`` itself, so it also sees execs that are not
     DownloadPulse's (the fixture SSH server's own shell); those pass as they are."""
     argv = [str(item) for item in argv]
-    if argv[:5] != [sys.executable, "-I", "-S", "-c", ownership_module._GATE]:
+    if argv[:6] != [sys.executable, "-I", "-B", "-S", "-c", ownership_module._GATE]:
         return argv
-    assert argv[5].isdigit() and os.path.basename(argv[6]) == os.path.basename(argv[7]), argv[:8]
-    return argv[7:]
+    assert argv[6].isdigit() and os.path.basename(argv[7]) == os.path.basename(argv[8]), argv[:9]
+    return argv[8:]
 
 
 @pytest.fixture

@@ -6,12 +6,15 @@
 # notarytool -- and dmgbuild (packaging/desktop/macos/dmg-requirements.txt,
 # $DMGBUILD) for the DMG's standard drag-to-install Finder window
 # (dmg-settings.py): the application, an Applications link, the arrow
-# between them.
+# between them, and Install DownloadPulse below them -- the installer that
+# also updates a DownloadPulse that is running (installer/install.applescript,
+# compiled by osacompile, which every macOS has: no toolchain to pin).
 #   build-app.sh <stage-dir> <out-dir> [<Developer ID Application identity>]
-# Without an identity the bundle is signed ad hoc: it runs on this Mac but is
+# Without an identity the bundle (and the installer) is signed ad hoc: it runs on this Mac but is
 # NOT notarizable and is not presented as trusted. With one, every Mach-O is
 # signed with the hardened runtime and entitlements.plist (deno's V8 needs JIT;
-# the bundled Python loads the wheels' extension modules), then the DMG is
+# the bundled Python loads the wheels' extension modules), the installer with
+# the same identity and the hardened runtime (it needs no entitlement), then the DMG is
 # submitted with `xcrun notarytool submit --keychain-profile "$NOTARY_PROFILE"
 # --wait` and stapled -- credentials the operator provides, never this script.
 set -euo pipefail
@@ -43,8 +46,9 @@ iconutil -c icns "$iconset" -o "$app/Contents/Resources/DownloadPulse.icns"; rm 
 cat > "$app/Contents/MacOS/DownloadPulse" <<'LAUNCH'
 #!/bin/sh
 # The bundle's executable: the supervisor on the bundled Python, nothing else.
+# -B: no bytecode written into the bundle (its signature seals every file).
 here="$(cd "$(dirname "$0")/../Resources/app" && pwd)"
-exec "$here/runtime/python/bin/python3" -I "$here/desktop/supervisor.py"
+exec "$here/runtime/python/bin/python3" -I -B "$here/desktop/supervisor.py"
 LAUNCH
 chmod 755 "$app/Contents/MacOS/DownloadPulse"
 sed "s/@VERSION@/$version/g" "$here/Info.plist.in" > "$app/Contents/Info.plist"
@@ -58,9 +62,30 @@ else
   codesign --force --deep -s - "$app"
 fi
 codesign --verify --deep --strict "$app"
+# Install DownloadPulse: an AppleScript applet (installer/install.applescript)
+# with its steps (installer/install.sh) in its Resources, wearing the
+# application's icon (osacompile's own Assets.car icon removed), under an
+# identifier of DownloadPulse's own; signed with the application's identity.
+installer="$out/Install DownloadPulse.app"
+rm -rf "$installer"
+osacompile -x -o "$installer" "$here/installer/install.applescript"
+cp "$here/installer/install.sh" "$installer/Contents/Resources/install.sh"
+cp "$app/Contents/Resources/DownloadPulse.icns" "$installer/Contents/Resources/applet.icns"
+rm -f "$installer/Contents/Resources/Assets.car"
+plutil -remove CFBundleIconName "$installer/Contents/Info.plist"
+plutil -replace CFBundleIdentifier -string net.downloadpulse.installer "$installer/Contents/Info.plist"
+plutil -replace CFBundleName -string "Install DownloadPulse" "$installer/Contents/Info.plist"
+plutil -replace CFBundleShortVersionString -string "$version" "$installer/Contents/Info.plist"
+plutil -replace CFBundleVersion -string "$version" "$installer/Contents/Info.plist"
+if [ -n "$identity" ]; then
+  codesign --force --timestamp --options runtime -s "$identity" "$installer"
+else
+  codesign --force -s - "$installer"
+fi
+codesign --verify --deep --strict "$installer"
 dmg="$out/DownloadPulse-$version-macos-$(uname -m).dmg"
 rm -f "$dmg"
-"${DMGBUILD:-dmgbuild}" -s "$here/dmg-settings.py" -D app="$app" -D background="$background" DownloadPulse "$dmg" >/dev/null
+"${DMGBUILD:-dmgbuild}" -s "$here/dmg-settings.py" -D app="$app" -D installer="$installer" -D background="$background" DownloadPulse "$dmg" >/dev/null
 rm -f "$background"
 [ -n "$identity" ] && codesign --force --timestamp -s "$identity" "$dmg"
 (cd "$out" && shasum -a 256 "$(basename "$dmg")" | tee -a SHA256SUMS)

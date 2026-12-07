@@ -50,7 +50,7 @@ _RELAY_CHUNK = 64 * 1024
 def remote_shell(python: str, *, spec_fd: int, status_fd: int, tunnel_fd: int) -> list[str]:
     """The remote-shell program argv for a native tool (it appends
     ``[-l user] host command...``)."""
-    return [python, "-m", "services.ssh_channel", "--spec-fd", str(int(spec_fd)),
+    return [python, "-B", "-m", "services.ssh_channel", "--spec-fd", str(int(spec_fd)),
             "--status-fd", str(int(status_fd)), "--tunnel-fd", str(int(tunnel_fd))]
 
 

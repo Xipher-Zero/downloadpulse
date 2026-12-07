@@ -438,9 +438,15 @@ jobs:
           dmg="$(ls "$RUNNER_TEMP"/app/*.dmg)"; mnt="$RUNNER_TEMP/mnt"; mkdir -p "$mnt"
           hdiutil attach -nobrowse -readonly -mountpoint "$mnt" "$dmg" >/dev/null
           codesign --verify --deep --strict "$mnt/DownloadPulse.app"
-          # The drag-to-install window: the application, the Applications link, the
-          # background (1x and 2x) and the volume icon, laid out as dmg-settings.py says.
+          # The drag-to-install window: the application, the Applications link, Install
+          # DownloadPulse, the background (1x and 2x) and the volume icon, laid out as
+          # dmg-settings.py says.
           [ "$(readlink "$mnt/Applications")" = /Applications ] || { echo "no Applications link"; exit 1; }
+          # Install DownloadPulse: signed (ad hoc here), DownloadPulse's identifier, its steps inside.
+          codesign --verify --deep --strict "$mnt/Install DownloadPulse.app"
+          [ "$(plutil -extract CFBundleIdentifier raw "$mnt/Install DownloadPulse.app/Contents/Info.plist")" = net.downloadpulse.installer ]
+          test -f "$mnt/Install DownloadPulse.app/Contents/Resources/Scripts/main.scpt"
+          cmp packaging/desktop/macos/installer/install.sh "$mnt/Install DownloadPulse.app/Contents/Resources/install.sh"
           ls -la "$mnt"
           test -f "$mnt/.DS_Store" && test -f "$mnt/.VolumeIcon.icns"
           [ "$(sips -g pixelWidth "$mnt/.background.tiff" | awk '/pixelWidth/ {print $2}')" -ge 660 ]
@@ -451,7 +457,8 @@ jobs:
               places = {entry.filename: entry.value for entry in store if entry.code == b"Iloc"}
               view = next(entry.value for entry in store if entry.filename == "." and entry.code == b"icvp")
           print("icon places:", places, "| icon size:", view["iconSize"], "| background type:", view["backgroundType"])
-          assert places == {"DownloadPulse.app": (170, 190), "Applications": (490, 190)} and view["backgroundType"] == 2
+          assert places == {"DownloadPulse.app": (170, 190), "Applications": (490, 190),
+                            "Install DownloadPulse.app": (330, 428)} and view["backgroundType"] == 2
           LAYOUT
           codesign -dv "$mnt/DownloadPulse.app" 2>&1 | grep -E '^(Identifier|Signature|CodeDirectory)'
           tools="$mnt/DownloadPulse.app/Contents/Resources/app/tools"

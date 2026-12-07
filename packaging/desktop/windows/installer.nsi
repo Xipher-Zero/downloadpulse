@@ -165,7 +165,7 @@ Function LaunchDownloadPulse
     Return
   ${EndIf}
   ; The Start-menu shortcut's own command.
-  Exec '"$INSTDIR\app\runtime\python\pythonw.exe" -I "$INSTDIR\app\desktop\supervisor.py"'
+  Exec '"$INSTDIR\app\runtime\python\pythonw.exe" -I -B "$INSTDIR\app\desktop\supervisor.py"'
 FunctionEnd
 
 Var vcMajor
@@ -639,7 +639,7 @@ Section "DownloadPulse" SecMain
     MessageBox MB_ICONSTOP|MB_OK "Some DownloadPulse program files could not be written ($INSTDIR\app). Close what is using them, then run this installer again; the uninstall entry is kept." /SD IDOK
     Abort "Program files could not be written."
   ${EndIf}
-  CreateShortcut "$SMPROGRAMS\DownloadPulse.lnk" "$INSTDIR\app\runtime\python\pythonw.exe" '-I "$INSTDIR\app\desktop\supervisor.py"' "$INSTDIR\app\desktop\shell\resources\icons\app.ico"
+  CreateShortcut "$SMPROGRAMS\DownloadPulse.lnk" "$INSTDIR\app\runtime\python\pythonw.exe" '-I -B "$INSTDIR\app\desktop\supervisor.py"' "$INSTDIR\app\desktop\shell\resources\icons\app.ico"
   ; DownloadPulse's notification identity (desktop/supervisor.py windows_notice): the name and
   ; icon Windows shows on its notices, for the application ID they are sent under.
   WriteRegStr HKCU "${AUMID_KEY}" "DisplayName" "DownloadPulse"

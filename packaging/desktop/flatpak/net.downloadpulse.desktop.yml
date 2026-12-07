@@ -167,7 +167,7 @@ modules:
       - type: script
         dest-filename: downloadpulse
         commands:
-          - exec /app/lib/downloadpulse/runtime/python/bin/python3 -I /app/lib/downloadpulse/desktop/supervisor.py "$@"
+          - exec /app/lib/downloadpulse/runtime/python/bin/python3 -I -B /app/lib/downloadpulse/desktop/supervisor.py "$@"
     build-commands:
       - mkdir -p /app/lib/downloadpulse /app/bin
       - cp -a . /app/lib/downloadpulse/

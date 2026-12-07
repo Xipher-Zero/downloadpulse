@@ -355,7 +355,7 @@ class ProcessOwnership:
                 startup = subprocess.STARTUPINFO()
                 startup.lpAttributeList = {"handle_list": [msvcrt.get_osfhandle(gate), *inherited]}
                 process = await asyncio.create_subprocess_exec(
-                    _GATE_INTERPRETER, "-I", "-S", "-c", _WINDOWS_GATE, str(msvcrt.get_osfhandle(gate)), str(query),
+                    _GATE_INTERPRETER, "-I", "-B", "-S", "-c", _WINDOWS_GATE, str(msvcrt.get_osfhandle(gate)), str(query),
                     ",".join(str(item) for item in inherited), program, *argv,
                     stdin=standard_input, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, env=env,
                     cwd=str(self.home), startupinfo=startup, close_fds=True,
@@ -414,7 +414,7 @@ class ProcessOwnership:
             os.ftruncate(lock, 0)
             os.write(lock, json.dumps({"attempt": str(attempt_id)}).encode("utf-8"))
             process = await asyncio.create_subprocess_exec(
-                sys.executable, "-I", "-S", "-c", _GATE, str(gate), program, *argv,
+                sys.executable, "-I", "-B", "-S", "-c", _GATE, str(gate), program, *argv,
                 stdin=standard_input, stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE, env=env, cwd=str(self.home), start_new_session=True,
                 pass_fds=(lock, gate, *pipes[:-2], *pass_fds), close_fds=True)

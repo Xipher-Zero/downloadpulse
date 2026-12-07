@@ -282,7 +282,8 @@ def test_the_handover_checks_each_installer_against_its_builders_line_in_either_
 
 def _dmg_settings() -> dict:
     """dmg-settings.py as dmgbuild executes it, with dmgbuild's ``defines``."""
-    values = {"defines": {"app": "/build/DownloadPulse.app", "background": "/build/dmg-background.tiff"}}
+    values = {"defines": {"app": "/build/DownloadPulse.app", "installer": "/build/Install DownloadPulse.app",
+                          "background": "/build/dmg-background.tiff"}}
     exec((ROOT / "packaging/desktop/macos/dmg-settings.py").read_text(encoding="utf-8"), values)
     return values
 
@@ -292,7 +293,7 @@ def test_the_dmg_window_puts_the_application_beside_an_applications_link_on_its_
     sys.path.insert(0, str(ROOT / "packaging" / "desktop"))
     import assemble
     settings = _dmg_settings()
-    assert settings["files"] == ["/build/DownloadPulse.app"]
+    assert settings["files"] == ["/build/DownloadPulse.app", "/build/Install DownloadPulse.app"]
     assert settings["symlinks"] == {"Applications": "/Applications"}
     assert settings["background"] == "/build/dmg-background.tiff"
     # dmgbuild runs on macOS; os.path.join's separator is the host's (backslash on Windows).
@@ -300,7 +301,12 @@ def test_the_dmg_window_puts_the_application_beside_an_applications_link_on_its_
     assert PurePath(settings["icon"]).as_posix() == "/build/DownloadPulse.app/Contents/Resources/DownloadPulse.icns"
     assert settings["format"] == "UDZO" and settings["volume_name"] == "DownloadPulse"
     # Each icon in the slot the derived background draws for it, in a window of its size.
-    assert settings["icon_locations"] == {"DownloadPulse.app": assemble.DMG_APP, "Applications": assemble.DMG_APPLICATIONS}
+    assert settings["icon_locations"] == {"DownloadPulse.app": assemble.DMG_APP, "Applications": assemble.DMG_APPLICATIONS,
+                                          "Install DownloadPulse.app": assemble.DMG_INSTALLER}
+    # The installer beneath the drag pair, centred, its slot inside the window.
+    (width, height), (ix, iy) = assemble.DMG_WINDOW, assemble.DMG_INSTALLER
+    assert ix == (assemble.DMG_APP[0] + assemble.DMG_APPLICATIONS[0]) // 2 == width // 2
+    assert iy - 96 > assemble.DMG_APP[1] + 104 and iy + 104 <= height
     assert settings["window_rect"][1] == assemble.DMG_WINDOW
     assert settings["default_view"] == "icon-view" and settings["icon_size"] == 128
     assert not any(settings[key] for key in ("show_toolbar", "show_sidebar", "show_status_bar", "show_pathbar",
@@ -309,7 +315,7 @@ def test_the_dmg_window_puts_the_application_beside_an_applications_link_on_its_
     assert not any(key in settings for key in ("hide_extension", "hide_extensions", "hide"))
     svg = assemble.dmg_background_svg()
     width, height = assemble.DMG_WINDOW
-    assert f'width="{width}" height="{height}"' in svg and svg.count("<rect") == 3   # the field and two slots
+    assert f'width="{width}" height="{height}"' in svg and svg.count("<rect") == 4   # the field and three slots
     assert 'stroke="url(#mark)"' in svg and "#b42cff" in svg and "<text" not in svg   # the favicon's gradient, no words
 
 
@@ -329,7 +335,71 @@ def test_the_dmg_is_built_by_dmgbuild_from_a_hash_locked_build_only_lock():
     assert "--require-hashes --no-deps \\\n            -r packaging/desktop/macos/dmg-requirements.txt" in workflow
     assert 'DMGBUILD="$RUNNER_TEMP/dmg-tools/bin/dmgbuild" bash packaging/desktop/macos/build-app.sh' in workflow
     assert '[ "$(readlink "$mnt/Applications")" = /Applications ]' in workflow
-    assert 'assert places == {"DownloadPulse.app": (170, 190), "Applications": (490, 190)}' in workflow
+    assert ('assert places == {"DownloadPulse.app": (170, 190), "Applications": (490, 190),\n'
+            '                            "Install DownloadPulse.app": (330, 428)}') in workflow
+    assert 'codesign --verify --deep --strict "$mnt/Install DownloadPulse.app"' in workflow
+    assert ('cmp packaging/desktop/macos/installer/install.sh '
+            '"$mnt/Install DownloadPulse.app/Contents/Resources/install.sh"') in workflow
+
+
+# ── macOS: Install DownloadPulse, the DMG's installer (1.0.12 V9) ──────────
+
+def test_the_dmg_installer_is_an_osacompiled_applet_signed_as_the_application_is():
+    script = (ROOT / "packaging/desktop/macos/build-app.sh").read_text(encoding="utf-8")
+    assert 'osacompile -x -o "$installer" "$here/installer/install.applescript"' in script
+    assert 'cp "$here/installer/install.sh" "$installer/Contents/Resources/install.sh"' in script
+    assert "plutil -replace CFBundleIdentifier -string net.downloadpulse.installer" in script
+    # The release's identity and hardened runtime, as the application's; ad hoc otherwise; then verified.
+    assert 'codesign --force --timestamp --options runtime -s "$identity" "$installer"' in script
+    assert 'codesign --force -s - "$installer"' in script
+    assert 'codesign --verify --deep --strict "$installer"' in script
+    assert '-D installer="$installer"' in script
+    # Signed before the DMG is built from it, and nothing strips quarantine anywhere.
+    assert script.index('codesign --verify --deep --strict "$installer"') < script.index('"${DMGBUILD:-dmgbuild}"')
+    for name in ("install.applescript", "install.sh"):
+        text = (ROOT / "packaging/desktop/macos/installer" / name).read_text(encoding="utf-8")
+        assert "com.apple.quarantine" not in text and "--noqtn" not in text and "xattr" not in text, name
+    assert "com.apple.quarantine" not in script and "--noqtn" not in script
+
+
+def test_the_dmg_installer_asks_as_the_windows_installer_does_and_closes_through_quit():
+    applet = (ROOT / "packaging/desktop/macos/installer/install.applescript").read_text(encoding="utf-8")
+    steps = (ROOT / "packaging/desktop/macos/installer/install.sh").read_text(encoding="utf-8")
+    nsi = (ROOT / "packaging/desktop/windows/installer.nsi").read_text(encoding="utf-8")
+    # The Windows installer's words (English only, as it is), and Cancel / Close and Install.
+    assert '!insertmacro MUI_LANGUAGE "English"' in nsi and nsi.count("MUI_LANGUAGE") == 1
+    for words in ("DownloadPulse is running. Setup will close it, update it and start it again.",
+                  "Downloads in progress continue where they left off.",
+                  "Cancel: quit setup (nothing has been changed)"):
+        assert words in nsi and words in applet, words
+    assert 'buttons {"Cancel", "Close and Install"} default button "Close and Install" cancel button "Cancel"' in applet
+    assert 'buttons {"Cancel", "Retry"} default button "Retry" cancel button "Cancel"' in applet
+    # Asked before anything is closed; the replacement only after it closed; opened at the end.
+    assert (applet.index(' running "') < applet.index("Close and Install")
+            < applet.index(' close "') < applet.index(' install "') < applet.rindex("reopen(tool, target)"))
+    # The standard administrator prompt only when the person cannot replace it unaided.
+    assert applet.count("with administrator privileges") == 1 and ' writable "' in applet
+    # Closed through its own Quit: SIGTERM to its supervisor (desktop/supervisor.py Signals), matched
+    # literally by the command line build-app.sh's launcher execs; waited for, bounded (120 x 0.5 s).
+    import sys
+    sys.path.insert(0, str(ROOT / "desktop"))
+    import supervisor
+    assert "SIGTERM" in supervisor.Signals.NAMES
+    launcher = (ROOT / "packaging/desktop/macos/build-app.sh").read_text(encoding="utf-8")
+    assert 'exec "$here/runtime/python/bin/python3" -I -B "$here/desktop/supervisor.py"' in launcher
+    assert ('"$1/Contents/Resources/app/runtime/python/bin/python3 -I -B '
+            '$1/Contents/Resources/app/desktop/supervisor.py"') in steps
+    # ... and the launcher's command line before 1.0.12 (-I alone): the release an update replaces.
+    assert ('"$1/Contents/Resources/app/runtime/python/bin/python3 -I '
+            '$1/Contents/Resources/app/desktop/supervisor.py"') in steps
+    assert steps.count('"$(supervisor "$2")" "$(supervisor_before_1012 "$2")"') == 2
+    assert 'kill -TERM $targets' in steps and "kill -9" not in steps and "KILL" not in steps
+    assert "while [ $i -lt 120 ]" in steps and "sleep 0.5" in steps
+    assert "pkill" not in steps and "killall" not in steps and "pgrep" not in steps
+    # Replaced with ditto beside the old copy, verified, swapped in by renames; /Applications by default.
+    assert 'ditto "$2" "$new"' in steps and 'codesign --verify --deep --strict "$new"' in steps
+    assert 'set applicationsFolder to "/Applications"' in applet
+    assert applet.count('system attribute "DOWNLOADPULSE_INSTALLER_TEST_APPLICATIONS"') == 1
 
 
 # ── The native shell: Neutralino 6.10.0 from its pinned source, patched ────
@@ -679,3 +749,38 @@ def test_the_artifact_configuration_signs_exactly_the_installer_with_its_product
     # The metadata it enforces is what the installer declares.
     for key in ('"ProductName" "DownloadPulse"', '"ProductVersion" "${VERSION}"', '"CompanyName" "DownloadPulse"'):
         assert f"VIAddVersionKey {key}" in NSIS
+
+
+# ── No bytecode written into the program files (1.0.12 V9) ────────────────
+
+def test_every_interpreter_the_application_starts_writes_no_bytecode():
+    """-B on every interpreter command line the desktop application builds (``-I``
+    ignores PYTHONDONTWRITEBYTECODE): the launchers, the backend, the process
+    gate (which execs the bundled Usenet service, itself -B), the SSH channel and
+    the media worker and its tool wrappers. A signed macOS bundle that wrote
+    __pycache__ into itself would no longer verify (codesign --strict), and an
+    update would copy those files over; elsewhere it is the same parity."""
+    import sys
+    sys.path.insert(0, str(ROOT / "desktop"))
+    import supervisor
+    argv = supervisor.backend_argv({"backend": ROOT / "backend"}, 8123)
+    assert argv[1:4] == ["-I", "-B", "-m"]
+    read = lambda path: (ROOT / path).read_text(encoding="utf-8")  # noqa: E731
+    assert 'exec "$here/runtime/python/bin/python3" -I -B "$here/desktop/supervisor.py"' in read(
+        "packaging/desktop/macos/build-app.sh")
+    nsi = read("packaging/desktop/windows/installer.nsi")
+    assert nsi.count('-I -B "$INSTDIR\\app\\desktop\\supervisor.py"') == 2
+    import re
+    assert len(re.findall(r'pythonw\.exe"\s+\'?-I ', nsi)) == 2                 # no other launch of it
+    assert "python3 -I -B /app/lib/downloadpulse/desktop/supervisor.py" in read(
+        "packaging/desktop/flatpak/net.downloadpulse.desktop.yml")
+    ownership = read("backend/executors/process_ownership.py")
+    assert 'sys.executable, "-I", "-B", "-S", "-c", _GATE,' in ownership
+    assert '_GATE_INTERPRETER, "-I", "-B", "-S", "-c", _WINDOWS_GATE,' in ownership
+    assert '"-I", "-S"' not in ownership
+    assert 'else [sys.executable, "-B", str(binary)])' in read("backend/executors/sabnzbd/runtime.py")
+    sys.path.insert(0, str(ROOT / "backend"))
+    from services import ssh_channel
+    assert ssh_channel.remote_shell("/py", spec_fd=3, status_fd=4, tunnel_fd=5)[:2] == ["/py", "-B"]
+    sandbox = read("backend/executors/media/sandbox.py")
+    assert 'return [self.python, "-I", "-B", str(WORKER)]' in sandbox and '"#!{interpreter} -IB\\n' in sandbox

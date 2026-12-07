@@ -166,7 +166,7 @@ def test_the_worker_is_handed_only_confined_wrappers_of_the_real_tools(sandbox):
     for name, path in confined.items():
         script = Path(path[:-4] if WINDOWS else path).read_text(encoding="utf-8")
         interpreter = f'"{sys.executable}"' if WINDOWS else sys.executable
-        assert script.startswith(f"#!{interpreter} -I\n")
+        assert script.startswith(f"#!{interpreter} -IB\n")
         assert f"netless.run({getattr(sandbox.tools, name)!r})" in script
         if WINDOWS:
             assert path.endswith(f"{name}.exe") and Path(path).is_file()

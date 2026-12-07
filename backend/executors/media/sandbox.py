@@ -183,7 +183,7 @@ class MediaSandbox:
         directory.mkdir(mode=0o700, parents=True, exist_ok=True)
         confined = {}
         for name, real in asdict(self.tools).items():
-            script = (f"#!{interpreter} -I\nimport sys\nsys.path.insert(0, {str(NETLESS.parent)!r})\n"
+            script = (f"#!{interpreter} -IB\nimport sys\nsys.path.insert(0, {str(NETLESS.parent)!r})\n"
                       f"import netless\nnetless.run({real!r})\n")
             path = directory / name
             written = self._replace(path, script.encode("utf-8"))

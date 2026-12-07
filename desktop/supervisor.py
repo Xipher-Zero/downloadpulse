@@ -1642,7 +1642,9 @@ def open_methods(*, hidden: bool, minimized: bool) -> tuple[str, ...]:
 
 
 def backend_argv(paths: dict[str, Path], port: int) -> list[str]:
-    return [sys.executable, "-I", "-m", "uvicorn", "main:app", "--app-dir", str(paths["backend"]),
+    # -B, as on every interpreter command line the application builds: nothing
+    # writes bytecode into the program files (macOS: the signed bundle).
+    return [sys.executable, "-I", "-B", "-m", "uvicorn", "main:app", "--app-dir", str(paths["backend"]),
             "--host", "127.0.0.1", "--port", str(port), "--workers", "1", "--no-access-log", "--no-proxy-headers",
             "--timeout-graceful-shutdown", str(GRACEFUL_SECONDS)]
 

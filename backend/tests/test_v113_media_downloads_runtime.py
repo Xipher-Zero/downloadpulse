@@ -486,7 +486,7 @@ async def test_every_native_helper_runs_with_no_usable_network(tmp_path):
         assert spec["tools"] == confined
         for name, path in confined.items():
             script = Path(path).read_text()
-            assert script.startswith(f"#!{sys.executable} -I\n") and f"netless.run({getattr(sandbox.tools, name)!r})" \
+            assert script.startswith(f"#!{sys.executable} -IB\n") and f"netless.run({getattr(sandbox.tools, name)!r})" \
                 in script
 
         def run(*argv):

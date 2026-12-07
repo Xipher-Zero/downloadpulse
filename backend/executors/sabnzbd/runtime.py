@@ -219,7 +219,7 @@ class UsenetRuntime:
         # The bundled service runs on DownloadPulse's own interpreter: the one
         # Python whose locked packages (sabctools among them) it needs.
         command = ([binary] if not str(binary).endswith(".py")
-                   else [sys.executable, str(binary)])
+                   else [sys.executable, "-B", str(binary)])   # -B: no bytecode in the program files
         return [
             *command,
             "--server", f"{SERVICE_HOST}:{_service_port or SERVICE_PORT}",
