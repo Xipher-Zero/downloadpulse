@@ -2259,6 +2259,38 @@
     "ai-review"
    ]
   },
+  "transfer.rate.label": {
+   "source": "44cc70eca6db9ee1",
+   "translation": "3bb9ad9f9d78f151",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "transfer.rate.tooltip": {
+   "source": "e080b96531d12956",
+   "translation": "cf856274b36a4eda",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "transfer.rate.unavailable.label": {
+   "source": "e63e5351643843e4",
+   "translation": "94ba2f1658b2c65b",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "transfer.rate.unavailable.tooltip": {
+   "source": "986d5fd2e153a497",
+   "translation": "504db0e03fb523c9",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
   "extraction.failed_default": {
    "source": "82049e4e63521c0d",
    "translation": "6a4a711e3170e273",

@@ -204,7 +204,7 @@ def test_the_shared_progress_presentation_words_the_lane_for_any_executor():
     from pathlib import Path
     app = (Path(__file__).resolve().parents[2] / "frontend" / "static" / "app.js").read_text()
     # The renderer's logic (progress() assembles progressParts(), 1.0.14).
-    renderer = app[app.index("function progressParts(pct, status, activePct, basis, eta)"):]
+    renderer = app[app.index("function progressParts(pct, status, activePct, basis, eta, rate = null)"):]
     renderer = renderer[:renderer.index("\n}\n")]
     details = app[app.index("function dpDetailProgress(t)"):]
     details = details[:details.index("\n}\n")]
@@ -342,7 +342,7 @@ def _render(cases):
         pytest.fail("node is required to run the shared progress renderer")
     app = (Path(__file__).resolve().parents[2] / "frontend" / "static" / "app.js").read_text()
     # progress() assembles its output from progressParts() (1.0.14), so both are the real owner.
-    names = ("esc(s)", "progress(pct, status, activePct, basis, eta)", "progressParts(pct, status, activePct, basis, eta)",
+    names = ("esc(s)", "progress(pct, status, activePct, basis, eta, rate = null)", "progressParts(pct, status, activePct, basis, eta, rate = null)",
              "dpDetailProgress(t)", "executionProgressWords(value, basis)",
              "executionProcessing(status, basis)", "transferDisplayStatus(t)",
              "inFlightExecutionPercent(status, activePct)")

@@ -1827,16 +1827,35 @@ function acquisitionEtaMarkup(eta) {
     ' data-tooltip="' + T('transfer.eta.tooltip') + '">' + T('transfer.eta.value', {time: text}) + '</span>';
 }
 
+// The current download rate of a downloading transfer, immediately before its
+// estimate (inline-start: left, or right in a right-to-left language): the
+// backend's ``acquisition_bytes_per_second``, the summed rate of the
+// transfer's own writers, written by fmtSpeed exactly as the global speed is.
+// Unknown (null) is "—", as an unavailable estimate is, never a 0; a measured
+// 0 is the formatter's 0. Where the line has no room for it whole, the layout
+// sets it aside (ui-dashboard.css) and it stays announced, like the words.
+function acquisitionRateMarkup(bps) {
+  const T = (key, values) => esc(DPI18n.t(key, values));
+  if (typeof bps !== 'number' || !Number.isFinite(bps) || bps < 0) {
+    return '<span class="prog-rate is-unavailable" data-role="transfer-rate" aria-label="' + T('transfer.rate.unavailable.label') + '"' +
+      ' data-tooltip="' + T('transfer.rate.unavailable.tooltip') + '">—</span>';
+  }
+  const text = fmtSpeed(bps);
+  return '<span class="prog-rate" data-role="transfer-rate" aria-label="' + T('transfer.rate.label', {rate: text}) + '"' +
+    ' data-tooltip="' + T('transfer.rate.tooltip') + '">' + esc(text) + '</span>';
+}
+
 // ``activePct``: in-flight execution activity on the current source that is
 // not yet DP material, from any executor; shown beside, never as, completion.
 // ``basis`` (``active_execution_basis``) says what it counts. ``eta``: the
 // row's ``acquisition_eta`` where its surface shows one (Downloads and
 // Download Activity), shown
-// only while the row is downloading; omitted, no estimate is rendered. Such a
+// only while the row is downloading; omitted, no estimate is rendered. ``rate``:
+// the row's ``acquisition_bytes_per_second``, shown with the estimate. Such a
 // surface is compact: progress not yet verified is one line, its percentage
 // and what it counts, with no second line saying it is unverified.
-function progress(pct, status, activePct, basis, eta) {
-  const parts = progressParts(pct, status, activePct, basis, eta);
+function progress(pct, status, activePct, basis, eta, rate = null) {
+  const parts = progressParts(pct, status, activePct, basis, eta, rate);
   return parts.track + parts.lane + parts.line + parts.activity;
 }
 
@@ -1929,7 +1948,7 @@ function fitTransferSummaryLines() {
 // The parts of one progress projection: the primary track, the secondary
 // execution lane, the line (percentage, and the estimate on a compact
 // surface), the activity caption, and the primary value alone.
-function progressParts(pct, status, activePct, basis, eta) {
+function progressParts(pct, status, activePct, basis, eta, rate = null) {
   const state = String(status || '').toLowerCase();
   const done = state === 'completed';
   const failed = state === 'error';
@@ -2013,10 +2032,12 @@ function progressParts(pct, status, activePct, basis, eta) {
     : (compact && !unknown && !done && !showStripe && (inFlight || processing)
       ? ' aria-label="' + T('transfer.progress.verified', {percent: percent(actual, 0)}) + '"' : '');
   const pctLabel = '<span class="prog-pct"' + labelTip + '>' + label + '</span>';
-  // A compact surface shows the percentage and, while downloading, the
-  // estimate on one line beneath the bar: words left, estimate right.
+  // A compact surface shows the percentage and, while downloading, the rate
+  // and estimate on one line beneath the bar: words left, rate and estimate
+  // right, together (the rate in its own slot of the room the line leaves).
   const line = compact
-    ? '<div class="prog-line">' + pctLabel + (active ? acquisitionEtaMarkup(eta) : '') + '</div>'
+    ? '<div class="prog-line">' + pctLabel + (active ? '<span class="prog-tail"><span class="prog-rate-slot">' +
+      acquisitionRateMarkup(rate) + '</span>' + acquisitionEtaMarkup(eta) + '</span>' : '') + '</div>'
     : pctLabel;
   return {
     track: '<div class="' + trackCls + '"' + (failed ? ' data-dp-actual-progress="' + actual + '"' : '') + '><div class="prog-fill ' + cls + '" style="' + fillStyle + '"' + attrs + '></div></div>',
@@ -2044,7 +2065,8 @@ function notifyExtractionFailure(data) {
  * of the backend's progress fields, for the rows (patchProgressOnlyTransferEvent)
  * and the open Details (dpDetailProgressChanged). A field the item does not
  * carry keeps the transfer's value. */
-const TRANSFER_PROGRESS_FIELDS = ['progress', 'active_execution_progress', 'active_execution_basis', 'acquisition_eta'];
+const TRANSFER_PROGRESS_FIELDS = ['progress', 'active_execution_progress', 'active_execution_basis', 'acquisition_eta',
+  'acquisition_bytes_per_second'];
 function mergeTransferProgress(t, item) {
   return {...t, ...Object.fromEntries(TRANSFER_PROGRESS_FIELDS.filter(key => key in item).map(key => [key, item[key]]))};
 }
@@ -2071,6 +2093,7 @@ function patchProgressOnlyTransferEvent(data) {
     const nextActivity = figures.active_execution_progress == null ? null : Number(figures.active_execution_progress);
     const nextBasis = figures.active_execution_basis ?? null;
     const nextEta = figures.acquisition_eta ?? null;
+    const nextRate = figures.acquisition_bytes_per_second ?? null;
 
     if (!Number.isFinite(id) || (nextProgress !== null && !Number.isFinite(nextProgress))) {
       continue;
@@ -2091,20 +2114,23 @@ function patchProgressOnlyTransferEvent(data) {
           // Download Activity) gets the estimate, so a patched row matches its
           // full render; a status change is never patched here.
           const showsEta = progressCell.querySelector('.prog-line') !== null;
-          const shownEta = progressCell.querySelector('[data-role="transfer-eta"]');
+          const figureRoles = ['transfer-rate', 'transfer-eta'];
+          const shown = figureRoles.map(role => progressCell.querySelector(`[data-role="${role}"]`));
           progressCell.innerHTML =
-            progress(nextProgress, status, nextActivity, nextBasis, showsEta ? nextEta : undefined);
-          // An estimate that reads the same stays the very element it was, so
-          // the figure, its tooltip and what is announced are left alone while
-          // the bar and percentage beside it move. Only what progress()
-          // renders is compared: an open tooltip's own marks on its host are
-          // not a different estimate.
-          const patchedEta = progressCell.querySelector('[data-role="transfer-eta"]');
+            progress(nextProgress, status, nextActivity, nextBasis, showsEta ? nextEta : undefined, nextRate);
+          // A rate or estimate that reads the same stays the very element it
+          // was, so the figure, its tooltip and what is announced are left
+          // alone while the bar and percentage beside it move. Only what
+          // progress() renders is compared: an open tooltip's own marks on its
+          // host are not a different figure.
           const rendered = element => [element.className, element.getAttribute('aria-label'),
             element.getAttribute('data-tooltip'), element.textContent];
-          if (shownEta && patchedEta && rendered(shownEta).join('\n') === rendered(patchedEta).join('\n')) {
-            patchedEta.replaceWith(shownEta);
-          }
+          figureRoles.forEach((role, index) => {
+            const patched = progressCell.querySelector(`[data-role="${role}"]`);
+            if (shown[index] && patched && rendered(shown[index]).join('\n') === rendered(patched).join('\n')) {
+              patched.replaceWith(shown[index]);
+            }
+          });
         }
 
         // The Transfer Summary's value and track, from the same parts.

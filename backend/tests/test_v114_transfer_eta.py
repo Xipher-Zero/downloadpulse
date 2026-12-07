@@ -207,6 +207,36 @@ def test_concurrent_attempts_are_summed_and_only_the_named_ones():
     assert acquisition_eta(40 * MIB, ["missing"], meter) is None          # nothing measured: none
 
 
+def test_a_transfers_rate_is_its_named_writers_combined_on_the_global_meter():
+    """ENH-01: a transfer's current rate is the trailing-window rate of exactly
+    the writers named for it, each once, on the meter the global speed sums.
+    Unknown is ``None``, never a fabricated 0; a writer that stopped is a
+    measured 0. Expected figures are the bytes/second the test feeds."""
+    meter, clock = _meter()
+    counters = {}
+    assert meter.combined_rate(["a"]) is None                             # nothing observed yet
+    _run(meter, clock, counters, 8, {"a": 1 * MIB, "b": 3 * MIB, "other": 50 * MIB, "idle": 0})
+    assert meter.combined_rate(["a", "b"]) == 4 * MIB                     # two writers summed
+    assert meter.combined_rate(["a", "a", "b"]) == 4 * MIB                # each writer once
+    assert meter.combined_rate(["b"]) == 3 * MIB                          # never another transfer's writer
+    assert meter.current() == 54 * MIB                                    # the global speed holds them all
+    assert meter.combined_rate(["missing"]) is None                       # not observed: unknown
+    assert meter.combined_rate(["idle"]) is None                          # observed, never moved: unknown, not 0
+    assert meter.combined_rate(["a", "idle"]) == 1 * MIB                  # an unmeasured writer adds nothing
+    # A writer that leaves acquisition (paused, finished, failing) has no rate.
+    clock.now += 0.5
+    counters["a"] += MIB // 2
+    meter.record({**{key: (clock.now, value) for key, value in counters.items()}, "b": (clock.now, None)})
+    assert meter.combined_rate(["b"]) is None and meter.combined_rate(["a", "b"]) == 1 * MIB
+    # One that stops while still acquiring settles to a measured 0.
+    counters.pop("b")
+    _run(meter, clock, counters, 7, {"a": 0})
+    assert meter.combined_rate(["a"]) == 0
+    # Observation that stops altogether is stale: unknown again.
+    clock.now += 16
+    assert meter.combined_rate(["a"]) is None
+
+
 def test_one_writer_still_past_the_hold_makes_the_whole_estimate_indeterminate():
     """A writer not measured yet adds bytes but no rate; one that moved and has
     been still past the hold is sustained inactivity -- no countdown at the
@@ -884,7 +914,11 @@ async def test_list_and_live_updates_carry_the_same_estimate_and_clear_it_togeth
     assert held == {"seconds": measured["seconds"], "held": True, "estimated": False, "indeterminate": False}   # same figure, marked held
     assert await listed() == held
     published.clear()
-    assert await live(3.0, 0) == "unpublished"                       # 4.5 s still: held, nothing changed
+    # 4.5 s still: held, the same figure. ENH-01: it is sent again only
+    # because the transfer's rate, a live value, has fallen to a measured 0.
+    assert await live(3.0, 0) == held
+    assert [item for kind, payload in published if kind == "torrent_updated" for item in payload["items"]
+            if item["id"] == transfer][-1]["acquisition_bytes_per_second"] == 0
     assert await listed() == held
     published.clear()
     assert await live(1.0, 0) is None                                # 5.5 s: past the hold, published as none
@@ -967,6 +1001,79 @@ async def test_a_paused_transfer_has_no_estimate_anywhere(tmp_path, monkeypatch)
 
 
 @pytest.mark.asyncio
+async def test_list_and_live_updates_carry_each_transfers_own_rate_and_drop_it_on_pause(tmp_path, monkeypatch):
+    """ENH-01 end to end: the list and the live path carry the same
+    ``acquisition_bytes_per_second``, the sum of the transfer's own writers;
+    null while unknown, a measured 0 once they stop, null once paused."""
+    from api import operational_downloads as downloads
+    import application.service as service_module
+
+    core = await _core(tmp_path, monkeypatch, files=2, transfers=2)
+    first, second = core.transfers
+    a, b = await _writers(core, first)
+    c, _unmeasured = await _writers(core, second)          # its other writer never moves: adds nothing
+    totals = {a: 400 * MIB, b: 400 * MIB, c: 400 * MIB}
+    for attempt, total in totals.items():
+        _started(core, attempt, total)
+    application = ApplicationService(core.engine)
+    published = []
+
+    async def publish(kind, payload):
+        published.append((kind, payload))
+    monkeypatch.setattr(service_module, "publish", publish)
+
+    async def listed():
+        page = await downloads.list_operational_torrents(status=None, search=None, limit=0, offset=0,
+                                                         application=application)
+        return {item["id"]: item["acquisition_bytes_per_second"] for item in page["items"]}
+
+    async def live(seconds, rates):
+        published.clear()
+        before = await core.repository.active()
+        await _acquire(core, seconds, totals, rates)
+        await application._publish_active_changes(before, stats=False)
+        return {item["id"]: item["acquisition_bytes_per_second"] for kind, payload in published
+                if kind == "torrent_updated" for item in payload["items"]}
+
+    assert await listed() == {first: None, second: None}                 # nothing moved: unknown, not 0
+    assert await live(8, {a: 1 * MIB, b: 3 * MIB, c: 2 * MIB}) == {first: 4 * MIB, second: 2 * MIB}
+    assert await listed() == {first: 4 * MIB, second: 2 * MIB}
+    assert core.engine.throughput.current() == 6 * MIB                   # the global speed: every writer
+    assert await live(5, {a: 0, b: 0, c: 2 * MIB}) == {first: 0, second: 2 * MIB}   # stopped: a measured 0
+    assert (await listed())[first] == 0
+    published.clear()
+    before = await core.repository.active()
+    await application.pause(first)
+    await application._publish_active_changes(before, stats=False)
+    [update] = [item for kind, payload in published if kind == "torrent_updated" and payload.get("progress_only")
+                for item in payload["items"] if item["id"] == first][-1:]
+    assert update["acquisition_bytes_per_second"] is None                 # paused: none on the live path
+    assert (await listed())[first] is None                                # nor on the list
+    assert (await listed())[second] == 2 * MIB
+
+
+@pytest.mark.asyncio
+async def test_a_superseded_writer_still_observed_never_adds_to_the_transfers_rate(tmp_path, monkeypatch):
+    """A writer the meter still observes but that is not the artifact's
+    current writer (a route replaced or retried, a consolidated or another
+    transfer's writer) is in the global speed and never in the transfer's."""
+    core = await _core(tmp_path, monkeypatch)
+    [transfer] = core.transfers
+    [attempt] = await _writers(core, transfer)
+    _started(core, attempt, 400 * MIB)
+    record, ghost = core.engine.throughput.record, {"bytes": 0}
+
+    def with_superseded(samples):
+        ghost["bytes"] += 4 * MIB // 2                                     # 4 MiB/s at the 0.5 s pass
+        record({**samples, f"{attempt}-superseded": (core.clock.now, ghost["bytes"])})
+    monkeypatch.setattr(core.engine.throughput, "record", with_superseded)
+    await _acquire(core, 8, {attempt: 400 * MIB}, {attempt: 1 * MIB})
+    assert core.engine.throughput.current() == 5 * MIB
+    _etas, rates = await core.engine.acquisition_progress([transfer])
+    assert rates == {transfer: 1 * MIB}
+
+
+@pytest.mark.asyncio
 async def test_concurrent_publishers_leave_the_memo_equal_to_what_was_last_sent(monkeypatch):
     """The reconcile cycle and the fast observation publish concurrently. An
     older computation that finishes last publishes against the newer memo, so
@@ -980,11 +1087,11 @@ async def test_concurrent_publishers_leave_the_memo_equal_to_what_was_last_sent(
     answers = iter([({7: (50, False, False, False)}, release), ({7: (40, False, False, False)}, None)])
 
     class Engine:
-        async def acquisition_etas(self, ids):
+        async def acquisition_progress(self, ids):
             etas, gate = next(answers)
             if gate is not None:
                 await gate.wait()
-            return etas
+            return etas, {}
 
     class Repository:
         async def active(self):
@@ -993,6 +1100,7 @@ async def test_concurrent_publishers_leave_the_memo_equal_to_what_was_last_sent(
     application = ApplicationService.__new__(ApplicationService)
     # The browser shows 50 s, the figure last published.
     application.engine, application.repository, application._published_etas = Engine(), Repository(), {7: (50, False, False, False)}
+    application._published_rates = {}
     sent = []
 
     async def publish(kind, payload):
@@ -1036,7 +1144,7 @@ def test_every_surface_reads_the_one_estimate_owner():
     service = (ROOT / "backend/application/service.py").read_text()
     app = (ROOT / "frontend/static/app.js").read_text()
     for source in (downloads, service):
-        assert "acquisition_etas(" in source and "acquisition_eta_payload(" in source
+        assert "acquisition_progress(" in source and "acquisition_eta_payload(" in source
         assert "acquisition_rate(" not in source and "acquisition_eta(" not in source.replace(
             "acquisition_eta_payload(", "")
     # The browser renders the backend's estimate; it keeps no clock or rate of its own.

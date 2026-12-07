@@ -422,3 +422,151 @@ test('Download Activity keeps the percentage and its ETA on one line at every wi
     expect((await geometry(9871)).visible).toBe(width >= 1600 ? '47.9% estimated progress' : '47.9%');
   }
 });
+
+// ENH-01 (1.0.12 WS6): a downloading transfer's current download rate,
+// immediately before its estimate (inline-start), from the backend's
+// ``acquisition_bytes_per_second`` and written by the global speed's own
+// formatter. Unknown is "—", never 0; where the line has no room for it whole
+// it is set aside, never cut, and the estimate, row and actions do not move.
+function rated(id, rate, eta = {seconds: 3725, held: false}, options = {}) {
+  return {...item(id, eta, options), acquisition_bytes_per_second: rate};
+}
+
+test('the rate reads exactly as the global speed does, unknown as a dash, only while downloading', async ({ page }) => {
+  await isolateExternalFonts(page);
+  const errors = observeRuntime(page);
+  // Expected text is written out from the formatter's rules (bytes/1024 per
+  // unit, two decimals, the next unit from 100), not read back from it.
+  const expected = {9901: [0, '0 KB/s'], 9902: [512, '<1 KB/s'], 9903: [1536, '1.50 KB/s'],
+                    9904: [5452595, '5.20 MB/s'], 9905: [99 * 1024 * 1024, '99.00 MB/s'],
+                    9906: [100 * 1024 * 1024, '0.10 GB/s']};
+  await downloads(page, [...Object.entries(expected).map(([id, [bps]]) => rated(Number(id), bps)),
+                         rated(9907, null), item(9908, {seconds: 30, held: false}),
+                         rated(9909, 2048, {seconds: 30, held: false}, {status: 'paused'}),
+                         rated(9910, 2048, null, {status: 'queued'})]);
+  const rate = id => cell(page, id).locator('[data-role="transfer-rate"]');
+  for (const [id, [bps, text]] of Object.entries(expected)) {
+    await expect(rate(Number(id))).toHaveText(text);
+    await expect(rate(Number(id))).toHaveAttribute('aria-label', `Download speed ${text}`);
+    // The global indicator, given the same bytes/second, says the same.
+    expect(await page.evaluate(bps => { updateRuntimeStatusBadge({liveBps: bps});
+      return document.getElementById('runtime-badge-speed').textContent; }, bps), `${bps} B/s`).toBe(text);
+  }
+  await expect(rate(9904)).toHaveClass('prog-rate');
+  await expect(rate(9904)).toHaveAttribute('data-tooltip', 'Current download speed of this download');
+  for (const id of [9907, 9908]) {                                    // null or absent: unknown, not 0
+    await expect(rate(id)).toHaveText('—');
+    await expect(rate(id)).toHaveClass(/is-unavailable/);
+    await expect(rate(id)).toHaveAttribute('aria-label', 'Download speed: not available');
+  }
+  for (const id of [9909, 9910]) await expect(rate(id)).toHaveCount(0);   // not downloading: none
+  const style = await rate(9904).evaluate(element => { const s = getComputedStyle(element), e = getComputedStyle(
+    element.closest('[data-role="transfer-progress"]').querySelector('[data-role="transfer-eta"]'));
+  return [s.fontVariantNumeric, s.whiteSpace, s.fontFamily === e.fontFamily, s.fontSize === e.fontSize, s.color === e.color]; });
+  expect(style).toEqual(['tabular-nums', 'nowrap', true, true, true]);
+  expect(errors).toEqual([]);
+});
+
+test('the rate sits immediately before the estimate, mirrored in a right-to-left language, and follows live updates', async ({ page }) => {
+  await isolateExternalFonts(page);
+  await downloads(page, [rated(9921, 5452595)]);
+  const placement = () => page.evaluate(() => {
+    const cell = document.querySelector('#t-tbody tr[data-torrent-id="9921"] [data-role="transfer-progress"]');
+    const box = element => element.getBoundingClientRect();
+    const rate = box(cell.querySelector('[data-role="transfer-rate"]')), eta = box(cell.querySelector('[data-role="transfer-eta"]'));
+    const bar = box(cell.querySelector('.prog'));
+    const range = document.createRange();
+    range.selectNodeContents(cell.querySelector('.prog-pct'));
+    const pct = range.getBoundingClientRect();
+    const rtl = getComputedStyle(cell).direction === 'rtl';
+    return {rtl, gap: Math.round(rtl ? rate.left - eta.right : eta.left - rate.right),
+            etaAtEnd: Math.abs(rtl ? eta.left - bar.left : eta.right - bar.right) <= 1.5,
+            sameTop: Math.abs(rate.top - eta.top) <= 0.5, clearOfPct: rtl ? rate.right <= pct.left : rate.left >= pct.right};
+  });
+  await resize(page, 1280);
+  expect(await placement()).toEqual({rtl: false, gap: 8, etaAtEnd: true, sameTop: true, clearOfPct: true});
+  await page.evaluate(() => window.DPI18n.setLocale('ar', {catalog: '/i18n/ar.js', dir: 'rtl'}));
+  await page.evaluate(() => loadTorrents());
+  await expect(cell(page, 9921).locator('[data-role="transfer-rate"]')).toHaveAttribute('aria-label', 'سرعة التنزيل 5.20 MB/s');
+  expect(await placement()).toEqual({rtl: true, gap: 8, etaAtEnd: true, sameTop: true, clearOfPct: true});
+  await page.evaluate(() => window.DPI18n.setLocale('en'));
+  await page.evaluate(() => loadTorrents());
+  // A live update carries the rate as the refresh does; one that reads the
+  // same stays the very element it was.
+  const rate = cell(page, 9921).locator('[data-role="transfer-rate"]');
+  const patch = update => page.evaluate(update => patchProgressOnlyTransferEvent(
+    {progress_only: true, items: [{id: 9921, status: 'downloading', progress: 40, active_execution_progress: null,
+                                   active_execution_basis: null, status_changed: false,
+                                   acquisition_eta: {seconds: 3725, held: false}, ...update}]}), update);
+  expect(await patch({acquisition_bytes_per_second: 1536})).toBe(true);
+  await expect(rate).toHaveText('1.50 KB/s');
+  await page.evaluate(() => { window.__rate = document.querySelector('#t-tbody tr[data-torrent-id="9921"] [data-role="transfer-rate"]'); });
+  await patch({progress: 41, acquisition_bytes_per_second: 1536});
+  expect(await page.evaluate(() =>
+    window.__rate === document.querySelector('#t-tbody tr[data-torrent-id="9921"] [data-role="transfer-rate"]'))).toBe(true);
+  const live = await cell(page, 9921).innerHTML();
+  served[0] = {...served[0], progress: 41, acquisition_bytes_per_second: 1536};
+  await page.evaluate(() => loadTorrents());
+  expect(await cell(page, 9921).innerHTML()).toBe(live);
+  await patch({acquisition_bytes_per_second: null});
+  await expect(rate).toHaveText('—');
+  await patch({acquisition_bytes_per_second: 0});
+  await expect(rate).toHaveText('0 KB/s');                           // a measured 0 is not unknown
+});
+
+test('the rate shows only where the line has room for it whole, and moves nothing', async ({ page }) => {
+  await isolateExternalFonts(page);
+  // The widest line (100.0% and the widest estimate under 1000 h), at the
+  // widest rate; a failed row holding a pause gives Downloads three actions.
+  const widest = {...rated(9931, 99 * 1024 * 1024, {seconds: 999 * 3600 + 59 * 60 + 59, held: false}, {progress: 0}),
+                  active_execution_progress: 100, active_execution_basis: 'bytes'};
+  const three = {...rated(9932, null, null), status: 'error', presentation_status: 'paused', presentation_badge_status: 'paused'};
+  const measure = surface => page.evaluate(surface => {
+    const cell = document.querySelector(`${surface} tr[data-torrent-id="9931"] [data-role="transfer-progress"]`);
+    if (!cell || !cell.getClientRects().length) return null;
+    const box = element => element.getBoundingClientRect();
+    const slot = box(cell.querySelector('.prog-rate-slot')), rate = box(cell.querySelector('[data-role="transfer-rate"]'));
+    const eta = box(cell.querySelector('[data-role="transfer-eta"]')), line = box(cell.querySelector('.prog-line'));
+    const range = document.createRange();
+    range.selectNodeContents(cell.querySelector('.prog-pct'));
+    const pct = range.getBoundingClientRect();
+    const shown = rate.top >= slot.top - 0.5 && rate.bottom <= slot.bottom + 0.5;
+    const sameLine = Math.abs(eta.top - pct.top) <= 2;
+    // Room beside the percentage for the rate's reserved width and its 8px.
+    const room = (sameLine ? eta.left - pct.right - 8 : eta.left - line.left) - (rate.width + 8);
+    return {shown, peek: !shown && rate.top < slot.bottom - 0.5, room, sameLine,
+            overflow: cell.scrollWidth > cell.clientWidth + 1};
+  }, surface);
+  const show = (view, surface) => page.evaluate(async ([view, surface]) => {
+    nav(document.querySelector(`#sidebar .nav-item[data-view="${view}"]`));
+    if (view === 'dashboard') await loadRecent(); else await loadTorrents();
+  }, [view, surface]);
+  for (const rows of [[widest], [widest, three]]) {
+    await downloads(page, rows);
+    for (const [view, surface] of [['torrents', '#t-tbody'], ['dashboard', '#dash-tbody']]) {
+      await show(view, surface);
+      for (const width of [320, 390, 779, 780, 800, 881, 900, 987, 988, 1166, 1280, 1283, 1284, 1300, 1340, 1360, 1440,
+                           1599, 1600, 1920]) {
+        await resize(page, width);
+        const where = `${surface} with ${rows.length} rows at ${width}px`;
+        const g = await measure(surface);
+        if (width < 780) {                                            // the handheld summary: no ETA, no rate
+          expect(await page.locator(`${surface} [data-role="transfer-rate"]:visible`).count(), where).toBe(0);
+          continue;
+        }
+        expect(g, where).not.toBeNull();
+        expect(g.peek, where).toBe(false);                            // whole or not at all
+        expect(g.overflow, where).toBe(false);
+        if (g.room >= 1) expect(g.shown, where).toBe(true);           // room: shown
+        if (g.room <= -1) expect(g.shown, where).toBe(false);         // none: set aside
+      }
+    }
+    // Clear of every boundary: the compact Downloads table has room, the words
+    // at 1600px leave none, and 1920px has room again.
+    await show('torrents', '#t-tbody');
+    for (const [width, shown] of [[1280, true], [1600, false], [1920, true]]) {
+      await resize(page, width);
+      expect((await measure('#t-tbody')).shown, `Downloads at ${width}px`).toBe(shown);
+    }
+  }
+});

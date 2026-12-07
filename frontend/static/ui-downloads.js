@@ -802,7 +802,7 @@ function rowMarkup(t) {
       </div>
     </div></td>
     <td class="dp-downloads-status-cell" data-role="transfer-status">${badge(transferDisplayStatus(t), t)}${consent}</td>
-    <td class="dp-downloads-progress-cell" data-role="transfer-progress">${progress(t.progress, presentation, t.active_execution_progress, t.active_execution_basis, t.acquisition_eta ?? null)}</td>
+    <td class="dp-downloads-progress-cell" data-role="transfer-progress">${progress(t.progress, presentation, t.active_execution_progress, t.active_execution_basis, t.acquisition_eta ?? null, t.acquisition_bytes_per_second ?? null)}</td>
     <td class="sz dp-downloads-size-cell">${fmtSize(t.size_bytes)}</td>
     <td class="sz dp-downloads-date-cell">${dateMarkup(t.created_at)}</td>
     ${operable ? `<td class="dp-downloads-action-cell" data-dp-stop="click">

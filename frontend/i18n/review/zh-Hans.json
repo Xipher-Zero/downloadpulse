@@ -2248,6 +2248,38 @@
     "ai-review"
    ]
   },
+  "transfer.rate.label": {
+   "source": "44cc70eca6db9ee1",
+   "translation": "25be8f00989f4dd3",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "transfer.rate.tooltip": {
+   "source": "e080b96531d12956",
+   "translation": "5f30aac7479d72ed",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "transfer.rate.unavailable.label": {
+   "source": "e63e5351643843e4",
+   "translation": "a453f3bf39643c8d",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "transfer.rate.unavailable.tooltip": {
+   "source": "986d5fd2e153a497",
+   "translation": "fa5fc0729b7c9a7b",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
   "extraction.failed_default": {
    "source": "82049e4e63521c0d",
    "translation": "69b29b3a3a4d53f9",

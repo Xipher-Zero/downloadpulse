@@ -1601,6 +1601,12 @@ class TransferEngine:
             await self._aggregate(transfer_id)
 
     async def acquisition_etas(self, transfer_ids) -> dict[int, tuple]:
+        """The estimates alone (``acquisition_progress``), for a surface that
+        shows no rate."""
+        etas, _rates = await self.acquisition_progress(transfer_ids)
+        return etas
+
+    async def acquisition_progress(self, transfer_ids) -> tuple[dict[int, tuple], dict[int, int]]:
         """THE estimated time remaining of each given transfer that has one,
         ``transfer id -> (seconds, held, estimated, indeterminate)``, as it is
         shown: its accountable remaining acquisition work
@@ -1608,11 +1614,20 @@ class TransferEngine:
         one throughput meter measures for the attempts acquiring it
         (``runtime_telemetry.acquisition_eta``), presented by this engine's one
         ``EtaPresentation``. Every surface reads it here; none estimates or
-        smooths on its own."""
+        smooths on its own.
+
+        With it, from the same attempts, each transfer's current download
+        rate, ``transfer id -> bytes/second``: those attempts' combined rate on
+        the meter the global speed sums (``ExecutionThroughputMeter.combined_rate``).
+        Each artifact's one current writer counts once, so a superseded
+        route, another transfer's writer or a paused, finished or
+        post-processing writer never adds to it. Absent where it is unknown:
+        no attempt acquiring, observation not current, or no attempt's byte
+        counter moved yet."""
         transfer_ids = list(transfer_ids)
         now = self.throughput.clock()                      # read before the work: never newer than it
         work = await self.repository.acquisition_work(transfer_ids)
-        etas = {}
+        etas, rates = {}, {}
         for transfer_id in transfer_ids:
             remaining, attempts, estimated = work.get(transfer_id, (None, (), False))
             # What the figure is measured from: the writers and which of them
@@ -1624,8 +1639,11 @@ class TransferEngine:
                 transfer_id, basis, acquisition_eta(remaining, attempts, self.throughput, estimated=estimated), now)
             if eta is not None:
                 etas[transfer_id] = eta
+            rate = self.throughput.combined_rate(attempts)
+            if rate is not None:
+                rates[transfer_id] = rate
         self.eta_presentation.retire(now, keep=etas)
-        return etas
+        return etas, rates
 
     @staticmethod
     def _acquired_bytes(observation) -> int | None:

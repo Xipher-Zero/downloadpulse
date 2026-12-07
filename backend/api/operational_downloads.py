@@ -798,15 +798,17 @@ async def list_operational_torrents(
             failure=failure,
         ))
         items.append(item)
-    # The estimated time remaining of each row acquiring now, from the one
-    # owner (``TransferEngine.acquisition_etas``): one bounded read for the
-    # page and the meter's memory, never an estimate of this projection's own.
+    # The estimated time remaining and current download rate of each row
+    # acquiring now, from the one owner (``TransferEngine.acquisition_progress``):
+    # one bounded read for the page and the meter's memory, never a figure of
+    # this projection's own. A rate is bytes/second, null where unknown.
     engine = getattr(application, "engine", None)
     acquiring = [int(item["id"]) for item in items
                  if item.get("status") == "downloading" and item.get("presentation_status") == "downloading"]
-    etas = await engine.acquisition_etas(acquiring) if engine is not None and acquiring else {}
+    etas, rates = await engine.acquisition_progress(acquiring) if engine is not None and acquiring else ({}, {})
     for item in items:
         item["acquisition_eta"] = acquisition_eta_payload(etas.get(int(item["id"])))
+        item["acquisition_bytes_per_second"] = rates.get(int(item["id"]))
     if activity_mode:
         items = _apply_activity_priority_order(items)
     return {"items": await _with_access(request, application, items), "total": total,

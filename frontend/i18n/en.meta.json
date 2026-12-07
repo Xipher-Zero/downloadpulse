@@ -1767,6 +1767,33 @@
    "owner": "frontend/static/app.js",
    "criticality": "normal"
   },
+  "transfer.rate.label": {
+   "category": "tooltip/aria",
+   "context": "Accessible name of the current download speed shown just before the ETA beneath a downloading transfer's progress bar (Downloads and Download Activity): that one transfer's speed now, not the total.",
+   "owner": "frontend/static/app.js",
+   "criticality": "normal",
+   "args": {
+    "rate": "string: the speed, already written with its unit by the same formatter as the header's live speed, e.g. 5.2 MB/s or <1 KB/s"
+   }
+  },
+  "transfer.rate.tooltip": {
+   "category": "tooltip/aria",
+   "context": "Tooltip of the per-transfer download speed figure beside the ETA (transfer.rate.label).",
+   "owner": "frontend/static/app.js",
+   "criticality": "normal"
+  },
+  "transfer.rate.unavailable.label": {
+   "category": "tooltip/aria",
+   "context": "Accessible name of the dash shown in place of the per-transfer download speed while none has been measured yet (for example, just started). Not the same as a speed of 0.",
+   "owner": "frontend/static/app.js",
+   "criticality": "normal"
+  },
+  "transfer.rate.unavailable.tooltip": {
+   "category": "tooltip/aria",
+   "context": "Tooltip of that dash (transfer.rate.unavailable.label).",
+   "owner": "frontend/static/app.js",
+   "criticality": "normal"
+  },
   "extraction.failed_default": {
    "category": "error",
    "context": "Reason used when an archive could not be extracted and the server gave no reason.",

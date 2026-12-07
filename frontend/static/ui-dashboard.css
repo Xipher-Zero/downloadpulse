@@ -1552,6 +1552,48 @@ body.light :is(#t-tbody, .dp-downloads-styled-tbody) tr:has(.badge-partial) .pro
   white-space: nowrap;
   color: var(--dp-text-secondary);
 }
+/* The current download rate, immediately before the estimate (inline-start,
+   so its mirror in a right-to-left language), in the estimate's type. The
+   rate and estimate are one flex item that wraps as the estimate alone did:
+   the rate's slot asks for no room (size containment) and takes only what
+   the line leaves beside the percentage and its words. The rate shows there
+   whole or not at all: where it does not fit, it wraps below the slot's
+   first line (held as tall as the slot, the estimate's height, by an empty
+   item before it) and is clipped, so it never pushes the estimate, cuts a
+   figure, widens the column
+   or adds height; like the words, it stays in the accessible tree. Its width
+   is reserved for "99.99 MB/s" (10ch), the widest figure the formatter
+   writes, so whether it fits never changes with the value. */
+:is(#dash-tbody, #t-tbody, .dp-downloads-styled-tbody) .prog-tail {
+  flex: 1 1 0;
+  display: flex;
+  align-items: baseline;
+}
+:is(#dash-tbody, #t-tbody, .dp-downloads-styled-tbody) .prog-rate-slot {
+  flex: 1 1 0;
+  align-self: stretch;
+  contain: size;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-content: flex-start;
+  padding-top: 3px;
+  overflow: clip;
+  font-family: var(--mono);
+  font-size: 10px;
+}
+:is(#dash-tbody, #t-tbody, .dp-downloads-styled-tbody) .prog-rate-slot::before {
+  content: '';
+  height: 100%;
+}
+:is(#dash-tbody, #t-tbody, .dp-downloads-styled-tbody) .prog-rate {
+  min-width: 10ch;
+  margin-inline-end: 8px;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--dp-text-secondary);
+}
 
 /* Download Activity decides where its own columns have the room: from 1600px
    its Progress column holds the widest line with the words; narrower, the

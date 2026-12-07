@@ -198,6 +198,22 @@ class ExecutionThroughputMeter:
         now = self.clock()
         return int(sum(self._rate(series, now) for series in self._series.values()))
 
+    def combined_rate(self, keys) -> int | None:
+        """The named executions' bytes/second together, each once: the same
+        trailing-window measure ``current`` sums over every execution, so a
+        writer that stops settles to a measured 0. ``None`` -- unknown, never
+        a 0 -- while observation is not current, or while none of them has a
+        byte counter that moved in its current run (just started, or counting
+        only parts or a percentage); one of them not measured yet adds nothing
+        to the others' figure."""
+        if not self._fresh():
+            return None
+        measured = [self._series[key] for key in set(keys) if key in self._moved]
+        if not measured:
+            return None
+        now = self.clock()
+        return int(sum(self._rate(series, now) for series in measured))
+
     def sustained(self) -> float | None:
         """Aggregate bytes/second over the trailing sustained window, or
         ``None`` when that window was not observed throughout or is one burst."""
