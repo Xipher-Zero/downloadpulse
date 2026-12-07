@@ -2005,6 +2005,15 @@
    "owner": "frontend/static/app.js",
    "criticality": "normal"
   },
+  "quick_add.links_added": {
+   "category": "toast",
+   "context": "Links or link-list files dropped on the window were put into the Quick Add box, not added: the person checks them and presses Add (quick_add.add). Quick Add is the card title quick_add.title.",
+   "owner": "frontend/static/app.js",
+   "criticality": "normal",
+   "args": {
+    "count": "plural: links"
+   }
+  },
   "quick_add.added_paused": {
    "category": "toast",
    "context": "Quick Add toast: everything was added but waits because processing is paused.",
@@ -7226,6 +7235,88 @@
    "context": "The file chooser could not open.",
    "owner": "frontend/static/app.js",
    "criticality": "normal"
+  },
+  "drop.overlay.title": {
+   "category": "label",
+   "context": "Whole-window drop overlay: the title shown while files or links are dragged over the window, saying that dropping them adds downloads.",
+   "owner": "frontend/static/index.html",
+   "criticality": "normal"
+  },
+  "drop.overlay.hint": {
+   "category": "hint",
+   "context": "Whole-window drop overlay: what may be dropped (torrent files, NZB files, Metalink 4 files, or a list of links). Under drop.overlay.title.",
+   "owner": "frontend/static/index.html",
+   "criticality": "normal"
+  },
+  "drop.overlay.denied_title": {
+   "category": "label",
+   "context": "Whole-window drop overlay for an account that may not add downloads (ReadOnly): the title, in red, saying a drop here does nothing.",
+   "owner": "frontend/static/index.html",
+   "criticality": "normal"
+  },
+  "drop.overlay.denied_hint": {
+   "category": "hint",
+   "context": "Whole-window drop overlay for an account that may not add downloads: why. Under drop.overlay.denied_title.",
+   "owner": "frontend/static/index.html",
+   "criticality": "normal"
+  },
+  "upload.batch.added": {
+   "category": "toast",
+   "context": "Summary toast after several files were chosen or dropped, when every one was added as a download.",
+   "owner": "frontend/static/app.js",
+   "criticality": "normal",
+   "args": {
+    "count": "plural: downloads added"
+   }
+  },
+  "upload.batch.added_some": {
+   "category": "toast",
+   "context": "Summary toast title after several files were chosen or dropped, when some were not added: how many downloads were added out of the files given. Its body says why the others were not.",
+   "owner": "frontend/static/app.js",
+   "criticality": "normal",
+   "args": {
+    "added": "plural: downloads added",
+    "total": "number: files chosen or dropped"
+   }
+  },
+  "upload.batch.unsupported": {
+   "category": "toast",
+   "context": "Part of the summary toast body: how many dropped items are not files DownloadPulse can add (an unknown type, a folder, an empty file), with their names.",
+   "owner": "frontend/static/app.js",
+   "criticality": "normal",
+   "args": {
+    "count": "plural: files",
+    "names": "string: the file names, as a list"
+   }
+  },
+  "upload.batch.not_added": {
+   "category": "toast",
+   "context": "Part of the summary toast body: how many files were refused by the server, declined, too large or already in the queue.",
+   "owner": "frontend/static/app.js",
+   "criticality": "normal",
+   "args": {
+    "count": "plural: files"
+   }
+  },
+  "upload.batch.skipped": {
+   "category": "toast",
+   "context": "Part of the summary toast body: how many files beyond the per-drop limit were not looked at.",
+   "owner": "frontend/static/app.js",
+   "criticality": "normal",
+   "args": {
+    "count": "plural: files",
+    "limit": "number: the most files taken at once (50)"
+   }
+  },
+  "upload.metalink_unsupported": {
+   "category": "error",
+   "context": "A .metalink file is not Metalink 4 (it is the older Metalink 3, or not a Metalink file), so it is not added. Shown alone for one chosen file, or as a sentence of the summary toast.",
+   "owner": "frontend/static/app.js",
+   "criticality": "normal",
+   "args": {
+    "count": "plural: files",
+    "names": "string: the file names, as a list"
+   }
   },
   "file_selection.truncated_known": {
    "category": "critical-warning",
@@ -18070,6 +18161,12 @@
    "args": {
     "literal": "string: literal technical text shown exactly, here '#'"
    }
+  },
+  "help.using.dashboard_quick_add.drop_files": {
+   "category": "long-form-help",
+   "context": "Field Manual (the Help page), Everyday Use → Dashboard and Quick Add: a paragraph after the list of file types, about choosing several files and dropping files on the window. Quick Add and Add are the card title and button (quick_add.title, quick_add.add).",
+   "owner": "frontend/static/ui-help-page.js",
+   "criticality": "normal"
   },
   "help.using.dashboard_quick_add.recover_all": {
    "category": "long-form-help",

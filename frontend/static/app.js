@@ -3168,7 +3168,8 @@ function openTorrentFilePicker() {
 /* One picker. A structured transfer file's extension chooses its canonical
  * submission endpoint; any other file is offered as a list of links, which the
  * server reads by its content, never its name. The browser never learns how
- * anything is acquired. */
+ * anything is acquired. The picker and a drop on the window
+ * (ui-drop-submit.js) submit through the same owner, uploadTransferFile. */
 const TRANSFER_UPLOADS = Object.freeze({
   // ``kind``: what the toasts call the file (upload.* select messages, one per kind).
   '.torrent': {endpoint: '/torrents/add-file', kind: 'torrent', interactive: true},
@@ -3181,10 +3182,18 @@ const TRANSFER_UPLOADS = Object.freeze({
   // A Metalink file describes files and their sources: one that describes
   // several offers the file selector like any other collection.
   '.meta4':   {endpoint: '/multimeta/add-file', kind: 'metalink', interactive: true},
+  // The older extension names Metalink 3 or 4. Only Metalink 4 is read (the
+  // server refuses 3, providers/multimeta/metalink.py), so its namespace is
+  // checked first, and a version 4 file goes to Multimeta under the name that
+  // route takes. Never a link list: its addresses are not a list to review.
+  '.metalink': {endpoint: '/multimeta/add-file', kind: 'metalink', interactive: true, metalink: true},
 });
 // Mirrors the server's link file ceiling (transfers/requests.py).
 const LINK_FILE_UPLOAD = Object.freeze(
   {endpoint: '/links/add-file', kind: 'link_file', interactive: true, maxBytes: 1_000_000});
+const METALINK4_NAMESPACE = 'urn:ietf:params:xml:ns:metalink';
+// At most this many files are taken from one drop or one choice; the rest are said as skipped.
+const TRANSFER_FILE_BATCH_LIMIT = 50;
 
 function uploadKindFor(name) {
   const lower = String(name || '').toLowerCase();
@@ -3192,23 +3201,42 @@ function uploadKindFor(name) {
   return key ? TRANSFER_UPLOADS[key] : null;
 }
 
-async function uploadTransferFile(input) {
-  const file = input && input.files ? input.files[0] : null;
-  if (!file) return;
+// Whether a .metalink file is Metalink 4 (RFC 5854): its root element is
+// <metalink> in that namespace. Only the file's start is read (the root's
+// start tag follows at most a declaration, comments and a doctype); anything
+// else -- Metalink 3, or not XML -- is not. The server reads the whole file.
+const METALINK_SNIFF_BYTES = 64 * 1024;
+async function isMetalink4(file) {
+  try {
+    const head = (await file.slice(0, METALINK_SNIFF_BYTES).text())
+      .replace(/^\uFEFF/, '')
+      .replace(/<\?[\s\S]*?\?>|<!--[\s\S]*?-->|<!DOCTYPE[^>]*>/gi, '');
+    const root = /^\s*<(?:([A-Za-z_][\w.-]*):)?metalink(\s[^>]*)?\/?>/.exec(head);
+    if (!root) return false;
+    const declared = new RegExp(`\\sxmlns${root[1] ? ':' + root[1] : ''}\\s*=\\s*(["'])([^"']*)\\1`).exec(root[2] || '');
+    return Boolean(declared) && declared[2] === METALINK4_NAMESPACE;
+  } catch (_) {
+    return false;
+  }
+}
 
+/* The one transfer-file submission. ``ctx`` is one submission's shared
+ * answers: the private-LAN question is asked at most once per ctx (one
+ * choice, one drop) and its answer applies to every later file in it. It
+ * says nothing and refreshes nothing; it reports what happened:
+ * {status, kind, name, limit?, message?}. */
+async function uploadTransferFile(file, ctx = {}) {
   const kind = uploadKindFor(file.name) || LINK_FILE_UPLOAD;
   // A metafile's ceiling mirrors the server's (api/routes.py, the Metalink
   // descriptor's in providers/multimeta/metalink.py), decimal as every size
   // is, and is said by the one size formatter.
   const maxBytes = kind.maxBytes || 16_000_000;
-  if (file.size > maxBytes) {
-    toast(DPI18n.t('upload.too_large', {kind: kind.kind, limit: fmtSize(maxBytes)}), 'error');
-    input.value = '';
-    return;
-  }
+  const outcome = (status, extra) => Object.assign({status, kind: kind.kind, name: file.name}, extra);
+  if (file.size > maxBytes) return outcome('too_large', {limit: fmtSize(maxBytes)});
+  if (kind.metalink && !await isMetalink4(file)) return outcome('metalink_unsupported');
 
   const form = new FormData();
-  form.append('file', file, file.name);
+  form.append('file', file, kind.metalink ? file.name.replace(/\.metalink$/i, '.meta4') : file.name);
   // The built-in browser is an interactive client: opt every torrent/magnet
   // submission into the interactive file-selection lifecycle. Historical /
   // headless callers that omit this keep the ALL default (correction §6).
@@ -3228,37 +3256,171 @@ async function uploadTransferFile(input) {
       // resubmits THIS file with consent; neither answer changes a setting.
       if (error?.detail?.confirmation === 'acquisition_scope') {
         // A file carries no per-link answers: it is declined, never guessed.
-        toast(DPI18n.t('upload.scope_declined'), 'warn');
-        return;
+        return outcome('scope_declined');
       }
       if (error?.detail?.confirmation !== 'local_network') throw error;
-      if (!await confirmLocalNetwork(error.detail.hosts)) {
-        toast(DPI18n.t('quick_add.local_not_added'), 'info');
-        return;
-      }
+      if (ctx.localNetwork === undefined) ctx.localNetwork = await confirmLocalNetwork(error.detail.hosts);
+      if (!ctx.localNetwork) return outcome('local_declined');
       form.append('allow_local_network', 'true');
       res = await api('POST', kind.endpoint, form, timeout);
     }
     if (res && res._duplicate && res._duplicate.action === 'skip') {
-      toast(DPI18n.t('upload.already_queued', {name: res.name || res._duplicate.reason}), 'warn');
-    } else if (res && res._duplicate && res._duplicate.action === 'warn') {
-      toast(DPI18n.t('upload.added_duplicate', {kind: kind.kind}), 'warn');
-    } else if (res && res._deferred) {
-      toast(DPI18n.t('upload.added_paused', {kind: kind.kind}), 'success');
-    } else {
-      toast(DPI18n.t('upload.added', {kind: kind.kind}), 'success');
+      return outcome('already_queued', {queued: res.name || res._duplicate.reason});
     }
-    loadStats();
-    loadRecent();
-    if (document.getElementById('view-torrents').classList.contains('active')) {
-      loadTorrents();
-    }
-  } catch(e) {
-    toast(sanitizeErrorMsg(e.message), 'error');
-  } finally {
-    input.value = '';
+    // The transfers it made, for a batch to wait on their file selections.
+    const ids = kind.interactive && res ? (res.items || [res]).map(item => Number(item?.id)).filter(Number.isInteger) : [];
+    if (res && res._duplicate && res._duplicate.action === 'warn') return outcome('added_duplicate', {ids});
+    return outcome(res && res._deferred ? 'added_paused' : 'added', {ids});
+  } catch (e) {
+    return outcome('failed', {message: sanitizeErrorMsg(e.message)});
   }
 }
+
+const UPLOAD_ADDED = new Set(['added', 'added_paused', 'added_duplicate']);
+
+function refreshAfterUpload() {
+  loadStats();
+  loadRecent();
+  if (document.getElementById('view-torrents').classList.contains('active')) {
+    loadTorrents();
+  }
+}
+
+// One chosen file says its own outcome, as the picker always has.
+function announceUpload(result) {
+  const values = {kind: result.kind};
+  switch (result.status) {
+    case 'added': return toast(DPI18n.t('upload.added', values), 'success');
+    case 'added_paused': return toast(DPI18n.t('upload.added_paused', values), 'success');
+    case 'added_duplicate': return toast(DPI18n.t('upload.added_duplicate', values), 'warn');
+    case 'already_queued': return toast(DPI18n.t('upload.already_queued', {name: result.queued}), 'warn');
+    case 'too_large': return toast(DPI18n.t('upload.too_large', {kind: result.kind, limit: result.limit}), 'error');
+    case 'metalink_unsupported':
+      return toast(DPI18n.t('upload.metalink_unsupported', {count: 1, names: result.name}), 'error');
+    case 'scope_declined': return toast(DPI18n.t('upload.scope_declined'), 'warn');
+    case 'local_declined': return toast(DPI18n.t('quick_add.local_not_added'), 'info');
+    default: return toast(result.message || DPI18n.t('request.failed'), 'error');
+  }
+}
+
+// A drop's links and link lists are never submitted: they are added to Quick
+// Add (shown on the Dashboard, scrolled to and focused) for the person to
+// review and press Add. Returns how many lines were added.
+function appendToQuickAdd(texts) {
+  const lines = texts.flatMap(text => String(text || '').split(/\r?\n/))
+    .map(line => line.trim()).filter(Boolean);
+  if (!lines.length) return 0;
+  const dashboard = document.querySelector('#sidebar .nav-item[data-view="dashboard"]');
+  if (dashboard && !document.getElementById('view-dashboard')?.classList.contains('active')) nav(dashboard);
+  const input = document.getElementById('q-transfer-input');
+  if (!input) return 0;
+  const kept = input.value.replace(/\s+$/, '');
+  input.value = (kept ? kept + '\n' : '') + lines.join('\n');
+  resizeDebridLinkInput(input);
+  input.closest('.dp-dashboard-quick-add')?.scrollIntoView({block: 'nearest'});
+  input.focus({preventScroll: true});
+  return lines.length;
+}
+
+// Whether a dropped file that names no transfer kind is a list of links to review.
+function isReviewableLinkList(file) {
+  return /\.txt$/i.test(file.name) || file.type === 'text/plain' || file.type === 'text/uri-list';
+}
+
+/* Several files (a choice of more than one, or any drop) are submitted one
+ * after another through uploadTransferFile, with one private-LAN question and
+ * one summary toast. ``review``: link lists and ``text`` go to Quick Add
+ * instead (a drop); otherwise every file is submitted (the picker). ``refused``:
+ * names of dropped things that are not files (folders). After each file whose
+ * transfer may ask which files to download, the next waits until that choice
+ * is settled (DPFileSelection.settled): each one's decision time starts while
+ * its own selection can open, never while another's is open. Submissions run
+ * one after another: a second drop or choice made meanwhile waits its turn,
+ * so nothing given is lost and no two batches interleave their questions. */
+let _transferFilesTurn = Promise.resolve();
+function inTransferFilesTurn(work) {
+  const turn = _transferFilesTurn.then(work);
+  _transferFilesTurn = turn.catch(() => {});
+  return turn;
+}
+function submitTransferFiles(files, options) {
+  return inTransferFilesTurn(() => runTransferFiles(files, options));
+}
+
+async function runTransferFiles(files, {review = false, refused = [], text = ''} = {}) {
+  const ctx = {};
+  const taken = files.slice(0, TRANSFER_FILE_BATCH_LIMIT);
+  const tally = {added: 0, notAdded: 0, unsupported: [...refused], metalink: [], lists: 0,
+                 skipped: files.length - taken.length};
+  const reviewTexts = [];
+  for (const file of taken) {
+    if (!file.size) { tally.unsupported.push(file.name); continue; }
+    if (review && !uploadKindFor(file.name)) {
+      if (!isReviewableLinkList(file)) tally.unsupported.push(file.name);
+      else if (file.size > LINK_FILE_UPLOAD.maxBytes) tally.notAdded += 1;
+      else { tally.lists += 1; reviewTexts.push(await file.text()); }
+      continue;
+    }
+    const result = await uploadTransferFile(file, ctx);
+    for (const id of result.ids || []) await window.DPFileSelection.settled(id);
+    if (UPLOAD_ADDED.has(result.status)) tally.added += 1;
+    else if (result.status === 'metalink_unsupported') tally.metalink.push(file.name);
+    else tally.notAdded += 1;
+  }
+  if (text) reviewTexts.push(text);
+  const links = appendToQuickAdd(reviewTexts);
+  if (tally.added) refreshAfterUpload();
+  announceTransferFiles(tally, links, files.length + refused.length - tally.lists);
+}
+
+function announceTransferFiles(tally, links, total) {
+  const names = list => new Intl.ListFormat(DPI18n.intlLocale(), {type: 'unit', style: 'short'}).format(list);
+  const parts = [];
+  if (tally.unsupported.length) {
+    parts.push(DPI18n.t('upload.batch.unsupported', {count: tally.unsupported.length, names: names(tally.unsupported)}));
+  }
+  if (tally.notAdded) parts.push(DPI18n.t('upload.batch.not_added', {count: tally.notAdded}));
+  if (tally.skipped) parts.push(DPI18n.t('upload.batch.skipped', {count: tally.skipped, limit: TRANSFER_FILE_BATCH_LIMIT}));
+  const sentences = [];
+  if (parts.length) sentences.push(new Intl.ListFormat(DPI18n.intlLocale(), {type: 'unit', style: 'short'}).format(parts));
+  if (tally.metalink.length) {
+    sentences.push(DPI18n.t('upload.metalink_unsupported', {count: tally.metalink.length, names: names(tally.metalink)}));
+  }
+  const problems = sentences.length > 0;
+  const linksSaid = links ? DPI18n.t('quick_add.links_added', {count: links}) : '';
+  if (!total && !problems) {
+    if (links) toast(linksSaid, 'info');   // only links: nothing else to say
+    return;
+  }
+  if (linksSaid) sentences.push(linksSaid);
+  const title = problems
+    ? DPI18n.t('upload.batch.added_some', {added: tally.added, total})
+    : DPI18n.t('upload.batch.added', {count: tally.added});
+  const type = !problems ? 'success' : tally.added ? 'warn' : 'error';
+  toast(sentences.length ? {title, body: sentences.join(' ')} : title, type);
+}
+
+// The picker: one file says its own outcome; several are one submission.
+async function submitPickedTransferFiles(input) {
+  const files = Array.from(input?.files || []);
+  if (input) input.value = '';
+  if (!files.length) return;
+  if (files.length > 1) { await submitTransferFiles(files); return; }
+  // One file takes its turn as a batch does: never between a batch's files,
+  // and what comes after waits on its choice.
+  await inTransferFilesTurn(async () => {
+    const result = await uploadTransferFile(files[0]);
+    announceUpload(result);
+    if (UPLOAD_ADDED.has(result.status)) refreshAfterUpload();
+    for (const id of result.ids || []) await window.DPFileSelection.settled(id);
+  });
+}
+
+// The window's drop owner (ui-drop-submit.js) hands a drop here.
+window.DPTransferFiles = Object.freeze({
+  submitDropped: ({files = [], refused = [], text = ''} = {}) =>
+    submitTransferFiles(files, {review: true, refused, text}),
+});
 
 function resizeDebridLinkInput(input) {
   if (!input) return;
@@ -4563,7 +4725,7 @@ window.DPActions.delegate(document.body, 'input', {
   resizeDebridLinkInput: el => resizeDebridLinkInput(el),
 });
 window.DPActions.delegate(document.body, 'change', {
-  uploadTransferFile: el => uploadTransferFile(el),
+  submitPickedTransferFiles: el => submitPickedTransferFiles(el),
 });
 
 // ── Theme toggle ─────────────────────────────────────────────────────────────

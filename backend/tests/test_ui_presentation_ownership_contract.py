@@ -325,3 +325,60 @@ def test_details_exposes_a_stable_file_selection_action_host() -> None:
     # selector modal's own title bar, "Select files", is a separate, still-
     # accurate string unrelated to the launcher label and is untouched).
     assert "Change file selection" not in runtime
+
+
+def test_transfer_files_have_one_submission_owner_for_the_picker_and_the_drop() -> None:
+    # DND-01: the picker and a drop on the window submit a transfer file
+    # through the one owner, app.js uploadTransferFile(file, ctx): one
+    # extension-to-endpoint map, one POST of a transfer file, no second copy.
+    import re
+    app = read("app.js")
+    assert app.count("async function uploadTransferFile(file, ctx = {})") == 1
+    assert app.count("api('POST', kind.endpoint, form, timeout)") == 2   # the request and its consented retry
+    assert app.count("const TRANSFER_UPLOADS = ") == 1 and app.count("const LINK_FILE_UPLOAD = ") == 1
+    upload = app.split("async function uploadTransferFile")[1].split("\nfunction ")[0]
+    assert "toast(" not in upload, "the owner reports; its callers say it"
+    # Both callers reach it: the picker's action and the batch a drop uses.
+    picker = app.split("async function submitPickedTransferFiles")[1].split("\n}\n")[0]
+    batch = app.split("async function runTransferFiles")[1].split("\n}\n")[0]
+    assert "uploadTransferFile(files[0])" in picker and "submitTransferFiles(files)" in picker
+    assert "uploadTransferFile(file, ctx)" in batch
+    # One submission at a time, and each transfer's choice settled before the next file.
+    queue = app.split("function inTransferFilesTurn")[1].split("\n}\n")[0]
+    assert "_transferFilesTurn.then(work)" in queue
+    assert "inTransferFilesTurn(() => runTransferFiles(files, options))" in app
+    assert "await inTransferFilesTurn(async () => {" in picker   # one picked file joins the same queue
+    assert "await window.DPFileSelection.settled(id)" in batch
+    assert "settled,\n" in read("ui-file-selection.js")
+    assert "submitPickedTransferFiles: el => submitPickedTransferFiles(el)" in app
+    assert re.search(r"submitDropped: .*\n\s*submitTransferFiles\(files, \{review: true", app)
+
+    index = read("index.html")
+    assert index.count('type="file"') == 1
+    # Several at once; no extension allowlist (a link list is judged by its content).
+    assert ('<input id="torrent-file-input" type="file" multiple '
+            'hidden data-dp-change="submitPickedTransferFiles">') in index
+    assert index.count("/ui-drop-submit.js?v=1") == 1
+    assert index.index("/ui-drop-guard.js?v=1") < index.index("/ui-drop-submit.js?v=1")
+    overlay = index.split('<div id="dp-drop-overlay"')[1].split("\n</div>")[0]
+    assert 'aria-hidden="true"' in overlay and 'data-state="hidden"' in overlay
+    assert not re.search(r"\son[a-z]+=", overlay), "no inline handlers (CSP)"
+
+    # The window's drop owner only gathers a drop and hands it over.
+    drop = read("ui-drop-submit.js")
+    assert "window.DPTransferFiles.submitDropped(" in drop
+    for banned in ("api(", "FormData", "/add-file", "fetch(", "innerHTML", "uploadTransferFile(", "preventDefault"):
+        assert banned not in drop, banned
+    # A drop's default has one owner, on every page a window shows: the
+    # application, the parked desktop window and the sign-in page (inlined).
+    guard = read("ui-drop-guard.js")
+    assert guard.count("event.preventDefault()") == 1
+    for kind in ("dragenter", "dragover", "drop"):
+        assert f"window.addEventListener('{kind}', guard);" in guard
+    assert '<script src="/ui-drop-guard.js"></script>' in read("desktop-parked.html")
+    from api import auth_routes
+    assert auth_routes._AUTH_PAGE_SCRIPT.endswith(guard)
+    style = read("style.css")
+    assert style.count("@import url('/ui-drop-overlay.css?v=1');") == 1
+    css = read("ui-drop-overlay.css")
+    assert "pointer-events: none" in css and "prefers-reduced-motion" in css

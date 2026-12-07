@@ -618,13 +618,26 @@
 
 <div id="toasts"></div>
 
-<template data-requires="transfers.submit"><input id="torrent-file-input" type="file" hidden data-dp-change="uploadTransferFile"></template>
+<!-- Whole-window drop (ui-drop-submit.js): shown while files or links are dragged over the window from outside the page. -->
+<div id="dp-drop-overlay" class="dp-drop-overlay" data-state="hidden" aria-hidden="true">
+  <div class="dp-drop-card">
+    <span class="dp-icon-frame dp-icon-frame--purple dp-drop-icon" data-drop-when="accept"><img src="/icons/dp/card-download.svg" alt="" aria-hidden="true" class="dp-icon dp-icon--lg"></span>
+    <span class="dp-icon-frame dp-icon-frame--red dp-drop-icon" data-drop-when="denied"><img src="/icons/dp/card-error.svg" alt="" aria-hidden="true" class="dp-icon dp-icon--lg"></span>
+    <p class="dp-drop-title" data-drop-when="accept" data-i18n="drop.overlay.title">Drop to add downloads</p>
+    <p class="dp-drop-hint" data-drop-when="accept" data-i18n="drop.overlay.hint">Torrent, NZB, Metalink 4 or a list of links</p>
+    <p class="dp-drop-title" data-drop-when="denied" data-i18n="drop.overlay.denied_title">Can't add here</p>
+    <p class="dp-drop-hint" data-drop-when="denied" data-i18n="drop.overlay.denied_hint">Your account can't add downloads</p>
+  </div>
+</div>
+
+
+<template data-requires="transfers.submit"><input id="torrent-file-input" type="file" multiple hidden data-dp-change="submitPickedTransferFiles"></template>
 
 <script src="/vendor/chart.umd.min.js?v=4.5.1"></script>
 <!-- Localization: the formatter (a module, in document order with the deferred scripts) and the
      canonical English catalog, both in place before the application script. -->
 <script type="module" src="/ui-i18n-formatter.js?v=1"></script>
-<script src="/i18n/en.js?v=c9a0d99cea595e58" defer></script>
+<script src="/i18n/en.js?v=f931200841f5790a" defer></script>
 <script src="/ui-error-semantics.js?v=3" defer></script>
 <script src="/operator-title.js?v=31" defer></script>
 <!-- The control wiring every renderer delegates through (DPActions): before them all. -->
@@ -678,5 +691,9 @@
 <script src="/ui-setup-wizard.js?v=19" defer></script>
 <!-- "Connect a browser": after the dialog shell and the Downloads date markup it uses. -->
 <script src="/ui-browser-pairing.js?v=1" defer></script>
+<!-- The whole-window drop: the window guard (every page's one owner of a drop's default), then the drop
+     itself, after the dialog owners whose open dialogs it waits behind. -->
+<script src="/ui-drop-guard.js?v=1" defer></script>
+<script src="/ui-drop-submit.js?v=1" defer></script>
 </body>
 </html>

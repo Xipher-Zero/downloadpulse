@@ -2569,6 +2569,14 @@
     "ai-review"
    ]
   },
+  "quick_add.links_added": {
+   "source": "22bcbbb4a4ed7a02",
+   "translation": "d18cdcf0e2b2cd8e",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
   "quick_add.added_paused": {
    "source": "07baa82cc038fd81",
    "translation": "8ec891aabdf5ab78",
@@ -9293,6 +9301,86 @@
   "upload.picker_unavailable": {
    "source": "2285f59e3b8a9d67",
    "translation": "4f0dbccc703eeb5c",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "drop.overlay.title": {
+   "source": "f01ce279ae57b646",
+   "translation": "c2ab577102d93b1f",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "drop.overlay.hint": {
+   "source": "defcc153120ef7de",
+   "translation": "2d27a86ab54a3e7f",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "drop.overlay.denied_title": {
+   "source": "e43531fc011b488e",
+   "translation": "95c5832b39aa98e3",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "drop.overlay.denied_hint": {
+   "source": "60965437ea30a41e",
+   "translation": "b8a12768facef4dc",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "upload.batch.added": {
+   "source": "5e2642f87697c16c",
+   "translation": "f115982e61fd5824",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "upload.batch.added_some": {
+   "source": "60d51cab95f2df34",
+   "translation": "51008e9a8a3be60e",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "upload.batch.unsupported": {
+   "source": "f7fd09cb7c8ffaff",
+   "translation": "deb10674abb064a6",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "upload.batch.not_added": {
+   "source": "7a48eb2d002cdff6",
+   "translation": "6f505103826d46f2",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "upload.batch.skipped": {
+   "source": "5b1dca17bf21daf5",
+   "translation": "6d9ea69ce62cf35f",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "upload.metalink_unsupported": {
+   "source": "433f87776c05774a",
+   "translation": "c582db8d09f48f8a",
    "provenance": [
     "ai-generated",
     "ai-review"
@@ -24196,6 +24284,14 @@
   "help.using.dashboard_quick_add.any_other_file": {
    "source": "0d5c61de778f37e2",
    "translation": "21ddd38bb6ccc903",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "help.using.dashboard_quick_add.drop_files": {
+   "source": "b50c77c75c79b35d",
+   "translation": "b8535033539f5c6f",
    "provenance": [
     "ai-generated",
     "ai-review"

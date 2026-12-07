@@ -267,7 +267,8 @@ ${c.submit ? `<p ${keyed('help.using.dashboard_quick_add.quick_add')}></p>
               <li ${keyed('help.using.dashboard_quick_add.nzb_usenet_download', {file_type: '.nzb'})}></li>
               <li ${keyed('help.using.dashboard_quick_add.meta4_metalink_file', {file_type: '.meta4'})}></li>
               <li ${keyed('help.using.dashboard_quick_add.any_other_file', {literal: '#'})}></li>
-            </ul>` : ''}
+            </ul>
+            <p ${keyed('help.using.dashboard_quick_add.drop_files')}></p>` : ''}
 
             ${c.admin ? `<p ${keyed('help.using.dashboard_quick_add.recover_all')}></p>` : ''}
             ${c.submit ? `<p ${keyed('help.using.dashboard_quick_add.download_activity.submit')}></p>` : `<p ${keyed('help.using.dashboard_quick_add.download_activity.viewer')}></p>`}`)}

@@ -483,6 +483,9 @@
   function onCancelTransfer() {
     if (selectorTransferId == null) return;
     const transferId = selectorTransferId;
+    // Its offer is closed for this session: the next one may open before the
+    // server has answered the cancel.
+    if (selectorManifestId) dismissedManifests.add(String(selectorManifestId));
     stopCountdown();
     modal().finishClose('cancel-transfer');
     resetSelectorState();
@@ -506,6 +509,7 @@
     if (selectorExplicitOnly) {
       if (reason === 'backdrop') return false;
       const cancelled = selectorTransferId;
+      if (selectorManifestId) dismissedManifests.add(String(selectorManifestId));
       resetSelectorState();
       if (cancelled != null) cancelTransfer(cancelled);
       return undefined;
@@ -562,16 +566,19 @@
     mayChoose(transferId).then(function (allowed) { if (allowed) presentOffer(transferId); });
   }
 
-  function presentOffer(transferId) {
+  // Resolves whether it opened this transfer's selector. ``known``: its view,
+  // just read by the caller (settled), so it is not read again.
+  function presentOffer(transferId, known) {
     const id = Number(transferId);
-    if (!Number.isFinite(id)) return;
-    if (selectorTransferId != null) return;         // a selector is already open
-    if (modal().mode) return;                       // another modal owns the shell
-    fetchSelection(id).then(function (view) {
-      if (!isAutoPresentable(view)) return;
-      if (view.manifest_id && dismissedManifests.has(String(view.manifest_id))) return;
+    if (!Number.isFinite(id)) return Promise.resolve(false);
+    if (selectorTransferId != null) return Promise.resolve(false);   // a selector is already open
+    if (modal().mode) return Promise.resolve(false);                 // another modal owns the shell
+    return (known ? Promise.resolve(known) : fetchSelection(id)).then(function (view) {
+      if (!isAutoPresentable(view)) return false;
+      if (view.manifest_id && dismissedManifests.has(String(view.manifest_id))) return false;
       openSelector(id, view, {auto: true});
-    }).catch(function () {});
+      return selectorTransferId === id;
+    }).catch(function () { return false; });
   }
 
   function pollOffers() {
@@ -583,6 +590,82 @@
       });
       if (next) handleOffer(next.transfer_id);
     }).catch(function () {});
+  }
+
+  // ── A submission waiting on one transfer's choice ───────────────────────
+  // Resolves once this transfer asks nothing more of a batch (app.js
+  // submitTransferFiles), so the batch submits its next file only after this
+  // one's decision time has had its own dialog:
+  //  - nothing pending in its read model (not eligible, decided, single-file,
+  //    its manifest closed this session), or a caller who may not choose;
+  //  - a collection of independent members (explicit-only): it has no clock to
+  //    protect, and its offer opens on its own;
+  //  - its selector was shown and closed (modal-closed, then read again);
+  //  - the shell was free and its selector still did not open;
+  //  - its decision time ran out (one timer, at auto_offer_until).
+  // It never polls: while another dialog holds the shell it waits for that
+  // dialog's close, or for this transfer's own events. A manifest still
+  // awaited resolves at once: its decision time has not started, and its
+  // offer comes on its own.
+  function decisionPending(view) {
+    return isAutoPresentable(view) && !(view.manifest_id && dismissedManifests.has(String(view.manifest_id)));
+  }
+
+  function settled(transferId) {
+    const id = Number(transferId);
+    if (!Number.isInteger(id)) return Promise.resolve();
+    return new Promise(function (resolve) {
+      let deadline = 0;           // the one timer: this transfer's decision time
+      let checking = false;
+      let again = false;
+      let done = false;
+      function finish() {
+        if (done) return;
+        done = true;
+        window.clearTimeout(deadline);
+        document.removeEventListener('downloadpulse:modal-closed', soon);
+        document.removeEventListener('downloadpulse:transfer-updated', onTransfer);
+        document.removeEventListener('downloadpulse:file-selection-available', onTransfer);
+        resolve();
+      }
+      // After the closing owner has cleared its selector (as pollOffers waits).
+      function soon() { window.setTimeout(check, 0); }
+      function onTransfer(event) {
+        const detail = event && event.detail || {};
+        if (Number(detail.transferId != null ? detail.transferId : detail.transfer_id) === id) soon();
+      }
+      function armDeadline(view) {
+        if (deadline) return;
+        const until = Number(view.auto_offer_until != null ? view.auto_offer_until : view.decision_deadline);
+        if (!Number.isFinite(until)) return;
+        const ms = Math.max(0, (until - Number(view.server_now || 0)) * 1000);
+        deadline = window.setTimeout(function () {
+          // Its own selector, still open, closes on its own clock (modal-closed).
+          if (selectorTransferId !== id) finish();
+        }, ms);
+      }
+      function check() {
+        if (done || selectorTransferId === id) return;      // its selector is open: its close re-checks
+        if (checking) { again = true; return; }
+        checking = true;
+        fetchSelection(id).then(function (view) {
+          if (!decisionPending(view) || view.explicit_only) return finish();
+          armDeadline(view);
+          if (selectorTransferId != null || modal().mode) return;   // the shell is taken: wait for its close
+          return mayChoose(id).then(function (allowed) {
+            if (!allowed) return finish();
+            return presentOffer(id, view).then(function (opened) { if (!opened) finish(); });
+          });
+        }).catch(finish).then(function () {
+          checking = false;
+          if (again) { again = false; check(); }
+        });
+      }
+      document.addEventListener('downloadpulse:modal-closed', soon);
+      document.addEventListener('downloadpulse:transfer-updated', onTransfer);
+      document.addEventListener('downloadpulse:file-selection-available', onTransfer);
+      check();
+    });
   }
 
   // ── Manifest-not-ready informational overlay (§6.5) ─────────────────────
@@ -732,6 +815,13 @@
       handleOffer(payload.transfer_id);
     });
     document.addEventListener('downloadpulse:pulse-connected', pollOffers);
+    // An offer that came while the shell was taken (another transfer's
+    // selector, Details) was not shown: once the shell closes, the next
+    // pending offer opens. So several torrents added together are offered
+    // one after another, and closing or cancelling one moves on to the next.
+    // Asked after the closing owner has finished (Confirm and Cancel clear
+    // their selector just after the shell closes).
+    document.addEventListener('downloadpulse:modal-closed', function () { window.setTimeout(pollOffers, 0); });
     document.addEventListener('downloadpulse:detail-rendered', function (event) {
       const payload = event && event.detail || {};
       const transferId = Number(payload.transferId);
@@ -786,5 +876,6 @@
     openSelector,
     chipMarkup,
     handleAffordanceClick,
+    settled,
   });
 })();

@@ -238,6 +238,14 @@ test('U1 a Name click opens Details once; a Name-cell drag reorders and never op
   // Details covers the page until it has faded away; the raw drag below waits for that.
   await expect(page.locator('#overlay')).toBeHidden();
 
+  // The queue moves rows with pointer events, never a drag: the whole-window
+  // drop overlay (DND-01) never shows for it.
+  await page.evaluate(() => {
+    const overlay = document.getElementById('dp-drop-overlay');
+    window.__dropStates = [];
+    new MutationObserver(() => window.__dropStates.push(overlay.dataset.state))
+      .observe(overlay, {attributes: true, attributeFilter: ['data-state']});
+  });
   // Drag from the blank space of the Name cell: one move, no Details.
   await drag(page, nameCell(page, 4), row(page, 1), {dx: 0.9});
   await expect.poll(() => queue.log.moves).toEqual([{id: 4, before_id: 1, after_id: null}]);
@@ -253,6 +261,8 @@ test('U1 a Name click opens Details once; a Name-cell drag reorders and never op
   await drag(page, row(page, 1).locator('[data-role="transfer-status"]'), row(page, 4));
   expect(queue.log.moves.length).toBe(2);
   expect(queue.log.details).toEqual([2]);
+  expect(await page.evaluate(() => window.__dropStates)).toEqual([]);
+  await expect(page.locator('#dp-drop-overlay')).toHaveAttribute('data-state', 'hidden');
 });
 
 test('U2 a drag crosses page boundaries to the global anchor; partial views never drag', async ({ page }) => {

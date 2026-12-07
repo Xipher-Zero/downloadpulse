@@ -72,10 +72,7 @@ logger = logging.getLogger("downloadpulse.auth")
 # reveal. It reads no stored state and performs no network, cookie,
 # authentication-state, or token operations. The page's theme is the
 # installation's login appearance, rendered by the server (``_login_shell``).
-_AUTH_PAGE_SCRIPT = """(()=>{\"use strict\";document.addEventListener(\"DOMContentLoaded\",()=>{const b=document.querySelector(\"[data-password-reveal]\"),p=document.getElementById(\"password\");if(!b||!p)return;const s=()=>{p.type=\"text\";b.setAttribute(\"aria-pressed\",\"true\");b.setAttribute(\"aria-label\",b.dataset.hideLabel)},h=()=>{p.type=\"password\";b.setAttribute(\"aria-pressed\",\"false\");b.setAttribute(\"aria-label\",b.dataset.showLabel)};b.addEventListener(\"pointerdown\",a=>{if(a.pointerType===\"mouse\"&&a.button!==0)return;a.preventDefault();try{b.setPointerCapture(a.pointerId)}catch(_){}s()});b.addEventListener(\"pointerup\",a=>{h();try{b.releasePointerCapture(a.pointerId)}catch(_){}});b.addEventListener(\"pointercancel\",h);b.addEventListener(\"pointerleave\",()=>{if(b.getAttribute(\"aria-pressed\")==\"true\")h()});document.addEventListener(\"pointerup\",h,true);b.addEventListener(\"keydown\",a=>{if((a.key===\" \"||a.key===\"Enter\")&&!a.repeat){a.preventDefault();s()}});b.addEventListener(\"keyup\",a=>{if(a.key===\" \"||a.key===\"Enter\"){a.preventDefault();h()}});b.addEventListener(\"blur\",h);window.addEventListener(\"blur\",h);document.addEventListener(\"visibilitychange\",()=>{if(document.hidden)h()})})})();"""
-_AUTH_PAGE_SCRIPT_HASH = base64.b64encode(
-    hashlib.sha256(_AUTH_PAGE_SCRIPT.encode("utf-8")).digest()
-).decode("ascii")
+_AUTH_PASSWORD_REVEAL_SCRIPT = """(()=>{\"use strict\";document.addEventListener(\"DOMContentLoaded\",()=>{const b=document.querySelector(\"[data-password-reveal]\"),p=document.getElementById(\"password\");if(!b||!p)return;const s=()=>{p.type=\"text\";b.setAttribute(\"aria-pressed\",\"true\");b.setAttribute(\"aria-label\",b.dataset.hideLabel)},h=()=>{p.type=\"password\";b.setAttribute(\"aria-pressed\",\"false\");b.setAttribute(\"aria-label\",b.dataset.showLabel)};b.addEventListener(\"pointerdown\",a=>{if(a.pointerType===\"mouse\"&&a.button!==0)return;a.preventDefault();try{b.setPointerCapture(a.pointerId)}catch(_){}s()});b.addEventListener(\"pointerup\",a=>{h();try{b.releasePointerCapture(a.pointerId)}catch(_){}});b.addEventListener(\"pointercancel\",h);b.addEventListener(\"pointerleave\",()=>{if(b.getAttribute(\"aria-pressed\")==\"true\")h()});document.addEventListener(\"pointerup\",h,true);b.addEventListener(\"keydown\",a=>{if((a.key===\" \"||a.key===\"Enter\")&&!a.repeat){a.preventDefault();s()}});b.addEventListener(\"keyup\",a=>{if(a.key===\" \"||a.key===\"Enter\"){a.preventDefault();h()}});b.addEventListener(\"blur\",h);window.addEventListener(\"blur\",h);document.addEventListener(\"visibilitychange\",()=>{if(document.hidden)h()})})})();"""
 
 
 _AUTH_PAGE_STYLE = """
@@ -398,6 +395,14 @@ def _auth_favicon_html() -> str:
             '<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=6">')
 
 
+# The page's one inline script: the password reveal, then the window drop
+# guard every page a window shows carries (ui-drop-guard.js, the same source the
+# application loads), so a file dropped on sign-in never replaces it with a
+# file:// address. The CSP pins this exact text by its hash.
+_AUTH_PAGE_SCRIPT = _AUTH_PASSWORD_REVEAL_SCRIPT + _static_asset("ui-drop-guard.js").read_text(encoding="utf-8")
+_AUTH_PAGE_SCRIPT_HASH = base64.b64encode(
+    hashlib.sha256(_AUTH_PAGE_SCRIPT.encode("utf-8")).digest()
+).decode("ascii")
 _AUTH_MARK_HTML = _logo_svg("dp-login-logo", class_name="brand-mark")
 # The sidebar's mark, served with the first-paint script (``theme_bootstrap_script``).
 _APP_LOGO_SVG = _logo_svg("dp-app-logo")

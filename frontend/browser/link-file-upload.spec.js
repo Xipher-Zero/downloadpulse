@@ -19,6 +19,7 @@ test('any file that is not a structured transfer file is submitted as a link lis
   await page.goto('/');
   const picker = page.locator('#torrent-file-input');
   await expect(picker).not.toHaveAttribute('accept', /./);  // no extension allowlist
+  await expect(picker).toHaveAttribute('multiple', '');
   await expect(page.locator('input[type="file"]')).toHaveCount(1);  // the one picker, no new surface
 
   const created = [];

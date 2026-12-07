@@ -1,0 +1,104 @@
+/* DownloadPulse whole-window drop overlay (ui-drop-submit.js).
+ *
+ * Shown while files or links are dragged over the window from outside the
+ * page: the modal scrim and blur just below the real modals, a dashed accent
+ * outline inset from the window's edge and a centred card saying what a drop
+ * does. ``data-state``: hidden | accept | denied (an account that cannot add
+ * downloads: the same layer in red). It never takes the pointer: the drop
+ * reaches the page beneath it, whose owner decides. Centred and drawn with
+ * logical properties, so a right-to-left page needs no mirroring. */
+.dp-drop-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 490;                                  /* below #overlay (500) and every dialog */
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  pointer-events: none;
+  background: var(--dp-chrome-scrim);
+  backdrop-filter: blur(8px) saturate(.92);
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity var(--dp-modal-exit) ease-in, visibility 0s linear var(--dp-modal-exit);
+  --dp-drop-tone: rgba(var(--dp-accent-rgb), .65);
+}
+
+body.light .dp-drop-overlay {
+  backdrop-filter: blur(8px) saturate(.88);
+}
+
+.dp-drop-overlay[data-state="accept"],
+.dp-drop-overlay[data-state="denied"] {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity var(--dp-modal-enter) ease-out, visibility 0s;
+}
+
+.dp-drop-overlay[data-state="denied"] {
+  --dp-drop-tone: color-mix(in srgb, var(--dp-state-error) 65%, transparent);
+}
+
+.dp-drop-overlay::before {
+  content: "";
+  position: absolute;
+  inset: 12px;
+  border: 2px dashed var(--dp-drop-tone);
+  border-radius: var(--dp-radius-xl);
+  box-shadow: var(--dp-glow-accent);
+}
+
+.dp-drop-overlay[data-state="denied"]::before {
+  box-shadow: 0 0 22px color-mix(in srgb, var(--dp-state-error) 18%, transparent);
+}
+
+.dp-drop-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  max-inline-size: min(420px, 100%);
+  padding-block: 28px;
+  padding-inline: 36px;
+  border: 1px solid var(--dp-border-default);
+  border-radius: var(--dp-radius-lg);
+  background: var(--dp-surface-overlay);
+  box-shadow: var(--dp-shadow-raised);
+  text-align: center;
+}
+
+.dp-drop-overlay[data-state="denied"] .dp-drop-card {
+  border-color: color-mix(in srgb, var(--dp-state-error) 52%, var(--dp-border-default));
+}
+
+.dp-drop-icon {
+  margin-block-end: 4px;
+}
+
+.dp-drop-title {
+  margin: 0;
+  color: var(--dp-text-primary);
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.dp-drop-hint {
+  margin: 0;
+  color: var(--dp-text-secondary);
+  font-size: 13px;
+}
+
+/* Each state shows its own icon and words. */
+.dp-drop-overlay:not([data-state="denied"]) [data-drop-when="denied"],
+.dp-drop-overlay[data-state="denied"] [data-drop-when="accept"] {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dp-drop-overlay,
+  .dp-drop-overlay[data-state="accept"],
+  .dp-drop-overlay[data-state="denied"] {
+    transition: none;
+    backdrop-filter: none;
+  }
+}
