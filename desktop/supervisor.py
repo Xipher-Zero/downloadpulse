@@ -40,7 +40,16 @@ It owns, and only owns, what a desktop process needs and DownloadPulse does not:
 It reads no attempt marker, keeps no transfer state of its own, and calls no
 DownloadPulse HTTP API but the public health check: the tray's status, events
 and Pause/Resume All travel on the private channel to their canonical owners.
-Nothing it does signs a session in or unlocks the interface. What the native
+Nothing it does signs a session in or unlocks the interface. Closing the
+window to the tray ends the window's own sign-in (1.0.12 MAC-04: the backend's
+op ``lock``, which ends only the sessions signed in through the window, never
+a browser's, a server's or one through Local Port, and stops no transfer), so
+opening it again asks for the password; the window is hidden only once its
+page has gone to the sign-in page, and a hidden window is shown again only
+once its page is on the sign-in page (op ``locked``, ``page_signed_out``).
+Minimizing and focus are not closing. A new run is signed out on every
+platform: sessions live only in the backend's memory, and Quit ends the
+backend. What the native
 side refuses or fails to do is logged (``logs/desktop.log``), never assumed
 done. Its own log and the backend's and shell's output (``backend.log``,
 ``shell.log``) are size-bounded: each rotates at LOG_BYTES, keeping LOG_BACKUPS.
@@ -73,9 +82,21 @@ RELEASE_RETRY_SECONDS = 60
 RELAUNCH_SECONDS = 20
 # How long a spawn waits for the interface's mode (its background) before opening on the default.
 APPEARANCE_SECONDS = 2
-# The shell's run-scoped cookie store (DOWNLOADPULSE_COOKIE_STORE): the sign-in
-# outlives a relaunch within one run, never a new run.
+# The shell's run-scoped cookie store (DOWNLOADPULSE_COOKIE_STORE, Linux): its
+# cookies outlive a relaunch within one run, never a new run. The window's
+# sign-in does not outlive the hide before a release (op ``lock``, 1.0.12).
 COOKIE_STORE = "shell-cookies"
+# How long Open waits for a window closed to the tray to be on the sign-in page
+# (op ``locked``) before it says the window could not be opened, and how often
+# it asks meanwhile. Its page gets there by itself in moments (its event stream
+# ends with its session); a page whose stream was down learns at its next
+# reconnect (app.js: 10 s).
+LOCK_SECONDS = 10
+LOCK_POLL_SECONDS = 0.1
+# After the page is on the sign-in page, how long the window stays shown before
+# it is hidden, so the last frame its web view draws -- what the system shows
+# again first (the macOS Dock, a hidden window's snapshot) -- is that page.
+LOCK_SETTLE_SECONDS = 0.2
 QUIT_SECONDS = 60
 SHELL_EXIT_SECONDS = 10
 # How long the backend's shutdown waits for a request still open (an event
@@ -2001,6 +2022,11 @@ class Window:
         # Released by parking its page (Windows and macOS): the shell stays, so
         # its end is still Quit.
         self.parked = False
+        # Closed to the tray with its sign-in ended and its page then on the
+        # sign-in page (1.0.12 MAC-04): nothing on it would be lost, so where
+        # the shell may end (Linux) it is released without asking a page.
+        # Until it is shown again.
+        self.signed_out = False
         self.geometry: dict | None = None
 
     async def spawn(self, deadline: float, *, relaunch: bool = False) -> None:
@@ -2103,6 +2129,7 @@ class Window:
             clear_cookie_store(self.root / "desktop-runtime")
             return False
         self.released, self.hidden, self.hidden_since, self.minimized = False, False, None, minimized
+        self.signed_out = False
         logger.info("the window was opened again (shell generation %s)", self.generation)
         return True
 
@@ -2128,6 +2155,19 @@ class Window:
         """Quit: the current shell, if there is one (a released window has none)."""
         if self.shell is not None and self.owned is not None:
             await _end_shell(self.shell, self.owned, self.processes)
+
+
+async def page_signed_out(channel: "Channel") -> bool:
+    """Whether the window's page may be shown: no lock ended its sign-in, or
+    its page has reached the sign-in page since (op ``locked``), asked until
+    LOCK_SECONDS. False -- never shown -- when it has not: nothing the page
+    showed while signed in is shown again before the password."""
+    deadline = time.monotonic() + LOCK_SECONDS
+    while (await channel.ask("locked")).get("pending", True):
+        if time.monotonic() >= deadline:
+            return False
+        await asyncio.sleep(LOCK_POLL_SECONDS)
+    return True
 
 
 async def _serve(channel: Channel, words: Words, backend, native, window: Window, *,
@@ -2187,10 +2227,16 @@ async def _serve(channel: Channel, words: Words, backend, native, window: Window
             else:
                 await native.notice(words("desktop.error.reopen_failed_title"), words("desktop.error.reopen_failed_body"))
             return
+        if window.hidden and not await page_signed_out(channel):
+            # Closed to the tray, and its page is not yet on the sign-in page:
+            # it stays hidden, says so, and the next Open asks again.
+            logger.warning("%s: the window's page is not on the sign-in page yet; it stays hidden", why)
+            await native.notice(words("desktop.error.reopen_failed_title"), words("desktop.error.reopen_failed_body"))
+            return
         methods = open_methods(hidden=window.hidden, minimized=window.minimized)
         logger.info("%s: the window was %s; %s", why, "hidden" if window.hidden else "minimized" if window.minimized
                     else "shown", ", ".join(methods))
-        window.hidden, window.hidden_since = False, None
+        window.hidden, window.hidden_since, window.signed_out = False, None, False
         for method in methods:
             await window.call(method)
         if window.parked:
@@ -2210,7 +2256,30 @@ async def _serve(channel: Channel, words: Words, backend, native, window: Window
                 window.minimized = event == "windowMinimize"
             elif event == "windowClose":
                 if native.tray_shown:
-                    # Hidden where the tray can open it again.
+                    # Hidden where the tray can open it again, and its sign-in
+                    # ends (1.0.12 MAC-04): Open asks for the password. Only
+                    # the window's own sessions; downloads keep running. In
+                    # order: the sign-in ends, the page goes to the sign-in
+                    # page while the window is still shown (a hidden web view
+                    # may draw nothing), it settles, and only then is the
+                    # window hidden -- so whatever shows it again (the tray, the
+                    # macOS Dock) shows that page. A page that does not get
+                    # there in LOCK_SECONDS is hidden anyway: Open still waits
+                    # for it (``bring_forward``).
+                    locked = await channel.ask("lock")
+                    if "error" in locked:
+                        logger.error("the window was closed to the tray; its sign-in could not be ended (%s)",
+                                     locked["error"])
+                    elif locked.get("ended"):
+                        if await page_signed_out(channel):
+                            window.signed_out = True
+                            await asyncio.sleep(LOCK_SETTLE_SECONDS)
+                            logger.info("the window was closed to the tray; its sign-in ended")
+                        else:
+                            logger.warning("the window was closed to the tray; its sign-in ended, but its page "
+                                           "is not on the sign-in page yet")
+                    else:
+                        logger.info("the window was closed to the tray")
                     window.hidden, window.hidden_since = True, time.monotonic()
                     await window.call("window.hide")
                 elif sys.platform.startswith("linux") and (await channel.ask("quit_prompt")).get("prompted"):
@@ -2238,9 +2307,19 @@ async def _serve(channel: Channel, words: Words, backend, native, window: Window
                                         words("desktop.error.reopen_failed_body"))
             elif event == "trayAvailability" and not (data or {}).get("shown") and window.hidden:
                 # The tray went away while it was the only way back: the window
-                # returns, minimized, where the desktop can still open it.
+                # returns, minimized, where the desktop can still open it --
+                # once its page is on the sign-in page, if closing it ended its
+                # sign-in; until then it stays hidden, and starting
+                # DownloadPulse again (Activate) or a connected browser's Open
+                # asks again.
+                if not await page_signed_out(channel):
+                    logger.warning("the tray went away while the window was hidden; its page is not on the "
+                                   "sign-in page yet, so it stays hidden")
+                    await native.notice(words("desktop.error.reopen_failed_title"),
+                                        words("desktop.error.reopen_failed_body"))
+                    continue
                 logger.warning("the tray went away while the window was hidden; showing it minimized")
-                window.hidden, window.hidden_since, window.minimized = False, None, True
+                window.hidden, window.hidden_since, window.minimized, window.signed_out = False, None, True, False
                 for method in ("window.show", "window.minimize"):
                     await window.call(method)
             elif event == "mainMenuItemClicked" and (data or {}).get("id") == "quit":
@@ -2305,7 +2384,18 @@ async def _serve(channel: Channel, words: Words, backend, native, window: Window
             now = time.monotonic()
             if asked_release is not None and now - asked_release >= RELEASE_RETRY_SECONDS:
                 asked_release = None                # unanswered (its page did not run, or its answer failed): asked again
-            if (release_allowed and window.hidden and not window.released and not window.parked
+            if (window.signed_out and not park and window.hidden and not window.released
+                    and window.hidden_since is not None and now - window.hidden_since >= RELEASE_AFTER_SECONDS
+                    and now >= next_release and release_allowed):
+                # Linux: a window whose page is the sign-in page (closed to the
+                # tray, its sign-in ended) has nothing to lose and no signed-in
+                # page to ask; its shell ends to free its memory (1.0.5 WS8d),
+                # with no state kept: Open launches it on a fresh page, which
+                # the server shows only after the password.
+                next_release = now + RELEASE_RETRY_SECONDS
+                if not (await channel.ask("saves")).get("saves"):
+                    await window.release()
+            elif (release_allowed and window.hidden and not window.released and not window.parked
                     and asked_release is None
                     and window.hidden_since is not None and now - window.hidden_since >= RELEASE_AFTER_SECONDS
                     and now >= next_release):

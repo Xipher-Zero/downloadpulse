@@ -28,6 +28,11 @@ class SessionRecord:
     created_at: float
     expires_at: float
     credential_version: str = ""
+    # Signed in through the installed desktop application's own window
+    # (``api.auth_routes.window_session``, 1.0.12 MAC-04): ended when that window is closed to
+    # the tray (``revoke_window``). Never a browser's, a server's or one
+    # through Local Port.
+    window: bool = False
 
 
 class SessionStore:
@@ -105,6 +110,7 @@ class SessionStore:
         *,
         lifetime_seconds: float,
         credential_version: str = "",
+        window: bool = False,
     ) -> tuple[str, SessionRecord]:
         now = self._clock()
         self.cleanup(force=True)
@@ -123,6 +129,7 @@ class SessionStore:
             created_at=now,
             expires_at=now + lifetime,
             credential_version=resolved_version,
+            window=bool(window),
         )
         self._entries[fingerprint] = record
         self._entries.move_to_end(fingerprint)
@@ -174,6 +181,20 @@ class SessionStore:
             for key, record in self._entries.items()
             if record.principal.mechanism is mechanism
         ]
+        for key in targets:
+            self._entries.pop(key, None)
+        self._announce(targets)
+        return len(targets)
+
+    def revoke_window(self) -> int:
+        """Every session signed in through the desktop application's own
+        window (``SessionRecord.window``), and no other: the window was closed
+        to the tray (``application.desktop_control`` op ``lock``, 1.0.12
+        MAC-04), so opening it again asks for the password. A browser's
+        session -- through Local Port or on a server -- and every other
+        credential are untouched. How many ended; each one's live event
+        streams end with it (``on_revocation``)."""
+        targets = [key for key, record in self._entries.items() if record.window]
         for key in targets:
             self._entries.pop(key, None)
         self._announce(targets)

@@ -831,6 +831,7 @@ async def pending_aware_oidc_callback(
             principal.bound_to(account),
             lifetime_seconds=lifetime,
             credential_version=proof_version,
+            window=interactive_routes.window_session(request),
         )
 
     response = RedirectResponse(url=safe_return_path(return_to), status_code=303)

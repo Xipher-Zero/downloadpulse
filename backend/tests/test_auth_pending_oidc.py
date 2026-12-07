@@ -309,7 +309,8 @@ async def test_successful_pending_callback_commits_before_new_session(monkeypatc
             events.append("revoked-old")
             return True
 
-        def create(self, created_principal, *, lifetime_seconds, credential_version=""):
+        def create(self, created_principal, *, lifetime_seconds, credential_version="", window=False):
+            assert window is False                   # a server's callback is never the desktop window's
             assert created_principal == principal.bound_to(verifier)
             assert lifetime_seconds > 0
             assert credential_version == version

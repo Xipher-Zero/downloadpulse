@@ -82,10 +82,39 @@
     return window.location.pathname + window.location.search + window.location.hash;
   }
 
+  // The installed desktop application's own window (said before the first
+  // paint, desktop_listener.window_request): its sign-in ends when it is
+  // closed to the tray (1.0.12 MAC-04), and it is shown again only once this
+  // page is on the sign-in page. Nothing it showed signed in may come back
+  // before the password: not drawn while the sign-in page loads, not in its
+  // history, not from the back/forward cache.
+  const desktopWindow = window.downloadPulseWindow === true;
+  function conceal() {
+    document.documentElement.style.setProperty('display', 'none', 'important');
+  }
+
   function redirectToLogin() {
     if (redirecting || window.location.pathname === '/login') return;
     redirecting = true;
-    window.location.assign('/login?next=' + encodeURIComponent(currentReturnPath()));
+    const target = '/login?next=' + encodeURIComponent(currentReturnPath());
+    if (desktopWindow) {
+      conceal();
+      window.location.replace(target);
+    } else {
+      window.location.assign(target);
+    }
+  }
+
+  if (desktopWindow) {
+    // A page kept in the back/forward cache is kept concealed, and one
+    // restored from it is loaded again: the server then decides what it shows.
+    window.addEventListener('pagehide', event => { if (event.persisted) conceal(); });
+    window.addEventListener('pageshow', event => {
+      if (event.persisted) {
+        conceal();
+        window.location.reload();
+      }
+    });
   }
 
   function isSameOrigin(input) {

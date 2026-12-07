@@ -118,7 +118,7 @@ async def establish_setup_administrator(body: InitialAdministrator, request: Req
         raise DisplayError(403, "Forbidden", code="auth.forbidden")
     from auth.manager import PasswordAuthenticationBusy
     from auth.sessions import session_cookie_token, session_store, set_session_cookie
-    from api.auth_routes import _session_lifetime_seconds
+    from api.auth_routes import _session_lifetime_seconds, window_session
 
     try:
         administrator = await setup_lifecycle.establish_administrator(request, body.username, body.password)
@@ -134,7 +134,8 @@ async def establish_setup_administrator(body: InitialAdministrator, request: Req
     lifetime = _session_lifetime_seconds(get_settings())
     signed_in = Principal.password_session(administrator)
     token, _record = session_store.create(signed_in, lifetime_seconds=lifetime,
-                                          credential_version=signed_in.credential_version)
+                                          credential_version=signed_in.credential_version,
+                                          window=window_session(request))
     response = _no_store(await setup_lifecycle.state(administrator.id))
     set_session_cookie(response, request, token, max_age=lifetime)
     return response
@@ -157,7 +158,7 @@ async def establish_setup_password(body: InitialPassword, request: Request):
     from auth.manager import PasswordAuthenticationBusy, peer_key
     from auth.sessions import session_cookie_token, session_store, set_session_cookie
     from auth.transitions import DefaultAdminPasswordNotSaved, establish_default_admin_password
-    from api.auth_routes import _session_lifetime_seconds
+    from api.auth_routes import _session_lifetime_seconds, window_session
 
     try:
         await establish_default_admin_password(body.password, peer=peer_key(request),
@@ -187,7 +188,8 @@ async def establish_setup_password(body: InitialPassword, request: Request):
     lifetime = _session_lifetime_seconds(get_settings())
     signed_in = Principal.password_session(administrator)
     token, _record = session_store.create(signed_in, lifetime_seconds=lifetime,
-                                          credential_version=signed_in.credential_version)
+                                          credential_version=signed_in.credential_version,
+                                          window=window_session(request))
     set_session_cookie(response, request, token, max_age=lifetime)
     return response
 

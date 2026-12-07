@@ -186,6 +186,14 @@ Successful local-password and OIDC browser logins both produce the same server-s
 
 State-changing requests made through an application session require the session CSRF token. Logout is a state-changing POST and revokes the server-side session.
 
+### The installed desktop application's window
+
+On the installed desktop application with a password set, **closing the window to the tray ends the window's own sign-in**, so opening it again (the tray's Open, starting DownloadPulse again, a connected browser's Open DownloadPulse, the Dock on macOS) asks for the password, on Windows, macOS and Linux alike. Downloads keep running. Minimizing the window or switching to another application does not sign it out, and neither does closing it where there is no tray (Linux without one: closing asks whether to quit).
+
+Only the window's own sign-in ends: a session signed in at the window's own address (the connection it arrived on, never anything the client sent). A browser signed in through Local Port, a browser on a server installation, API tokens and a connected browser extension's token stay signed in. The desktop supervisor asks for this over its private control channel (`lock`); no web page, browser or other program can. The window is hidden only once its page has gone to the sign-in page (at most 10 seconds), so whatever shows it again shows that page; it is shown again only once its page is on the sign-in page, and the page leaves nothing it showed signed in in its history or the browser's back/forward cache. On Linux a window left hidden on the sign-in page is still released after 10 minutes to free its memory, and opens again on a fresh sign-in page. With no password (open mode) there is nothing to sign out of, and closing and opening are as before.
+
+Every new run of the desktop application starts signed out on every platform: sessions are kept only in the running backend's memory, and quitting the application ends the backend.
+
 Same-origin EventSource connections use the normal browser session cookie. REST requests that are not browser navigation receive ordinary HTTP authentication failures rather than identity-provider HTML.
 
 Authentication request bodies are bounded before authentication/configuration middleware can buffer them. Public login/OIDC-start state allocation and expensive password verification also have bounded admission/rate limits so unauthenticated request bursts cannot create unbounded in-process authentication work.

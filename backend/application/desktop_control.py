@@ -8,7 +8,10 @@ secret -- only a process that holds the other ends can speak). There is no
 socket, port, URL or file: nothing a page, another account or another process
 can connect to. The authority is the supervisor's ownership of this process
 and of those pipe ends, never a DownloadPulse account -- HTTP authentication,
-roles and permissions are untouched, and nothing here signs a session in.
+roles and permissions are untouched, and nothing here signs a session in or
+unlocks the interface. The one thing it may do to a session is end the
+desktop window's own (``lock``, below): never a browser's, a server's or one
+through Local Port, and never any other credential.
 
 The tray asks four things, each answered by its existing owner:
 
@@ -60,6 +63,24 @@ The tray asks four things, each answered by its existing owner:
   back to the application, which takes the kept state as a relaunched page
   does; ``parked`` says whether the parked page had arrived. If it never did,
   the application's page never left and the kept state is dropped.
+* ``lock`` -- the window was closed to the tray (1.0.12 MAC-04): every
+  session signed in through the window's own address ends
+  (``SessionStore.revoke_window``, tagged at sign-in:
+  ``api.auth_routes.window_session``), and with it its live event streams, so
+  the window's page goes to the sign-in page by itself; ``ended`` says how
+  many. Nothing else changes: no browser, server or Local Port session, no
+  API or browser-extension token, no transfer. With no password (open mode)
+  there is none to end;
+* ``locked`` -- whether the window's page has yet to reach the sign-in page
+  since a ``lock`` ended its sign-in (``window_signed_out``: the sign-in page
+  asked at the window's own address): the supervisor shows a hidden window
+  again only once it has not (``pending`` false). Never pending while no
+  interactive sign-in is on, nor LOCK_PENDING_SECONDS after the lock: a page
+  still signed in when its sign-in ended reaches the server within that
+  (its event stream's reconnect, its session check: app.js, auth.js) and is
+  sent to the sign-in page then; a window whose page already was the sign-in
+  page (the session ended was another's at the window's address) never asks,
+  and must not keep the window from opening.
 
 The two save operations are how a desktop save reaches the Save dialog only
 the supervisor can show (a page and this backend have no window of their
@@ -87,6 +108,7 @@ import secrets
 import signal
 import stat
 import threading
+import time
 
 logger = logging.getLogger("downloadpulse.desktop")
 
@@ -101,7 +123,7 @@ _FIELDS = {"status": {"id", "op"}, "events": {"id", "op", "after", "limit"},
            "saves": {"id", "op"}, "saved": {"id", "op", "save", "path", "failed"}, "frame": {"id", "op"},
            "locale": {"id", "op"}, "appearance": {"id", "op"}, "show": {"id", "op"}, "quit_prompt": {"id", "op"},
            "release_prompt": {"id", "op"}, "released": {"id", "op", "nonce"},
-           "park": {"id", "op"}, "unpark": {"id", "op"}}
+           "park": {"id", "op"}, "unpark": {"id", "op"}, "lock": {"id", "op"}, "locked": {"id", "op"}}
 # How long a desktop save waits for its destination: the supervisor's next
 # look (its loop) and the person's own time in the dialog -- longer than the
 # dialog's own limit (the supervisor's DIALOG_SECONDS, 600) and that look, so
@@ -305,6 +327,23 @@ def end_park() -> None:
         event.set()
 
 
+# The window's lock (op ``lock``): when a lock ended the window's sign-in
+# while its page has not reached the sign-in page since (``window_signed_out``),
+# on the monotonic clock; None otherwise. Pending at most LOCK_PENDING_SECONDS:
+# longer than any page still signed in takes to hear from the server (its
+# event stream reconnects every 10 s, its session is checked every 60 s).
+_lock_pending: float | None = None
+LOCK_PENDING_SECONDS = 120.0
+
+
+def window_signed_out() -> None:
+    """The window's own page asked for the sign-in page (GET /login at the
+    window's address, with no session): nothing it showed signed in is left
+    to be shown again (op ``locked``)."""
+    global _lock_pending
+    _lock_pending = None
+
+
 class ChannelRefused(RuntimeError):
     """The desktop backend's control channel is absent or not two private pipes."""
 
@@ -363,7 +402,7 @@ def _project_event(item: dict) -> dict:
 async def answer(application, request) -> dict:
     """The answer to one request; a refusal for anything outside its operations (``_FIELDS``)."""
     global _show_requested, _quit_requested, _reveal, _quit_nonce
-    global _release_nonce, _release_answer, _release_handed, _restore, _parked, _unparked
+    global _release_nonce, _release_answer, _release_handed, _restore, _parked, _unparked, _lock_pending
     if not isinstance(request, dict) or not isinstance(request.get("id"), int) or isinstance(request.get("id"), bool):
         return {"id": None, "error": "refused"}
     ident, op = request["id"], request.get("op")
@@ -433,6 +472,21 @@ async def answer(application, request) -> dict:
         if event is not None:
             event.set()
         return {"id": ident, "parked": state == "arrived"}
+    if op == "lock":
+        # Ended and marked with nothing awaited between: the window's page can
+        # only reach the sign-in page (``window_signed_out``) after both.
+        from auth.sessions import session_store
+        ended = session_store.revoke_window()
+        if ended:
+            _lock_pending = time.monotonic()
+        return {"id": ident, "ended": ended}
+    if op == "locked":
+        from auth.policy import interactive_auth_enabled
+        from core.config import get_settings
+        # Sign-in turned off since (a browser cleared the password): the page
+        # has nothing to sign in to, so nothing is pending.
+        pending = _lock_pending is not None and time.monotonic() - _lock_pending < LOCK_PENDING_SECONDS
+        return {"id": ident, "pending": pending and interactive_auth_enabled(get_settings())}
     if op == "frame":
         return {"id": ident, "frame": dict(_frame) if _frame else None}
     if op == "locale":

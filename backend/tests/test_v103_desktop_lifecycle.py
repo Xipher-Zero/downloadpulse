@@ -68,7 +68,9 @@ class Channel:
             return {"show": False, "quit": confirmed}
         return {"events": {"cursor": 0, "events": []}, "status": {"status": {"active": 0, "queued": 0}},
                 "locale": {"locale": "en"}, "quit_prompt": {"prompted": self.prompted},
-                "frame": {"frame": None}, "saves": {"saves": []}}[op]
+                "frame": {"frame": None}, "saves": {"saves": []},
+                # The window's lock (1.0.12 MAC-04): nothing to end, its page may be shown.
+                "lock": {"ended": 0}, "locked": {"pending": False}}[op]
 
 
 class Shell:

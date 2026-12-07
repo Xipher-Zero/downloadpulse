@@ -309,6 +309,21 @@ _BRAND_PULSE_HTML = f"""<svg class="brand-pulse" viewBox="0 0 600 120" aria-hidd
 _NOT_OPERATIONAL = "login.error.not_operational"   # "This account cannot sign in to DownloadPulse."
 
 
+def window_session(request: Request) -> bool:
+    """Whether a session signed in by ``request`` is the desktop window's own
+    (``auth.sessions.SessionRecord.window``, 1.0.12 MAC-04): an installed
+    desktop application's backend, asked at the window's own address -- the
+    connection it arrived on, never anything its client sent
+    (``desktop_listener.window_request``). Closing that window to the tray
+    ends it (``SessionStore.revoke_window``). A browser through Local Port, a
+    server installation and every other caller: no. Every place that signs a
+    session in asks this of its own request."""
+    if not desktop_installation():
+        return False
+    from application.desktop_listener import window_request
+    return window_request(request)
+
+
 def _session_lifetime_seconds(cfg) -> int:
     hours = int(getattr(cfg, "auth_session_lifetime_hours", 12) or 12)
     return max(3600, min(168 * 3600, hours * 3600))
@@ -898,6 +913,15 @@ async def login_page(request: Request, next: str = "/"):
         return RedirectResponse(url=return_to, status_code=303)
     if existing_token:
         session_store.revoke(existing_token)
+    if desktop_installation():
+        # The desktop window's own page is on the sign-in page now: a window
+        # closed to the tray may be shown again (``desktop_control`` op
+        # ``locked``, 1.0.12 MAC-04). Decided by the connection, never by what
+        # a client sent; a browser through Local Port says nothing here.
+        from application.desktop_control import window_signed_out
+        from application.desktop_listener import window_request
+        if window_request(request):
+            window_signed_out()
 
     response = await _issue_login_page(request, return_to=return_to)
     if existing_token:
@@ -993,6 +1017,7 @@ async def password_login(request: Request):
             principal,
             lifetime_seconds=lifetime,
             credential_version=principal.credential_version,
+            window=window_session(request),
         )
     response = RedirectResponse(url=return_to, status_code=303)
     set_session_cookie(response, request, token, max_age=lifetime)
@@ -1109,6 +1134,7 @@ async def oidc_callback(
             principal.bound_to(account),
             lifetime_seconds=lifetime,
             credential_version=proof_version,
+            window=window_session(request),
         )
 
     response = RedirectResponse(url=safe_return_path(return_to), status_code=303)
