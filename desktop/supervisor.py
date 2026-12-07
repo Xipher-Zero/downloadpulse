@@ -19,6 +19,12 @@ It owns, and only owns, what a desktop process needs and DownloadPulse does not:
   On Linux the tray and the notices are
   the desktop's own session-bus interfaces instead (``SessionBus``), and so is
   opening the running instance again;
+* a drop on the window (Linux and macOS, whose shell captures it:
+  ``filesDropped``): each dropped path judged and read here (``take_dropped``:
+  only regular files of the kinds the page takes, within its ceilings), then
+  handed to the window's own page (op ``dropped``), which submits them under
+  its own sign-in as it submits a drop of its own; logged by counts, never a
+  path;
 * Show in folder: a completed download the window's page asked to see, as the
   backend itself resolved it, opened in the desktop's own file manager
   (``show_in_folder``: a fixed command or the OpenURI portal, never a shell);
@@ -65,7 +71,9 @@ import logging
 import logging.handlers
 import os
 import re
+import secrets
 import signal
+import stat
 import sys
 import time
 from pathlib import Path
@@ -129,6 +137,26 @@ NATIVE_METHODS = ("os.setTray", "os.showNotification", "window.show", "window.hi
 DIALOG_SECONDS = 600
 # How long Quit waits for the loop's background work once it is cancelled.
 BACKGROUND_END_SECONDS = 2
+# A drop on the window (1.0.12, Linux and macOS): the shell captures it
+# natively (``--window-emit-drop-events``, desktop-drop-capture.patch) and says
+# its paths and web links (``filesDropped``); this supervisor reads the files
+# (``take_dropped``) and the window's own page submits them (op ``dropped``).
+# Windows' web view takes a drop itself (its page's own drop, ui-drop-submit.js).
+DROP_PLATFORMS = ("darwin", "linux")
+# The kinds the page submits or reviews, by name, and each one's ceiling --
+# the page's own (app.js TRANSFER_UPLOADS, LINK_FILE_UPLOAD), which mirror the
+# server's. Anything else is refused by name, as the page refuses it.
+DROP_KINDS = {".torrent": 16_000_000, ".meta4": 16_000_000, ".metalink": 16_000_000,
+              ".nzb": 1_000_000_000, ".txt": 1_000_000}
+# At most this many files from one drop (app.js TRANSFER_FILE_BATCH_LIMIT); the
+# rest are said as skipped. Links: at most DROP_LINKS, each DROP_LINK_CHARS long.
+DROP_FILES = 50
+DROP_LINKS = 50
+DROP_LINK_CHARS = 2048
+# Where a dropped file's bytes wait for the page (desktop-runtime/drops, this
+# account's alone), named by an opaque token; emptied at each start.
+DROPS = "drops"
+_LINK = re.compile(r"https?://[^\s\x00-\x1f\x7f]+", re.IGNORECASE)
 # Each log file's bound, and how many earlier files are kept beside it.
 LOG_BYTES = 5 * 1024 * 1024
 LOG_BACKUPS = 3
@@ -1455,12 +1483,16 @@ def shell_bundle(shell_dir: Path) -> Path:
     return path
 
 
-def shell_argv(binary: Path, shell_dir: Path, port: int) -> list[str]:
-    """The native shell's command line, the same on every system: its
-    resources from its bundle (``shell_bundle``, checked first), never its
-    folder (``--load-dir-res``); its page, the backend's own interface."""
+def shell_argv(binary: Path, shell_dir: Path, port: int, platform: str = sys.platform) -> list[str]:
+    """The native shell's command line: its resources from its bundle
+    (``shell_bundle``, checked first), never its folder (``--load-dir-res``);
+    its page, the backend's own interface; on Linux and macOS
+    (``DROP_PLATFORMS``) the window's native drop capture (``filesDropped``)."""
     shell_bundle(shell_dir)
-    return [str(binary), f"--path={shell_dir}", "--res-mode=bundle", f"--url=http://127.0.0.1:{port}/"]
+    argv = [str(binary), f"--path={shell_dir}", "--res-mode=bundle", f"--url=http://127.0.0.1:{port}/"]
+    if platform.startswith(DROP_PLATFORMS):
+        argv.append("--window-emit-drop-events=true")
+    return argv
 
 
 # What the window's view shows before its page paints, in the interface's mode
@@ -1906,6 +1938,8 @@ async def _run(paths: dict[str, Path], root: Path, config_path: Path, words: Wor
         directory.mkdir(parents=True, exist_ok=True)
     processes = ProcessOwnership(root / "desktop-runtime")
     port = window_port(root / "desktop-runtime")
+    drops = root / "desktop-runtime" / DROPS
+    clear_drops(drops)
     channel = Channel()
     request_end, answer_end = channel.child_ends()
     env = processes.environment({
@@ -1913,6 +1947,8 @@ async def _run(paths: dict[str, Path], root: Path, config_path: Path, words: Wor
         "DOWNLOADPULSE_DESKTOP": "1", "DOWNLOADPULSE_DESKTOP_CONTROL": f"{request_end},{answer_end}",
         # The window's own port, which Local Port relays to (application.desktop_listener).
         "DOWNLOADPULSE_DESKTOP_PORT": str(port),
+        # Where a file dropped on the window waits for its page (op ``dropped``).
+        "DOWNLOADPULSE_DESKTOP_DROPS": str(drops),
         # The bundled tools, and the packaged rsync helper's own directory
         # (its MSYS runtime layout on Windows), before the system's.
         "PATH": os.pathsep.join([*(str(path) for path in (paths["tools"], paths["tools"] / "rsync" / "usr" / "bin")
@@ -1956,7 +1992,8 @@ async def _run(paths: dict[str, Path], root: Path, config_path: Path, words: Wor
                 # shell's, the shell stays and its page is parked instead.
                 park = not sys.platform.startswith("linux")
                 return await _serve(channel, words, backend, bus or window.shell, window,
-                                    release_allowed=bus is not None or park, park=park)
+                                    release_allowed=bus is not None or park, park=park,
+                                    drops=drops if sys.platform.startswith(DROP_PLATFORMS) else None)
             finally:
                 # Quit, in order: the shell and its page first, so no request
                 # of the page is left open to hold the backend's shutdown.
@@ -2204,7 +2241,7 @@ async def window_blanked(channel: "Channel") -> bool:
 
 
 async def _serve(channel: Channel, words: Words, backend, native, window: Window, *,
-                 release_allowed: bool = False, park: bool = False) -> int:
+                 release_allowed: bool = False, park: bool = False, drops: Path | None = None) -> int:
     """One run's loop. ``native`` shows the tray and the notices (the shell,
     or Linux's ``SessionBus``); the window is ``window``'s (``Window``).
     ``release_allowed``: a window hidden for RELEASE_AFTER_SECONDS is released
@@ -2395,6 +2432,9 @@ async def _serve(channel: Channel, words: Words, backend, native, window: Window
             elif event == "quitRequested":
                 logger.info("Quit (%s)", (data or {}).get("signal"))
                 return 0
+            elif event == "filesDropped" and drops is not None:
+                # A drop on the window, captured by the shell (Linux, macOS).
+                in_background(_drop(channel, native, words, data, drops), "A drop on the window")
             elif event == "shellClosed":
                 if window.released or (data or {}).get("generation", window.generation) != window.generation:
                     continue                    # a shell this loop retired (a release): no Quit
@@ -2782,6 +2822,124 @@ async def _save(channel, native, words, waiting: dict) -> None:
             await channel.ask("saved", save=waiting["save"], path=path, **failed)
         except (ConnectionError, OSError, ValueError) as exc:
             logger.error("a desktop save's answer did not reach the backend: %s", exc)
+
+
+# ── a drop on the window (Linux and macOS) ─────────────────────────────────
+
+def _spool_dropped(path: Path, drops: Path) -> str:
+    """One dropped path, read into ``drops`` under a fresh opaque token: the
+    token, or ``refused`` (what the page refuses by name: a folder, anything
+    but a regular file -- a link is judged by what it names --, an empty file,
+    a kind it does not take) or ``failed`` (not added: missing, unreadable, or
+    over its kind's ceiling). What is read is what was judged: the file opened
+    is the one examined (its device and inode), never a FIFO or a device (it is
+    opened non-blocking, and refused once examined)."""
+    ceiling = DROP_KINDS.get(path.suffix.lower())
+    try:
+        examined = os.stat(path)
+    except (OSError, ValueError):
+        return "failed"
+    if not stat.S_ISREG(examined.st_mode) or ceiling is None or examined.st_size == 0:
+        return "refused"
+    if examined.st_size > ceiling:
+        return "failed"
+    try:
+        source = os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOCTTY", 0)
+                         | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0))
+    except OSError:
+        return "failed"
+    token = secrets.token_hex(16)
+    target = drops / token
+    try:
+        opened = os.fstat(source)
+        if not stat.S_ISREG(opened.st_mode) or (opened.st_dev, opened.st_ino) != (examined.st_dev, examined.st_ino):
+            return "refused"
+        read = 0
+        sink = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+                       | getattr(os, "O_CLOEXEC", 0) | getattr(os, "O_BINARY", 0), 0o600)
+        with open(sink, "wb") as out:
+            while read <= ceiling and (chunk := os.read(source, 1 << 20)):
+                read += len(chunk)
+                out.write(chunk)
+        if 0 < read <= ceiling:
+            return token
+        target.unlink(missing_ok=True)
+        return "refused" if read == 0 else "failed"
+    except OSError:
+        target.unlink(missing_ok=True)
+        return "failed"
+    finally:
+        os.close(source)
+
+
+def take_dropped(entries, drops: Path) -> dict:
+    """What the shell said was dropped on the window (``filesDropped``: paths
+    and web links), as the window's page is handed it (op ``dropped``):
+    ``files`` -- each file read into ``drops`` (``_spool_dropped``), by token
+    and name; ``refused`` -- the names of what the page refuses; ``failed`` and
+    ``skipped`` -- how many were not added, or past DROP_FILES; ``links`` --
+    the http and https links (a link dragged from a browser), for Quick Add.
+    A path is said to nobody: only its name leaves here."""
+    files, refused, links, failed, skipped = [], [], [], 0, 0
+    for entry in entries if isinstance(entries, list) else []:
+        if not isinstance(entry, str) or not entry:
+            continue
+        if entry[:8].lower().startswith(("http://", "https://")):
+            if len(links) < DROP_LINKS and len(entry) <= DROP_LINK_CHARS and _LINK.fullmatch(entry):
+                links.append(entry)
+            else:
+                failed += 1
+            continue
+        if len(files) + len(refused) + failed >= DROP_FILES:
+            skipped += 1
+            continue
+        path = Path(entry)
+        if not path.is_absolute() or not path.name:
+            failed += 1
+            continue
+        outcome = _spool_dropped(path, drops)
+        if outcome == "refused":
+            refused.append(path.name)
+        elif outcome == "failed":
+            failed += 1
+        else:
+            files.append({"token": outcome, "name": path.name})
+    return {"files": files, "refused": refused, "failed": failed, "skipped": skipped, "links": links}
+
+
+def clear_drops(drops: Path) -> None:
+    """The drop folder, made this account's alone and emptied: a drop the page
+    never took (a crash, Quit) is not kept beyond its run."""
+    drops.mkdir(parents=True, exist_ok=True)
+    os.chmod(drops, 0o700)
+    for left in drops.iterdir():
+        try:
+            left.unlink()
+        except OSError as exc:
+            logger.warning("a dropped file was not removed: %s", type(exc).__name__)
+
+
+async def _drop(channel, native, words, entries, drops: Path) -> None:
+    """A drop on the window: the files read here (``take_dropped``), then
+    handed to the window's own page (op ``dropped``), which submits them as
+    it submits a drop of its own (app.js DPTransferFiles) and says the outcome.
+    No signed-in page that may add downloads to hand it to: nothing is kept,
+    and a notice says nothing was added. Logged by counts, never a path."""
+    dropped = await asyncio.to_thread(take_dropped, entries, drops)
+    try:
+        answer = await channel.ask("dropped", **dropped)
+    except (ConnectionError, OSError, ValueError) as exc:
+        answer = {"error": type(exc).__name__}
+    counts = (f"{len(dropped['files'])} file(s), {len(dropped['links'])} link(s), {len(dropped['refused'])} "
+              f"refused, {dropped['failed']} not read, {dropped['skipped']} skipped")
+    if answer.get("delivered"):
+        logger.info("a drop on the window, handed to its page: %s", counts)
+        return
+    for item in dropped["files"]:
+        (drops / item["token"]).unlink(missing_ok=True)
+    logger.warning("a drop on the window was not added (%s): %s",
+                   answer.get("error") or "no signed-in page there may add downloads", counts)
+    await native.notice(words("drop.nothing_added"), words("desktop.drop.not_added"))
 
 
 async def _end_shell(shell: Shell, owned, processes) -> None:

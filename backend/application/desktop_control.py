@@ -92,6 +92,16 @@ The tray asks four things, each answered by its existing owner:
   sent to the sign-in page then; a window whose page already was the sign-in
   page (the session ended was another's at the window's address) never asks,
   and must not keep the window from opening.
+* ``dropped`` -- files and links dropped on the window, captured by its shell
+  (Linux and macOS): the supervisor read each file into its drop folder
+  (``DOWNLOADPULSE_DESKTOP_DROPS``) under an opaque token. They are handed to
+  the window's own page alone, whose current principal may add downloads
+  (``desktop_drop``, bound by the edge), which takes each file once (GET
+  /desktop/drops/{token}, ``take_drop``) and submits it as it submits a drop
+  of its own -- the same kinds, ceilings, file selection and outcomes, under
+  its own sign-in; nothing is submitted here. ``delivered`` says whether such
+  a page was there; if not, the files are removed at once. A file not taken
+  in DROP_KEEP_SECONDS is removed.
 
 The two save operations are how a desktop save reaches the Save dialog only
 the supervisor can show (a page and this backend have no window of their
@@ -124,7 +134,8 @@ import time
 logger = logging.getLogger("downloadpulse.desktop")
 
 ENVIRONMENT = "DOWNLOADPULSE_DESKTOP_CONTROL"
-MAX_LINE = 16384                                   # a saved destination (MAX_PATH) and its JSON fit
+# A saved destination (MAX_PATH) and its JSON fit, and a drop's names and links (op ``dropped``).
+MAX_LINE = 262144
 MAX_EVENTS = 100
 # The journal's transfer lifecycle: what the tray's notices are made of.
 LIFECYCLE = frozenset({"transfer.accepted", "transfer.queued", "transfer.transferring", "transfer.paused",
@@ -135,7 +146,8 @@ _FIELDS = {"status": {"id", "op"}, "events": {"id", "op", "after", "limit"},
            "locale": {"id", "op"}, "appearance": {"id", "op"}, "show": {"id", "op"}, "quit_prompt": {"id", "op"},
            "release_prompt": {"id", "op"}, "released": {"id", "op", "nonce"},
            "park": {"id", "op"}, "unpark": {"id", "op"}, "lock": {"id", "op"}, "locked": {"id", "op"},
-           "blank": {"id", "op"}, "blanked": {"id", "op"}}
+           "blank": {"id", "op"}, "blanked": {"id", "op"},
+           "dropped": {"id", "op", "files", "refused", "failed", "skipped", "links"}}
 # How long a desktop save waits for its destination: the supervisor's next
 # look (its loop) and the person's own time in the dialog -- longer than the
 # dialog's own limit (the supervisor's DIALOG_SECONDS, 600) and that look, so
@@ -150,13 +162,99 @@ MAX_PATH = 4096
 # ``prompt_window(nonce) -> bool``: the quit prompt, sent to the window's own
 # page alone; ``blank_window(nonce) -> bool``: the blank, to the window's own
 # signed-in page alone; ``stats(application) -> dict``: the ``/api/stats`` counters.
+# ``deliver_drop(drop) -> bool``: a drop on the window, to its own page alone.
 _edge: dict = {"prompt_window": None, "prompt_release": None, "park_window": None, "blank_window": None,
-               "stats": None}
+               "stats": None, "deliver_drop": None}
 
 
-def bind_edge(*, prompt_window, prompt_release, park_window, blank_window, stats) -> None:
+def bind_edge(*, prompt_window, prompt_release, park_window, blank_window, stats, deliver_drop) -> None:
     _edge.update(prompt_window=prompt_window, prompt_release=prompt_release, park_window=park_window,
-                 blank_window=blank_window, stats=stats)
+                 blank_window=blank_window, stats=stats, deliver_drop=deliver_drop)
+
+
+# A drop on the window (op ``dropped``): token -> (name, when it is removed if
+# not taken). Each file lies in the supervisor's drop folder under its token
+# and is taken once by the window's page (``take_drop``). The bounds are the
+# supervisor's own (desktop/supervisor.py DROP_FILES, DROP_LINKS, DROP_LINK_CHARS).
+DROPS_ENVIRONMENT = "DOWNLOADPULSE_DESKTOP_DROPS"
+DROP_KEEP_SECONDS = 300
+DROP_FILES = 50
+DROP_LINKS = 50
+DROP_LINK_CHARS = 2048
+DROP_NAME_CHARS = 255
+_TOKEN = re.compile(r"[0-9a-f]{32}")
+_DROP_LINK = re.compile(r"https?://[^\s\x00-\x1f\x7f]+", re.IGNORECASE)
+_drops: dict[str, tuple[str, float]] = {}
+
+
+def _drop_folder() -> str | None:
+    folder = os.environ.get(DROPS_ENVIRONMENT)
+    return folder if folder and os.path.isabs(folder) else None
+
+
+def _discard_drop(token: str) -> None:
+    _drops.pop(token, None)
+    folder = _drop_folder()
+    if folder:
+        try:
+            os.unlink(os.path.join(folder, token))
+        except OSError:
+            pass
+
+
+def _expire_drops() -> None:
+    now = time.monotonic()
+    for token in [token for token, (_name, until) in _drops.items() if until <= now]:
+        _discard_drop(token)
+
+
+def _drop_name(value) -> bool:
+    return (isinstance(value, str) and 0 < len(value) <= DROP_NAME_CHARS and value not in {".", ".."}
+            and not any(ch in value for ch in "/\\\x00"))
+
+
+def _valid_drop(request: dict) -> dict | None:
+    """The drop the supervisor said, as the page is handed it, or None when
+    any part is not what the supervisor says (``take_dropped``)."""
+    files, refused, links = request.get("files"), request.get("refused"), request.get("links")
+    failed, skipped = request.get("failed"), request.get("skipped")
+    if not (isinstance(files, list) and isinstance(refused, list) and isinstance(links, list)):
+        return None
+    if len(files) + len(refused) > DROP_FILES or len(links) > DROP_LINKS:
+        return None
+    for count in (failed, skipped):
+        if not isinstance(count, int) or isinstance(count, bool) or not 0 <= count <= 1_000_000:
+            return None
+    folder = _drop_folder()
+    for item in files:
+        if (not isinstance(item, dict) or set(item) != {"token", "name"} or not isinstance(item["token"], str)
+                or not _TOKEN.fullmatch(item["token"]) or not _drop_name(item["name"]) or folder is None):
+            return None
+        try:
+            if not stat.S_ISREG(os.lstat(os.path.join(folder, item["token"])).st_mode):
+                return None
+        except OSError:
+            return None
+    if not all(_drop_name(name) for name in refused):
+        return None
+    if not all(isinstance(link, str) and len(link) <= DROP_LINK_CHARS and _DROP_LINK.fullmatch(link)
+               for link in links):
+        return None
+    return {"files": [{"token": item["token"], "name": item["name"]} for item in files],
+            "refused": list(refused), "failed": failed, "skipped": skipped, "links": list(links)}
+
+
+def take_drop(token) -> tuple[str, str] | None:
+    """A dropped file the window's page takes (GET /desktop/drops/{token}):
+    its path in the drop folder and its name, once; None for a token not
+    pending (taken, removed, never given). The caller removes the file once
+    it is sent."""
+    _expire_drops()
+    if not isinstance(token, str) or not _TOKEN.fullmatch(token) or token not in _drops:
+        return None
+    name, _until = _drops.pop(token)
+    folder = _drop_folder()
+    return (os.path.join(folder, token), name) if folder else None
 
 
 # The window frame in the page's theme (``set_frame``, from PUT /desktop/frame):
@@ -535,6 +633,22 @@ async def answer(application, request) -> dict:
         # has nothing to sign in to, so nothing is pending.
         pending = _lock_pending is not None and time.monotonic() - _lock_pending < LOCK_PENDING_SECONDS
         return {"id": ident, "pending": pending and interactive_auth_enabled(get_settings())}
+    if op == "dropped":
+        _expire_drops()
+        drop = _valid_drop(request)
+        if drop is None:
+            for item in request.get("files") if isinstance(request.get("files"), list) else []:
+                if isinstance(item, dict) and isinstance(item.get("token"), str) and _TOKEN.fullmatch(item["token"]):
+                    _discard_drop(item["token"])
+            return {"id": ident, "error": "refused"}
+        until = time.monotonic() + DROP_KEEP_SECONDS
+        for item in drop["files"]:
+            _drops[item["token"]] = (item["name"], until)
+        delivered = bool(await _edge["deliver_drop"](drop))
+        if not delivered:
+            for item in drop["files"]:
+                _discard_drop(item["token"])
+        return {"id": ident, "delivered": delivered}
     if op == "frame":
         return {"id": ident, "frame": dict(_frame) if _frame else None}
     if op == "locale":

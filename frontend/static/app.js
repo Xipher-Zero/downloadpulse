@@ -3347,11 +3347,13 @@ function submitTransferFiles(files, options) {
   return inTransferFilesTurn(() => runTransferFiles(files, options));
 }
 
-async function runTransferFiles(files, {review = false, refused = [], text = ''} = {}) {
+// ``failed`` and ``skipped``: how many of a drop the desktop shell captured
+// (takeDesktopDrop) were not added before reaching the page, or were past the limit.
+async function runTransferFiles(files, {review = false, refused = [], text = '', failed = 0, skipped = 0} = {}) {
   const ctx = {};
   const taken = files.slice(0, TRANSFER_FILE_BATCH_LIMIT);
-  const tally = {added: 0, notAdded: 0, unsupported: [...refused], metalink: [], lists: 0,
-                 skipped: files.length - taken.length};
+  const tally = {added: 0, notAdded: failed, unsupported: [...refused], metalink: [], lists: 0,
+                 skipped: files.length - taken.length + skipped};
   const reviewTexts = [];
   for (const file of taken) {
     if (!file.size) { tally.unsupported.push(file.name); continue; }
@@ -3370,7 +3372,7 @@ async function runTransferFiles(files, {review = false, refused = [], text = ''}
   if (text) reviewTexts.push(text);
   const links = appendToQuickAdd(reviewTexts);
   if (tally.added) refreshAfterUpload();
-  announceTransferFiles(tally, links, files.length + refused.length - tally.lists);
+  announceTransferFiles(tally, links, files.length + refused.length + failed + skipped - tally.lists);
 }
 
 function announceTransferFiles(tally, links, total) {
@@ -3390,6 +3392,7 @@ function announceTransferFiles(tally, links, total) {
   const linksSaid = links ? DPI18n.t('quick_add.links_added', {count: links}) : '';
   if (!total && !problems) {
     if (links) toast(linksSaid, 'info');   // only links: nothing else to say
+    else announceNothingAdded('drop.nothing_added', 'drop.overlay.hint');
     return;
   }
   if (linksSaid) sentences.push(linksSaid);
@@ -3416,10 +3419,48 @@ async function submitPickedTransferFiles(input) {
   });
 }
 
+// A drop that adds nothing says so, and why (catalog keys).
+function announceNothingAdded(titleKey, bodyKey) {
+  toast({title: DPI18n.t(titleKey), body: DPI18n.t(bodyKey)}, 'warn');
+}
+
+/* A drop on the desktop window, captured by its shell (Linux and macOS, event
+ * desktop_drop to this window's page alone): desktop/supervisor.py read each
+ * file; this page takes each one once (GET /desktop/drops/{token}) and submits
+ * the drop as it submits one of its own -- the same kinds, ceilings, file
+ * selection and summary. The page heard no drag, so it says at once that the
+ * drop is being added. A file that cannot be taken counts as not added. */
+async function takeDesktopDrop(drop) {
+  const items = Array.isArray(drop?.files) ? drop.files : [];
+  const links = Array.isArray(drop?.links) ? drop.links.filter(link => typeof link === 'string') : [];
+  const refused = Array.isArray(drop?.refused) ? drop.refused.filter(name => typeof name === 'string') : [];
+  const count = value => (Number.isInteger(value) && value > 0 ? value : 0);
+  let failed = count(drop?.failed);
+  if (!window.downloadPulseAuth?.can('transfers.submit')) {
+    announceNothingAdded('drop.overlay.denied_title', 'drop.overlay.denied_hint');
+    return;
+  }
+  toast(DPI18n.t('drop.adding'), 'info');
+  const files = [];
+  for (const item of items) {
+    try {
+      const res = await window.downloadPulseAuth.fetch(`${API}/desktop/drops/${encodeURIComponent(item.token)}`,
+                                                       {cache: 'no-store'});
+      if (!res.ok) throw new Error(String(res.status));
+      files.push(new File([await res.blob()], String(item.name)));
+    } catch (_) {
+      failed += 1;
+    }
+  }
+  await submitTransferFiles(files, {review: true, refused, text: links.join('\n'), failed,
+                                    skipped: count(drop?.skipped)});
+}
+
 // The window's drop owner (ui-drop-submit.js) hands a drop here.
 window.DPTransferFiles = Object.freeze({
   submitDropped: ({files = [], refused = [], text = ''} = {}) =>
     submitTransferFiles(files, {review: true, refused, text}),
+  nothingAdded: announceNothingAdded,
 });
 
 function resizeDebridLinkInput(input) {
@@ -5406,6 +5447,14 @@ document.addEventListener('DOMContentLoaded', () => {
           let payload = {};
           try { payload = JSON.parse(e.data || '{}'); } catch (_) {}
           DPWindowState.answer(payload.nonce);
+        });
+
+        // A drop on the desktop window, captured by its shell (Linux and
+        // macOS): its files, for this page (the server sends no other) to take.
+        es.addEventListener('desktop_drop', function(e) {
+          let payload = {};
+          try { payload = JSON.parse(e.data || '{}'); } catch (_) {}
+          takeDesktopDrop(payload);
         });
 
         // The window was released on that answer but keeps its shell (Windows

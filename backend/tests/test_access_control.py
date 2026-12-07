@@ -102,6 +102,10 @@ def test_the_role_matrix_over_every_registered_action():
         "api.arr_sabnzbd.sabnzbd_api",
         # The *arr qBittorrent dialect (Bearer only): likewise.
         "api.arr_qbittorrent.qbittorrent_api",
+        # 1.0.12: a file dropped on the desktop window, taken by the window's own page.
+        # Classified with submission; the route itself refuses an API token and any
+        # request not at the window's own address (test_v1012_desktop_drop).
+        "api.routes.desktop_take_drop",
     ])
     # Admin holds everything a User does except a User's OWN notification
     # configuration: the global Notifications already cover every Admin

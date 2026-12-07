@@ -68,8 +68,10 @@ def test_the_shell_never_runs_on_its_folder_on_any_platform(tmp_path):
     fake_shell_bundle(tmp_path)
     for platform in ("win32", "darwin", "linux"):
         binary = supervisor.shell_binary_path(tmp_path, platform)
-        argv = supervisor.shell_argv(binary, tmp_path, 8123)
-        assert argv == [str(binary), f"--path={tmp_path}", "--res-mode=bundle", "--url=http://127.0.0.1:8123/"]
+        argv = supervisor.shell_argv(binary, tmp_path, 8123, platform)
+        # 1.0.12: Linux and macOS capture a drop natively (test_v1012_desktop_drop).
+        drop = [] if platform == "win32" else ["--window-emit-drop-events=true"]
+        assert argv == [str(binary), f"--path={tmp_path}", "--res-mode=bundle", "--url=http://127.0.0.1:8123/", *drop]
         assert not any(arg.startswith("--load-dir-res") or arg == "--res-mode=directory" for arg in argv)
     # No launcher of any installer starts the shell on its folder either.
     for recipe in ("desktop/supervisor.py", "packaging/desktop/macos/build-app.sh",

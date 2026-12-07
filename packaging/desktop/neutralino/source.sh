@@ -21,9 +21,10 @@ sha256sum -c - <<SUMS
 1a7ccc59b73a080c5f288fd5995071adeec5888318a57af21a5638d3af7c9896  $here/macos-main-thread-shutdown.patch
 209ba63df784de9344708e4755d3b689ae177a1b1b095222bdf0f588c114430f  $here/macos-frame-theme.patch
 73ea8318c48ddfaed2d3782ac9a69f7a6af571cdf8468bf0c7cd178b480e48be  $here/shell-server-boundary.patch
+26363b233bc1c73e4aefca9df44edce2b180589df4286ebf653f47070e8f4fb8  $here/desktop-drop-capture.patch
 SUMS
 cp "$here/linux-gtk-main-thread.patch" "$here/linux-cookie-store.patch" "$here/linux-background.patch" "$here/macos-main-thread-shutdown.patch" \
-   "$here/macos-frame-theme.patch" "$here/shell-server-boundary.patch" \
+   "$here/macos-frame-theme.patch" "$here/shell-server-boundary.patch" "$here/desktop-drop-capture.patch" \
    "$here/build-macos.sh" "$here/build-windows.ps1" "$out/"
 cat > "$out/BUILD.md" <<EOF
 # The DownloadPulse desktop shell: Neutralino 6.10.0 (MIT, LICENSE)
@@ -32,14 +33,14 @@ Source: \`neutralinojs-6.10.0-$COMMIT.tar.gz\`, the tree of tag $TAG at commit $
 (https://github.com/neutralinojs/neutralinojs).
 
 - **Linux (the Flatpak):** \`linux-gtk-main-thread.patch\`, \`linux-cookie-store.patch\`, \`linux-background.patch\`
-  then \`shell-server-boundary.patch\` applied
+  then \`shell-server-boundary.patch\` applied, then \`desktop-drop-capture.patch\`
   (\`patch -p1\`), then, in the
   GNOME 49 SDK: \`mkdir -p stubs && ar rc stubs/libstdc++fs.a\` (an empty archive for the legacy
   library Neutralino's CMake names), \`cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
   -DCMAKE_EXE_LINKER_FLAGS=-L\$PWD/stubs\`, \`cmake --build build\`; \`bin/neutralino-linux_x64\` is
   installed as the shell (packaging/desktop/flatpak/net.downloadpulse.desktop.yml, module neutralino).
 - **macOS (the DMG):** \`build-macos.sh\` -- \`macos-main-thread-shutdown.patch\`,
-  \`macos-frame-theme.patch\` then \`shell-server-boundary.patch\` applied, CMake Release build with
+  \`macos-frame-theme.patch\` then \`shell-server-boundary.patch\` applied, then \`desktop-drop-capture.patch\`, CMake Release build with
   Apple's clang for the Mac's architecture.
 - **Windows (the installer):** \`build-windows.ps1\` -- \`shell-server-boundary.patch\` applied
   (\`git apply\`; the Linux and macOS patches change only their own systems' code), then, in the
@@ -52,5 +53,8 @@ Source: \`neutralinojs-6.10.0-$COMMIT.tar.gz\`, the tree of tag $TAG at commit $
   \`shell-server-boundary.patch\` (Linux, macOS, Windows): the shell's loopback server serves only paths
   inside its document root, answers only a Host of 127.0.0.1 or localhost at its own port, and
   refuses a WebSocket that carries an Origin (a web page's).
+  \`desktop-drop-capture.patch\` (Linux, macOS): \`--window-emit-drop-events\` turns on the window's native
+  drop capture (\`filesDropped\`); a web link (http, https) is said as well as a file, and on macOS the web
+  view gives up its own drag destination so the drop reaches the window.
 EOF
 ls -la "$out"

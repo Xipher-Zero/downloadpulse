@@ -57,7 +57,10 @@ modules:
   # linux-background.patch (1.0.5: the view's background before its page paints
   # is the interface's mode, black or white, never the GTK theme's white frame)
   # and shell-server-boundary.patch (1.0.8, macOS's and Windows' too: the loopback server keeps
-  # to its document root, its own Host and no web page's WebSocket),
+  # to its document root, its own Host and no web page's WebSocket)
+  # and desktop-drop-capture.patch (1.0.12, macOS's too: a file or link dropped
+  # on the window is captured natively and said to the supervisor, filesDropped,
+  # when it starts the shell with --window-emit-drop-events),
   # against this runtime. The downloadpulse module installs it as the shell.
   - name: neutralino
     buildsystem: simple
@@ -82,6 +85,10 @@ modules:
       - type: patch
         path: ../neutralino/shell-server-boundary.patch
         options: ["-p1"]
+      # A drop on the window captured natively (filesDropped), links too.
+      - type: patch
+        path: ../neutralino/desktop-drop-capture.patch
+        options: ["-p1"]
       # The same patches' bytes, for their digests in the shell's provenance.
       - type: file
         path: ../neutralino/linux-gtk-main-thread.patch
@@ -91,6 +98,8 @@ modules:
         path: ../neutralino/linux-background.patch
       - type: file
         path: ../neutralino/shell-server-boundary.patch
+      - type: file
+        path: ../neutralino/desktop-drop-capture.patch
     build-commands:
       # Neutralino's CMake links the legacy libstdc++fs, which this toolchain
       # (GCC with std::filesystem inside libstdc++) no longer ships: an empty
@@ -105,10 +114,11 @@ modules:
       - >-
         printf '{"neutralino": "v6.10.0", "commit": "4361b63eb1157fc7dedb29b92815a08ec0002767",
         "patches": {"linux-gtk-main-thread.patch": "%s", "linux-cookie-store.patch": "%s", "linux-background.patch": "%s",
-        "shell-server-boundary.patch": "%s"}, "architecture": "%s",
+        "shell-server-boundary.patch": "%s", "desktop-drop-capture.patch": "%s"}, "architecture": "%s",
         "cmake": "%s", "compiler": "%s", "sdk": "%s", "binary_sha256": "%s"}\n'
         "$(sha256sum linux-gtk-main-thread.patch | cut -d' ' -f1)" "$(sha256sum linux-cookie-store.patch | cut -d' ' -f1)"
         "$(sha256sum linux-background.patch | cut -d' ' -f1)" "$(sha256sum shell-server-boundary.patch | cut -d' ' -f1)"
+        "$(sha256sum desktop-drop-capture.patch | cut -d' ' -f1)"
         "$(uname -m)" "$(cmake --version | head -1)"
         "$(gcc --version | head -1)" "$(. /etc/os-release && echo "$NAME $VERSION_ID")"
         "$(sha256sum /app/lib/neutralino/downloadpulse-shell | cut -d' ' -f1)" > /app/lib/neutralino/PROVENANCE.json

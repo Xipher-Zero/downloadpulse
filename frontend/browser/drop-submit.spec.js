@@ -80,7 +80,27 @@ async function drop(page, selector, spec) {
 const overlay = page => page.locator('#dp-drop-overlay');
 const lastToast = page => page.locator('#toasts .toast').last();
 
-test('files dragged in from outside show the overlay; it never takes the pointer and leaves 150 ms after the last dragover', async ({page}) => {
+// Every change of the overlay's data-state, with when it happened (performance.now()).
+function watchState(page) {
+  return page.evaluate(() => {
+    const node = document.getElementById('dp-drop-overlay');
+    window.__dropStates = [];
+    window.__dropObserver?.disconnect();
+    window.__dropObserver = new MutationObserver(() => window.__dropStates.push([performance.now(), node.dataset.state]));
+    window.__dropObserver.observe(node, {attributes: true, attributeFilter: ['data-state']});
+  });
+}
+const states = page => page.evaluate(() => window.__dropStates.map(([, state]) => state));
+
+// A dragleave or dragenter at a point of the window (clientX/Y), as an engine says it.
+function fireAt(page, selector, type, data, x, y) {
+  return page.evaluate(({selector, type, data, x, y}) => {
+    document.querySelector(selector).dispatchEvent(
+      new DragEvent(type, {bubbles: true, cancelable: true, dataTransfer: data, clientX: x, clientY: y}));
+  }, {selector, type, data, x, y});
+}
+
+test('files dragged in from outside show the overlay; it never takes the pointer', async ({page}) => {
   await isolate(page);
   await boot(page);
   await expect(overlay(page)).toHaveAttribute('data-state', 'hidden');
@@ -103,24 +123,63 @@ test('files dragged in from outside show the overlay; it never takes the pointer
   expect(style).toMatchObject({pointer: 'none', blur: expect.stringContaining('blur(8px)'), border: 'dashed', inset: '12px'});
   expect(style.z).toBeLessThan(style.modal);
 
-  // No further dragover (a drag cancelled outside the window): it leaves by itself.
-  const shownFor = await page.evaluate(() => new Promise(resolve => {
-    const start = performance.now();
-    const node = document.getElementById('dp-drop-overlay');
-    new MutationObserver(() => { if (node.dataset.state === 'hidden') resolve(performance.now() - start); })
-      .observe(node, {attributes: true, attributeFilter: ['data-state']});
-  }));
-  expect(shownFor).toBeLessThan(400);
-
   // Enter, leave: the count returns to zero and it hides at once. Links show it too.
   const links = await transfer(page, {uriList: 'https://dp-drop.example/x.bin'});
+  await fire(page, '#content', 'dragleave', data);
+  await expect(overlay(page)).toHaveAttribute('data-state', 'hidden');
   await fire(page, '#content', 'dragenter', links);
   await expect(overlay(page)).toHaveAttribute('data-state', 'accept');
-  await fire(page, '#content', 'dragleave', links);
-  await expect(overlay(page)).toHaveAttribute('data-state', 'hidden');
   // Escape resets it too.
-  await fire(page, '#content', 'dragenter', links);
   await page.keyboard.press('Escape');
+  await expect(overlay(page)).toHaveAttribute('data-state', 'hidden');
+});
+
+// V1 (1.0.12): no presentation timeout. data-state does not change once while
+// one drag lasts -- however long it rests, wherever it moves, over the overlay
+// itself too -- and changes once, to hidden, when the drag leaves the window.
+test('the overlay stays, unchanged, for the whole of one drag and leaves only when the drag does', async ({page}) => {
+  test.setTimeout(30_000);
+  await isolate(page);
+  await boot(page);
+  const data = await transfer(page, {files: [{name: 'a.torrent', body: 'd4:infoe'}]});
+  await watchState(page);
+  await fireAt(page, '#content', 'dragenter', data, 600, 400);
+  await fire(page, '#content', 'dragover', data);
+  await expect(overlay(page)).toHaveAttribute('data-state', 'accept');
+
+  // At rest: no event at all for 2 s, then 5 s.
+  await page.waitForTimeout(2000);
+  expect(await states(page)).toEqual(['accept']);
+  await fire(page, '#content', 'dragover', data);
+  await page.waitForTimeout(5000);
+  expect(await states(page)).toEqual(['accept']);
+
+  // Moving: from element to element (enter the next, then leave the last, as engines order it),
+  // over the overlay itself, and onto an element whose leave is never said (it is replaced as the
+  // page redraws) -- all inside the window.
+  const path = ['#sidebar', '#dp-drop-overlay', '.dp-drop-card', '#dp-drop-overlay', '#content', '#sidebar'];
+  let last = '#content';
+  for (const selector of path) {
+    await fireAt(page, selector, 'dragenter', data, 300, 300);
+    await fire(page, selector, 'dragover', data);
+    await fireAt(page, last, 'dragleave', data, 300, 300);
+    last = selector;
+  }
+  await fireAt(page, '#content', 'dragenter', data, 500, 500);     // its leave is lost: counted one too many
+  await page.waitForTimeout(300);
+  expect(await states(page)).toEqual(['accept']);
+  await expect(overlay(page)).toHaveAttribute('data-state', 'accept');
+
+  // Out of the window -- the count still one too many: hidden, once.
+  await fireAt(page, '#sidebar', 'dragleave', data, -1, 300);
+  await expect(overlay(page)).toHaveAttribute('data-state', 'hidden');
+  expect(await states(page)).toEqual(['accept', 'hidden']);
+
+  // A drag whose end the page never heard (cancelled outside the window): the next mouse move ends it.
+  await fireAt(page, '#content', 'dragenter', data, 600, 400);
+  await fireAt(page, '#content', 'dragenter', data, 600, 400);     // over-counted: a leave was lost
+  await expect(overlay(page)).toHaveAttribute('data-state', 'accept');
+  await page.mouse.move(700, 450);
   await expect(overlay(page)).toHaveAttribute('data-state', 'hidden');
 });
 
@@ -144,7 +203,9 @@ test('a drag that starts in the page, plain text, or a drag while a dialog is op
   await fire(page, '#content', 'dragenter', files);
   await expect(overlay(page)).toHaveAttribute('data-state', 'hidden');
   expect((await fire(page, '#content', 'drop', files)).prevented).toBe(true);
-  await page.waitForTimeout(300);
+  // A drop that adds nothing says so (1.0.12), and why.
+  await expect(lastToast(page).locator('.dp-toast-title')).toHaveText('Nothing was added');
+  await expect(lastToast(page).locator('.dp-toast-body')).toHaveText('Close the open dialog, then drop again.');
   expect(uploads).toEqual([]);
 });
 
@@ -175,9 +236,11 @@ test('an account that cannot add downloads sees the denied overlay, and its drop
   await expect(overlay(page).locator('img[src="/icons/dp/card-error.svg"]')).toBeVisible();
   await expect(overlay(page).locator('img[src="/icons/dp/card-download.svg"]')).toBeHidden();
   expect((await fire(page, '#content', 'drop', data)).prevented).toBe(true);
-  await page.waitForTimeout(300);
+  // It says so (1.0.12): a drop never ends in silence.
+  await expect(page.locator('#toasts .toast')).toHaveCount(1);
+  await expect(lastToast(page).locator('.dp-toast-title')).toHaveText("Can't add here");
+  await expect(lastToast(page).locator('.dp-toast-body')).toHaveText("Your account can't add downloads");
   expect(uploads).toEqual([]);
-  await expect(page.locator('#toasts .toast')).toHaveCount(0);
 });
 
 test('a mixed drop: structured files submitted one after another, a link list into Quick Add, one summary toast', async ({page}) => {
@@ -533,4 +596,60 @@ test('right to left and reduced motion: the overlay stays centred, keeps no fade
   expect(Math.abs(geometry.centre - geometry.width / 2)).toBeLessThan(2);
   expect(geometry.transition.split(',').every(value => value.trim() === '0s')).toBe(true);
   expect(geometry.blur).toBe('none');
+});
+
+// V3 (1.0.12): a drop that adds nothing always says so. WebKitGTK hands the page a
+// file manager's file drag as a link drag with an empty uri-list; plain text
+// dropped off a field carries nothing to add either.
+test('a drop with nothing to add says so: an empty link drag, plain text', async ({page}) => {
+  await isolate(page);
+  const uploads = await mockUploads(page);
+  await boot(page);
+  const empty = await page.evaluateHandle(() => {
+    const data = new DataTransfer();
+    data.setData('text/uri-list', '');
+    data.setData('text/html', '<a href="file:///home/x/a.torrent">a.torrent</a>');
+    return data;
+  });
+  await fire(page, '#content', 'dragenter', empty);
+  await fire(page, '#content', 'drop', empty);
+  await expect(lastToast(page).locator('.dp-toast-title')).toHaveText('Nothing was added');
+  await expect(lastToast(page).locator('.dp-toast-body')).toHaveText('Torrent, NZB, Metalink 4 or a list of links');
+  await page.evaluate(() => document.querySelectorAll('#toasts .toast').forEach(node => node.remove()));
+  const text = await transfer(page, {text: 'hello'});
+  await fire(page, '#content', 'drop', text);
+  await expect(lastToast(page).locator('.dp-toast-title')).toHaveText('Nothing was added');
+  expect(uploads).toEqual([]);
+});
+
+// V3 (1.0.12): the desktop window on Linux and macOS captures a drop in its shell; the
+// supervisor reads the files, and the window's page (event desktop_drop) takes each one
+// once and submits the drop as it submits its own, saying at once that it is adding.
+test('a drop the desktop shell captured: the page takes its files and submits them as its own drop', async ({page}) => {
+  await isolate(page);
+  const uploads = await mockUploads(page);
+  const taken = [];
+  await page.route(url => url.pathname.startsWith('/api/desktop/drops/'), route => {
+    const token = route.request().url().split('/').pop();
+    taken.push(token);
+    if (token === 'c'.repeat(32)) return json(route, 404, {detail: 'gone', code: 'desktop.drop_gone'});
+    return route.fulfill({status: 200, contentType: 'application/octet-stream', body: 'd4:infoe'});
+  });
+  await boot(page);
+  await page.evaluate(() => takeDesktopDrop({
+    files: [{token: 'a'.repeat(32), name: 'one.torrent'}, {token: 'b'.repeat(32), name: 'two.nzb'},
+            {token: 'c'.repeat(32), name: 'gone.torrent'}],
+    refused: ['notes.pdf'], failed: 1, skipped: 0, links: ['https://dp-drop.example/x.bin'],
+  }));
+  await expect(page.locator('#toasts .toast .dp-toast-title, #toasts .toast').filter({hasText: 'Adding…'}).first()).toBeAttached();
+  await expect(lastToast(page).locator('.dp-toast-title')).toHaveText('Added 2 of 5');
+  await expect(lastToast(page).locator('.dp-toast-body')).toHaveText(
+    '1 unsupported (notes.pdf), 2 not added 1 link added to Quick Add: review it, then press Add.');
+  expect(taken).toEqual(['a'.repeat(32), 'b'.repeat(32), 'c'.repeat(32)]);
+  expect(uploads).toEqual([['/api/torrents/add-file', 'one.torrent'], ['/api/usenet/add-file', 'two.nzb']]);
+  await expect(page.locator('#q-transfer-input')).toHaveValue('https://dp-drop.example/x.bin');
+
+  // Nothing at all to add (every entry refused by the shell's reader): it says so.
+  await page.evaluate(() => takeDesktopDrop({files: [], refused: [], failed: 0, skipped: 0, links: []}));
+  await expect(lastToast(page).locator('.dp-toast-title')).toHaveText('Nothing was added');
 });

@@ -845,6 +845,7 @@ jobs:
                           "$src/neutralino/BUILD.md" "$src/neutralino/linux-gtk-main-thread.patch" "$src/neutralino/linux-cookie-store.patch" "$src/neutralino/linux-background.patch" \
                           "$src/neutralino/macos-main-thread-shutdown.patch" \
                           "$src/neutralino/macos-frame-theme.patch" "$src/neutralino/shell-server-boundary.patch" \
+                          "$src/neutralino/desktop-drop-capture.patch" \
                           "$src/neutralino/build-macos.sh" "$src/neutralino/build-windows.ps1"; do
             [ -s "$required" ] || { echo "missing from the corresponding source: $required"; exit 1; }
           done

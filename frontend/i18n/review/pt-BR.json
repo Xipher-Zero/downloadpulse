@@ -9280,6 +9280,30 @@
     "ai-review"
    ]
   },
+  "drop.nothing_added": {
+   "source": "090254610ecaa80e",
+   "translation": "deec6845ea72cd08",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "drop.dialog_open": {
+   "source": "425b827c22935a14",
+   "translation": "6ddde329e2a2e21e",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "drop.adding": {
+   "source": "c6de6f45c827f464",
+   "translation": "55bcd5927081cac8",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
   "upload.batch.added": {
    "source": "5e2642f87697c16c",
    "translation": "f8fa07a9671237e8",
@@ -33894,6 +33918,14 @@
     "ai-review"
    ]
   },
+  "desktop.drop.not_added": {
+   "source": "66132454c3f7d946",
+   "translation": "864f37a8b65d4be5",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
   "desktop.error.start_failed_title": {
    "source": "3c18e0c8b75d0e05",
    "translation": "a5bfd0afbd5e4875",
@@ -33953,6 +33985,14 @@
   "error.desktop.window_state_refused": {
    "source": "94bbb8773c57a6ec",
    "translation": "cb836f291ace4e8b",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "error.desktop.drop_gone": {
+   "source": "43100ee33f1de028",
+   "translation": "82ffee66ed527fd4",
    "provenance": [
     "ai-generated",
     "ai-review"

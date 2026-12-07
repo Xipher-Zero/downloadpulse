@@ -380,6 +380,7 @@ ACTIONS: dict[str, Capability] = {
     "api.routes.desktop_window_parked": _A,                  # the parked desktop window page's wait for Open
     "api.routes.desktop_window_restore": _A,                 # the state a released desktop window comes back to
     "api.routes.desktop_window_blanked": _A,                 # the desktop window's page says its close blank is drawn
+    "api.routes.desktop_take_drop": _SUB,                    # a file dropped on the desktop window, taken by its page
     "api.routes.choose_local_port": _A,
     "api.routes.remove_backup": _A,
     "api.routes.restore_backup": _A,

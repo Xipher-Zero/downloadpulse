@@ -1593,6 +1593,31 @@ async def desktop_window_parked(request: Request):
     return {"open": opened, "mode": mode if mode in {"dark", "light"} else None}
 
 
+# ── a drop on the desktop window: its files, taken by its own page ────────
+# Linux and macOS: the window's shell captures a drop and the supervisor reads
+# each file into its drop folder (application.desktop_control op ``dropped``,
+# event desktop_drop to the window's own page alone). The page takes each file
+# here once, by its token, and submits it as it submits a drop of its own
+# (classified ``transfers.submit``: the same principal that may submit it).
+# Only the window's own page (``desktop_listener.window_request``), never a
+# client through Local Port; the file is removed once sent.
+
+@router.get("/desktop/drops/{token}")
+async def desktop_take_drop(token: str, request: Request):
+    _require_window(request)
+    if getattr(request.state.principal, "mechanism", None) is AuthMechanism.API_TOKEN:
+        raise DisplayError(403, "Only the DownloadPulse window can do this.", code="desktop.window_request_only")
+    from application.desktop_control import take_drop
+    taken = take_drop(token)
+    if taken is None:
+        raise DisplayError(404, "This dropped file is no longer waiting. Drop it again.",
+                           code="desktop.drop_gone")
+    path, _name = taken
+    return FileResponse(path, media_type="application/octet-stream",
+                        headers={"Cache-Control": "no-store"},
+                        background=BackgroundTask(Path(path).unlink, missing_ok=True))
+
+
 # ── Show in folder: a completed download in the desktop's file manager ─────
 # Classified ``transfers.operate``. Asked by the desktop window's own page
 # (``desktop_listener.window_request``) -- never through Local Port, so no
@@ -3086,19 +3111,21 @@ def _sse_sessions_ended(fingerprints: frozenset[bytes], account_id: str | None, 
                 _sse_evict(queue, frame)            # it still learns why, then ends
 
 
-async def _sse_window_only(event: str, nonce: str, capability, *, window_session: bool = False) -> bool:
-    """One single-use prompt to the desktop window's own page alone: a
-    connection opened at the window's address (``_SseSubscriber.window``), still
-    authorized, whose current principal may answer it -- never a browser tab or
-    a Local Port client. ``window_session``: only a connection signed in with a
-    window session (``SessionRecord.window``: one the window's ``lock`` ends).
-    Whether any such page was sent it."""
-    frame = _SseGatedFrame(capability, f"event: {event}\ndata: {_json.dumps({'nonce': nonce})}\n\n")
+async def _sse_window_only(event: str, data: dict, capability, *, window_session: bool = False) -> bool:
+    """One event to the desktop window's own page alone (a single-use prompt
+    and its nonce, or a drop): a connection opened at the window's address
+    (``_SseSubscriber.window``), still authorized, whose current principal may
+    answer it -- never a browser tab, a Local Port client or an API token's
+    client (the window's page never holds one). ``window_session``: only a
+    connection signed in with a window session (``SessionRecord.window``: one
+    the window's ``lock`` ends). Whether any such page was sent it."""
+    frame = _SseGatedFrame(capability, f"event: {event}\ndata: {_json.dumps(data)}\n\n")
     sent = False
     async with _sse_lock:
         for queue, subscriber in list(_sse_subscribers.items()):
-            if not subscriber.window or not _sse_still_authorized(subscriber) \
-                    or not permits(_sse_principal(subscriber), capability):
+            principal = _sse_principal(subscriber)
+            if not subscriber.window or not _sse_still_authorized(subscriber) or not permits(principal, capability) \
+                    or principal.mechanism is AuthMechanism.API_TOKEN:
                 continue
             if window_session and not (subscriber.session_token
                                        and (record := session_store.resolve(subscriber.session_token)) is not None
@@ -3119,21 +3146,32 @@ async def _sse_prompt_window(nonce: str) -> bool:
     current principal may answer it (POST /desktop/quit) -- never a browser
     tab or a Local Port client. It carries the prompt's single-use nonce.
     Whether any such page was sent it."""
-    return await _sse_window_only("desktop_quit_prompt", nonce, ACTIONS["api.routes.desktop_quit"])
+    return await _sse_window_only("desktop_quit_prompt", {"nonce": nonce}, ACTIONS["api.routes.desktop_quit"])
 
 
 async def _sse_prompt_release(nonce: str) -> bool:
     """The desktop window's release prompt (``application.desktop_control`` op
     ``release_prompt``), to the window's own page alone, which answers it (PUT
     /desktop/window-state) with the prompt's single-use nonce."""
-    return await _sse_window_only("desktop_release_prompt", nonce, ACTIONS["api.routes.desktop_window_state"])
+    return await _sse_window_only("desktop_release_prompt", {"nonce": nonce},
+                                  ACTIONS["api.routes.desktop_window_state"])
 
 
 bind_publisher(_sse_broadcast)
 async def _sse_park_window() -> bool:
     """A released window whose shell stays (``application.desktop_control`` op
     ``park``): its own page alone is told to leave for the parked page."""
-    return await _sse_window_only("desktop_park", secrets.token_urlsafe(16), ACTIONS["api.routes.desktop_window_parked"])
+    return await _sse_window_only("desktop_park", {"nonce": secrets.token_urlsafe(16)},
+                                  ACTIONS["api.routes.desktop_window_parked"])
+
+
+async def _sse_deliver_drop(drop: dict) -> bool:
+    """A drop on the desktop window, captured by its shell
+    (``application.desktop_control`` op ``dropped``): to the window's own page
+    alone, whose current principal may take its files (GET
+    /desktop/drops/{token}) -- each file's token and name, the names refused,
+    the counts not added and skipped, and the links."""
+    return await _sse_window_only("desktop_drop", drop, ACTIONS["api.routes.desktop_take_drop"])
 
 
 async def _sse_blank_window(nonce: str) -> bool:
@@ -3143,12 +3181,13 @@ async def _sse_blank_window(nonce: str) -> bool:
     follows ends, so the page then leaves for the sign-in page -- covers itself
     with a blank and acknowledges it (POST /desktop/blanked) with the single-use
     nonce. Never a browser tab, a Local Port client or an unsigned page."""
-    return await _sse_window_only("desktop_blank", nonce, ACTIONS["api.routes.desktop_window_blanked"],
+    return await _sse_window_only("desktop_blank", {"nonce": nonce}, ACTIONS["api.routes.desktop_window_blanked"],
                                   window_session=True)
 
 
 bind_desktop_edge(prompt_window=_sse_prompt_window, prompt_release=_sse_prompt_release,
-                  park_window=_sse_park_window, blank_window=_sse_blank_window, stats=get_stats)
+                  park_window=_sse_park_window, blank_window=_sse_blank_window, stats=get_stats,
+                  deliver_drop=_sse_deliver_drop)
 session_store.on_revocation(_sse_sessions_ended)
 
 

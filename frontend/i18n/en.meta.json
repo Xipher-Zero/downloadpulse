@@ -7382,6 +7382,24 @@
    "owner": "frontend/static/index.html",
    "criticality": "normal"
   },
+  "drop.nothing_added": {
+   "category": "toast",
+   "context": "Title of the toast after a drop onto the window that added nothing (it held nothing DownloadPulse can add, the account may not add downloads, or a dialog was open); its body says why. Also the title of the desktop notice when a drop on the desktop window could not be handed to a signed-in window.",
+   "owner": "frontend/static/app.js",
+   "criticality": "normal"
+  },
+  "drop.dialog_open": {
+   "category": "toast",
+   "context": "Body of the drop.nothing_added toast when something was dropped on the window while a dialog was open: close the dialog, then drop (the dragged files or links) again.",
+   "owner": "frontend/static/ui-drop-submit.js",
+   "criticality": "normal"
+  },
+  "drop.adding": {
+   "category": "toast",
+   "context": "Short toast at once when files or links are dropped on the desktop window (Linux and macOS, where the window shows no drop overlay): they are being added; the summary toast follows.",
+   "owner": "frontend/static/app.js",
+   "criticality": "normal"
+  },
   "upload.batch.added": {
    "category": "toast",
    "context": "Summary toast after several files were chosen or dropped, when every one was added as a download.",
@@ -24526,6 +24544,12 @@
    "owner": "desktop/supervisor.py",
    "criticality": "normal"
   },
+  "desktop.drop.not_added": {
+   "category": "toast",
+   "context": "Body of the desktop notice (title drop.nothing_added) when files were dropped on the DownloadPulse window but it was not signed in (or its account may not add downloads): sign in in the window, then drop again.",
+   "owner": "desktop/supervisor.py",
+   "criticality": "normal"
+  },
   "desktop.error.start_failed_title": {
    "category": "toast",
    "context": "Desktop notification title when the desktop application fails to start (its window does not open).",
@@ -24571,6 +24595,12 @@
   "error.desktop.window_state_refused": {
    "category": "error",
    "context": "Refusal when the desktop window's page answers an expired request to keep its state before the window is released from memory (a newer request replaced it). Sent by the page itself; never shown in normal use.",
+   "owner": "backend/api/routes.py",
+   "criticality": "normal"
+  },
+  "error.desktop.drop_gone": {
+   "category": "error",
+   "context": "Refusal when the desktop window's page asks for a dropped file that is no longer waiting (already taken, or kept too long). Asked by the page itself; counted as not added, never shown in normal use.",
    "owner": "backend/api/routes.py",
    "criticality": "normal"
   },

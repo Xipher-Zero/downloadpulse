@@ -189,7 +189,7 @@ async def test_a_parked_window_the_system_shows_by_itself_gets_its_page_back(qui
 def test_the_run_parks_only_where_its_tray_is_the_shells():
     source = (ROOT / "desktop" / "supervisor.py").read_text(encoding="utf-8")
     assert 'park = not sys.platform.startswith("linux")' in source
-    assert "release_allowed=bus is not None or park, park=park)" in source
+    assert "release_allowed=bus is not None or park, park=park," in source
     assert "await (window.park(channel) if park else window.release())" in source
 
 

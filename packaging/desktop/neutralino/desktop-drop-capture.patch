@@ -1,0 +1,85 @@
+diff --git a/lib/webview/webview.h b/lib/webview/webview.h
+index 0d95254..13a40b8 100755
+--- a/lib/webview/webview.h
++++ b/lib/webview/webview.h
+@@ -383,6 +383,13 @@ public:
+                             droppedPaths.push_back(path);
+                             g_free(path);
+                         }
++                        // DownloadPulse: a web link dragged from a browser (http or
++                        // https) is said as the address itself, which a path never is.
++                        else if(const char *scheme = g_uri_peek_scheme(uris[i])) {
++                            if(g_str_equal(scheme, "http") || g_str_equal(scheme, "https")) {
++                                droppedPaths.push_back(uris[i]);
++                            }
++                        }
+                     }
+                     g_strfreev(uris);
+                 }
+@@ -497,6 +504,7 @@ using browser_engine = gtk_webkit_engine;
+ 
+ #include <CoreGraphics/CoreGraphics.h>
+ #include <objc/objc-runtime.h>
++#include <strings.h>  // DownloadPulse: strncasecmp (a dropped link's scheme)
+ 
+ #define NSBackingStoreBuffered 2
+ 
+@@ -665,6 +673,17 @@ public:
+                     droppedPaths.push_back(cpath);
+                 }
+             }
++            // DownloadPulse: no file, a web link dragged from a browser (http or
++            // https) is said as the address itself, which a path never is.
++            if(droppedPaths.empty()) {
++                id urlType = ((id(*)(id, SEL, const char *))objc_msgSend)(
++                    "NSString"_cls, "stringWithUTF8String:"_sel, "public.url");
++                id link = ((id(*)(id, SEL, id))objc_msgSend)(pasteboard, "stringForType:"_sel, urlType);
++                const char *clink = link ? ((const char *(*)(id, SEL))objc_msgSend)(link, "UTF8String"_sel) : nullptr;
++                if(clink && (strncasecmp(clink, "http://", 7) == 0 || strncasecmp(clink, "https://", 8) == 0)) {
++                    droppedPaths.push_back(clink);
++                }
++            }
+             filesDropped(droppedPaths);
+             return YES;
+         },
+@@ -674,7 +693,11 @@ public:
+       id filenamesType = ((id(*)(id, SEL, const char *))objc_msgSend)(
+           "NSString"_cls, "stringWithUTF8String:"_sel, "NSFilenamesPboardType");
+       id draggedTypes = ((id(*)(id, SEL, id))objc_msgSend)(
+-          "NSArray"_cls, "arrayWithObject:"_sel, filenamesType);
++          "NSMutableArray"_cls, "arrayWithObject:"_sel, filenamesType);
++      // DownloadPulse: a web link too (public.url, NSPasteboardTypeURL).
++      ((void (*)(id, SEL, id))objc_msgSend)(draggedTypes, "addObject:"_sel,
++          ((id(*)(id, SEL, const char *))objc_msgSend)(
++              "NSString"_cls, "stringWithUTF8String:"_sel, "public.url"));
+       ((void (*)(id, SEL, id))objc_msgSend)(
+           m_window, "registerForDraggedTypes:"_sel, draggedTypes);
+     }
+@@ -738,6 +761,13 @@ public:
+     ((void (*)(id, SEL, id, id))objc_msgSend)(
+         m_manager, "addScriptMessageHandler:name:"_sel, delegate,
+         "external"_str);
++    // DownloadPulse: the web view, which fills the window, gives up its own
++    // drag destination, so a drop reaches the window, whose delegate captures
++    // it (above); otherwise the web view takes every drop and filesDropped is
++    // never said.
++    if(emitDropEvents) {
++      ((void (*)(id, SEL))objc_msgSend)(m_webview, "unregisterDraggedTypes"_sel);
++    }
+ 
+     if(transparent) {
+       ((id (*)(id, SEL, id, id))objc_msgSend)((id) m_webview, "setValue:forKey:"_sel,
+diff --git a/settings.cpp b/settings.cpp
+index c504fd2..5f80096 100644
+--- a/settings.cpp
++++ b/settings.cpp
+@@ -306,6 +306,9 @@ void applyConfigOverride(const settings::CliArg &arg) {
+         {"--window-inject-globals", {"/modes/window/injectGlobals", "bool"}},
+         {"--window-inject-client-library", {"/modes/window/injectClientLibrary", "bool"}},
+         {"--window-inject-script", {"/modes/window/injectScript", "string"}},
++        // DownloadPulse: the window captures a dropped file or link natively and
++        // says it to the supervisor (filesDropped), set per platform on its command line.
++        {"--window-emit-drop-events", {"/modes/window/emitDropEvents", "bool"}},
+         // Chrome mode
+         {"--chrome-width", {"/modes/chrome/width", "int"}},
+         {"--chrome-height", {"/modes/chrome/height", "int"}},

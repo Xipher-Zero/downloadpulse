@@ -607,7 +607,8 @@ def test_the_control_channel_imports_no_api_and_the_edge_binds_what_only_it_hold
     assert desktop_control._edge == {"prompt_window": routes._sse_prompt_window,
                                      "prompt_release": routes._sse_prompt_release,
                                      "park_window": routes._sse_park_window,
-                                     "blank_window": routes._sse_blank_window, "stats": routes.get_stats}
+                                     "blank_window": routes._sse_blank_window, "stats": routes.get_stats,
+                                     "deliver_drop": routes._sse_deliver_drop}
 
 
 @pytest.mark.asyncio

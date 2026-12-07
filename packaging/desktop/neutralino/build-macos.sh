@@ -22,6 +22,10 @@
 # shell-server-boundary.patch (Linux's and Windows' too): the shell's loopback server serves
 # only paths inside its document root, answers only a Host of 127.0.0.1 or
 # localhost at its own port, and refuses a WebSocket carrying an Origin.
+# desktop-drop-capture.patch (Linux's too): --window-emit-drop-events turns on
+# Neutralino's native drop capture (filesDropped, to the supervisor); on macOS
+# the web view gives up its own drag destination so the drop reaches the
+# window, and a web link (http, https) is said as well as a file.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 mkdir -p "$1"; out="$(cd "$1" && pwd)"
@@ -33,15 +37,19 @@ FRAME_PATCH=macos-frame-theme.patch
 FRAME_PATCH_SHA256=209ba63df784de9344708e4755d3b689ae177a1b1b095222bdf0f588c114430f
 SERVER_PATCH=shell-server-boundary.patch
 SERVER_PATCH_SHA256=73ea8318c48ddfaed2d3782ac9a69f7a6af571cdf8468bf0c7cd178b480e48be
+DROP_PATCH=desktop-drop-capture.patch
+DROP_PATCH_SHA256=26363b233bc1c73e4aefca9df44edce2b180589df4286ebf653f47070e8f4fb8
 work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
 git clone -q --depth 1 --branch "$TAG" https://github.com/neutralinojs/neutralinojs.git "$work/src"
 [ "$(git -C "$work/src" rev-parse HEAD)" = "$COMMIT" ] || { echo "$TAG is not $COMMIT"; exit 1; }
 echo "$PATCH_SHA256  $here/$PATCH" | shasum -a 256 -c -
 echo "$FRAME_PATCH_SHA256  $here/$FRAME_PATCH" | shasum -a 256 -c -
 echo "$SERVER_PATCH_SHA256  $here/$SERVER_PATCH" | shasum -a 256 -c -
+echo "$DROP_PATCH_SHA256  $here/$DROP_PATCH" | shasum -a 256 -c -
 git -C "$work/src" apply "$here/$PATCH"
 git -C "$work/src" apply "$here/$FRAME_PATCH"
 git -C "$work/src" apply "$here/$SERVER_PATCH"
+git -C "$work/src" apply "$here/$DROP_PATCH"
 arch="$(uname -m)"; name="neutralino-mac_$([ "$arch" = arm64 ] && echo arm64 || echo x64)"
 cmake -S "$work/src" -B "$work/build" -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="$arch" >/dev/null
 cmake --build "$work/build" -j "$(sysctl -n hw.ncpu)" >/dev/null
@@ -49,7 +57,7 @@ install -m 755 "$work/src/bin/$name" "$out/downloadpulse-shell"
 digest="$(shasum -a 256 "$out/downloadpulse-shell" | cut -d' ' -f1)"
 cat > "$out/PROVENANCE.json" <<JSON
 {"neutralino": "$TAG", "commit": "$COMMIT", "patches": {"$PATCH": "$PATCH_SHA256", "$FRAME_PATCH": "$FRAME_PATCH_SHA256",
-              "$SERVER_PATCH": "$SERVER_PATCH_SHA256"},
+              "$SERVER_PATCH": "$SERVER_PATCH_SHA256", "$DROP_PATCH": "$DROP_PATCH_SHA256"},
  "architecture": "$arch", "cmake": "$(cmake --version | head -1)", "compiler": "$(clang --version | head -1)",
  "sdk": "$(xcrun --show-sdk-version)", "binary_sha256": "$digest"}
 JSON

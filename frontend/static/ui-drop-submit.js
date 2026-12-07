@@ -16,17 +16,28 @@
  * The overlay shows only for a drag from outside the page carrying files or
  * links (dataTransfer.types), never for a drag that started in the page (the
  * Downloads queue moves rows with pointer events, never a drag), and never
- * while a dialog is open. It follows the drag by an enter/leave count, hides
- * 150 ms after the last dragover (the page hears no Escape while the system
- * drags, and a drag cancelled outside the window may leave no dragleave), and
- * resets on drop, dragend, blur and Escape. */
+ * while a dialog is open. It stays, unchanged, for as long as the drag is over
+ * the window -- however long the pointer rests (an engine says dragover only
+ * as it moves, or every 350 ms: no timer can tell a resting drag from a gone
+ * one) and whatever element is beneath it (the overlay itself never takes the
+ * pointer). It leaves only when the drag does: a dragleave out of the window
+ * (its point outside the window, or the last element the drag entered left),
+ * drop, dragend, blur or Escape. A drag that ended unseen (cancelled outside
+ * the window) is over by the next mouse move: none is said while one lasts.
+ *
+ * A drop onto the window always says what it did: the summary of what was
+ * added (DPTransferFiles), or that nothing was -- it held nothing to add, the
+ * account cannot add downloads, or a dialog is open. A drop the page keeps
+ * (text onto a field) or one from the page itself is not a drop to add.
+ *
+ * The desktop application on Linux and macOS captures a drop in its shell
+ * instead (desktop/supervisor.py): the page hears no drag there, and is
+ * handed the files (app.js, event desktop_drop). */
 (function () {
   'use strict';
 
-  const HIDE_AFTER_MS = 150;
   const overlay = document.getElementById('dp-drop-overlay');
   let depth = 0;
-  let hideTimer = 0;
   let inPage = false;              // the drag started in this document
 
   function types(transfer) {
@@ -50,16 +61,24 @@
   }
   function reset() {
     depth = 0;
-    window.clearTimeout(hideTimer);
-    hideTimer = 0;
     show('hidden');
   }
   function follow(event) {
     const state = stateFor(event);
     show(state);
-    window.clearTimeout(hideTimer);
-    hideTimer = state === 'hidden' ? 0 : window.setTimeout(reset, HIDE_AFTER_MS);
     return state;
+  }
+  // A dragleave out of the window, not onto another of its elements: its point
+  // is outside the window (an engine may say 0,0 then). A leave whose matching
+  // enter was lost (the element beneath replaced as the page redraws) is not
+  // counted on, so the overlay never stays after the drag has left.
+  function leftWindow(event) {
+    const x = event.clientX;
+    const y = event.clientY;
+    return x <= 0 || y <= 0 || x >= window.innerWidth || y >= window.innerHeight;
+  }
+  function nothingAdded(title, body) {
+    window.DPTransferFiles.nothingAdded(title, body);
   }
 
   // What a drop carries, read while its event lasts: files, the names of
@@ -99,9 +118,9 @@
     follow(event);
   });
 
-  window.addEventListener('dragleave', () => {
+  window.addEventListener('dragleave', event => {
     depth = Math.max(0, depth - 1);
-    if (!depth) reset();
+    if (!depth || leftWindow(event)) reset();
   });
 
   window.addEventListener('dragover', event => {
@@ -110,15 +129,23 @@
   });
 
   window.addEventListener('drop', event => {
-    const accepted = stateFor(event) === 'accept';
+    const fromPage = inPage;
+    const state = stateFor(event);
     inPage = false;
     reset();
-    if (!accepted || !event.dataTransfer) return;
-    const dropped = collect(event.dataTransfer);
-    if (!dropped.files.length && !dropped.refused.length && !dropped.text) return;
+    // Not a drop to add: one from the page itself, or text a field takes.
+    if (fromPage || nativeInsertion(event)) return;
+    if (dialogOpen()) return nothingAdded('drop.nothing_added', 'drop.dialog_open');
+    if (state === 'denied') return nothingAdded('drop.overlay.denied_title', 'drop.overlay.denied_hint');
+    const dropped = state === 'accept' && event.dataTransfer ? collect(event.dataTransfer) : null;
+    if (!dropped || (!dropped.files.length && !dropped.refused.length && !dropped.text)) {
+      return nothingAdded('drop.nothing_added', 'drop.overlay.hint');
+    }
     window.DPTransferFiles.submitDropped(dropped);
   });
 
   window.addEventListener('blur', reset);
   window.addEventListener('keydown', event => { if (event.key === 'Escape') reset(); });
+  // No mouse move is said while a drag lasts: one means it has ended.
+  window.addEventListener('mousemove', () => { if (overlay && overlay.dataset.state !== 'hidden') reset(); });
 })();
