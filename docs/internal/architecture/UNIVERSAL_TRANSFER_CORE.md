@@ -220,6 +220,24 @@ pause intents. Pause arriving during an external start is reapplied to the accep
 execution. Delete records its tombstone before remote work; late resolution and
 execution acknowledgements cannot resurrect it.
 
+A Pause can discard progress: a running writer whose retirement restarts it
+(`manual_queue_move.interruption` is `restart`) and whose executor does not park a
+paused job it resumes itself (`continuation.parks_on_pause`) loses what it acquired
+(`manual_queue_move.pause_discards_progress`; today a Media Downloads video, or rsync
+with Partial Transfers off). The Downloads list projects it per row
+(`pause_discards_progress`, one read of the current writers per page), and Downloads
+and Download Activity then show that row's Pause as **Stop**, which asks first and
+then makes the same nonterminal Pause; Resume restarts it from the beginning. The
+in-app Pause All (`POST /processing/pause`) and bulk pause (`POST /torrents/bulk`)
+send `confirm_restart`: under the execution-admission lock, the pause is refused
+unchanged (`409`, `confirmation: restart_required`, code
+`processing.pause_restart_required`) while it would restart an attempt not in
+that list, and otherwise its intents are written in that same hold, so no writer
+starts between the answer and the pause. Every other pause is unchanged and does
+not ask (operator decision, 2026-12-06): the desktop tray's Pause All, the browser
+extension's and external clients' pause controls and advisory holds, integration
+grants, Executor Work, and any client that omits `confirm_restart`.
+
 Retry repairs existing requests and artifacts. It retains confirmed live executions,
 rechecks completed local payloads, keeps canonical paths, and opens an explicit
 operator retry budget without deleting attempt history. Expired source resources

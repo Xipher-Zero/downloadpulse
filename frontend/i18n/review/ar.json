@@ -24802,8 +24802,8 @@
    "backTranslation": "A debrid service can also add torrents that another service is delivering, so they are ready to take over when needed, and when a download is switched to another service, the torrent it already started can be kept as a backup instead of being removed. This is each service's <b>Prepare backup torrents</b> setting: on by default for AllDebrid, Debrid-Link, Premiumize and Real-Debrid, and off by default for TorBox. Backups use torrent slots and limits on that account; any new download that needs a slot reclaims that slot first."
   },
   "help.howitworks.pause_resume_retry.pause": {
-   "source": "c2092a5e817dd50b",
-   "translation": "ea8f5ba677803577",
+   "source": "3d0703847248dab1",
+   "translation": "4ff8d7910e7d02b0",
    "provenance": [
     "ai-generated",
     "ai-review"
@@ -33826,6 +33826,98 @@
   "help.topic.torbox.additional_settings.import_downloads_started": {
    "source": "8916ac43c68ddc40",
    "translation": "03f0920c2e511c42",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "transfer.action.stop": {
+   "source": "cae7d57bc067a514",
+   "translation": "87c89429ccaa0823",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "transfer.action.stop_tooltip": {
+   "source": "8f46d07f6a33dab5",
+   "translation": "d7f26908e13b951c",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "transfer.stop.title": {
+   "source": "3faf3c09c9b25c37",
+   "translation": "1b5f8c0ccdb45de4",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "transfer.stop.message": {
+   "source": "aa4170908460830f",
+   "translation": "68fbd7460d83118b",
+   "provenance": [
+    "ai-generated",
+    "ai-review",
+    "ai-back-translation"
+   ],
+   "backTranslation": "This download cannot be resumed. Stopping it will discard the current download progress. You can start it again, but it will be restarted from the beginning."
+  },
+  "transfer.stop.confirm": {
+   "source": "dcf1c9290704a2be",
+   "translation": "eb62059a9a23858a",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "transfer.name.pending_site": {
+   "source": "39096200260a52c9",
+   "translation": "a7bf5a954594a93b",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "transfer.name.pending": {
+   "source": "7cf01c074d62c7de",
+   "translation": "01a00d8cdb9091ac",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "processing.pause_restart.title": {
+   "source": "6fd0b390e11fc194",
+   "translation": "ed02fd0b8d26a2b8",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "processing.pause_restart.message": {
+   "source": "413fead5e045cb86",
+   "translation": "f58501389d441d37",
+   "provenance": [
+    "ai-generated",
+    "ai-review",
+    "ai-back-translation"
+   ],
+   "backTranslation": "{count, plural, zero {{count} downloads cannot be resumed, and they will be restarted from the beginning. Pausing them will discard the current download progress.} one {One download cannot be resumed, and it will be restarted from the beginning. Pausing it will discard the current download progress.} two {Two downloads cannot be resumed, and they will be restarted from the beginning. Pausing them will discard the current download progress.} few {{count} downloads cannot be resumed, and they will be restarted from the beginning. Pausing them will discard the current download progress.} many {{count} downloads cannot be resumed, and they will be restarted from the beginning. Pausing them will discard the current download progress.} other {{count} downloads cannot be resumed, and they will be restarted from the beginning. Pausing them will discard the current download progress.}}"
+  },
+  "processing.pause_restart.confirm": {
+   "source": "d6b18042a723c0b6",
+   "translation": "96682d7cd9defa01",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "error.processing.pause_restart_required": {
+   "source": "786371d0ca099094",
+   "translation": "32b5d2e2709311ca",
    "provenance": [
     "ai-generated",
     "ai-review"

@@ -181,6 +181,13 @@ def build(options: MediaOptions, environment):
     return provider, executor
 
 
+def pending_site(address: str) -> str | None:
+    """The site a medium is on while its title is unread
+    (``providers.media.plan.pending_site``), for its provisional title."""
+    from providers.media.plan import pending_site as site
+    return site(address)
+
+
 definition = IntegrationDefinition(
     # ``media`` is the durable integration and provider identity; ``yt_dlp``
     # the executor's. Neither is shown to an operator.
@@ -202,5 +209,7 @@ definition = IntegrationDefinition(
         transfer_label="Media Download",
         transfer_theme="hot-rose",
         error_reasons=OPERATOR_REASONS,
+        # "YouTube Download — Name Pending" until the title is read.
+        pending_site=pending_site,
     ),
 )

@@ -24741,8 +24741,8 @@
    ]
   },
   "help.howitworks.pause_resume_retry.pause": {
-   "source": "c2092a5e817dd50b",
-   "translation": "45019a0366a3d84a",
+   "source": "3d0703847248dab1",
+   "translation": "5dad46f361e1c073",
    "provenance": [
     "ai-generated",
     "ai-review"
@@ -34040,6 +34040,98 @@
   "help.topic.torbox.additional_settings.import_downloads_started": {
    "source": "8916ac43c68ddc40",
    "translation": "fe1b2157ae451962",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "transfer.action.stop": {
+   "source": "cae7d57bc067a514",
+   "translation": "d36c5e504eb7c04c",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "transfer.action.stop_tooltip": {
+   "source": "8f46d07f6a33dab5",
+   "translation": "b9304ca8869661e7",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "transfer.stop.title": {
+   "source": "3faf3c09c9b25c37",
+   "translation": "d1d0fa3e51d6c166",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "transfer.stop.message": {
+   "source": "aa4170908460830f",
+   "translation": "fc98beb2f2fe97b9",
+   "provenance": [
+    "ai-generated",
+    "ai-review",
+    "ai-back-translation"
+   ],
+   "backTranslation": "This download cannot be resumed. Stopping it will discard the current download progress. It is possible to start it again, but it will start over from the beginning."
+  },
+  "transfer.stop.confirm": {
+   "source": "dcf1c9290704a2be",
+   "translation": "54fe5ed89dbb0442",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "transfer.name.pending_site": {
+   "source": "39096200260a52c9",
+   "translation": "c26c0cd57f9a9136",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "transfer.name.pending": {
+   "source": "7cf01c074d62c7de",
+   "translation": "dd3a6bd4b502f9c8",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "processing.pause_restart.title": {
+   "source": "6fd0b390e11fc194",
+   "translation": "b471a2a6c730e31f",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "processing.pause_restart.message": {
+   "source": "413fead5e045cb86",
+   "translation": "aefc1286ce5b02f3",
+   "provenance": [
+    "ai-generated",
+    "ai-review",
+    "ai-back-translation"
+   ],
+   "backTranslation": "{count, plural, one {{count} download cannot be resumed and will start over from the beginning. Pausing it will discard the current download progress.} many {{count} downloads cannot be resumed and will start over from the beginning. Pausing them will discard the downloads' current progress.} other {{count} downloads cannot be resumed and will start over from the beginning. Pausing them will discard the downloads' current progress.}}"
+  },
+  "processing.pause_restart.confirm": {
+   "source": "d6b18042a723c0b6",
+   "translation": "4748f1092f8a7fb0",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "error.processing.pause_restart_required": {
+   "source": "786371d0ca099094",
+   "translation": "c20fbe3a1436c390",
    "provenance": [
     "ai-generated",
     "ai-review"

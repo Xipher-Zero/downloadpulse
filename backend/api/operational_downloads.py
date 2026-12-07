@@ -190,6 +190,20 @@ def _search_plan(raw: Optional[str]):
 
 
 
+def _root_link(row) -> str | None:
+    """The root request's link (its payload when that is text), for the
+    provisional title (``transfers.display_name.provisional_name``): the
+    same root ``transfer_display_name_records`` reads. Never shown."""
+    request_payload = _decode_projection_value(row.get("_source_request_payload"), None)
+    if not isinstance(request_payload, dict):
+        return None
+    try:
+        payload = codec.request(request_payload).payload
+    except (TypeError, ValueError, KeyError):
+        return None
+    return payload if isinstance(payload, str) else None
+
+
 def _bounded_source_identity(row) -> dict[str, str]:
     """Derive the safe list icon identity without comprehensive presentation."""
     request_kind = ""
@@ -616,6 +630,9 @@ async def list_operational_torrents(
     # Likewise the admission owner's record of promoted transfers waiting
     # only on a restart nobody confirmed: the row offers the reaffirmation.
     restart_consent_ids = live_admission.restart_consent_ids(getattr(application, "engine", None))
+    # The transfers a Pause would restart now (their row's Pause is Stop):
+    # one read of the current writers for the whole page, never per row.
+    pause_restart_ids = await live_admission.pause_restart_ids(getattr(application, "engine", None))
     # Roots routed from the same facts share one routing decision on this page.
     route_memo: dict = {}
 
@@ -627,6 +644,7 @@ async def list_operational_torrents(
         rank = projected.get("queue_position")
         projected["queue_position"] = int(rank) if projected["queue_member"] and rank is not None else None
         projected["queue_restart_consent"] = projected["queue_member"] and int(projected["id"]) in restart_consent_ids
+        projected["pause_discards_progress"] = int(projected["id"]) in pause_restart_ids
         current_root_resource_state = projected.pop("_current_root_resource_state", None)
         paused = bool(int(projected.pop("_paused_intent", 0) or 0))
         challenge_row = _decode_projection_value(projected.pop("_input_challenge", None), None)
@@ -663,6 +681,7 @@ async def list_operational_torrents(
             artifact_filenames,
             root_name=projected.get("name"),
             root_is_canonical_identity=source_identity.get("kind") in {"magnet", "torrent_file"},
+            root_source=_root_link(projected),
         )
         # Candidate-action scope classifier (DP 1.0.12 Contextual Candidate
         # Action Scope task, §4/§10): orthogonal to common_candidate_count/

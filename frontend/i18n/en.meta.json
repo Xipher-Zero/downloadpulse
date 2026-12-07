@@ -1878,6 +1878,27 @@
    "owner": "frontend/static/app.js",
    "criticality": "normal"
   },
+  "processing.pause_restart.title": {
+   "category": "modal-title",
+   "context": "Dialog asked before Pause All or pausing selected downloads, when some downloads in progress cannot resume.",
+   "owner": "frontend/static/app.js",
+   "criticality": "normal"
+  },
+  "processing.pause_restart.message": {
+   "category": "critical-warning",
+   "context": "Dialog asked before Pause All or pausing selected downloads: how many downloads in progress cannot resume, so pausing discards their progress and they restart from the beginning.",
+   "owner": "frontend/static/app.js",
+   "criticality": "critical-warning",
+   "args": {
+    "count": "plural: downloads"
+   }
+  },
+  "processing.pause_restart.confirm": {
+   "category": "action",
+   "context": "Accepts the dialog: pauses anyway, discarding those downloads' progress.",
+   "owner": "frontend/static/app.js",
+   "criticality": "normal"
+  },
   "processing.resumed_toast": {
    "category": "toast",
    "context": "Toast after Resume All succeeded.",
@@ -3208,6 +3229,36 @@
    "category": "tooltip/aria",
    "context": "Tooltip of a row's Resume.",
    "owner": "frontend/static/ui-dashboard-transfer-presentation.js",
+   "criticality": "normal"
+  },
+  "transfer.action.stop": {
+   "category": "action",
+   "context": "Row button, in place of Pause, on a download that cannot resume: pausing it discards its progress, so it is called Stop. It asks for confirmation; the download is paused (not cancelled or removed) and Resume restarts it from the beginning.",
+   "owner": "frontend/static/ui-dashboard-transfer-presentation.js",
+   "criticality": "normal"
+  },
+  "transfer.action.stop_tooltip": {
+   "category": "tooltip/aria",
+   "context": "Tooltip of a row's Stop: why this download says Stop rather than Pause.",
+   "owner": "frontend/static/ui-dashboard-transfer-presentation.js",
+   "criticality": "normal"
+  },
+  "transfer.stop.title": {
+   "category": "modal-title",
+   "context": "Dialog asked before a row's Stop: the download cannot resume, so stopping it discards its progress.",
+   "owner": "frontend/static/app.js",
+   "criticality": "normal"
+  },
+  "transfer.stop.message": {
+   "category": "critical-warning",
+   "context": "Dialog asked before a row's Stop: the progress-discard warning. The download is paused, not deleted; starting it again downloads it from the beginning.",
+   "owner": "frontend/static/app.js",
+   "criticality": "critical-warning"
+  },
+  "transfer.stop.confirm": {
+   "category": "action",
+   "context": "Accepts the Stop dialog: pauses the download, discarding its progress.",
+   "owner": "frontend/static/app.js",
    "criticality": "normal"
   },
   "transfer.unnamed": {
@@ -16121,6 +16172,15 @@
     "count": "number"
    }
   },
+  "error.processing.pause_restart_required": {
+   "category": "error",
+   "context": "Pause All / pausing selected downloads: a refusal, nothing was paused because some downloads would restart and that was not confirmed. Shown in the reader's language; API clients receive the English `detail`.",
+   "owner": "backend/api/routes.py",
+   "criticality": "normal",
+   "args": {
+    "count": "number"
+   }
+  },
   "error.request.not_found": {
    "category": "error",
    "context": "Account Details › requests: a refusal. Shown in the reader's language; API clients receive the English `detail`.",
@@ -24350,6 +24410,21 @@
     "name": "string: the files' shared collection name, as given",
     "count": "plural: how many files in all"
    }
+  },
+  "transfer.name.pending_site": {
+   "category": "label",
+   "context": "A video download's provisional title while its real title has not been read yet, e.g. 'YouTube Download — Name Pending'. SITE is the website's own name, never translated. Replaced by the real title when it is known.",
+   "owner": "frontend/static/app.js",
+   "criticality": "normal",
+   "args": {
+    "site": "string: a website's name, as given (YouTube, Vimeo, X (Twitter)…)"
+   }
+  },
+  "transfer.name.pending": {
+   "category": "label",
+   "context": "A video download's provisional title while its real title has not been read yet and its website has no known name. Replaced by the real title when it is known.",
+   "owner": "frontend/static/app.js",
+   "criticality": "normal"
   },
   "transfer.action.show_in_folder": {
    "category": "action",

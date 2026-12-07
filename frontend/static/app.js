@@ -1646,10 +1646,16 @@ function fmtSize(b) {
 }
 // A transfer's title: the backend's one name (transfers.display_name), a
 // multi-file name said from its parts in the page's language -- "<name> + N
-// more", or a collection base's "<base> + N files" -- else its text as given.
+// more", or a collection base's "<base> + N files" -- or a provisional media
+// title ("<site> Download — Name Pending"), else its text as given.
 // Plain text; the caller escapes it.
 function transferTitle(t) {
   const parts = t && t.display_name_parts;
+  // A medium whose title is not read yet: "<site> Download — Name Pending".
+  if (parts && parts.form === 'pending') {
+    return typeof parts.site === 'string' && parts.site
+      ? DPI18n.t('transfer.name.pending_site', {site: parts.site}) : DPI18n.t('transfer.name.pending');
+  }
   if (parts && typeof parts.name === 'string' && parts.name && Number.isInteger(parts.count)) {
     return DPI18n.t(parts.form === 'files' ? 'transfer.name.files' : 'transfer.name.more',
       {name: parts.name, count: parts.count});
@@ -2207,7 +2213,19 @@ async function pauseProcessing() {
   setButtonPending(button, true, 'processing.pausing');
 
   try {
-    await api('POST', '/processing/pause');
+    // Asks first: the server refuses, pausing nothing, while the pause would
+    // restart a download nobody confirmed; the confirmed attempts go back.
+    let confirmed = [];
+    for (;;) {
+      try {
+        await api('POST', '/processing/pause', {confirm_restart: confirmed});
+        break;
+      } catch (e) {
+        if (e.status !== 409 || e.detail?.confirmation !== 'restart_required' || !Array.isArray(e.detail.transfers)) throw e;
+        confirmed = await confirmPauseRestarts(e.detail.transfers);
+        if (!confirmed) return;
+      }
+    }
     processingPaused = true;
     renderTopbarActions();
     toast(DPI18n.t('processing.paused_toast'),'warn');
@@ -3586,6 +3604,54 @@ async function pauseT(id, button) {
     setButtonPending(button, false);
   }
 }
+
+/* Stop: a row's Pause where the server says pausing it now discards its
+ * progress (pause_discards_progress). The canonical destructive confirmation
+ * first; Cancel or dismissal does nothing. Confirm is the same Pause -- the
+ * transfer is paused, never cancelled, and Resume restarts it from the
+ * beginning. A stale row is the server's to answer, as for Pause. */
+async function stopT(id, button) {
+  if (!button || button.disabled || button.dataset.dpStopAsking === '1') return;
+  if (!window.DPSettingsModal || typeof window.DPSettingsModal.confirm !== 'function') return;
+  button.dataset.dpStopAsking = '1';
+  let confirmed = false;
+  try {
+    confirmed = await window.DPSettingsModal.confirm({
+      tone: 'danger',
+      title: DPI18n.t('transfer.stop.title'),
+      message: DPI18n.t('transfer.stop.message'),
+      confirmLabel: DPI18n.t('transfer.stop.confirm'),
+      cancelLabel: DPI18n.t('common.cancel'),
+      keys: {title: 'transfer.stop.title', message: 'transfer.stop.message', accept: 'transfer.stop.confirm',
+             cancel: 'common.cancel'},
+    });
+  } finally {
+    delete button.dataset.dpStopAsking;
+  }
+  // The list may have repainted while the dialog was open: the pending state
+  // goes on whichever button stands for this row now.
+  if (confirmed) await pauseT(id, button.isConnected ? button : null);
+}
+
+/* The in-app Pause All and bulk pause consent: the server's restart_required
+ * answer (the downloads a pause would restart now, each attempt named)
+ * becomes one confirmation with their count. Resolves to every attempt the
+ * operator confirmed, or null. */
+async function confirmPauseRestarts(transfers) {
+  if (!window.DPSettingsModal || typeof window.DPSettingsModal.confirm !== 'function') return null;
+  const count = transfers.length;
+  const accepted = await window.DPSettingsModal.confirm({
+    tone: 'danger',
+    title: DPI18n.t('processing.pause_restart.title'),
+    message: DPI18n.t('processing.pause_restart.message', {count}),
+    confirmLabel: DPI18n.t('processing.pause_restart.confirm'),
+    cancelLabel: DPI18n.t('common.cancel'),
+    keys: {title: 'processing.pause_restart.title', message: 'processing.pause_restart.message',
+           messageValues: {count}, accept: 'processing.pause_restart.confirm', cancel: 'common.cancel'},
+  });
+  return accepted ? transfers.flatMap(item => (item?.attempt_ids || []).map(String)) : null;
+}
+window.dpConfirmPauseRestarts = confirmPauseRestarts;
 
 async function resumeT(id, button) {
   setButtonPending(button, true, 'processing.resuming');

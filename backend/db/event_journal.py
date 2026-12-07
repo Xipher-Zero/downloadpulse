@@ -219,9 +219,12 @@ async def record(db, event: JournalEvent) -> bool:
         # The transfer as it is known at this moment: the title the Downloads list shows
         # (its files' names once there are any, else what it was submitted as), read in
         # this same transaction. A media link is "watch" until its title is known, and
-        # every event after that carries the title (operator, 2026-11-19).
+        # every event after that carries the title (operator, 2026-11-19). The
+        # lists' provisional "<site> Download — Name Pending" is a projection
+        # said in each reader's language, never recorded here.
         from transfers.presentation_repository import transfer_display_names
-        name = (await transfer_display_names(db, (int(event.transfer_id),))).get(int(event.transfer_id))
+        name = (await transfer_display_names(db, (int(event.transfer_id),), provisional=False)).get(
+            int(event.transfer_id))
     error = event.error
     detail = event.detail
     if detail is None and error is not None and getattr(error, "diagnostic", ""):

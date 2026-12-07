@@ -52,3 +52,12 @@ def restart_consent_ids(engine) -> frozenset[int]:
     above. Empty when unavailable: consent is never asked for without it."""
     getter = getattr(engine, "restart_consent_ids", None)
     return getter() if callable(getter) else frozenset()
+
+
+async def pause_restart_ids(engine) -> frozenset[int]:
+    """The transfers a Pause would restart now
+    (``TransferEngine.pause_restart_ids``: each current writer's durable facts
+    and its executor's declared capabilities), passed through like the sets
+    above. Empty when unavailable: Stop is never claimed without it."""
+    getter = getattr(engine, "pause_restart_ids", None)
+    return await getter() if callable(getter) else frozenset()

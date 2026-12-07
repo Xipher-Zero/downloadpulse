@@ -91,6 +91,38 @@ def explicit_extractor(address: str) -> str | None:
     return None
 
 
+# The site a recognized address is on, as a person names it, by the family of
+# the explicit extractor that recognizes it (its ``ie_key`` prefix: one
+# family per site, e.g. ``Youtube``, ``YoutubeTab`` and ``YoutubeYtBe`` are
+# all YouTube). Only the provisional title of a medium whose own title is not
+# read yet uses it (``pending_site``); it decides nothing. A curated few: any
+# other recognized site is named generically.
+_SITE_FAMILIES = (
+    ("Youtube", "YouTube"), ("Vimeo", "Vimeo"), ("Twitch", "Twitch"), ("Dailymotion", "Dailymotion"),
+    ("Twitter", "X (Twitter)"), ("TikTok", "TikTok"), ("Instagram", "Instagram"), ("Facebook", "Facebook"),
+    ("Reddit", "Reddit"), ("Soundcloud", "SoundCloud"), ("Bili", "Bilibili"), ("Rumble", "Rumble"),
+    ("Bandcamp", "Bandcamp"), ("Niconico", "Niconico"), ("Streamable", "Streamable"), ("Mixcloud", "Mixcloud"),
+    ("LBRY", "Odysee"), ("ArchiveOrg", "Internet Archive"), ("VK", "VK"), ("Pinterest", "Pinterest"),
+    ("Tumblr", "Tumblr"), ("Imgur", "Imgur"),
+)
+
+
+def site_of(extractor: str) -> str:
+    """The site an explicit extractor's key names (``_SITE_FAMILIES``), or
+    ``""`` when it is not one of the curated sites."""
+    return next((site for prefix, site in _SITE_FAMILIES if str(extractor or "").startswith(prefix)), "")
+
+
+def pending_site(address: str) -> str | None:
+    """How Media Downloads names the site of a medium whose title it has not
+    read yet: the curated site name, ``""`` for any other address an
+    explicit extractor recognizes (a generic media name), ``None`` for an
+    address this provider does not claim. Pure; the same recognition as
+    applicability (``explicit_extractor``)."""
+    extractor = explicit_extractor(str(address or ""))
+    return None if extractor is None else site_of(extractor)
+
+
 def names_item_in_collection(address: str) -> bool:
     """Pure: whether ``address`` names one explicit video AND the playlist
     enclosing it, each by exactly one stable id. Never guesses: a missing,

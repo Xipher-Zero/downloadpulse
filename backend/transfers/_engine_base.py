@@ -138,7 +138,9 @@ from transfers.errors import (
 from transfers.candidate_activation import reconcile_native_transition, resolve_candidate_index, retire_writer
 from transfers import material as mat
 from transfers.continuation import parks_on_pause, plan_continuation
-from transfers.manual_queue_move import displaced
+from transfers.manual_queue_move import (
+    RestartConfirmationRequired, affected_transfers, displaced, pause_discards_progress,
+)
 from transfers.filesystem import (
     adoptable_material, destination, flush_payload, material_initially_absent, materialization_plan,
     PayloadFacts, member_payload, payload_facts, retire_materialization, retire_native_state, safe_name,
@@ -1447,6 +1449,53 @@ class TransferEngine:
         most recent pass: the operator may reaffirm their place, confirming
         the current consequence. Same staleness as ``capacity_only_blocked_ids``."""
         return frozenset(self._restart_consent)
+
+    async def pause_restart_writers(self, transfer_ids=None) -> list[dict]:
+        """The writers a DownloadPulse Pause would restart now
+        (``pause_discards_progress``), of ``transfer_ids`` or of every
+        transfer: read from the current writers' durable facts and their
+        executors' declared capabilities, nothing else. A read; it pauses
+        nothing."""
+        wanted = None if transfer_ids is None else frozenset(int(item) for item in transfer_ids)
+        writers = []
+        for writer in await self.repository.queue_writers():
+            executor = self.registry.executors.get(writer["executor_id"])
+            if (executor is not None and (wanted is None or int(writer["transfer_id"]) in wanted)
+                    and pause_discards_progress(writer, executor)):
+                writers.append(writer)
+        return writers
+
+    async def pause_restart_ids(self) -> frozenset[int]:
+        """Transfers a Pause would restart now: the Downloads projection's
+        ``pause_discards_progress`` (the row's Stop). Read once per page."""
+        return frozenset(int(writer["transfer_id"]) for writer in await self.pause_restart_writers())
+
+    async def _require_pause_consent(self, transfer_ids, confirmed) -> None:
+        """The in-app Pause All and bulk pause consent: refuse, changing
+        nothing, while a writer of ``transfer_ids`` (``None``: every
+        transfer) that the pause would restart is not among the ``confirmed``
+        attempts (``RestartConfirmationRequired`` with every such writer, so
+        one confirmation covers the whole current consequence). The caller
+        holds the execution-admission lock and writes its pause intent in
+        that same hold, so no writer starts between this answer and the
+        pause."""
+        writers = await self.pause_restart_writers(transfer_ids)
+        if any(writer["attempt_id"] not in confirmed for writer in writers):
+            names = await self.repository.display_names({writer["transfer_id"] for writer in writers})
+            raise RestartConfirmationRequired(affected_transfers(writers, names), changed=bool(confirmed))
+
+    async def fence_pause_selection(self, transfer_ids, *, confirmed: frozenset[str]) -> None:
+        """The in-app bulk pause's consent and intents, in one hold of the
+        execution-admission lock: refused unchanged unless every restart it
+        causes is ``confirmed`` (``_require_pause_consent``); otherwise each
+        existing transfer of the selection holds its pause intent before any
+        admission can start a writer for it. Each is then paused as before."""
+        ids = tuple(dict.fromkeys(int(item) for item in transfer_ids))
+        async with self._dispatch_lock:
+            await self._require_pause_consent(ids, frozenset(confirmed))
+            for transfer_id in ids:
+                if await self.repository.get(transfer_id) is not None:
+                    await self.repository.set_pause_and_fence(transfer_id, True)
 
     async def reconcile_executions(self):
         """Reconcile cleanup obligations, then active execution attempts."""

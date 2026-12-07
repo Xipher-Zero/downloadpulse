@@ -25644,8 +25644,8 @@
    "backTranslation": "A debrid service can also add torrents that another service is currently delivering, so that it can take over if needed; and when a download switches to another service, the torrent already started can be kept as a backup instead of being removed. That is each service's <b>Prepare backup torrents</b> setting: on by default for AllDebrid, Debrid-Link, Premiumize and Real-Debrid and off by default for TorBox. Backups occupy that account's torrent slots and limits; a new download that needs a slot takes it back first."
   },
   "help.howitworks.pause_resume_retry.pause": {
-   "source": "c2092a5e817dd50b",
-   "translation": "df9079af50c84f97",
+   "source": "3d0703847248dab1",
+   "translation": "493f88d4abe50a74",
    "provenance": [
     "ai-generated",
     "ai-review"
@@ -35339,6 +35339,98 @@
   "help.topic.torbox.additional_settings.import_downloads_started": {
    "source": "8916ac43c68ddc40",
    "translation": "5c5f69c9c642cdd8",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "transfer.action.stop": {
+   "source": "cae7d57bc067a514",
+   "translation": "39ff84785ea993a1",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "transfer.action.stop_tooltip": {
+   "source": "8f46d07f6a33dab5",
+   "translation": "13721f2ac4dc0421",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "transfer.stop.title": {
+   "source": "3faf3c09c9b25c37",
+   "translation": "5644aa490d5e499a",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "transfer.stop.message": {
+   "source": "aa4170908460830f",
+   "translation": "cb76255d4f7ad8aa",
+   "provenance": [
+    "ai-generated",
+    "ai-review",
+    "ai-back-translation"
+   ],
+   "backTranslation": "This download cannot be continued. If you stop it, its download progress so far will be discarded. You can start it again, but it will then start again from scratch."
+  },
+  "transfer.stop.confirm": {
+   "source": "dcf1c9290704a2be",
+   "translation": "3736c9483fb17486",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "transfer.name.pending_site": {
+   "source": "39096200260a52c9",
+   "translation": "d8ae19e037d88782",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "transfer.name.pending": {
+   "source": "7cf01c074d62c7de",
+   "translation": "e25d7c92dc87c049",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "processing.pause_restart.title": {
+   "source": "6fd0b390e11fc194",
+   "translation": "38948f4fa737dadb",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "processing.pause_restart.message": {
+   "source": "413fead5e045cb86",
+   "translation": "af9a6056a2792560",
+   "provenance": [
+    "ai-generated",
+    "ai-review",
+    "ai-back-translation"
+   ],
+   "backTranslation": "{count, plural, one {{count} download cannot be continued and starts again from scratch. When pausing, its download progress so far is discarded.} other {{count} downloads cannot be continued and start again from scratch. When pausing, their download progress so far is discarded.}}"
+  },
+  "processing.pause_restart.confirm": {
+   "source": "d6b18042a723c0b6",
+   "translation": "8003bfaebb26d6c3",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "error.processing.pause_restart_required": {
+   "source": "786371d0ca099094",
+   "translation": "04c2f60b384b6d30",
    "provenance": [
     "ai-generated",
     "ai-review"

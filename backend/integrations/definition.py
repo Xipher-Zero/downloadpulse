@@ -320,6 +320,13 @@ class IntegrationPresentation:
     # error; nothing else reads it, and it never changes how an error is
     # classified or recovered.
     error_reasons: tuple[tuple[str, str, str], ...] = ()
+    # How a transfer this integration claims is named while its provider has
+    # not resolved a name and its link's URL-derived placeholder is all it
+    # has (``transfers.display_name``): ``pending_site(address)`` is the
+    # site's display name, ``""`` for a claimed address on no named site, or
+    # ``None`` when this integration does not claim the address. Presentation
+    # only: never persisted, never a filename, identity or routing input.
+    pending_site: Optional[Callable[[str], Optional[str]]] = None
 
     def error_reason(self, native_code: str | None) -> tuple[str, str] | None:
         """``(reason, explanation)`` declared for ``native_code``, or ``None``."""

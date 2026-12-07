@@ -1900,6 +1900,21 @@ async def set_torrent_label(torrent_id: int, body: LabelUpdate, application: App
 class BulkAction(BaseModel):
     ids: list
     action: Literal["delete", "retry", "reset", "pause", "resume", "remove_label"]
+    # ``pause`` only, sent by the in-app bulk pause: the attempts whose
+    # restart the operator confirmed (``[]`` asks first). Absent: the pause
+    # applies as before, without asking.
+    confirm_restart: list[str] | None = Field(default=None, max_length=1024)
+
+
+def _pause_restart_error(exc: RestartConfirmationRequired) -> HTTPException:
+    """The in-app Pause All / bulk pause consent: nothing was paused."""
+    count = len(exc.transfers)
+    return HTTPException(409, {
+        "confirmation": "restart_required", "changed": exc.changed, "transfers": list(exc.transfers),
+        "message": f"Pausing restarts {count} active download{'s' if count != 1 else ''} that cannot resume; "
+                   "nothing was paused.",
+        "code": "processing.pause_restart_required", "params": {"count": count},
+    })
 
 
 @router.post("/torrents/bulk")
@@ -1912,6 +1927,17 @@ async def bulk_action(body: BulkAction, request: Request, application: Applicati
     if not body.ids:
         raise DisplayError(400, "No IDs provided", code="bulk.no_ids")
     principal = request.state.principal
+    if body.action == "pause" and body.confirm_restart is not None:
+        selected = []
+        for value in body.ids:
+            try:
+                selected.append(int(value))
+            except (TypeError, ValueError):
+                continue
+        try:
+            await application.fence_pause_selection(selected, confirmed=body.confirm_restart)
+        except RestartConfirmationRequired as exc:
+            raise _pause_restart_error(exc) from None
     ok = failed = denied = 0
     results = []
     for value in body.ids:
@@ -2106,9 +2132,20 @@ async def get_stats_detail(period: str = "all", application: ApplicationService 
 
 # ── Processing control ─────────────────────────────────────────────────────────
 
+class PauseConsent(BaseModel):
+    """Sent by the in-app Pause All: the attempts whose restart the operator
+    confirmed (``[]`` asks first). No body -- the tray, older clients --
+    pauses as before, without asking."""
+    confirm_restart: list[str] | None = Field(default=None, max_length=1024)
+
+
 @router.post("/processing/pause")
-async def pause_processing( application: ApplicationService = Depends(get_application)):
-    result = await application.pause_all()
+async def pause_processing(body: PauseConsent | None = None,
+                           application: ApplicationService = Depends(get_application)):
+    try:
+        result = await application.pause_all(confirmed=body.confirm_restart if body is not None else None)
+    except RestartConfirmationRequired as exc:
+        raise _pause_restart_error(exc) from None
     return {"ok": True, **result}
 
 @router.post("/processing/resume")

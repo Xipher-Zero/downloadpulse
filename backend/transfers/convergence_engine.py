@@ -2810,8 +2810,15 @@ class TransferEngine(_QualifiedTransferEngine):
                 errors.append(self._executor_wait_error(identity))
         return tuple(errors)
 
-    async def pause_all(self):
+    async def pause_all(self, *, confirmed: frozenset[str] | None = None):
+        """Global pause. ``confirmed`` (the in-app Pause All only): the
+        attempts whose restart the operator confirmed; refused unchanged
+        while the pause would restart another (``_require_pause_consent``).
+        ``None`` -- the tray, integrations, older clients -- pauses as
+        before, without asking."""
         async with self._dispatch_lock:
+            if confirmed is not None:
+                await self._require_pause_consent(None, frozenset(confirmed))
             await self.repository.global_pause(True)
             await self._set_acquisition_gates(True)
         results = {}

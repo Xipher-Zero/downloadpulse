@@ -916,6 +916,13 @@ class ApplicationService:
             await self._publish(transfer_id)
             return self._control_result(errors)
 
+    async def fence_pause_selection(self, transfer_ids, *, confirmed):
+        """The in-app bulk pause's restart consent and pause intents
+        (``TransferEngine.fence_pause_selection``), before each transfer is
+        paused as before."""
+        async with self.operator_controls, self.application_operation():
+            await self.engine.fence_pause_selection(transfer_ids, confirmed=frozenset(str(item) for item in confirmed))
+
     async def resume(self, transfer_id):
         async with self.operator_controls, self.application_operation():
             await self.require(transfer_id)
@@ -1107,9 +1114,12 @@ class ApplicationService:
             raise TransferError(errors[0])
         return {"ok": True}
 
-    async def pause_all(self):
+    async def pause_all(self, *, confirmed=None):
+        """``confirmed``: the in-app Pause All's restart consent
+        (``TransferEngine.pause_all``); ``None`` pauses without asking."""
         async with self.operator_controls, self.application_operation():
-            results = await self.engine.pause_all()
+            results = await self.engine.pause_all(
+                confirmed=None if confirmed is None else frozenset(str(item) for item in confirmed))
             await publish("stats_changed", {})
             return {"ok": not any(results.values()), "paused": await self.repository.globally_paused(), "count": len(results), "failed": sum(bool(errors) for errors in results.values())}
 

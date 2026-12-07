@@ -808,7 +808,7 @@ function rowMarkup(t) {
     ${operable ? `<td class="dp-downloads-action-cell" data-dp-stop="click">
       <div class="actions">
         ${consent ? consent.replace('class="btn btn-warn btn-sm dp-queue-consent"', 'class="btn btn-warn btn-sm dp-queue-consent-action"') : ''}
-        ${PAUSEABLE_PRESENTATION.has(presentation) ? `<button class="btn btn-blue btn-sm" data-default-label="${T('transfer.action.pause')}" data-dp-click="pauseT" data-tooltip="${T('transfer.action.pause_tooltip')}">${window.DPIcons.iconLabel('pause', window.DPI18n.t('transfer.action.pause'))}</button>` : ''}
+        ${PAUSEABLE_PRESENTATION.has(presentation) && t.pause_discards_progress === true ? `<button class="btn btn-blue btn-sm" data-default-label="${T('transfer.action.stop')}" data-dp-click="stopT" data-tooltip="${T('transfer.action.stop_tooltip')}">${window.DPIcons.iconLabel('stop', window.DPI18n.t('transfer.action.stop'))}</button>` : PAUSEABLE_PRESENTATION.has(presentation) ? `<button class="btn btn-blue btn-sm" data-default-label="${T('transfer.action.pause')}" data-dp-click="pauseT" data-tooltip="${T('transfer.action.pause_tooltip')}">${window.DPIcons.iconLabel('pause', window.DPI18n.t('transfer.action.pause'))}</button>` : ''}
         ${presentation === 'paused' ? `<button class="btn btn-blue btn-sm" data-default-label="${T('transfer.action.resume')}" data-dp-click="resumeT" data-tooltip="${T('transfer.action.resume_tooltip')}">${window.DPIcons.iconLabel('play', window.DPI18n.t('transfer.action.resume'))}</button>` : ''}
         ${showRetry ? `<button class="btn btn-blue btn-sm" data-default-label="${T('transfer.action.retry')}" data-dp-click="retryT" data-tooltip="${T('transfer.action.retry_tooltip')}">${window.DPIcons.iconLabel('refresh', window.DPI18n.t('transfer.action.retry'))}</button>` : ''}
         ${window.DPDesktopReveal?.offered(t) ? `<button class="btn btn-blue btn-sm dp-downloads-reveal" data-default-label="${T('transfer.action.show_in_folder')}" data-dp-click="showInFolder" data-tooltip="${T('transfer.action.show_in_folder_tooltip')}">${window.DPIcons.iconLabel('folder', window.DPI18n.t('transfer.action.show_in_folder'))}</button>` : ''}
@@ -1574,7 +1574,19 @@ async function bulkAction(action, button) {
   const pendingLabels = {delete: 'downloads.action.deleting', reset: 'downloads.action.resetting', pause: 'processing.pausing', resume: 'processing.resuming'};
   setButtonPending(button, true, pendingLabels[action] || 'downloads.action.working');
   try {
-    const r = await api('POST', '/torrents/bulk', {ids, action});
+    // Pause asks first (confirm_restart): the server refuses, pausing nothing,
+    // while it would restart a download nobody confirmed (the Pause All consent).
+    let r;
+    for (let confirmed = []; ;) {
+      try {
+        r = await api('POST', '/torrents/bulk', action === 'pause' ? {ids, action, confirm_restart: confirmed} : {ids, action});
+        break;
+      } catch (e) {
+        if (action !== 'pause' || e.status !== 409 || e.detail?.confirmation !== 'restart_required' || !Array.isArray(e.detail.transfers)) throw e;
+        confirmed = await window.dpConfirmPauseRestarts(e.detail.transfers);
+        if (!confirmed) return;
+      }
+    }
     toast(window.DPI18n.t('downloads.bulk.done', {ok: r.ok, failed: r.failed}), r.failed ? 'warn' : 'success');
     // A completed action ends the selection it acted on, and the list shows
     // what happened. When nothing completed the selection stays to retry.
@@ -1628,6 +1640,7 @@ function delegateActions(body) {
     openRow: (el, event) => onDownloadRowClick(event, rowTransferId(el)),
     reaffirmQueue: (el, event) => { event.stopPropagation(); reaffirmQueue(rowTransferId(el), el); },
     pauseT: (el, event) => { event.stopPropagation(); pauseT(rowTransferId(el), el); },
+    stopT: (el, event) => { event.stopPropagation(); stopT(rowTransferId(el), el); },
     resumeT: (el, event) => { event.stopPropagation(); resumeT(rowTransferId(el), el); },
     retryT: (el, event) => { event.stopPropagation(); window.DPProcessingPresentation.retry(rowTransferId(el), el); },
     showInFolder: (el, event) => { event.stopPropagation(); window.DPDesktopReveal.show(rowTransferId(el), el); },

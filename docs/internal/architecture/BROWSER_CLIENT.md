@@ -117,7 +117,12 @@ withdrawal and the per-client limits. Its pause and resume are its person's own 
 - **The job view:** `id`, `revision`, `cursor`, the timestamps, `display_name`,
   `client_reference`, `name` (the transfer's title as DownloadPulse shows it:
   the Downloads list's derived display name, so a media download's resolved
-  title replaces its link's placeholder; a change moves the cursor), `source`
+  title replaces its link's placeholder; a change moves the cursor),
+  `name_pending` (while that title is provisional -- "YouTube Download — Name
+  Pending", the link's title not read yet -- `{site}`, the site's name or
+  `null` for none, so the extension says the title in its own language;
+  otherwise absent or `null`; `name` keeps the English title for older
+  extensions; added in 1.0.12), `source`
   (a summary without query, credentials or payload), `phase`, `reason`, `actionability`, `paused_by`, `error`,
   `progress`, `estimate` and `control`. A completed download is settled.
 

@@ -34,6 +34,16 @@ ways. A derived collection base, itself none of the files, counts every file:
 (``TransferDisplayName.parts``), from which the browser says it in the
 reader's language (``transfer.name.more`` / ``transfer.name.files``); the
 English text stays the API's and the journal's.
+
+It is also the one owner of a PROVISIONAL title (``pending_name``): a
+transfer with no artifact filename yet, whose stored name is still exactly
+the placeholder its link was given at submission
+(``transfers.requests.direct_link_filename`` of its root link) and whose link
+an integration declares it names a site for (``IntegrationPresentation
+.pending_site``), is titled "<site> Download — Name Pending" ("Video Download
+— Name Pending" when the site has no curated name). Projected only: the
+stored name, filenames and identity are never touched, and the first real
+name -- a resolved file, or a root the provider renamed -- replaces it.
 """
 from __future__ import annotations
 
@@ -51,6 +61,52 @@ class TransferDisplayName(NamedTuple):
     -- else ``None``."""
     text: str
     parts: Optional[dict] = None
+
+    @property
+    def pending(self) -> Optional[dict]:
+        """``{"site"}`` while this title is provisional (``pending_name``),
+        else ``None``: what the browser extension's job view says beside
+        ``name`` (``name_pending``) so it can say the title in its language."""
+        parts = self.parts
+        return {"site": parts.get("site")} if isinstance(parts, dict) and parts.get("form") == "pending" else None
+
+
+def pending_name(site: Optional[str]) -> TransferDisplayName:
+    """A provisional title: the ``site`` a medium is on, or none known
+    (``"Video"``); its parts ``{"form": "pending", "site"}`` let the browser
+    and the browser extension say it in the reader's language
+    (``transfer.name.pending_site`` / ``transfer.name.pending``)."""
+    site = str(site or "").strip() or None
+    return TransferDisplayName(f"{site or 'Video'} Download — Name Pending", {"form": "pending", "site": site})
+
+
+def _declared_pending_site(address: str) -> Optional[str]:
+    """The site an integration declares ``address`` names while its title
+    is unread (``IntegrationPresentation.pending_site``): its name, ``""``
+    when unnamed, ``None`` when no integration claims it."""
+    from integrations.catalog import definitions
+    for definition in definitions:
+        declared = definition.presentation.pending_site
+        site = declared(address) if declared is not None else None
+        if site is not None:
+            return site
+    return None
+
+
+def provisional_name(root_source: Optional[str], root_name: Optional[str]) -> Optional[TransferDisplayName]:
+    """The provisional title of a transfer that has no artifact filename,
+    or ``None``. Only while its stored name is still exactly its root link's
+    submission placeholder: a name anyone or anything else gave it -- a
+    provider's resolved title, an operator's -- is never replaced."""
+    from transfers.requests import direct_link_filename
+
+    source = str(root_source or "").strip()
+    if not source.lower().startswith(("http://", "https://")):
+        return None
+    if str(root_name or "").strip() != direct_link_filename(source):
+        return None
+    site = _declared_pending_site(source)
+    return None if site is None else pending_name(site)
 
 
 def multi_file_name(name: str, count: int) -> TransferDisplayName:
@@ -101,6 +157,7 @@ def transfer_display_name(
     root_name: Optional[str] = None,
     *,
     root_is_canonical_identity: bool = False,
+    root_source: Optional[str] = None,
 ) -> TransferDisplayName:
     """Derive the canonical human-facing transfer title.
 
@@ -118,7 +175,9 @@ def transfer_display_name(
     2. a representative artifact filename plus the remaining file count, when
        no safe common base can be derived without over-normalizing;
     3. the root/request ``name`` fallback, only when no artifact filenames
-       are available at all;
+       are available at all -- or, while that name is still the placeholder
+       of the root link ``root_source`` and an integration names the link's
+       site, the provisional title (``provisional_name``);
     4. a final generic "(unnamed)" fallback.
 
     ``root_is_canonical_identity`` is the only caller-supplied policy input;
@@ -128,7 +187,8 @@ def transfer_display_name(
 
     Deterministic and conservative: never strips words merely because they
     differ, never derives a name from source host/provider/candidate/request
-    identity, never infers metadata absent from the filenames themselves.
+    identity, never infers metadata absent from the filenames themselves
+    (a provisional title says only which site, and that the name is pending).
 
     Count wording is form-dependent, by exactly what is visibly shown before
     the "+":
@@ -150,7 +210,7 @@ def transfer_display_name(
     names = [str(name).strip() for name in (artifact_filenames or []) if str(name or "").strip()]
     if not names:
         fallback = str(root_name or "").strip()
-        return TransferDisplayName(fallback or _UNNAMED)
+        return provisional_name(root_source, fallback) or TransferDisplayName(fallback or _UNNAMED)
 
     if root_is_canonical_identity:
         canonical_root = str(root_name or "").strip()

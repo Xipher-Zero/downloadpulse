@@ -1460,8 +1460,15 @@ class ExternalClients:
             # The transfer's title as DownloadPulse shows it (the Downloads
             # list's derived display name: a media download's resolved title
             # replaces its link's placeholder). In the projection, so a change
-            # of title is a change the browser's cursor sees.
-            projection["name"] = (await self.repository.display_names((transfer_id,))).get(transfer_id)
+            # of title is a change the browser's cursor sees. A provisional
+            # title ("YouTube Download — Name Pending") also says its site
+            # (``name_pending``), so an extension says it in its own
+            # language; ``name`` stays the English text older ones show.
+            title = (await self.repository.display_name_records((transfer_id,))).get(transfer_id)
+            projection["name"] = title.text if title is not None else None
+            if title is not None and title.pending is not None:
+                # Only while it is provisional: a job whose title never was is unchanged.
+                projection["name_pending"] = title.pending
         if demand["withdrawn_at"] is not None:
             by = str(demand["withdrawn_by"] or "")
             projection.update(phase="withdrawn", actionability="none", reason=(
@@ -1848,7 +1855,8 @@ class ExternalClients:
                 "submitted_at": _iso(job["created_at"]), "accepted_at": _iso(job["accepted_at"]),
                 "updated_at": _iso(job["updated_at"]),
                 "display_name": job["display_name"], "client_reference": job["client_reference"],
-                "name": projection.get("name"), "source": json.loads(job["source_summary"]),
+                "name": projection.get("name"), "name_pending": projection.get("name_pending"),
+                "source": json.loads(job["source_summary"]),
                 "phase": projection.get("phase", "accepted"), "reason": projection.get("reason"),
                 "actionability": projection.get("actionability", "wait"),
                 "paused_by": projection.get("paused_by"), "error": projection.get("error"),

@@ -47,7 +47,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from transfers import journal_events as je
-from transfers.continuation import retirement_keeps_progress
+from transfers.continuation import parks_on_pause, retirement_keeps_progress
 
 
 class QueueMoveRefused(Exception):
@@ -125,7 +125,19 @@ def interruption(writer: dict, executor) -> str | None:
     return "restart" if writer["state"] == "running" else "idle"
 
 
-def _affected(victims: list[dict], names: dict[int, str]) -> tuple[dict, ...]:
+def pause_discards_progress(writer: dict, executor) -> bool:
+    """Whether DownloadPulse Pause, now, would discard what ``writer`` has
+    acquired: retiring it would restart it (``interruption``) and its
+    executor does not park a paused job it resumes itself
+    (``parks_on_pause``; Pause leaves such a job quiesced, its progress
+    kept). Decided from the writer's durable facts and its executor's
+    declared capabilities only -- never from a site, a filename or an
+    executor identity. Read by the Downloads projection (the row's Stop) and
+    by the in-app Pause All and bulk pause consent."""
+    return interruption(writer, executor) == "restart" and not parks_on_pause(executor.capabilities)
+
+
+def affected_transfers(victims: list[dict], names: dict[int, str]) -> tuple[dict, ...]:
     """Each affected logical transfer once, whatever number of its writers,
     named by ``names`` (its display name, as Downloads shows it)."""
     grouped: dict[int, list[dict]] = {}
@@ -274,7 +286,7 @@ async def move_in_queue(engine, transfer_id: int | None = None, *, before_id: in
                            if victim["attempt_id"] not in confirmed | held[victim["for"]]]
             if unconfirmed:
                 names = await repository.display_names({victim["transfer_id"] for victim in unconfirmed})
-                raise RestartConfirmationRequired(_affected(unconfirmed, names), changed=bool(confirmed))
+                raise RestartConfirmationRequired(affected_transfers(unconfirmed, names), changed=bool(confirmed))
             if reaffirm and not restarts:
                 # Nothing to confirm now: the promotion stands as it is.
                 transfer = await repository.get(transfer_id)

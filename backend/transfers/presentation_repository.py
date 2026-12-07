@@ -1184,22 +1184,27 @@ class TransferRepository(_CanonicalTransferRepository):
         return contributors
 
 
-async def transfer_display_names(db, transfer_ids) -> dict[int, str]:
+async def transfer_display_names(db, transfer_ids, *, provisional: bool = True) -> dict[int, str]:
     """Each transfer's human-facing title as English text
     (``transfer_display_name_records``)."""
-    return {transfer_id: name.text
-            for transfer_id, name in (await transfer_display_name_records(db, transfer_ids)).items()}
+    return {transfer_id: name.text for transfer_id, name in (
+        await transfer_display_name_records(db, transfer_ids, provisional=provisional)).items()}
 
 
-async def transfer_display_name_records(db, transfer_ids) -> dict[int, TransferDisplayName]:
+async def transfer_display_name_records(db, transfer_ids, *,
+                                        provisional: bool = True) -> dict[int, TransferDisplayName]:
     """Each transfer's human-facing title, as the Downloads list derives it
     (``api.operational_downloads``): ``transfer_display_name`` over
     the filenames of its current canonical artifacts in artifact order, its
     root request kind deciding whether a torrent/magnet root name is its
-    identity, and its durable ``name`` the fallback. Read on the caller's open
+    identity, and its durable ``name`` the fallback (while that name is still
+    its root link's placeholder, the link's provisional title,
+    ``transfers.display_name.provisional_name``). Read on the caller's open
     connection ``db`` (the event journal names an event inside the transaction
     that records it). Read only -- the submitted name, requests and files are
-    never rewritten."""
+    never rewritten. ``provisional=False`` (the journal, which records the
+    name a transfer has, never a projected English label) leaves a link's
+    placeholder as it is."""
     ids = sorted({int(item) for item in transfer_ids})
     if not ids:
         return {}
@@ -1216,10 +1221,12 @@ async def transfer_display_name_records(db, transfer_ids) -> dict[int, TransferD
         f"""SELECT f.torrent_id, f.filename FROM download_files f
             WHERE f.torrent_id IN ({marks}) AND {canonical_artifact_membership_sql("f")}
             ORDER BY f.torrent_id, f.id""", ids)
-    kinds = {}
+    kinds, sources = {}, {}
     for row in roots:
         try:
-            kinds[int(row["transfer_id"])] = str(codec.request(codec.load(row["payload"])).kind or "").strip().lower()
+            request = codec.request(codec.load(row["payload"]))
+            kinds[int(row["transfer_id"])] = str(request.kind or "").strip().lower()
+            sources[int(row["transfer_id"])] = request.payload if isinstance(request.payload, str) else None
         except (TypeError, ValueError, KeyError):
             kinds[int(row["transfer_id"])] = ""
     filenames: dict[int, list[str]] = {}
@@ -1228,5 +1235,6 @@ async def transfer_display_name_records(db, transfer_ids) -> dict[int, TransferD
     return {int(row["id"]): transfer_display_name(
                 filenames.get(int(row["id"]), []), root_name=row["name"],
                 root_is_canonical_identity=public_source_identity(
-                    kinds.get(int(row["id"]), "")).get("kind") in {"magnet", "torrent_file"})
+                    kinds.get(int(row["id"]), "")).get("kind") in {"magnet", "torrent_file"},
+                root_source=sources.get(int(row["id"])) if provisional else None)
             for row in names}
