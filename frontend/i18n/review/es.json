@@ -4954,6 +4954,94 @@
     "ai-review"
    ]
   },
+  "activity.view.label": {
+   "source": "dcc839a4015c4b7d",
+   "translation": "05df1c8dbf759907",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "activity.view.everything": {
+   "source": "75304cf77db08b6e",
+   "translation": "4ff402d768211082",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "activity.view.by_item": {
+   "source": "bf6d94867be1fa13",
+   "translation": "cc8ad77192873a7a",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "activity.group.events": {
+   "source": "c70d71cb5d27e313",
+   "translation": "38226abca7cf020f",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "activity.group.matching": {
+   "source": "a7ab46ff81e98828",
+   "translation": "3e8ba941bc8e2e98",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "activity.group.related": {
+   "source": "3fb0122c12eda409",
+   "translation": "3f38d9ebea6053d2",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "activity.group.unavailable": {
+   "source": "4bc7f76d36ade5ee",
+   "translation": "7b1edd32b6a99186",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "activity.group.merged_into": {
+   "source": "a80e487cb549a8d7",
+   "translation": "58a4e716b8e41a02",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "activity.group.load_older": {
+   "source": "2fd15b7349157f43",
+   "translation": "7d3b095e486a8dc2",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "activity.group.newer": {
+   "source": "3814e4c634115fd7",
+   "translation": "d4c59c31c8895402",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "activity.group.match": {
+   "source": "98abff28a940537c",
+   "translation": "76435ae2bf68bb01",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
   "common.apply": {
    "source": "31e392d1c0378bec",
    "translation": "3a04898a6b8b6e0f",
@@ -20478,6 +20566,14 @@
     "ai-review"
    ]
   },
+  "error.activity.grouped_newest_only": {
+   "source": "3d5a27aa026eeb8b",
+   "translation": "a5b0ce7b45262c39",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
   "error.appearance.choice_null": {
    "source": "744d79a61abe4142",
    "translation": "68192281fa4596ed",
@@ -24871,6 +24967,14 @@
   "help.using.activity_log_admin.activity_log_full": {
    "source": "20d30362982e3d75",
    "translation": "da5226bbb7f8eeb1",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "help.using.activity_log_admin.by_item": {
+   "source": "720957208e72b104",
+   "translation": "b5c2234cffba9c36",
    "provenance": [
     "ai-generated",
     "ai-review"

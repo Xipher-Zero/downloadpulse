@@ -37,6 +37,21 @@
  * newest page read below its top, is never replaced: "Show newest events" says
  * newer events exist. A reconnected stream is caught up from the journal, and
  * while the stream is down the switch says so instead of claiming to be live.
+ *
+ * Two views of the same journal, switched in the filter row (#ev-view) and
+ * kept for the tab session like Auto Refresh: Everything (each event, the
+ * default) and By item (view=grouped): one group per transfer -- its id, never
+ * its name -- headed by its current title, in the order of its newest
+ * matching event, with every event that names no transfer between them as
+ * itself. The same filters, search, snapshot, pager and Auto Refresh apply;
+ * By item pages are reached from the newest only (no Last; Previous asks
+ * again with the cursor that page was asked with). A group's events are
+ * fetched only when it is opened -- its transfer's whole history in the
+ * snapshot (transfer=<id>), "Load older" page by page, the events the search
+ * or filters match marked -- and are held only while it is open: no group is
+ * fetched ahead, polled or cached. A newer investigation never refetches an
+ * open group; where the group has newer matching events, "Newer events"
+ * reloads it when asked.
  */
 (function(){
 'use strict';
@@ -53,6 +68,19 @@ let answered=null;
 // page draws them open -- an Auto Refresh, a language change, a restored
 // window -- until closed. A new filter or search starts with none.
 let opened=new Set();
+// The view (By item: 'grouped'; Everything: 'events'), the tab session's choice: Everything unless By item was chosen.
+const VIEW_CHOICE='dp-activity-view';
+function chosenView(){try{return sessionStorage.getItem(VIEW_CHOICE)==='grouped'?'grouped':'events';}catch(_){return 'events';}}
+function chooseView(value){try{sessionStorage.setItem(VIEW_CHOICE,value);}catch(_){}}
+let view=chosenView();
+// By item: the groups open, by transfer id -- every drawing draws them open, as
+// `opened` -- and what each open group shows: its transfer's history within one
+// snapshot ({snapshot, items, before, more, matched, loading, failed}), dropped
+// when it closes or a new investigation is asked for. The `before` each By item
+// page was asked with (trail[page - 1]), so Previous can ask for it again.
+let expanded=new Set();const histories=new Map();let trail=[];
+// The search the page shown was answered for (its matches are marked in an open group).
+let shownQuery='';
 let cursor={snapshot:null,windowStart:null},request={},nav=null,pending=false;
 // Auto Refresh: on/off, a coalescing timer, a hint that arrived while a request
 // was in flight (dirty), the newest id last hinted, and the investigation a
@@ -165,8 +193,11 @@ list.scrollTop=0;list.replaceChildren(block);}
 // still copy of one an earlier answer is still crossfading out (that is not a page to replace).
 function replace(commit){const list=document.getElementById('event-list'),block=list?.querySelector(':scope > .dp-activity-placeholder:not(.dp-motion-still)');
 if(block&&window.DPMotion)window.DPMotion.resolve({region:block,host:list,content:()=>Array.from(list.children).filter(node=>!node.classList.contains('dp-motion-still'))},commit);else commit();}
-const ACTIONS=Object.freeze({first:()=>go({kind:'first'}),previous:()=>go({kind:'previous',after:nav.first}),next:()=>go({kind:'next',before:nav.oldest}),last:()=>go({kind:'last'})});
-function changed(c){opened=new Set();restart();void fetchPage();}
+const ACTIONS=Object.freeze({first:()=>go({kind:'first'}),previous:()=>go(view==='grouped'?{kind:'previous',before:trail[nav.page-2]??null}:{kind:'previous',after:nav.first}),next:()=>go({kind:'next',before:nav.oldest}),last:()=>go({kind:'last'})});
+function changed(c){opened=new Set();expanded=new Set();histories.clear();restart();void fetchPage();}
+// Everything or By item: a new investigation with the same filters and search, open groups kept.
+function syncView(){for(const button of document.querySelectorAll('#ev-view [data-view]')){const on=button.dataset.view===view;button.classList.toggle('is-active',on);button.setAttribute('aria-pressed',String(on));}}
+function setView(next){if(next!==view&&(next==='events'||next==='grouped')){view=next;chooseView(next);syncView();histories.clear();restart();void fetchPage();}}
 function bind(){const c=controls();if(!c||bound)return c;bound=true;
 search=window.DPSearch.attach({input:c.search,noun:'events',onCommit:()=>changed(c)});
 // Clear Filters: the defaults at once, Search untouched. (Filter Results opens the panel through popovertarget.)
@@ -180,7 +211,8 @@ c.panel.querySelector('[data-filter-action="cancel"]')?.addEventListener('click'
 c.panel.querySelector('[data-filter-action="apply"]')?.addEventListener('click',()=>{const next=draft(c);c.panel.hidePopover();applyFilters(c,next);});
 window.addEventListener('resize',()=>place(c));
 document.addEventListener('scroll',()=>place(c),{capture:true,passive:true});
-c.newest?.addEventListener('click',()=>{restart();void fetchPage();});
+c.newest?.addEventListener('click',()=>{histories.clear();restart();void fetchPage();});
+document.getElementById('ev-view')?.addEventListener('click',event=>{const button=event.target.closest?.('[data-view]');if(button)setView(button.dataset.view);});
 const toggle=document.getElementById('ev-live');toggle?.addEventListener('change',()=>{live=toggle.checked;choose(live);stopFollowing();syncLive();if(live)catchUp();});
 document.getElementById('event-list')?.addEventListener('scroll',()=>{if(live&&c.newest&&!c.newest.hidden&&following())schedule();},{passive:true});
 // The handheld header and labels follow the header's size, a font arriving and the 780px mode change.
@@ -188,7 +220,7 @@ const header=document.querySelector('#view-events > .dp-activity-card > .card-he
 if(header)new ResizeObserver(fitHeader).observe(header);
 document.fonts?.addEventListener('loadingdone',fitHeader);
 HANDHELD.addEventListener('change',()=>{fitHeader();syncFilter(c);});
-syncFilter(c);syncLive();fitHeader();return c;}
+syncFilter(c);syncView();syncLive();fitHeader();return c;}
 function parseTimestamp(value){if(!value)return null;try{if(typeof parseApiDate==='function')return parseApiDate(value);}catch(_){}const raw=String(value),d=new Date(/[zZ]|[+-]\d\d:\d\d$/.test(raw)?raw:`${raw.replace(' ','T')}Z`);return Number.isNaN(d.getTime())?null:d;}
 // In the page's language (English as en-US, as always), in the installation's display time zone.
 function formatTimestamp(value){const d=parseTimestamp(value);if(!d)return String(value||'—');let zone='UTC';try{zone=dpDisplayTimezone();}catch(_){}const tag=window.DPI18n.intlLocale(),locale=tag==='en'?'en-US':tag;try{return new Intl.DateTimeFormat(locale,{timeZone:zone,year:'numeric',month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'}).format(d);}catch(_){return d.toLocaleString(locale);}}
@@ -199,11 +231,82 @@ function subjectLine(event){const parts=[T(CATEGORIES.has(event.category)?`activ
 function levelWords(sev){return T(sev==='warning'?'activity.level.warning':sev==='error'?'activity.level.error':'activity.level.info');}
 function relabel(row){const event=row._dpEvent;if(!event)return;const sev=String(event.severity||'info').toLowerCase();row.querySelector('.dp-activity-level')?.setAttribute('aria-label',levelWords(sev));
 const subject=row.querySelector('.dp-activity-transfer');if(subject)subject.textContent=subjectLine(event);const summary=row.querySelector('.dp-activity-detail > summary');if(summary)summary.textContent=T('activity.details');
-const time=row.querySelector('.dp-activity-time');if(time)time.textContent=formatTimestamp(event.occurred_at);}
+const time=row.querySelector('.dp-activity-time');if(time)time.textContent=formatTimestamp(event.occurred_at);
+const related=row.querySelector('.dp-activity-related');if(related)related.textContent=T('activity.group.related',{id:String(row._dpRelated)});const mark=row.querySelector('.dp-activity-match');if(mark)mark.textContent=T('activity.group.match');}
 let lastShown=null;// {payload,c}: the page on screen
 function render(payload,c){const list=document.getElementById('event-list');if(!list)return;lastShown={payload,c};list.replaceChildren();const items=Array.isArray(payload?.items)?payload.items:[];if(!items.length){if(search.completeness()!=='complete')empty(list,T('activity.empty.searched_so_far'));else if(filters(search.accepted()))empty(list,T('activity.empty.filtered'));else empty(list,payload?.history_started_at?T('activity.empty.history_begins',{date:formatTimestamp(payload.history_started_at)}):T('activity.empty.none'));}
-for(const event of items){const row=document.createElement('div');row.className='dp-activity-row';row.dataset.eventType=String(event.type||'');const sev=String(event.severity||'info').toLowerCase();const level=document.createElement('div');level.className=`elevel dp-activity-level ${sev==='warning'?'warn':sev==='error'?'error':'info'}`;level.setAttribute('role','img');level.setAttribute('aria-label',levelWords(sev));const copy=document.createElement('div');copy.className='dp-activity-copy';const msg=document.createElement('div');msg.className='emsg dp-activity-message';msg.textContent=String(event.message??'');copy.appendChild(msg);const subject=document.createElement('div');subject.className='ename dp-activity-transfer';subject.textContent=subjectLine(event);copy.appendChild(subject);if(event.detail){const detail=document.createElement('details');detail.className='dp-activity-detail';if(opened.has(event.id))detail.open=true;detail.addEventListener('toggle',()=>{if(detail.open)opened.add(event.id);else opened.delete(event.id);});const summary=document.createElement('summary');summary.textContent=T('activity.details');const body=document.createElement('div');body.className='dp-activity-detail-text';body.textContent=String(event.detail);detail.append(summary,body);copy.appendChild(detail);}const time=document.createElement('div');time.className='etime dp-activity-time';time.textContent=formatTimestamp(event.occurred_at);row._dpEvent=event;row.append(level,copy,time);list.appendChild(row);}
+if(payload?.view==='grouped')for(const item of items)list.appendChild(item?.kind==='transfer'?groupSection(item):eventRow(item?.event||{}));
+else for(const event of items)list.appendChild(eventRow(event));
 document.dispatchEvent(new CustomEvent('downloadpulse:activity-rendered'));}
+// One event's row, in both views. In an open group (`group`, its transfer id) it also says which
+// other transfer an event it shares concerns ("related #N") and whether the search or filters match it.
+function eventRow(event,{group=null,match=false}={}){const row=document.createElement('div');row.className='dp-activity-row';row.dataset.eventType=String(event.type||'');const sev=String(event.severity||'info').toLowerCase();const level=document.createElement('div');level.className=`elevel dp-activity-level ${sev==='warning'?'warn':sev==='error'?'error':'info'}`;level.setAttribute('role','img');level.setAttribute('aria-label',levelWords(sev));const copy=document.createElement('div');copy.className='dp-activity-copy';const msg=document.createElement('div');msg.className='emsg dp-activity-message';msg.textContent=String(event.message??'');copy.appendChild(msg);const subject=document.createElement('div');subject.className='ename dp-activity-transfer';subject.textContent=subjectLine(event);copy.appendChild(subject);if(event.detail){const detail=document.createElement('details');detail.className='dp-activity-detail';if(opened.has(event.id))detail.open=true;detail.addEventListener('toggle',()=>{if(detail.open)opened.add(event.id);else opened.delete(event.id);});const summary=document.createElement('summary');summary.textContent=T('activity.details');const body=document.createElement('div');body.className='dp-activity-detail-text';body.textContent=String(event.detail);detail.append(summary,body);copy.appendChild(detail);}const time=document.createElement('div');time.className='etime dp-activity-time';time.textContent=formatTimestamp(event.occurred_at);row._dpEvent=event;row.append(level,copy,time);
+if(group!==null){const other=event.transfer_id===group?event.related_transfer_id:event.transfer_id;
+if(Number.isInteger(other)&&other!==group){row._dpRelated=other;const related=document.createElement('span');related.className='dp-activity-related';related.textContent=T('activity.group.related',{id:String(other)});subject.after(related);}
+if(match){row.classList.add('dp-activity-row--match');const mark=document.createElement('span');mark.className='dp-activity-match';mark.textContent=T('activity.group.match');msg.before(mark);}}
+return row;}
+// ── By item ──
+// A group: its header -- a button with DP's chevron (right closed, down open), the
+// transfer's current title, #id, how many of its events match and its newest
+// event's time -- the transfer it was merged into, and its events' region.
+const groupId=section=>Number(section.dataset.transferId);
+const liveSection=id=>document.querySelector(`#event-list > .dp-activity-group[data-transfer-id="${id}"]`);
+function filtered(){return filters(shownQuery);}
+function groupSection(item){const id=Number(item.transfer_id),region=`dp-activity-group-${id}`,open=expanded.has(id);
+const section=document.createElement('section');section.className='dp-activity-group';section.dataset.transferId=String(id);section._dpGroup=item;if(!item.available)section.dataset.unavailable='';
+const head=document.createElement('div');head.className='dp-activity-group-head';
+const toggle=document.createElement('button');toggle.type='button';toggle.className='dp-activity-group-toggle';toggle.id=`${region}-toggle`;toggle.setAttribute('aria-controls',region);toggle.setAttribute('aria-expanded',String(open));
+toggle.innerHTML=`<span class="dp-activity-group-chevron" aria-hidden="true">${window.DPIcons?.svg?.('chevronRight')||''}</span><span class="dp-activity-copy"><span class="dp-activity-group-name"></span><span class="ename dp-activity-group-meta"></span></span><span class="etime dp-activity-time"></span>`;
+toggle.addEventListener('click',()=>setExpanded(groupId(section),!expanded.has(groupId(section))));head.appendChild(toggle);
+if(Number.isInteger(item.consolidated_into)){const owner=document.createElement('button');owner.type='button';owner.className='btn btn-ghost btn-sm dp-activity-group-owner';owner.setAttribute('aria-haspopup','dialog');owner.addEventListener('click',()=>window.showDetail?.(item.consolidated_into));head.appendChild(owner);}
+const events=document.createElement('div');events.className='dp-activity-group-events';events.id=region;events.setAttribute('role','group');events.setAttribute('aria-labelledby',toggle.id);events.hidden=!open;
+section.append(head,events);labelGroup(section);if(open)showHistory(section);return section;}
+// The header's words, drawn with it and again in place on a language change.
+function labelGroup(section){const item=section._dpGroup;if(!item)return;const id=Number(item.transfer_id);
+const name=typeof transferTitle==='function'?transferTitle({display_name:item.name,display_name_parts:item.name_parts}):String(item.name||'');
+section.querySelector('.dp-activity-group-name').textContent=name||`#${id}`;
+const count=T(filtered()?'activity.group.matching':'activity.group.events',{count:Number(item.events)||0,more:item.events_more?'yes':'no'});
+section.querySelector('.dp-activity-group-meta').textContent=[name?`#${id}`:'',count,item.available?'':T('activity.group.unavailable')].filter(Boolean).join(' · ');
+section.querySelector('.dp-activity-group-toggle > .dp-activity-time').textContent=formatTimestamp(item.newest_at);
+const owner=section.querySelector('.dp-activity-group-owner');if(owner)owner.textContent=T('activity.group.merged_into',{id:String(item.consolidated_into)});
+const region=section.querySelector('.dp-activity-group-events');if(region)paintControls(section,region);}
+function setExpanded(id,open){const section=liveSection(id);if(open)expanded.add(id);else{expanded.delete(id);histories.delete(id);}
+if(!section)return;section.querySelector('.dp-activity-group-toggle')?.setAttribute('aria-expanded',String(open));const region=section.querySelector('.dp-activity-group-events');
+if(region){region.hidden=!open;if(!open){region.replaceChildren();region.removeAttribute('aria-busy');}}if(open)showHistory(section);}
+// An open group shows what it holds, or asks for its history's newest page.
+function showHistory(section){if(!histories.has(groupId(section)))void loadHistory(groupId(section));paintHistory(section);}
+// One page of the group's history (transfer=<id>, in the snapshot it began in),
+// and -- where a search or filter applies -- which of those events match: the
+// same page asked again with the filters (transfer ANDs them), from its newest event.
+async function loadHistory(id,{older=false}={}){let state=histories.get(id);
+if(!older||!state){state={snapshot:cursor.snapshot,items:[],before:null,more:false,matched:new Set(),loading:false,failed:null};histories.set(id,state);}
+if(state.loading)return;state.loading=true;state.failed=null;const shown=liveSection(id);if(shown)paintHistory(shown);
+const base=new URLSearchParams();base.set('transfer',String(id));base.set('limit',String(pageSize()));if(state.snapshot!==null)base.set('snapshot',String(state.snapshot));
+const page=new URLSearchParams(base);if(older&&state.before!==null)page.set('before',String(state.before));
+try{const answer=await api('GET',`/events?${page.toString()}`);const items=Array.isArray(answer?.items)?answer.items:[];let matched=[];
+if(filtered()&&items.length){const match=new URLSearchParams(base);match.set('snapshot',String(answer.snapshot));match.set('before',String(items[0].id+1));match.set('timeframe',applied.timeframe);if(cursor.windowStart!==null&&applied.timeframe!=='all')match.set('window_start',String(cursor.windowStart));if(applied.level)match.set('level',applied.level);if(applied.category)match.set('category',applied.category);if(shownQuery)match.set('search',shownQuery);
+const found=await api('GET',`/events?${match.toString()}`);matched=(Array.isArray(found?.items)?found.items:[]).map(event=>event.id);}
+if(histories.get(id)!==state)return;
+if(state.snapshot===null&&Number.isInteger(answer?.snapshot))state.snapshot=answer.snapshot;
+state.items.push(...items);state.more=Boolean(answer?.has_more);state.before=state.more?answer.next_before:null;matched.forEach(each=>state.matched.add(each));}
+catch(error){if(histories.get(id)!==state)return;state.failed=(()=>{try{return sanitizeErrorMsg(error?.message||error);}catch(_){return String(error?.message||error);}})();}
+finally{if(histories.get(id)===state){state.loading=false;const section=liveSection(id);if(section)paintHistory(section);}}}
+// The region: "Newer events" (when this investigation's page found newer matching events than
+// the group was read at), the events, then "Load older" while the server says more remain.
+function paintHistory(section){const id=groupId(section),state=histories.get(id),region=section.querySelector('.dp-activity-group-events');if(!state||!region||region.hidden)return;
+let rows=region.querySelector(':scope > .dp-activity-group-rows');if(!rows){rows=document.createElement('div');rows.className='dp-activity-group-rows';region.replaceChildren(rows);}
+const marking=filtered();rows.replaceChildren(...state.items.map(event=>eventRow(event,{group:id,match:marking&&state.matched.has(event.id)})));
+if(state.loading)region.setAttribute('aria-busy','true');else region.removeAttribute('aria-busy');paintControls(section,region);}
+function control(region,name,key,act){let button=region.querySelector(`:scope > [data-group-action="${name}"]`);
+if(!button){button=document.createElement('button');button.type='button';button.className='btn btn-ghost btn-sm dp-activity-group-action';button.dataset.groupAction=name;button.addEventListener('click',act);if(name==='newer')region.prepend(button);else region.appendChild(button);}
+button.textContent=T(key);return button;}
+function paintControls(section,region){const id=groupId(section),state=histories.get(id),item=section._dpGroup;if(!state||region.hidden)return;
+const newer=control(region,'newer','activity.group.newer',()=>{histories.delete(id);void loadHistory(id);});
+newer.hidden=!(state.snapshot!==null&&Number(item?.newest_id)>state.snapshot);
+const older=control(region,'older','activity.group.load_older',()=>void loadHistory(id,{older:true}));
+const wasFocused=document.activeElement===older;older.hidden=!state.more;older.disabled=state.loading;if(wasFocused&&older.hidden)section.querySelector('.dp-activity-group-toggle')?.focus();
+let note=region.querySelector(':scope > .dp-activity-group-note');if(!note){note=document.createElement('div');note.className='empty dp-activity-group-note';region.appendChild(note);}
+note.textContent=state.failed!==null?T('activity.load_failed',{message:state.failed}):state.loading&&!state.items.length?T('common.loading'):'';note.hidden=!note.textContent;}
 // The page an answer to a `kind` request lands on, from the page it left.
 function pageOf(kind,from,payload){let page=kind==='next'?from+1:kind==='previous'?from-1:kind==='last'?Number(payload?.page)||1:1;if(kind==='previous'&&payload?.has_newer===false)page=1;return Math.max(1,page);}
 function accept(payload){const items=Array.isArray(payload?.items)?payload.items:[];const previous=nav||{page:1,pages:null,lastUnavailable:null};const kind=request.kind;
@@ -213,7 +316,8 @@ const page=kind==='restore'?request.page:pageOf(kind,previous.page,payload);
 const pages=kind==='last'?page:previous.pages;
 const lastUnavailable=payload?.search?.finality==='unproven'?{condition:'unproven'}:previous.lastUnavailable||null;
 nav={page,pages,lastUnavailable,first:items.length?items[0].id:null,oldest:payload?.has_more?payload.next_before:null,following:payload?.has_more?(payload.more_after_next?2:1):0};
-answered={cursor:{...cursor},request:{kind:kind||null,before:request.before??null,after:request.after??null},page};}
+answered={cursor:{...cursor},request:{kind:kind||null,before:request.before??null,after:request.after??null},page};
+if(payload?.view==='grouped'){trail=trail.slice(0,page-1);trail[page-1]=request.before??null;}}
 // An answer that could not search every event says why here, with its pages.
 const INCOMPLETE=Object.freeze({index_incomplete:'activity.search.index_incomplete',unavailable:'search.unavailable'});
 function renderPagination(payload,c){if(!c.pagination||!nav)return;c.newest.hidden=!payload?.newer_available;const incomplete=INCOMPLETE[search.completeness()]?T(INCOMPLETE[search.completeness()]):'';c.info.textContent=[nav.pages?T('activity.page_of',{page:nav.page,pages:nav.pages}):'',incomplete].filter(Boolean).join(' · ');
@@ -247,8 +351,8 @@ document.addEventListener('downloadpulse:pulse-connected',()=>{hinted=null;syncL
 document.addEventListener('downloadpulse:pulse-lost',()=>{hinted=null;syncLive();});
 // Every entry to the page restores the session's choice; a departure stops following.
 document.addEventListener('downloadpulse:navigation',event=>{live=event.detail?.view==='events'&&wanted();stopFollowing();syncLive();const panel=document.getElementById('ev-filter-panel');if(event.detail?.view!=='events'&&panel?.matches(':popover-open'))panel.hidePopover();});
-async function fetchPage({quiet=false}={}){const c=bind();if(!c||typeof api!=='function')return null;const ticket=search.request();const params=new URLSearchParams();params.set('limit',String(pageSize()));params.set('timeframe',applied.timeframe);if(applied.level)params.set('level',applied.level);if(applied.category)params.set('category',applied.category);if(ticket.query)params.set('search',ticket.query);if(cursor.snapshot!==null)params.set('snapshot',String(cursor.snapshot));if(cursor.windowStart!==null)params.set('window_start',String(cursor.windowStart));if(request.before!=null)params.set('before',String(request.before));if(request.after!=null)params.set('after',String(request.after));if(request.kind==='last')params.set('last','true');const list=document.getElementById('event-list');list?.setAttribute('aria-busy','true');setPending(c,true);
-try{const payload=await api('GET',`/events?${params.toString()}`,null,0,{signal:ticket.signal});if(!search.settle(ticket,payload?.search))return null;if(cursor.snapshot===null&&Number.isInteger(payload?.snapshot)){cursor.snapshot=payload.snapshot;cursor.windowStart=Number.isFinite(payload?.window_start)?payload.window_start:null;}const commit=()=>{accept(payload);pending=false;render(payload,c);renderPagination(payload,c);};
+async function fetchPage({quiet=false}={}){const c=bind();if(!c||typeof api!=='function')return null;const ticket=search.request();const params=new URLSearchParams();params.set('limit',String(pageSize()));params.set('timeframe',applied.timeframe);if(applied.level)params.set('level',applied.level);if(applied.category)params.set('category',applied.category);if(ticket.query)params.set('search',ticket.query);if(cursor.snapshot!==null)params.set('snapshot',String(cursor.snapshot));if(cursor.windowStart!==null)params.set('window_start',String(cursor.windowStart));if(request.before!=null)params.set('before',String(request.before));if(request.after!=null)params.set('after',String(request.after));if(request.kind==='last')params.set('last','true');if(view==='grouped')params.set('view','grouped');const list=document.getElementById('event-list');list?.setAttribute('aria-busy','true');setPending(c,true);
+try{const payload=await api('GET',`/events?${params.toString()}`,null,0,{signal:ticket.signal});if(!search.settle(ticket,payload?.search))return null;if(cursor.snapshot===null&&Number.isInteger(payload?.snapshot)){cursor.snapshot=payload.snapshot;cursor.windowStart=Number.isFinite(payload?.window_start)?payload.window_start:null;}const commit=()=>{accept(payload);shownQuery=ticket.query||'';pending=false;render(payload,c);renderPagination(payload,c);};
 // The page turn this request makes is already sliding here: its placeholder crossfades into the page, or -- not yet drawn -- the slide draws it. Every other answer is shown in place.
 const t=turn;if(t&&t.request===request){turn=null;t.ended=true;if(t.shown)replace(commit);else{t.paint=()=>{if(search.current(ticket))replace(commit);};await t.motion.done;}}
 else{endTurn(t);replace(commit);}
@@ -264,7 +368,7 @@ setPending(c,false);
 if(quiet){cursor=quiet.cursor;request=quiet.request;nav=quiet.nav;answered=quiet.answered;dirty=false;return null;}
 if(search.fail(ticket,error)==='retried'){back();return null;}replace(()=>renderFailure(c,message));try{toast(message,'error');}catch(_){}return null;}
 finally{if(search.current(ticket))list?.removeAttribute('aria-busy');}}
-function load(){const restore=DPWindowState.take('activity');if(restore&&typeof restore==='object')return restoreInvestigation(restore);restart();return fetchPage();}
+function load(){const restore=DPWindowState.take('activity');if(restore&&typeof restore==='object')return restoreInvestigation(restore);histories.clear();restart();return fetchPage();}
 // ── The desktop window's state (DPWindowState) ─────────────────────────
 // A released window comes back to the same investigation: its filters and
 // search, and -- where the Activity Log was the page shown -- the same
@@ -282,17 +386,21 @@ return{shown:!!document.getElementById('view-events')?.classList.contains('activ
 cursor:answered?{...answered.cursor}:{snapshot:null,windowStart:null},request:answered?{...answered.request}:{kind:null,before:null,after:null},
 nav:answered&&nav?{page:answered.page,pages:nav.pages,lastUnavailable:nav.lastUnavailable}:null,
 open:[...(list?.querySelectorAll('.dp-activity-row')||[])].map(row=>row._dpEvent?.id).filter(id=>isId(id)&&opened.has(id)),
+view,expanded:[...expanded].slice(-100),trail:answered&&view==='grouped'?trail.slice(0,answered.page):[],
 scroll:list?.scrollTop||0};}});
 function restoreInvestigation(r){const c=bind();
 applied=Object.freeze(Object.fromEntries(FILTERS.map(key=>[key,typeof r.applied?.[key]==='string'?r.applied[key]:DEFAULT_FILTERS[key]])));
 if(c){setDraft(c,applied);syncFilter(c);}
 if(typeof r.search==='string'&&search)search.restore(r.search.slice(0,512));
+if(r.view==='events'||r.view==='grouped'){view=r.view;chooseView(view);syncView();}
+expanded=new Set(Array.isArray(r.expanded)?r.expanded.filter(id=>isId(id)&&id>0):[]);histories.clear();
 restart();
 if(!r.shown||!isId(r.cursor?.snapshot))return fetchPage();
 opened=new Set(Array.isArray(r.open)?r.open.filter(isId):[]);
 cursor={snapshot:r.cursor.snapshot,windowStart:Number.isFinite(r.cursor.windowStart)?r.cursor.windowStart:null};
 const page=Number.isInteger(r.nav?.page)&&r.nav.page>0?r.nav.page:1;
 nav={page,pages:Number.isInteger(r.nav?.pages)?r.nav.pages:null,lastUnavailable:r.nav?.lastUnavailable||null,first:null,oldest:null,following:0};
+trail=Array.isArray(r.trail)?r.trail.map(value=>isId(value)?value:null):[];
 request=r.request?.kind==='last'?{kind:'last'}:{kind:'restore',page,before:isId(r.request?.before)?r.request.before:null,after:isId(r.request?.after)?r.request.after:null};
 // Behind the starting cover (DPWindowState.hold); its scroll only while
 // this is still the investigation shown -- a filter, search, refresh or page the person
@@ -303,7 +411,7 @@ if(list&&Number.isFinite(r.scroll))list.scrollTop=r.scroll;return result;}));}
 // A language change: the rows on screen are relabelled in place (an empty or failed page is said again),
 // and the controls this owner words follow (the static markup is ui-i18n.js's).
 document.addEventListener('downloadpulse:locale-changed',()=>{const c=controls();if(!c||!bound)return;const list=document.getElementById('event-list');
-const rows=list?Array.from(list.querySelectorAll('.dp-activity-row')):[];if(rows.length)rows.forEach(relabel);
+const rows=list?Array.from(list.querySelectorAll('.dp-activity-row')):[],groups=list?Array.from(list.querySelectorAll(':scope > .dp-activity-group')):[];if(rows.length||groups.length){rows.forEach(relabel);groups.forEach(labelGroup);}
 else if(lastShown?.failure!==undefined)renderFailure(lastShown.c,lastShown.failure);else if(lastShown)render(lastShown.payload,lastShown.c);
 if(nav)renderPagination({newer_available:!c.newest.hidden},c);syncFilter(c);syncLive();fitHeader();});
 window.DPActivityLog=Object.freeze({load,formatTimestamp});

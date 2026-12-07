@@ -396,9 +396,240 @@ class LastPageUnavailable(Coded, RuntimeError):
     ``message`` is safe to show."""
 
 
+# The events of one transfer: as their subject or as the related transfer (a
+# consolidation's owner, a claim's claimant) -- the correlation of ``#id``
+# search and Transfer Details.
+_MEMBERSHIP = "(j.transfer_id = ? OR j.related_transfer_id = ?)"
+# The By-item view counts a group's matching events no further than this
+# (its header then says "more than"): one bounded walk of the group's own
+# indexes per group on the page, never of the journal.
+GROUP_COUNT_LIMIT = 999
+# The grouped walk reads the newest-first predicate this many references at a time.
+GROUP_WALK_CHUNK = 500
+_EVENT_COLUMNS = """j.id, j.occurred_at, j.category, j.event_type, j.severity, j.outcome, j.subject_kind,
+                       j.subject_id, j.transfer_id, j.related_transfer_id, j.integration_id, j.subject_name,
+                       j.message, j.detail, j.error_category, j.error_domain,
+                       strftime('%Y-%m-%dT%H:%M:%fZ', j.occurred_at, 'unixepoch') AS occurred_at_iso,
+                       EXISTS(SELECT 1 FROM torrents t WHERE t.id = j.transfer_id AND t.status != 'deleted')
+                           AS transfer_available"""
+
+
+def _predicate(*, member: bool, category: str | None, severity: str | None, since: float | None,
+               search: SearchPlan | None, text: str | None, upper: int) -> tuple[list[str], list]:
+    """THE filter predicate of a page, as SQL clauses over ``event_journal j``
+    (the caller adds the id bounds), in one of two forms with one meaning:
+
+    * the walk form (``member=False``) lets the planner walk the most
+      selective filter's own index in id order (``idx_event_journal_category``
+      ...), the newest-first page every view walks;
+    * the member form (``member=True``) is checked per event of transfers
+      whose two indexes drive the query (``_MEMBERSHIP``, ``_tally``): every
+      column test is unary-plus'd so no filter index is chosen over them, and
+      text is membership in ``m`` -- the statement's own list of the index's
+      matches in its id range (``_text_matches``), read once per statement
+      however many events or transfers it checks. A filter that matches most
+      of the journal then costs the transfers' events, not the journal's
+      (``test_activity_log_filtering_contract`` pins both plans).
+
+    ``text`` is the index phrase (``_phrase``) when the plan's text is
+    answerable; the walk form leaves an index-driven text search (no ``#id``)
+    to the caller."""
+    plus = "+" if member else ""
+    clauses: list[str] = []
+    params: list = []
+    if category:
+        clauses.append(f"{plus}j.category = ?")
+        params.append(category)
+    if severity:
+        clauses.append(f"{plus}j.severity = ?")
+        params.append(severity)
+    if since is not None:
+        # The first id at or after the window start bounds the walk, so a
+        # window never scans the history older than it.
+        clauses.append(f"""j.id >= COALESCE((SELECT w.id FROM event_journal w WHERE w.occurred_at >= ?
+            ORDER BY w.occurred_at LIMIT 1), 9223372036854775807) AND {plus}j.occurred_at >= ?""")
+        params.extend([float(since), float(since)])
+    alternatives: list[str] = []
+    alternative_params: list = []
+    if search is not None and search.transfer_id is not None:
+        alternatives.append(f"{plus}j.transfer_id = ? OR {plus}j.related_transfer_id = ?")
+        alternative_params.extend([search.transfer_id, search.transfer_id])
+    if text is not None:
+        if member:
+            alternatives.append("j.id IN m")
+        else:
+            alternatives.append(f"j.id IN (SELECT rowid FROM {FTS_TABLE} WHERE {FTS_TABLE} MATCH ? "
+                                "AND rowid <= ?)")
+            alternative_params.extend([text, upper])
+    if alternatives:
+        clauses.append("(" + " OR ".join(alternatives) + ")")
+        params.extend(alternative_params)
+    return clauses, params
+
+
+def _text_matches(text: str, low: int, high: int) -> tuple[str, list]:
+    """The common table ``m`` a member-form predicate's text reads: the
+    derived index's matches for ``text`` with ids in ``[low, high]``."""
+    return (f"m(id) AS (SELECT rowid FROM {FTS_TABLE} WHERE {FTS_TABLE} MATCH ? AND rowid >= ? AND rowid <= ?)",
+            [text, int(low), int(high)])
+
+
+async def _tally(db, refs, *, low: int, high: int, member: tuple[list[str], list], text: str | None,
+                 bound: int) -> dict[int, int]:
+    """How many of each transfer's events with ids in ``[low, high]`` match
+    the page's predicate (``member``, its member form; ``text`` its index
+    phrase), each counted no further than ``bound``: ONE statement for every
+    transfer in ``refs``, each walked on its own two indexes and stopping at
+    ``bound`` (1: whether any matches)."""
+    refs = list(dict.fromkeys(int(ref) for ref in refs))
+    if not refs:
+        return {}
+    clauses, params = member
+    tail = "".join(f" AND {clause}" for clause in clauses)
+    lead, lead_params = _text_matches(text, low, high) if text is not None else ("", [])
+    marks = ",".join("(?)" for _ in refs)
+    rows = await db.fetchall(
+        f"WITH {lead + ', ' if lead else ''}g(ref) AS (VALUES {marks}) "
+        "SELECT g.ref AS ref, (SELECT COUNT(*) FROM (SELECT 1 FROM event_journal j WHERE j.id >= ? AND j.id <= ? "
+        f"AND (j.transfer_id = g.ref OR j.related_transfer_id = g.ref){tail} LIMIT ?)) AS n FROM g",
+        [*lead_params, *refs, int(low), int(high), *params, int(bound)])
+    return {int(row["ref"]): int(row["n"]) for row in rows}
+
+
+async def _grouped_walk(db, where, *, source: str, key: str, limit: int, before: int | None, snapshot: int,
+                        upper: int, member: tuple[list[str], list],
+                        text: str | None) -> tuple[list[tuple[str, int, int]], bool]:
+    """The By-item view's entries on one page: ``(kind, ref, newest_id)``,
+    ``kind`` ``"transfer"`` (``ref`` its id) or ``"event"`` (``ref`` the id of
+    an event that names no transfer), newest first, and whether more follow.
+
+    It walks the page's own newest-first predicate (``where``) from ``upper``
+    and keeps each entry the first time it is met, which is at its newest
+    matching event: the walk IS the order. An event that names two transfers
+    (subject and related) places both, together -- an event's entries are
+    never split across pages, so a page may hold ``limit + 1``. The walk
+    stops at the first event that would place an entry beyond ``limit``.
+
+    The next page starts below the last entry's newest id (``before``). A
+    transfer met there that has a matching event at or above ``before`` (up
+    to the frozen ``snapshot``) was placed on an earlier page -- every event
+    from the snapshot down to ``before`` was walked by the pages before -- and
+    is skipped: decided for every transfer a chunk of the walk meets in ONE
+    statement (``_tally``), each on its own indexes (``member``, the same
+    predicate in its member form). No group repeats, none is skipped, and
+    nothing is counted ahead."""
+    entries: list[tuple[str, int, int]] = []
+    placed: set[int] = set()
+    earlier: set[int] = set()
+    checked: set[int] = set()
+    bound, more = upper, False
+    while not more:
+        sql, values = where(("<=", bound))
+        chunk = await db.fetchall(
+            f"SELECT {key} AS id, j.transfer_id, j.related_transfer_id FROM {source} WHERE {sql} "
+            f"ORDER BY {key} DESC LIMIT ?", [*values, GROUP_WALK_CHUNK])
+        referenced = [[int(ref) for ref in (row["transfer_id"], row["related_transfer_id"]) if ref is not None]
+                      for row in chunk]
+        if before is not None:
+            unknown = [ref for refs in referenced for ref in refs if ref not in placed and ref not in checked]
+            found = await _tally(db, unknown, low=int(before), high=snapshot, member=member, text=text, bound=1)
+            earlier.update(ref for ref, count in found.items() if count)
+            checked.update(unknown)
+        for row, refs in zip(chunk, referenced):
+            event_id = int(row["id"])
+            refs = list(dict.fromkeys(refs))
+            fresh = [] if refs else [("event", event_id)]
+            for ref in refs:
+                if ref not in placed and ref not in earlier:
+                    fresh.append(("transfer", ref))
+            if not fresh:
+                continue
+            if len(entries) >= limit:
+                more = True
+                break
+            for kind, ref in fresh:
+                entries.append((kind, ref, event_id))
+                if kind == "transfer":
+                    placed.add(ref)
+        if len(chunk) < GROUP_WALK_CHUNK:
+            break
+        bound = int(chunk[-1]["id"]) - 1
+    return entries, more
+
+
+async def _grouped_items(db, entries, *, snapshot: int, member: tuple[list[str], list],
+                         text: str | None) -> list[dict]:
+    """The By-item page's items for ``entries`` (``_grouped_walk``): an event
+    that names no transfer is itself (``{"kind": "event", "event"}``, exactly
+    an Everything row); a transfer is its group header -- its CURRENT title
+    and availability, read only (``transfer_group_heads``), its newest
+    matching event's time and how many of its events match within the
+    snapshot (bounded: ``events_more`` past ``GROUP_COUNT_LIMIT``; one
+    statement for the page, ``_tally``). A group's
+    events themselves are a page of ``transfer=<id>``, asked for when it is
+    expanded, never here."""
+    if not entries:
+        return []
+    from transfers.presentation_repository import transfer_group_heads
+
+    ids = sorted({newest for _kind, _ref, newest in entries})
+    marks = ",".join("?" for _ in ids)
+    rows = {int(row["id"]): row for row in await db.fetchall(
+        f"SELECT {_EVENT_COLUMNS} FROM event_journal j WHERE j.id IN ({marks})", ids)}
+    transfers = [ref for kind, ref, _newest in entries if kind == "transfer"]
+    heads = await transfer_group_heads(db, transfers)
+    counts = await _tally(db, transfers, low=0, high=snapshot, member=member, text=text, bound=GROUP_COUNT_LIMIT + 1)
+    items = []
+    for kind, ref, newest in entries:
+        row = rows[newest]
+        if kind == "event":
+            items.append({"kind": "event", "event": _public(row)})
+            continue
+        count = counts.get(ref, 0)
+        head = heads.get(ref)
+        items.append({
+            "kind": "transfer",
+            "transfer_id": ref,
+            "newest_id": newest,
+            "newest_at": row["occurred_at_iso"],
+            "events": min(count, GROUP_COUNT_LIMIT),
+            "events_more": count > GROUP_COUNT_LIMIT,
+            # No transfer row at all (never expected: only the whole-database
+            # reset deletes one, and it clears the journal with it): the name
+            # its newest event recorded, and unavailable.
+            "name": head["name"] if head else row["subject_name"],
+            "name_parts": head["name_parts"] if head else None,
+            "available": bool(head and head["available"]),
+            "consolidated_into": head["consolidated_into"] if head else None,
+        })
+    return items
+
+
+async def _page_result(db, items: list, *, limit: int, snapshot: int, since: float | None,
+                       search: SearchPlan | None, status: str, pending: int) -> dict:
+    """What every page says besides its items and its own continuation."""
+    newer_probe = await db.fetchone("SELECT EXISTS(SELECT 1 FROM event_journal WHERE id > ?) AS newer",
+                                    (int(snapshot),))
+    started = await db.fetchone("SELECT started_at FROM event_journal_index WHERE id=1")
+    return {
+        "items": items,
+        "limit": limit,
+        "snapshot": int(snapshot),
+        "newer_available": bool(newer_probe and newer_probe["newer"]),
+        # The time-window cutoff this page filtered by (None without one).
+        "window_start": since,
+        "history_started_at": (time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(float(started["started_at"])))
+                               if started else None),
+        "search": search_contract.describe(
+            search, status, search_contract.FINAL_BOUNDED if status == search_contract.COMPLETE
+            else search_contract.FINAL_UNPROVEN, pending),
+    }
+
+
 async def page(db, *, limit: int, before: int | None, snapshot: int | None, category: str | None,
                severity: str | None, since: float | None, search: SearchPlan | None,
-               after: int | None = None, last: bool = False) -> dict:
+               after: int | None = None, last: bool = False, transfer: int | None = None,
+               grouped: bool = False) -> dict:
     """One newest-first page of the journal at or below ``snapshot``.
 
     Navigation is by the unique, commit-ordered id, so one frozen snapshot and
@@ -414,7 +645,18 @@ async def page(db, *, limit: int, before: int | None, snapshot: int | None, cate
     included -- applies before LIMIT; ``limit + 1`` rows decide each
     direction's continuation without counting the journal, and at most
     ``limit + 1`` older index entries tell whether a page lies beyond the next
-    (``more_after_next``)."""
+    (``more_after_next``).
+
+    ``transfer`` narrows the page to one transfer's events -- as their subject
+    or as the related transfer, the correlation of ``#id`` search and Transfer
+    Details -- AND every other predicate (``#id`` search is an alternative,
+    this a restriction). Its transfer's two indexes drive the walk whatever
+    else is filtered (``_predicate``'s member form), so its cost follows the
+    transfer's history, never the journal's.
+
+    ``grouped`` is the Activity Log's By-item view (``_grouped_page``): the
+    same predicate, walked the same way, presented as one entry per transfer
+    plus every event that names no transfer. Read only, like every page."""
     limit = max(1, min(int(limit), MAX_PAGE_SIZE))
     if snapshot is None:
         top = await db.fetchone("SELECT COALESCE(MAX(id), 0) AS id FROM event_journal")
@@ -423,52 +665,45 @@ async def page(db, *, limit: int, before: int | None, snapshot: int | None, cate
     # bound, so two would walk every row between them.
     upper = int(snapshot) if before is None else min(int(snapshot), int(before) - 1)
     status, pending = search_contract.COMPLETE, 0
-    text_driven = False
-    clauses = ["j.id <= ?"]
-    params: list = [upper]
-    if category:
-        clauses.append("j.category = ?")
-        params.append(category)
-    if severity:
-        clauses.append("j.severity = ?")
-        params.append(severity)
-    if since is not None:
-        # The first id at or after the window start bounds the walk, so a
-        # window never scans the history older than it.
-        clauses.append("""j.id >= COALESCE((SELECT w.id FROM event_journal w WHERE w.occurred_at >= ?
-            ORDER BY w.occurred_at LIMIT 1), 9223372036854775807) AND j.occurred_at >= ?""")
-        params.extend([float(since), float(since)])
+    # The phrase the derived index can answer for the plan's text (None
+    # without text, or while the index cannot answer it at all).
+    text = None
+    if search is not None and search.text is not None:
+        if not await _fts_present(db):
+            if search.transfer_id is None:
+                raise SearchUnavailable("Text search is unavailable on this installation "
+                                        "(its SQLite runtime has no FTS5 trigram support).",
+                                        code="search.unavailable_runtime")
+            status = search_contract.UNAVAILABLE
+        else:
+            pending = await pending_index_rows(db, INDEX_BATCH + 1)
+            status = search_contract.COMPLETE if pending == 0 else search_contract.INDEX_INCOMPLETE
+            text = _phrase(search.text)
+    filters = dict(category=category, severity=severity, since=since, search=search, text=text, upper=upper)
     match: list = []
-    if search is not None:
-        alternatives = []
-        alternative_params: list = []
-        if search.transfer_id is not None:
-            alternatives.append("j.transfer_id = ? OR j.related_transfer_id = ?")
-            alternative_params.extend([search.transfer_id, search.transfer_id])
-        if search.text is not None:
-            if not await _fts_present(db):
-                if search.transfer_id is None:
-                    raise SearchUnavailable("Text search is unavailable on this installation "
-                                            "(its SQLite runtime has no FTS5 trigram support).",
-                                            code="search.unavailable_runtime")
-                status = search_contract.UNAVAILABLE
-            else:
-                pending = await pending_index_rows(db, INDEX_BATCH + 1)
-                status = search_contract.COMPLETE if pending == 0 else search_contract.INDEX_INCOMPLETE
-                if search.transfer_id is None:
-                    # Text alone: the index drives the page, newest match
-                    # first from the cursor bound, and every other filter is
-                    # checked per match -- the walk stops at the page instead
-                    # of first collecting every match the history holds.
-                    text_driven = True
-                    match = [_phrase(search.text)]
-                else:
-                    alternatives.append(f"j.id IN (SELECT rowid FROM {FTS_TABLE} WHERE {FTS_TABLE} MATCH ? "
-                                        "AND rowid <= ?)")
-                    alternative_params.extend([_phrase(search.text), upper])
-        if alternatives:
-            clauses.append("(" + " OR ".join(alternatives) + ")")
-            params.extend(alternative_params)
+    # A statement's leading common table (``_text_matches``), when it has one.
+    lead, lead_params = "", []
+    if transfer is not None:
+        # One transfer's history: its indexes drive, every filter is checked per event.
+        text_driven = False
+        member, member_params = _predicate(member=True, **filters)
+        clauses = ["j.id <= ?", _MEMBERSHIP, *member]
+        params: list = [upper, int(transfer), int(transfer), *member_params]
+        if text is not None:
+            lead, lead_params = _text_matches(text, 0, upper)
+            lead = f"WITH {lead} "
+    else:
+        # Text alone: the index drives the page, newest match first from the
+        # cursor bound, and every other filter is checked per match -- the
+        # walk stops at the page instead of first collecting every match the
+        # history holds.
+        text_driven = text is not None and search.transfer_id is None
+        if text_driven:
+            match = [text]
+            filters["text"] = None
+        walk, walk_params = _predicate(member=False, **filters)
+        clauses = ["j.id <= ?", *walk]
+        params = [upper, *walk_params]
     source = f"{FTS_TABLE} f CROSS JOIN event_journal j ON j.id = f.rowid" if text_driven else "event_journal j"
     key = "f.rowid" if text_driven else "j.id"
 
@@ -484,22 +719,30 @@ async def page(db, *, limit: int, before: int | None, snapshot: int | None, cate
     async def rows(predicate: tuple[str, list], direction: str, count: int) -> list:
         sql, values = predicate
         return await db.fetchall(
-            f"""SELECT j.id, j.occurred_at, j.category, j.event_type, j.severity, j.outcome, j.subject_kind,
-                       j.subject_id, j.transfer_id, j.related_transfer_id, j.integration_id, j.subject_name,
-                       j.message, j.detail, j.error_category, j.error_domain,
-                       strftime('%Y-%m-%dT%H:%M:%fZ', j.occurred_at, 'unixepoch') AS occurred_at_iso,
-                       EXISTS(SELECT 1 FROM torrents t WHERE t.id = j.transfer_id AND t.status != 'deleted')
-                           AS transfer_available
+            f"""{lead}SELECT {_EVENT_COLUMNS}
                 FROM {source} WHERE {sql}
                 ORDER BY {key} {direction} LIMIT ?""",
-            [*values, count],
+            [*lead_params, *values, count],
         )
 
     async def matches(predicate: tuple[str, list], bound: int) -> int:
         sql, values = predicate
-        row = await db.fetchone(f"SELECT COUNT(*) AS n FROM (SELECT 1 FROM {source} WHERE {sql} LIMIT ?)",
-                                [*values, bound])
+        row = await db.fetchone(f"{lead}SELECT COUNT(*) AS n FROM (SELECT 1 FROM {source} WHERE {sql} LIMIT ?)",
+                                [*lead_params, *values, bound])
         return int(row["n"]) if row else 0
+
+    if grouped:
+        member_form = _predicate(member=True, **{**filters, "text": text})
+        found, more = await _grouped_walk(db, where, source=source, key=key, limit=limit, before=before,
+                                          snapshot=int(snapshot), upper=upper, member=member_form, text=text)
+        items = await _grouped_items(db, found, snapshot=int(snapshot), member=member_form, text=text)
+        oldest = found[-1][2] if found else None
+        result = await _page_result(db, items, limit=limit, snapshot=snapshot, since=since, search=search,
+                                    status=status, pending=pending)
+        # Groups are found by walking from the newest: the next page starts
+        # below this page's last entry; how many lie beyond is never counted.
+        result.update(view="grouped", has_more=more, next_before=oldest if more else None, more_after_next=None)
+        return result
 
     final_page = None
     has_newer = None
@@ -532,26 +775,11 @@ async def page(db, *, limit: int, before: int | None, snapshot: int | None, cate
     older = 0
     if oldest is not None and not last and (after is not None or len(found) > limit):
         older = await matches(where(("<", oldest)), limit + 1)
-    newer_probe = await db.fetchone("SELECT EXISTS(SELECT 1 FROM event_journal WHERE id > ?) AS newer",
-                                    (int(snapshot),))
-    started = await db.fetchone("SELECT started_at FROM event_journal_index WHERE id=1")
-    result = {
-        "items": [_public(row) for row in items],
-        "limit": limit,
-        "snapshot": int(snapshot),
-        "has_more": older > 0,
-        "next_before": oldest if older > 0 else None,
-        # Whether a page lies beyond the next one: the older matches exceed one page.
-        "more_after_next": older > limit,
-        "newer_available": bool(newer_probe and newer_probe["newer"]),
-        # The time-window cutoff this page filtered by (None without one).
-        "window_start": since,
-        "history_started_at": (time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(float(started["started_at"])))
-                               if started else None),
-        "search": search_contract.describe(
-            search, status, search_contract.FINAL_BOUNDED if status == search_contract.COMPLETE
-            else search_contract.FINAL_UNPROVEN, pending),
-    }
+    result = await _page_result(db, [_public(row) for row in items], limit=limit, snapshot=snapshot, since=since,
+                                search=search, status=status, pending=pending)
+    result.update(has_more=older > 0, next_before=oldest if older > 0 else None,
+                  # Whether a page lies beyond the next one: the older matches exceed one page.
+                  more_after_next=older > limit)
     if has_newer is not None:
         result["has_newer"] = has_newer
     if final_page is not None:

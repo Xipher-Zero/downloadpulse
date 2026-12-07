@@ -149,6 +149,8 @@ _EVENT_TIMEFRAME_SECONDS = {
 EventTimeframe = Literal["all", "1h", "12h", "24h", "72h", "7d", "30d"]
 EventLevel = Literal["info", "warning", "warn", "error"]
 EventCategory = Literal[event_journal.CATEGORIES]
+# The Activity Log's two views of one journal: Everything (each event) and By item.
+EventView = Literal["events", "grouped"]
 _SOURCE_PROJECTION_FIELDS = (
     "_source_request_payload",
     "_root_request_kinds",
@@ -480,6 +482,8 @@ async def list_activity_events(
     after: Annotated[Optional[int], Query(ge=0)] = None,
     last: bool = False,
     window_start: Annotated[Optional[float], Query(ge=0)] = None,
+    transfer: Annotated[Optional[int], Query(ge=1)] = None,
+    view: EventView = "events",
 ):
     """One newest-first page of the durable event journal, across its whole
     retained history.
@@ -505,9 +509,20 @@ async def list_activity_events(
     A relative ``timeframe`` is measured from now once, by the investigation's
     first page, which reports that cutoff as ``window_start``; its later pages
     send it back so every one of them -- Last's count included -- filters by
-    the same window as the snapshot it shares."""
+    the same window as the snapshot it shares.
+
+    ``transfer`` restricts the page to one transfer's events (as subject or
+    related transfer) AND every other filter: an expanded By-item group's
+    history. ``view=grouped`` is the By-item view: the same filters and
+    snapshot, one entry per transfer (its header) or per event that names
+    none, in newest-matching-event order (``event_journal._grouped_walk``);
+    it is walked from the newest with ``before`` only -- there is no newer
+    neighbour or Last page to count, and asking for either is refused."""
     if sum((before is not None, after is not None, bool(last))) > 1:
         raise DisplayError(400, "Use only one of before, after or last.", code="activity.one_anchor_only")
+    if view == "grouped" and (after is not None or last):
+        raise DisplayError(400, "In the By item view, pages are read from the newest; there is no last page to "
+                                "jump to.", code="activity.grouped_newest_only")
     if window_start is not None and timeframe == "all":
         raise DisplayError(400, "window_start applies only to a relative timeframe.", code="activity.window_start_relative_only")
     since = None if timeframe == "all" else (
@@ -524,7 +539,8 @@ async def list_activity_events(
     async with get_db() as db:
         try:
             return await event_journal.page(db, limit=limit, before=before, snapshot=snapshot, category=category,
-                                            severity=severity, since=since, search=plan, after=after, last=last)
+                                            severity=severity, since=since, search=plan, after=after, last=last,
+                                            transfer=transfer, grouped=view == "grouped")
         except event_journal.LastPageUnavailable as exc:
             raise HTTPException(status_code=409, detail={"code": "last_page_unavailable",
                                                          "message": str(exc), **_message_code(exc)}) from None

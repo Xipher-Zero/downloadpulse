@@ -319,6 +319,7 @@ ${c.submit ? `<p ${keyed('help.using.dashboard_quick_add.quick_add')}></p>
 
           ${adminSees('activity-log') ? accordion('help.using.activity_log_admin.title', `
             <p ${keyed('help.using.activity_log_admin.activity_log_full')}></p>
+            <p ${keyed('help.using.activity_log_admin.by_item')}></p>
             <p ${keyed('help.using.activity_log_admin.events_kept_until')}></p>`) : ''}
 
           ${accordion('help.using.statistics.title', `

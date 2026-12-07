@@ -31,6 +31,45 @@
   }
 }
 
+/* The view: Everything or By item (ui-activity-log-runtime.js), DP's
+   segmented control (.dp-tabs) beside the filter control, the field's height.
+   Below 780px it takes its own line under Search and Filter, each half a
+   touch target's height or more. */
+#view-events .dp-activity-view {
+  flex: 0 0 auto;
+  box-sizing: border-box;
+  min-height: 38px;
+  height: 38px;
+  padding: 2px;
+  overflow: visible;
+}
+
+#view-events .dp-activity-view > .dp-tab {
+  min-height: 0;
+}
+
+@media (max-width: 779px) {
+  #view-events .dp-activity-search-row {
+    flex-wrap: wrap;
+    row-gap: 10px;
+  }
+
+  #view-events .dp-activity-search-row > #ev-search {
+    flex-basis: 0;
+  }
+
+  #view-events .dp-activity-view {
+    flex: 1 0 100%;
+    height: 48px;
+  }
+
+  #view-events .dp-activity-view > .dp-tab {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 44px;
+  }
+}
+
 #view-events .dp-activity-filter-trigger .dp-utility-icon {
   width: 15px;
   height: 15px;

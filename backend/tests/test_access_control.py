@@ -154,6 +154,10 @@ PROBES = [
     ("GET", "/api/admin/backups/x/package", {Role.USER: 403, Role.READONLY: 403, Role.INTEGRATION: 403}),
     ("POST", "/api/admin/database/wipe", {Role.USER: 403, Role.READONLY: 403, Role.INTEGRATION: 403}),
     ("GET", "/api/events", {Role.USER: 403, Role.READONLY: 403, Role.INTEGRATION: 403}),
+    # The By-item view and one transfer's history are the same Admin-only read.
+    ("GET", "/api/events?view=grouped", {Role.USER: 403, Role.READONLY: 403, Role.INTEGRATION: 403,
+                                         Role.ADMIN: None}),
+    ("GET", "/api/events?transfer=1", {Role.USER: 403, Role.READONLY: 403, Role.INTEGRATION: 403, Role.ADMIN: None}),
     ("GET", "/api/torrents/1/trace", {Role.USER: 403, Role.READONLY: 403, Role.INTEGRATION: 403}),
     ("POST", "/api/processing/pause", {Role.USER: 403, Role.READONLY: 403, Role.INTEGRATION: 403}),
     ("PATCH", "/api/execution/runtime-limits", {Role.USER: 403, Role.READONLY: 403, Role.INTEGRATION: 403}),

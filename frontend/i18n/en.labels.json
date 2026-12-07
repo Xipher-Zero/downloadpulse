@@ -1487,6 +1487,14 @@
     "reason": "Disclosure under an event in the Activity Log."
    }
   ],
+  "help.using.activity_log_admin.by_item": [
+   {
+    "text": "By item",
+    "kind": "control",
+    "key": "activity.view.by_item",
+    "reason": "Activity Log view switch."
+   }
+  ],
   "help.using.activity_log_admin.events_kept_until": [
    {
     "text": "Settings → Data & Maintenance → Event Logging",

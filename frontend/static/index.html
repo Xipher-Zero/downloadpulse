@@ -462,6 +462,7 @@
             <input class="input" id="ev-search" type="search" aria-label="Search events" placeholder="Search events, names, or transfer ID…" data-i18n-attr="aria-label:activity.search.label;placeholder:activity.search.placeholder"/>
             <button type="button" id="ev-filter" class="btn btn-ghost dp-activity-filter-trigger" data-state="filter" popovertarget="ev-filter-panel" aria-haspopup="dialog" aria-expanded="false"><svg class="lucide dp-utility-icon" data-dp-lucide="funnel" data-dp-filter-glyph="filter" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M10 20a1 1 0 0 0 .553.895l2 1A1 1 0 0 0 14 21v-7a2 2 0 0 1 .517-1.341L21.74 4.67A1 1 0 0 0 21 3H3a1 1 0 0 0-.742 1.67l7.225 7.989A2 2 0 0 1 10 14z"/></svg><svg class="lucide dp-utility-icon" data-dp-lucide="funnel-x" data-dp-filter-glyph="clear" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12.531 3H3a1 1 0 0 0-.742 1.67l7.225 7.989A2 2 0 0 1 10 14v6a1 1 0 0 0 .553.895l2 1A1 1 0 0 0 14 21v-7a2 2 0 0 1 .517-1.341l.427-.473"/><path d="m16.5 3.5 5 5"/><path d="m21.5 3.5-5 5"/></svg><span id="ev-filter-label" data-i18n="activity.filter.open">Filter Results</span></button>
             <span id="ev-filter-applied" hidden></span>
+            <div id="ev-view" class="dp-tabs dp-activity-view" role="group" aria-label="View" data-i18n-attr="aria-label:activity.view.label"><button type="button" class="dp-tab is-active" data-view="events" aria-pressed="true" data-i18n="activity.view.everything">Everything</button><button type="button" class="dp-tab" data-view="grouped" aria-pressed="false" data-i18n="activity.view.by_item">By item</button></div>
           </div>
           <div id="ev-filter-panel" class="dp-dropdown-menu dp-activity-filter-panel" popover="auto" role="dialog" aria-label="Filter results" data-i18n-attr="aria-label:activity.filter.panel_label">
             <div class="dp-activity-filter-columns">
@@ -637,7 +638,7 @@
 <!-- Localization: the formatter (a module, in document order with the deferred scripts) and the
      canonical English catalog, both in place before the application script. -->
 <script type="module" src="/ui-i18n-formatter.js?v=1"></script>
-<script src="/i18n/en.js?v=ff9b263ea32a6354" defer></script>
+<script src="/i18n/en.js?v=d6e88ba6b9cbc69f" defer></script>
 <script src="/ui-error-semantics.js?v=3" defer></script>
 <script src="/operator-title.js?v=31" defer></script>
 <!-- The control wiring every renderer delegates through (DPActions): before them all. -->

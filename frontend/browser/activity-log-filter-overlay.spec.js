@@ -80,19 +80,22 @@ async function apply(page, picks) {
   await expect.poll(() => shown(page)).toBe(false);
 }
 
-test('Filter Results sits at the far right of a full-width Search; its panel shows every choice in order, the applied defaults selected', async ({page}) => {
+test('Filter Results sits right of a full-width Search, the view switch at the far right; its panel shows every choice in order, the applied defaults selected', async ({page}) => {
   await open(page);
-  // The three dropdowns, their projected shells and Reset are gone; one control remains beside Search.
+  // The three dropdowns, their projected shells and Reset are gone; one filter control remains beside Search,
+  // and the Everything / By item view switch (WS7) closes the row.
   const band = await page.evaluate(() => {
     const row = document.querySelector('#view-events .dp-activity-search-row'), r = node => node.getBoundingClientRect();
     const search = r(document.getElementById('ev-search')), button = r(document.getElementById('ev-filter')), box = r(row);
+    const view = r(document.getElementById('ev-view'));
     return {old: ['ev-timeframe', 'ev-level', 'ev-category', 'ev-reset'].filter(id => document.getElementById(id)).length,
       shells: document.querySelectorAll('#view-events .dp-dropdown-shell, #view-events select').length,
       shown: [...row.children].filter(node => getComputedStyle(node).display !== 'none').map(node => node.id),
       searchWide: search.width > box.width * 0.7, beside: search.right <= button.left,
-      farRight: Math.abs(button.right - box.right) < 1, centred: Math.abs((search.top + search.bottom) / 2 - (button.top + button.bottom) / 2) < 1};
+      farRight: Math.abs(view.right - box.right) < 1 && Math.abs(view.left - button.right - 12) < 1,
+      centred: [button, view].every(each => Math.abs((search.top + search.bottom) / 2 - (each.top + each.bottom) / 2) < 1)};
   });
-  expect(band).toEqual({old: 0, shells: 0, shown: ['ev-search', 'ev-filter'], searchWide: true, beside: true, farRight: true, centred: true});
+  expect(band).toEqual({old: 0, shells: 0, shown: ['ev-search', 'ev-filter', 'ev-view'], searchWide: true, beside: true, farRight: true, centred: true});
   expect(await triggerState(page)).toEqual(DEFAULT_TRIGGER);
   await expect(trigger(page)).toHaveAccessibleName('Filter Results');
   await expect(trigger(page)).toHaveAttribute('aria-expanded', 'false');
@@ -262,7 +265,9 @@ test('one footprint for both functions: Filter Results and Clear Filters have th
   const read = () => page.evaluate(() => {
     const r = id => { const b = document.getElementById(id).getBoundingClientRect(); return {left: b.left, top: b.top, width: b.width, height: b.height}; };
     const row = document.querySelector('#view-events .dp-activity-search-row').getBoundingClientRect(), button = document.getElementById('ev-filter');
-    return {search: r('ev-search'), button: r('ev-filter'), farRight: Math.abs(row.right - button.getBoundingClientRect().right) < 1,
+    // Beside the view switch (WS7), which closes the row.
+    const view = document.getElementById('ev-view').getBoundingClientRect();
+    return {search: r('ev-search'), button: r('ev-filter'), farRight: Math.abs(row.right - view.right) < 1 && Math.abs(view.left - button.getBoundingClientRect().right - 12) < 1,
       fits: button.scrollWidth <= button.clientWidth, text: button.textContent.trim()};
   });
   for (const width of [1440, 780]) {

@@ -17,6 +17,7 @@ import api.operational_downloads as activity_routes
 from core import search_contract
 from db import database, event_journal
 from db.event_journal import JournalEvent
+from test_candidate_provenance_consolidation import p2  # noqa: F401 -- the real-engine fixture
 
 
 @pytest_asyncio.fixture
@@ -56,6 +57,8 @@ async def _page(**query):
     query.setdefault("after", None)
     query.setdefault("last", False)
     query.setdefault("window_start", None)
+    query.setdefault("transfer", None)
+    query.setdefault("view", "events")
     return await activity_routes.list_activity_events(**query)
 
 
@@ -429,3 +432,257 @@ async def test_a_relative_timeframe_is_frozen_for_the_whole_investigation(journa
     with pytest.raises(HTTPException) as invalid:
         await _page(limit=100, window_start=window)
     assert invalid.value.status_code == 400
+
+
+# ── The By-item view (ENH-03): view=grouped and transfer=<id> ────────────────
+
+def _entries(page):
+    """A grouped page as ("T", transfer id) / ("E", event id) entries."""
+    return [("T", item["transfer_id"]) if item["kind"] == "transfer" else ("E", item["event"]["id"])
+            for item in page["items"]]
+
+
+async def _grouped_pages(**query):
+    page = await _page(view="grouped", **query)
+    pages = [_entries(page)]
+    while page["has_more"]:
+        assert page["next_before"] == (page["items"][-1].get("newest_id") or page["items"][-1]["event"]["id"])
+        page = await _page(view="grouped", before=page["next_before"], snapshot=page["snapshot"], **query)
+        pages.append(_entries(page))
+    return pages, page
+
+
+@pytest.mark.asyncio
+async def test_grouped_pages_order_each_item_by_its_newest_match_and_walk_every_group_once(journal_db):
+    # id: 1 T1, 2 -, 3 T2, 4 T1, 5 T3 related T1, 6 -, 7 T2, 8 T4, 9 T1
+    await _record([_event(1, transfer_id=1, name="one"), _event(2), _event(3, transfer_id=2, name="two"),
+                   _event(4, transfer_id=1, name="one"), _event(5, transfer_id=3, related=1, name="three"),
+                   _event(6), _event(7, transfer_id=2, name="two"), _event(8, transfer_id=4, name="four"),
+                   _event(9, transfer_id=1, name="one")])
+    # Hand-derived: T1@9, T4@8, T2@7, event 6, T3@5 (its event 5 also T1's, already placed), event 2.
+    pages, final = await _grouped_pages(limit=2)
+    assert pages == [[("T", 1), ("T", 4)], [("T", 2), ("E", 6)], [("T", 3), ("E", 2)]]
+    assert final["has_more"] is False and final["next_before"] is None and final["view"] == "grouped"
+    first = await _page(view="grouped", limit=10)
+    heads = {item["transfer_id"]: item for item in first["items"] if item["kind"] == "transfer"}
+    assert {ref: (head["newest_id"], head["events"], head["events_more"]) for ref, head in heads.items()} == {
+        1: (9, 4, False), 4: (8, 1, False), 2: (7, 2, False), 3: (5, 1, False)}
+    # A standalone event is exactly its Everything row; nothing is hidden.
+    everything = {item["id"]: item for item in (await _page(limit=10))["items"]}
+    assert [item["event"] for item in first["items"] if item["kind"] == "event"] == [everything[6], everything[2]]
+    # Without a transfer row the header keeps the name its newest event recorded, and is unavailable.
+    assert heads[1]["name"] == "one" and heads[1]["available"] is False and heads[1]["consolidated_into"] is None
+
+    # An event naming two NEW transfers places both together, never split
+    # across pages (a page may then hold limit + 1); events recorded during
+    # the investigation never shift it.
+    await _record([_event(10, transfer_id=5), _event(11, transfer_id=6, related=7), _event(12, transfer_id=8)])
+    pages, final = await _grouped_pages(limit=2)
+    assert pages[0] == [("T", 8), ("T", 6), ("T", 7)]
+    snapshot = final["snapshot"]
+    await _record([_event(13, transfer_id=4), _event(14)])
+    walked, page = [], await _page(view="grouped", limit=2, snapshot=snapshot)
+    walked.extend(_entries(page))
+    while page["has_more"]:
+        page = await _page(view="grouped", limit=2, snapshot=snapshot, before=page["next_before"])
+        assert page["newer_available"] is True
+        walked.extend(_entries(page))
+    assert walked == [entry for each in pages for entry in each]
+    assert walked == [("T", 8), ("T", 6), ("T", 7), ("T", 5), ("T", 1), ("T", 4), ("T", 2), ("E", 6), ("T", 3),
+                      ("E", 2)]
+
+
+@pytest.mark.asyncio
+async def test_grouped_paging_matches_a_reference_grouping_over_a_larger_interleaved_history(journal_db):
+    import random
+    rng = random.Random(7)
+    events = []
+    for index in range(1, 1601):
+        roll = rng.random()
+        transfer = None if roll < .15 else rng.randint(1, 120)
+        related = rng.randint(1, 120) if transfer and roll > .93 else None
+        category = "routing" if index % 4 == 0 else "transfer"
+        events.append(_event(index, transfer_id=transfer, related=related, category=category))
+    await _record(events)
+    for query in ({}, {"category": "routing"}):
+        # The reference: every entry with its newest matching id, newest first;
+        # a dual event's two transfers in subject-then-related order.
+        newest, order = {}, []
+        for index in range(1600, 0, -1):
+            event = events[index - 1]
+            if query and event.category != "routing":
+                continue
+            refs = [ref for ref in (event.transfer_id, event.related_transfer_id) if ref is not None] or [None]
+            for ref in dict.fromkeys(refs):
+                key = ("E", index) if ref is None else ("T", int(ref))
+                if key not in newest:
+                    newest[key] = index
+                    order.append(key)
+        pages, _final = await _grouped_pages(limit=25, **query)
+        walked = [entry for each in pages for entry in each]
+        assert walked == order and len(walked) == len(set(walked))
+        assert all(len(each) <= 26 for each in pages)
+
+
+@pytest.mark.asyncio
+async def test_an_event_naming_two_transfers_is_in_both_histories_and_transfer_ands_every_filter(journal_db):
+    await _record([
+        _event(1, transfer_id=1, message="alpha one"), _event(2, transfer_id=2, message="alpha two"),
+        _event(3, transfer_id=2, related=1, message="ownership converged", category="consolidation"),
+        _event(4, transfer_id=1, message="beta one", severity="error"), _event(5, message="alpha standalone"),
+    ])
+    await _index_all()
+    ids = lambda page: [item["id"] for item in page["items"]]
+    assert ids(await _page(transfer=1)) == [4, 3, 1] and ids(await _page(transfer=2)) == [3, 2]
+    # transfer is AND: text, severity and category narrow ONE transfer's history...
+    assert ids(await _page(transfer=1, search="alpha")) == [1]
+    assert ids(await _page(search="alpha")) == [5, 2, 1]
+    assert ids(await _page(transfer=1, level="error")) == [4]
+    assert ids(await _page(transfer=2, category="consolidation")) == [3]
+    # ... where #id search is an alternative: #2 within transfer 1 is their shared event only.
+    assert ids(await _page(transfer=1, search="#2")) == [3]
+    assert ids(await _page(transfer=3)) == [] and (await _page(transfer=3))["has_more"] is False
+    # A filtered By-item view shows a group when ANY of its events matches,
+    # counts only its matches, and its expansion is the transfer's full history.
+    grouped = await _page(view="grouped", category="consolidation")
+    assert [(item["transfer_id"], item["events"]) for item in grouped["items"]] == [(2, 1), (1, 1)]
+    errors = await _page(view="grouped", level="error")
+    assert _entries(errors) == [("T", 1)] and errors["items"][0]["newest_id"] == 4
+    searched = await _page(view="grouped", search="alpha")
+    assert _entries(searched) == [("E", 5), ("T", 2), ("T", 1)]
+    assert [item.get("events") for item in searched["items"]] == [None, 1, 1]
+    # One transfer's pages walk its history in the shared pager, Next by Next.
+    await _record(_event(index, transfer_id=1) for index in range(6, 131))
+    first = await _page(transfer=1, limit=50, snapshot=None)
+    assert first["has_more"] and len(first["items"]) == 50
+    rest = await _page(transfer=1, limit=100, before=first["next_before"], snapshot=first["snapshot"])
+    assert not rest["has_more"] and ids(first) + ids(rest) == [*range(130, 5, -1), 4, 3, 1]
+
+
+@pytest.mark.asyncio
+async def test_grouped_view_refuses_last_and_the_newer_neighbour(journal_db):
+    await _record(_event(index, transfer_id=index % 7 or None) for index in range(1, 60))
+    first = await _page(view="grouped", limit=3)
+    for anchor in ({"last": True}, {"after": first["items"][0]["newest_id"]}):
+        with pytest.raises(HTTPException) as refused:
+            await _page(view="grouped", limit=3, snapshot=first["snapshot"], **anchor)
+        assert refused.value.status_code == 400 and refused.value.code == "activity.grouped_newest_only"
+    # Never a page count: the pager offers no Last.
+    assert first["has_more"] and first["more_after_next"] is None and "page" not in first
+
+
+def _explained(conn, sql, params):
+    return " | ".join(row[3] for row in conn.execute(f"EXPLAIN QUERY PLAN {sql}", params))
+
+
+@pytest.mark.asyncio
+async def test_grouped_and_transfer_query_plans_are_driven_by_the_transfer_indexes(journal_db, monkeypatch):
+    """The plans of the SQL these views actually run, captured as executed:
+    a transfer's history, its group's earlier-page check and its bounded count
+    are driven by the two transfer indexes WHATEVER else is filtered -- a
+    category that holds most of the journal never drives them -- text is read
+    from the index once per statement (never one lookup per event), the
+    checks and counts of a page are one statement each, and the grouped walk
+    is the Everything page's own index walk."""
+    await _record(_event(index, category="routing" if index % 2 else "execution", transfer_id=index % 9 or None,
+                         message=f"needle {index}") for index in range(1, 401))
+    await _index_all()
+    seen = []
+    for name in ("fetchall", "fetchone"):
+        original = getattr(database._DbConnection, name)
+
+        async def capture(self, sql, params=(), _original=original):
+            if "event_journal j" in sql:
+                seen.append((sql, list(params)))
+            return await _original(self, sql, params)
+        monkeypatch.setattr(database._DbConnection, name, capture)
+
+    shapes = {
+        "transfer": {"transfer": 3},
+        "transfer+category": {"transfer": 3, "category": "routing"},
+        "transfer+category+severity+search": {"transfer": 3, "category": "routing", "level": "info",
+                                              "search": "needle"},
+        "transfer+window": {"transfer": 3, "timeframe": "24h"},
+        "grouped+category": {"view": "grouped", "category": "routing", "limit": 3},
+        "grouped+search": {"view": "grouped", "search": "needle", "limit": 3},
+    }
+    conn = sqlite3.connect(database.DB_PATH)
+    plans = {}
+    try:
+        for name, query in shapes.items():
+            seen.clear()
+            first = await _page(**query)
+            if query.get("view") == "grouped":
+                # The next page runs the earlier-page check as well.
+                await _page(**query, before=first["next_before"], snapshot=first["snapshot"])
+            for sql, params in seen:
+                kind = ("walk" if "ORDER BY" in sql and "j.transfer_id, j.related_transfer_id FROM" in sql
+                        else "member" if ("(j.transfer_id = ? OR j.related_transfer_id = ?)" in sql
+                                          or "(j.transfer_id = g.ref OR j.related_transfer_id = g.ref)" in sql)
+                        else "other")
+                plan = _explained(conn, sql, params)
+                plans.setdefault(name, []).append((kind, plan))
+                assert "SCAN j " not in plan + " " and "SCAN event_journal " not in plan + " ", (name, sql, plan)
+                if kind == "member":
+                    # Both transfer indexes, no filter index; text read from the index once, in an id range.
+                    assert "idx_event_journal_transfer" in plan and "idx_event_journal_related" in plan, (name, plan)
+                    assert "idx_event_journal_category" not in plan and "idx_event_journal_severity" not in plan
+                    assert "SEARCH j USING INDEX idx_event_journal_occurred" not in plan, (name, plan)
+                    assert "EXISTS VIRTUAL TABLE" not in plan, (name, plan)
+                    if "search" in query:
+                        assert "LIST SUBQUERY" in plan and "SCAN event_journal_fts VIRTUAL TABLE INDEX 0:M3>" in plan, plan
+            kinds = [kind for kind, _ in plans[name]]
+            assert "member" in kinds, name
+            if query.get("view") == "grouped":
+                # Two pages: one count statement each, plus one earlier-page check on the second.
+                assert kinds.count("member") == 3, (name, kinds)
+            if query.get("view") == "grouped":
+                walks = [plan for kind, plan in plans[name] if kind == "walk"]
+                assert walks and all("TEMP B-TREE" not in plan for plan in walks), (name, walks)
+                if "search" in query:
+                    assert all(plan.startswith("SCAN f VIRTUAL TABLE") for plan in walks), walks
+                else:
+                    assert all("idx_event_journal_category" in plan for plan in walks), walks
+    finally:
+        conn.close()
+    print("\n".join(f"{name}: [{kind}] {plan}" for name, entries in plans.items() for kind, plan in entries))
+
+
+@pytest.mark.asyncio
+async def test_groups_outlive_deletion_consolidation_and_renaming_under_their_transfer_id(p2):
+    """Real transfers through the real engine: a group is its transfer id,
+    headed by the transfer's CURRENT title, never by a name an event stored."""
+    from test_candidate_provenance_consolidation import admit
+
+    canonical = await admit(p2, p2.a, "submission-a")
+    await p2.engine.resolve_pending()
+    merged = await admit(p2, p2.b, "submission-b")
+    await p2.engine.resolve_pending()
+    gone = await admit(p2, p2.a, "submission-c", name="before.bin")
+    await p2.engine.resolve_pending()
+    relation = await p2.engine.canonical.consolidation(merged.id)
+    assert relation["consolidated_into"] == canonical.id
+    await p2.repository.delete(gone.id, remote=False)
+    # A rename after its events: the title now comes from a file the events never named.
+    async with database.get_db() as db:
+        await db.execute("UPDATE download_files SET filename='after.bin' WHERE torrent_id=?", (gone.id,))
+        await db.commit()
+    await _index_all()
+
+    heads = {item["transfer_id"]: item for item in (await _page(view="grouped"))["items"]
+             if item["kind"] == "transfer"}
+    assert set(heads) == {canonical.id, merged.id, gone.id}
+    # Deleted: still its own group, unavailable, under its current title.
+    assert heads[gone.id]["available"] is False and heads[gone.id]["name"] == "after.bin"
+    # Consolidated: its own group, naming the transfer it was merged into -- the transfer projection's own answer.
+    assert heads[merged.id]["available"] is True
+    assert heads[merged.id]["consolidated_into"] == relation["consolidated_into"] == canonical.id
+    assert heads[canonical.id]["consolidated_into"] is None and heads[canonical.id]["available"] is True
+    # Every group's count is its whole history in the snapshot, which its expansion pages.
+    for transfer_id, head in heads.items():
+        history = await _page(transfer=transfer_id, limit=250)
+        assert head["events"] == len(history["items"]) > 0 and head["newest_id"] == history["items"][0]["id"]
+    # Name search reads the name each event recorded (the disclosed rename gap):
+    # the old name still finds the group, the new one finds nothing yet.
+    assert [item["transfer_id"] for item in (await _page(view="grouped", search="before.bin"))["items"]] == [gone.id]
+    assert (await _page(view="grouped", search="after.bin"))["items"] == []

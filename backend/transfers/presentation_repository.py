@@ -1191,6 +1191,45 @@ async def transfer_display_names(db, transfer_ids, *, provisional: bool = True) 
         await transfer_display_name_records(db, transfer_ids, provisional=provisional)).items()}
 
 
+async def transfer_group_heads(db, transfer_ids) -> dict[int, dict]:
+    """Each transfer's Activity Log group header (``db.event_journal``'s
+    By-item view), read only on the caller's connection: its CURRENT title
+    as the Downloads list says it (``transfer_display_name_records``:
+    ``name`` and ``name_parts``), whether it is still available (not
+    deleted, as an event's ``transfer_available``), and, once it is fully
+    consolidated, the one transfer it was merged into -- the rule of the
+    transfer projection's ``consolidation.consolidated_into``: its
+    consolidations' single canonical transfer, else None. A transfer with no
+    row is absent."""
+    ids = sorted({int(item) for item in transfer_ids})
+    if not ids:
+        return {}
+    marks = ",".join("?" for _ in ids)
+    statuses = {int(row["id"]): row["status"] for row in await db.fetchall(
+        f"SELECT id, status FROM torrents WHERE id IN ({marks})", ids)}
+    consolidated = [transfer_id for transfer_id, status in statuses.items() if status == "consolidated"]
+    targets: dict[int, set[int]] = {}
+    if consolidated:
+        rows = await db.fetchall(
+            f"""SELECT a.source_transfer_id, c.torrent_id AS canonical_transfer_id
+                FROM artifact_consolidations a JOIN download_files c ON c.id=a.canonical_artifact_id
+                WHERE a.source_transfer_id IN ({",".join("?" for _ in consolidated)})""", consolidated)
+        for row in rows:
+            targets.setdefault(int(row["source_transfer_id"]), set()).add(int(row["canonical_transfer_id"]))
+    names = await transfer_display_name_records(db, statuses)
+    heads = {}
+    for transfer_id, status in statuses.items():
+        name = names.get(transfer_id)
+        owners = targets.get(transfer_id, set())
+        heads[transfer_id] = {
+            "name": name.text if name else None,
+            "name_parts": name.parts if name else None,
+            "available": status != "deleted",
+            "consolidated_into": next(iter(owners)) if len(owners) == 1 else None,
+        }
+    return heads
+
+
 async def transfer_display_name_records(db, transfer_ids, *,
                                         provisional: bool = True) -> dict[int, TransferDisplayName]:
     """Each transfer's human-facing title, as the Downloads list derives it

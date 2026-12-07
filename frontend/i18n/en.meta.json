@@ -3918,6 +3918,86 @@
    "owner": "frontend/static/index.html",
    "criticality": "normal"
   },
+  "activity.view.label": {
+   "category": "label",
+   "context": "Accessible name of the Activity Log's two-choice view switch in its filter row (Everything / By item).",
+   "owner": "frontend/static/index.html",
+   "criticality": "normal"
+  },
+  "activity.view.everything": {
+   "category": "action",
+   "context": "Activity Log view switch: the chronological list of every event (the default view).",
+   "owner": "frontend/static/index.html",
+   "criticality": "normal"
+  },
+  "activity.view.by_item": {
+   "category": "action",
+   "context": "Activity Log view switch: the same events grouped under the download (transfer) each concerns, one expandable group per download. Short: shares a row with Search on wide screens.",
+   "owner": "frontend/static/index.html",
+   "criticality": "normal"
+  },
+  "activity.group.events": {
+   "category": "label",
+   "context": "Activity Log, By item view: a group header's count of the download's events (no search or filter applied).",
+   "owner": "frontend/static/ui-activity-log-runtime.js",
+   "criticality": "normal",
+   "args": {
+    "count": "number: how many of the group's events match (all of them without a search or filter), at most 999",
+    "more": "select: yes when there are more than that bound (then count is the bound and the More than wording is used), otherwise no"
+   }
+  },
+  "activity.group.matching": {
+   "category": "label",
+   "context": "Activity Log, By item view: a group header's count of the download's events that match the search or filters applied.",
+   "owner": "frontend/static/ui-activity-log-runtime.js",
+   "criticality": "normal",
+   "args": {
+    "count": "number: how many of the group's events match (all of them without a search or filter), at most 999",
+    "more": "select: yes when there are more than that bound (then count is the bound and the More than wording is used), otherwise no"
+   }
+  },
+  "activity.group.related": {
+   "category": "label",
+   "context": "Activity Log, By item view: a small marker on an event inside an open group that also concerns another download, naming that download's ID (the event appears in both groups).",
+   "owner": "frontend/static/ui-activity-log-runtime.js",
+   "criticality": "normal",
+   "args": {
+    "id": "string: a transfer's ID number, written without separators"
+   }
+  },
+  "activity.group.unavailable": {
+   "category": "label",
+   "context": "Activity Log, By item view: a group header's note that its download was deleted; its history is still kept.",
+   "owner": "frontend/static/ui-activity-log-runtime.js",
+   "criticality": "normal"
+  },
+  "activity.group.merged_into": {
+   "category": "action",
+   "context": "Activity Log, By item view: a button beside a group's header for a download that was consolidated into another one; opens the details of the download it was merged into.",
+   "owner": "frontend/static/ui-activity-log-runtime.js",
+   "criticality": "normal",
+   "args": {
+    "id": "string: a transfer's ID number, written without separators"
+   }
+  },
+  "activity.group.load_older": {
+   "category": "action",
+   "context": "Activity Log, By item view: a button at the end of an open group that loads its next page of older events.",
+   "owner": "frontend/static/ui-activity-log-runtime.js",
+   "criticality": "normal"
+  },
+  "activity.group.newer": {
+   "category": "action",
+   "context": "Activity Log, By item view: a button at the top of an open group, shown when the download has events newer than those shown; reloads the group.",
+   "owner": "frontend/static/ui-activity-log-runtime.js",
+   "criticality": "normal"
+  },
+  "activity.group.match": {
+   "category": "label",
+   "context": "Activity Log, By item view: a small marker on an event inside an open group that matches the search or filters applied (the group shows every event of the download).",
+   "owner": "frontend/static/ui-activity-log-runtime.js",
+   "criticality": "normal"
+  },
   "common.apply": {
    "category": "action",
    "context": "Applies the choices in a panel.",
@@ -15318,6 +15398,12 @@
    "owner": "backend/api/operational_downloads.py",
    "criticality": "normal"
   },
+  "error.activity.grouped_newest_only": {
+   "category": "error",
+   "context": "Activity Log: a paging or search refusal. Shown in the reader's language; API clients receive the English `detail`.",
+   "owner": "backend/api/operational_downloads.py",
+   "criticality": "normal"
+  },
   "error.appearance.choice_null": {
    "category": "error",
    "context": "My Account › appearance: a refusal. Shown in the reader's language; API clients receive the English `detail`.",
@@ -18403,6 +18489,12 @@
    "criticality": "normal"
   },
   "help.using.activity_log_admin.activity_log_full": {
+   "category": "long-form-help",
+   "context": "Field Manual (the Help page), Everyday Use → Activity Log (Admin only): a paragraph. Bold words name the interface's own labels and places; use the words the interface itself shows. Some passages have several wordings, each shown only to the readers it fits; translate each as a whole.",
+   "owner": "frontend/static/ui-help-page.js",
+   "criticality": "normal"
+  },
+  "help.using.activity_log_admin.by_item": {
    "category": "long-form-help",
    "context": "Field Manual (the Help page), Everyday Use → Activity Log (Admin only): a paragraph. Bold words name the interface's own labels and places; use the words the interface itself shows. Some passages have several wordings, each shown only to the readers it fits; translate each as a whole.",
    "owner": "frontend/static/ui-help-page.js",
