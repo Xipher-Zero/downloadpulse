@@ -1735,6 +1735,62 @@
     "ai-review"
    ]
   },
+  "desktop.menu.edit": {
+   "source": "464c4ffd019e1e96",
+   "translation": "0d47994a075ec4a8",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "desktop.menu.undo": {
+   "source": "a8283ade31856f71",
+   "translation": "4d87bf4a4f868d05",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "desktop.menu.redo": {
+   "source": "74273989b0966e23",
+   "translation": "7b3b9d65c024d862",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "desktop.menu.cut": {
+   "source": "1f45f02561f41db9",
+   "translation": "be4542596b23dfed",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "desktop.menu.copy": {
+   "source": "e21f935f11d7e966",
+   "translation": "a8bcca42d9ce52ed",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "desktop.menu.paste": {
+   "source": "f3380f7b44bd70af",
+   "translation": "172b43747c762195",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "desktop.menu.select_all": {
+   "source": "d1ec69e64b9609d0",
+   "translation": "6107727b3f26f1d5",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
   "processing.resume_paused_count": {
    "source": "e70aaed732e6ed74",
    "translation": "d505378ab28bdcbb",

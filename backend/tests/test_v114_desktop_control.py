@@ -483,6 +483,27 @@ def test_a_desktop_save_waits_for_its_destination_and_writes_only_where_chosen(t
         number = (await desktop_control.answer(None, {"id": 5, "op": "saves"}))["saves"][0]["save"]
         await desktop_control.answer(None, {"id": 6, "op": "saved", "save": number, "path": None})
         assert await cancelled == {"saved": False} and set(tmp_path.iterdir()) == before
+        # The dialog itself failed (MAC-02): a failed save with the existing coded error, nothing written.
+        from core.display_errors import DisplayError
+        failing = asyncio.ensure_future(_save_where_chosen("backup.zip", lambda path: Path(path).write_bytes(b"x")))
+        await asyncio.sleep(0)
+        number = (await desktop_control.answer(None, {"id": 7, "op": "saves"}))["saves"][0]["save"]
+        for bad in ({"failed": "yes", "path": None}, {"failed": True, "path": str(chosen)}, {"failed": 1, "path": None}):
+            assert (await desktop_control.answer(None, {"id": 8, "op": "saved", "save": number, **bad}))["error"] \
+                == "refused"
+        assert not failing.done()
+        assert (await desktop_control.answer(None, {"id": 9, "op": "saved", "save": number, "path": None,
+                                                    "failed": True}))["ok"]
+        with pytest.raises(DisplayError) as raised:
+            await failing
+        assert (raised.value.status_code, raised.value.code) == (500, "desktop.save_failed")
+        assert set(tmp_path.iterdir()) == before
+        # failed: false is an ordinary answer (cancelled here).
+        cancelled = asyncio.ensure_future(_save_where_chosen("backup.zip", lambda path: Path(path).write_bytes(b"x")))
+        await asyncio.sleep(0)
+        number = (await desktop_control.answer(None, {"id": 10, "op": "saves"}))["saves"][0]["save"]
+        await desktop_control.answer(None, {"id": 11, "op": "saved", "save": number, "path": None, "failed": False})
+        assert await cancelled == {"saved": False}
 
     asyncio.run(scenario())
 

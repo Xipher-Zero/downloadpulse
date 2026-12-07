@@ -307,6 +307,58 @@ async def test_live_and_authenticated_media_are_refused_without_any_credential_f
     assert (params["cookiefile"], params["usenetrc"], params["remote_components"]) == (None, False, [])
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("state", ["is_live", "is_upcoming", "post_live"])
+async def test_live_media_names_the_live_state_it_saw_and_stays_final(state):
+    """MAC-03: the diagnostic records which live state the source reported;
+    the classification is unchanged (unsupported request, never retried) and
+    Details says plainly why."""
+    from integrations.media.outcomes import OPERATOR_REASONS
+    live = MediaProvider(Extraction(media_facts(live_status=state)))
+    with pytest.raises(TransferError) as raised:
+        await live.resolve(TransferRequest("https", VIDEO))
+    error = raised.value.error
+    assert (error.native_code, error.diagnostic) == ("live_unsupported", f"live media ({state})")
+    assert (error.category, error.retryability) == (Category.UNSUPPORTED_REQUEST, Retryability.NEVER)
+    reason, explanation = media_definition.presentation.error_reason("live_unsupported")
+    assert reason == "Live media" and "cannot download a live stream while it is live" in explanation
+    assert "will not be retried" in explanation
+    assert [code for code, *_ in OPERATOR_REASONS].count("live_unsupported") == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("state", ["", "not_live", "was_live"])
+async def test_media_that_is_not_live_is_never_refused_as_live(state):
+    """Negative control: a finished stream (was_live) or ordinary media plans normally."""
+    provider = MediaProvider(Extraction(media_facts(live_status=state)))
+    result = await provider.resolve(TransferRequest("https", VIDEO))
+    assert result.candidates
+
+
+@pytest.mark.parametrize("info, expected", [
+    ({"live_status": "is_live"}, "live media (is_live)"),
+    ({"live_status": "is_upcoming"}, "live media (is_upcoming)"),
+    ({"live_status": "post_live"}, "live media (post_live)"),
+    ({"is_live": True}, "live media (is_live)"),
+    ({"is_live": True, "live_status": "post_live"}, "live media (post_live)"),
+])
+def test_the_worker_names_the_live_state_it_found_at_acquisition(tmp_path, monkeypatch, info, expected):
+    import yt_dlp
+
+    class Live(_PlannedYoutubeDL):
+        pass
+    Live.info = {**_PlannedYoutubeDL.info, **info}
+    monkeypatch.setattr(yt_dlp, "YoutubeDL", Live)
+    monkeypatch.setattr(worker, "_emit", lambda event: None)
+    spec = {"url": "https://v.example/watch", "proxy": "http://127.0.0.1:9", "workspace": str(tmp_path / "w"),
+            "target": str(tmp_path / "Clip.mp4"), "tools": {"ffmpeg": "/bin/true"},
+            "plan": {"container": "mp4", "formats": ["137", "140"], "extractor": "Youtube", "id": "abc",
+                     "subtitle": None}}
+    with pytest.raises(worker.Failure) as raised:
+        worker.acquire(spec, worker._Phase())
+    assert (raised.value.code, raised.value.detail) == ("live_unsupported", expected)
+
+
 def test_container_is_native_when_it_carries_everything_and_mkv_only_when_it_cannot():
     mp4, m4a = media_facts()["formats"]
     vp9 = {"format_id": "248", "ext": "webm", "vcodec": "vp9", "acodec": "none", "protocol": "https", "height": 1080}

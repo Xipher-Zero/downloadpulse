@@ -123,8 +123,10 @@ class MediaProvider:
             raise _failure(exc.code, exc.detail) from None
 
     def _plan(self, facts: dict, address: str) -> dict:
-        if str(facts.get("live_status") or "") in _LIVE:
-            raise MediaFailure("live_unsupported", "live media")
+        live = str(facts.get("live_status") or "")
+        if live in _LIVE:
+            # The diagnostic names which live state the source reported.
+            raise MediaFailure("live_unsupported", f"live media ({live})")
         try:
             return planning.plan(facts, url=address, target=self.target_resolution,
                                  subtitle_language=self.subtitle_language, video_quality=self.video_quality,

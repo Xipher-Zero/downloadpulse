@@ -866,6 +866,156 @@ def test_the_shells_save_dialog_is_allowed_and_waits_for_the_person():
            '                                     timeout=DIALOG_SECONDS)' in source
 
 
+HOSTILE_NAME = 'a"b\\c" & (do shell script "touch /tmp/x") & "\u00e9.json'
+
+
+def test_the_macos_save_dialog_gets_its_folder_and_name_apart_and_no_value_in_its_script():
+    """MAC-02: Neutralino 6.10 hands its whole defaultPath to AppleScript as
+    the proposed *name* (portable-file-dialogs: ``default name "<path>"``), so
+    the dialog opened outside Downloads offering a slash-filled name. The
+    supervisor's own command gives the folder (``default location``) and the
+    bare name (``default name``) apart, and every value only as an osascript
+    argument: the script text is fixed, whatever the name holds."""
+    folder = Path("/Users/person/Downloads")
+    command = supervisor.macos_save_command("Save File", HOSTILE_NAME, folder)
+    assert command[0] == supervisor.OSASCRIPT == "/usr/bin/osascript"
+    lines = command[1:11]
+    assert lines[0::2] == ["-e"] * 5
+    assert lines[1::2] == [
+        "on run argv",
+        "activate",                         # osascript to the front: the dialog above the window, focused
+        "set chosen to choose file name with prompt (item 1 of argv) default name (item 2 of argv)"
+        " default location ((POSIX file (item 3 of argv)) as alias)",
+        "return POSIX path of chosen",
+        "end run"]
+    assert command[11:] == ["Save File", HOSTILE_NAME, str(folder)]          # verbatim, as arguments
+    script = "\n".join(lines[1::2])
+    assert HOSTILE_NAME not in script and "Downloads" not in script and '"' not in script
+    # Same script for any name: nothing about a value reaches the script text.
+    assert supervisor.macos_save_command("T", "plain.json", folder)[1:11] == lines
+    # No Downloads folder: no location clause, two arguments.
+    bare = supervisor.macos_save_command("Save File", "trace.json", None)
+    assert "default location" not in " ".join(bare) and bare[-2:] == ["Save File", "trace.json"]
+    assert len(bare) == 1 + 10 + 2 and bare[1:5] == ["-e", "on run argv", "-e", "activate"]
+
+
+def test_the_macos_save_dialogs_answer_tells_a_choice_a_cancel_and_a_failure_apart():
+    answer = supervisor.macos_save_answer
+    assert answer(0, b"/Users/person/Downloads/trace.json\n", b"") == "/Users/person/Downloads/trace.json"
+    assert answer(1, b"", b"0:120: execution error: User canceled. (-128)\n") is None
+    for code, out, err, expected in ((1, b"", b"0:1: execution error: No user interaction allowed. (-1713)\n",
+                                      "osascript exit 1, AppleScript error -1713"),
+                                     (1, b"", b"/Users/person/secret: something odd\n",
+                                      "osascript exit 1, AppleScript error unknown"),
+                                     (0, b"\n", b"", "osascript answered no absolute path"),
+                                     (0, b"relative/trace.json\n", b"", "osascript answered no absolute path")):
+        with pytest.raises(supervisor.DialogFailed) as raised:
+            answer(code, out, err)
+        assert str(raised.value) == expected and "/Users" not in str(raised.value)
+
+
+def test_a_dialog_ended_at_its_limit_is_answered_before_the_backend_stops_waiting():
+    """The backend waits longer than the dialog's limit plus the supervisor's
+    next look, so a dialog ended at DIALOG_SECONDS reaches it as failed
+    rather than the backend's own timeout reading as Cancel first; and the
+    page waits longer than the backend."""
+    import re
+    from application.desktop_control import DESTINATION_WAIT_SECONDS
+    assert DESTINATION_WAIT_SECONDS > supervisor.DIALOG_SECONDS + supervisor.POLL_SECONDS
+    page = (ROOT / "frontend" / "static" / "app.js").read_text(encoding="utf-8")
+    assert re.search(r"const DESKTOP_SAVE_TIMEOUT_MS = (\d+);", page).group(1) == "660000"
+    assert DESTINATION_WAIT_SECONDS * 1000 < 660000
+
+
+def _fake_osascript(tmp_path, body):
+    script = tmp_path / "osascript"
+    script.write_text("#!/bin/sh\n" + body, encoding="utf-8")
+    script.chmod(0o755)
+    return script
+
+
+@pytest.mark.asyncio
+async def test_the_macos_save_dialog_runs_osascript_with_exactly_its_arguments(tmp_path, monkeypatch):
+    record = tmp_path / "argv"
+    monkeypatch.setattr(supervisor, "OSASCRIPT", str(_fake_osascript(
+        tmp_path, f'for a in "$@"; do printf "%s\\0" "$a"; done > "{record}"\necho "${{13}}/${{12}}"\n')))
+    folder = tmp_path / "Downloads"
+    chosen = await supervisor.macos_save_dialog("Save File", "trace.json", folder)
+    assert chosen == f"{folder}/trace.json"
+    argv = record.read_bytes().split(b"\0")[:-1]
+    assert [part.decode() for part in argv] == supervisor.macos_save_command("Save File", "trace.json", folder)[1:]
+    # Cancel: AppleScript's -128 on stderr.
+    monkeypatch.setattr(supervisor, "OSASCRIPT", str(_fake_osascript(
+        tmp_path, 'echo "0:120: execution error: User canceled. (-128)" >&2\nexit 1\n')))
+    assert await supervisor.macos_save_dialog("Save File", "trace.json", folder) is None
+
+
+@pytest.mark.asyncio
+async def test_a_macos_save_dialog_left_open_past_its_limit_is_ended_and_failed(tmp_path, monkeypatch):
+    pid = tmp_path / "pid"
+    monkeypatch.setattr(supervisor, "OSASCRIPT", str(_fake_osascript(
+        tmp_path, f'echo $$ > "{pid}"\ntrap "" TERM\nexec sleep 30\n')))
+    monkeypatch.setattr(supervisor, "DIALOG_SECONDS", 0.5)
+    with pytest.raises(supervisor.DialogFailed, match="no answer within"):
+        await supervisor.macos_save_dialog("Save File", "trace.json", None)
+    with pytest.raises(ProcessLookupError):
+        os.kill(int(pid.read_text()), 0)                 # ended (SIGKILL), not left waiting
+
+
+@pytest.mark.asyncio
+async def test_a_failed_dialog_is_said_to_the_backend_as_failed_and_a_cancel_as_none():
+    class Channel:
+        def __init__(self):
+            self.answers = []
+
+        async def ask(self, op, **fields):
+            self.answers.append((op, fields))
+            return {"ok": True}
+
+    class Native:
+        def __init__(self, outcome):
+            self.outcome = outcome
+
+        async def save_destination(self, name, title):
+            if isinstance(self.outcome, Exception):
+                raise self.outcome
+            return self.outcome
+
+    for outcome, expected in ((supervisor.DialogFailed("osascript exit 1, AppleScript error -1713"),
+                               {"save": 7, "path": None, "failed": True}),
+                              (None, {"save": 7, "path": None}),
+                              ("/Users/person/Downloads/t.json", {"save": 7, "path": "/Users/person/Downloads/t.json"})):
+        channel = Channel()
+        await supervisor._save(channel, Native(outcome), Words(), {"save": 7, "name": "t.json"})
+        assert channel.answers == [("saved", expected)]
+
+
+@pytest.mark.asyncio
+async def test_only_macos_uses_its_own_save_dialog(tmp_path, monkeypatch):
+    """macOS: the supervisor's own dialog, opened in Downloads with the bare
+    name; Windows keeps Neutralino's os.showSaveDialog unchanged (the
+    Neutralino answer test above) and Linux its portal."""
+    (tmp_path / "Downloads").mkdir()
+    monkeypatch.setenv("HOME", str(tmp_path))
+    seen = []
+
+    async def dialog(title, name, folder):
+        seen.append((title, name, folder))
+        return None
+
+    async def no_native_call(*_args, **_kwargs):
+        raise AssertionError("os.showSaveDialog is not used on macOS")
+
+    monkeypatch.setattr(supervisor, "macos_save_dialog", dialog)
+    shell = supervisor.Shell(None)
+    monkeypatch.setattr(shell, "call", no_native_call)
+    monkeypatch.setattr(supervisor.sys, "platform", "darwin")
+    assert await shell.save_destination("trace.json", "Save File") is None
+    assert seen == [("Save File", "trace.json", tmp_path / "Downloads")]
+    source = (ROOT / "desktop" / "supervisor.py").read_text(encoding="utf-8")
+    assert source.count("macos_save_dialog(") == 2          # its definition and Shell.save_destination alone
+
+
 @LINUX_BUS
 def test_the_tray_is_unavailable_while_no_watcher_or_host_and_returns_with_them(tmp_path):
     """The tray's availability follows the desktop: the last host going, or
@@ -905,13 +1055,58 @@ def test_the_tray_is_unavailable_while_no_watcher_or_host_and_returns_with_them(
 
 def test_macos_quit_is_the_application_menus_cmd_q_event_never_the_shells_own_termination():
     menu = supervisor.main_menu(Words())
-    assert menu == [{"id": "app", "text": "DownloadPulse", "menuItems": [
-        {"id": "quit", "text": "desktop.tray.quit", "shortcut": "q"}]}]
+    assert menu[0] == {"id": "app", "text": "DownloadPulse", "menuItems": [
+        {"id": "quit", "text": "desktop.tray.quit", "shortcut": "q"}]}
     # No native action: Neutralino sends the click to the supervisor (mainMenuItemClicked).
-    assert all("action" not in item for top in menu for item in top["menuItems"])
+    assert all("action" not in item for item in menu[0]["menuItems"])
     assert "window.setMainMenu" in supervisor.NATIVE_METHODS and "window.setMainMenu" in CONFIG["nativeAllowList"]
     # macOS Quit asks the shell to exit itself (main-thread teardown in the shell DownloadPulse builds).
     assert "app.exit" in supervisor.NATIVE_METHODS and "app.exit" in CONFIG["nativeAllowList"]
+
+
+def test_macos_edit_menu_sends_the_standard_editing_commands_to_the_web_view_and_nothing_else():
+    """MAC-01: Cocoa delivers Cmd+Z/X/C/V/A only through menu items, so the
+    main menu carries the standard Edit menu. Each item names exactly
+    AppKit's own responder action (Neutralino 6.10 ``__createMenu``: the
+    ``action`` becomes the item's selector, sent to the first responder, the
+    web view; ``shortcut`` its Cmd key equivalent, upper case adding Shift).
+    No item without an action exists there (it would become a supervisor
+    event), and nothing new is allowed natively: the menu is the
+    supervisor's call, never the page's."""
+    menu = supervisor.main_menu(Words())
+    assert [top["id"] for top in menu] == ["app", "edit"]
+    edit = menu[1]
+    assert edit["text"] == "desktop.menu.edit"
+    assert edit["menuItems"] == [
+        {"id": "undo", "text": "desktop.menu.undo", "action": "undo:", "shortcut": "z"},
+        {"id": "redo", "text": "desktop.menu.redo", "action": "redo:", "shortcut": "Z"},
+        {"text": "-"},
+        {"id": "cut", "text": "desktop.menu.cut", "action": "cut:", "shortcut": "x"},
+        {"id": "copy", "text": "desktop.menu.copy", "action": "copy:", "shortcut": "c"},
+        {"id": "paste", "text": "desktop.menu.paste", "action": "paste:", "shortcut": "v"},
+        {"id": "select_all", "text": "desktop.menu.select_all", "action": "selectAll:", "shortcut": "a"},
+    ]
+    # Only the standard responder actions; never Neutralino's own callback (an event to this loop).
+    actions = {item["action"] for item in edit["menuItems"] if "action" in item}
+    assert actions == {"undo:", "redo:", "cut:", "copy:", "paste:", "selectAll:"}
+    # Shortcuts are unique across the whole menu bar (Cmd+Q stays Quit's).
+    shortcuts = [item["shortcut"] for top in menu for item in top["menuItems"] if "shortcut" in item]
+    assert len(shortcuts) == len(set(shortcuts))
+    # The native surface is unchanged: the allowlist is the supervisor's methods, the page has no globals.
+    assert CONFIG["nativeAllowList"] == list(supervisor.NATIVE_METHODS)
+    assert CONFIG["modes"]["window"]["injectGlobals"] is False and CONFIG["tokenSecurity"] == "one-time"
+
+
+def test_the_main_menu_is_set_on_macos_alone():
+    """Windows and Linux keep their window without a menu bar: every
+    ``window.setMainMenu`` call in the supervisor sits under a darwin check."""
+    source = (ROOT / "desktop" / "supervisor.py").read_text(encoding="utf-8")
+    calls = [index for index in range(len(source)) if source.startswith('window.call("window.setMainMenu"', index)]
+    assert len(calls) == 2
+    for index in calls:
+        guard = source.rfind("sys.platform", 0, index)
+        assert source[guard:guard + len('sys.platform == "darwin"')] == 'sys.platform == "darwin"'
+        assert index - guard < 400
 
 
 def test_open_restores_a_hidden_window_and_asks_for_a_minimized_one():

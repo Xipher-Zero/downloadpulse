@@ -23,7 +23,8 @@ The tray asks four things, each answered by its existing owner:
   desktop save: ``request_destination``), each handed out once, by an opaque
   number and the name the file is offered under;
 * ``saved`` -- where one of them goes: the path the person's own Save dialog
-  chose, or none (cancelled);
+  chose, or none (cancelled), or ``failed`` (the dialog itself failed:
+  the save is refused as failed, never reported as cancelled);
 * ``show`` -- whether the window was asked to come forward since the
   supervisor last asked (``request_show``: a connected browser's Open
   DownloadPulse), ``quit``: whether the person confirmed Quit in the
@@ -97,13 +98,16 @@ LIFECYCLE = frozenset({"transfer.accepted", "transfer.queued", "transfer.transfe
                        "transfer.completed", "transfer.failed", "transfer.cancelled"})
 _FIELDS = {"status": {"id", "op"}, "events": {"id", "op", "after", "limit"},
            "pause": {"id", "op"}, "resume": {"id", "op"},
-           "saves": {"id", "op"}, "saved": {"id", "op", "save", "path"}, "frame": {"id", "op"},
+           "saves": {"id", "op"}, "saved": {"id", "op", "save", "path", "failed"}, "frame": {"id", "op"},
            "locale": {"id", "op"}, "appearance": {"id", "op"}, "show": {"id", "op"}, "quit_prompt": {"id", "op"},
            "release_prompt": {"id", "op"}, "released": {"id", "op", "nonce"},
            "park": {"id", "op"}, "unpark": {"id", "op"}}
 # How long a desktop save waits for its destination: the supervisor's next
-# look (its loop) and the person's own time in the dialog.
-DESTINATION_WAIT_SECONDS = 600
+# look (its loop) and the person's own time in the dialog -- longer than the
+# dialog's own limit (the supervisor's DIALOG_SECONDS, 600) and that look, so
+# a dialog ended at its limit is answered as failed, never taken for a Cancel
+# here first; shorter than the page's own wait (app.js DESKTOP_SAVE_TIMEOUT_MS).
+DESTINATION_WAIT_SECONDS = 630
 MAX_PATH = 4096
 
 
@@ -143,10 +147,16 @@ _saves: dict[int, list] = {}
 _next_save = 0
 
 
+class DestinationFailed(Exception):
+    """The Save dialog itself failed (the supervisor said ``failed``): not
+    the person's Cancel, and no destination."""
+
+
 async def request_destination(name: str) -> str | None:
     """Where the person wants ``name`` saved, as their own Save dialog answers
     (the supervisor shows it when it next asks for ``saves``); None when they
-    cancelled, or nothing answered in DESTINATION_WAIT_SECONDS."""
+    cancelled, or nothing answered in DESTINATION_WAIT_SECONDS;
+    ``DestinationFailed`` when the dialog failed."""
     global _next_save
     _next_save += 1
     number = _next_save
@@ -444,13 +454,17 @@ async def answer(application, request) -> dict:
             entry[2] = True                         # handed out once
         return {"id": ident, "saves": [{"save": number, "name": entry[0]} for number, entry in waiting]}
     if op == "saved":
-        number, path = request.get("save"), request.get("path")
+        number, path, failed = request.get("save"), request.get("path"), request.get("failed", False)
         if not isinstance(number, int) or isinstance(number, bool) or number not in _saves \
-                or not (path is None or (isinstance(path, str) and 0 < len(path) <= MAX_PATH and os.path.isabs(path))):
+                or not (path is None or (isinstance(path, str) and 0 < len(path) <= MAX_PATH and os.path.isabs(path))) \
+                or not isinstance(failed, bool) or (failed and path is not None):
             return {"id": ident, "error": "refused"}
         future = _saves[number][1]
         if not future.done():
-            future.set_result(path)
+            if failed:
+                future.set_exception(DestinationFailed())
+            else:
+                future.set_result(path)
         return {"id": ident, "ok": True}
     after, limit = request.get("after"), request.get("limit", MAX_EVENTS)
     if (after is not None and (not isinstance(after, int) or isinstance(after, bool) or after < 0)) \

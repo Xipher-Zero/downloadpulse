@@ -1765,8 +1765,13 @@ async def choose_local_port(body: LocalPortUpdate):
 
 
 async def _save_where_chosen(name: str, write) -> dict:
-    from application.desktop_control import request_destination
-    path = await request_destination(name)
+    from application.desktop_control import DestinationFailed, request_destination
+    try:
+        path = await request_destination(name)
+    except DestinationFailed:
+        # The Save dialog itself failed (the supervisor logged how): a failed save, never "cancelled".
+        logger.warning("desktop save of %s: the Save dialog failed", sanitize_log_value(name, max_length=120))
+        raise DisplayError(500, "The file could not be saved", code="desktop.save_failed") from None
     if path is None:
         return {"saved": False}
     try:

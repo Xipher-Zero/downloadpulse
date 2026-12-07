@@ -820,8 +820,11 @@ def acquire(spec: dict, phase: _Phase) -> int:
         if not isinstance(info, dict) or info.get("_type") in {"playlist", "multi_video"} or (
                 str(info.get("extractor_key") or ""), str(info.get("id") or "")) != (plan["extractor"], plan["id"]):
             raise Failure("identity_changed", "the source now identifies a different medium")
-        if info.get("is_live") or info.get("live_status") in {"is_live", "is_upcoming", "post_live"}:
-            raise Failure("live_unsupported", "live media")
+        live = info.get("live_status") if info.get("live_status") in {"is_live", "is_upcoming", "post_live"} \
+            else "is_live" if info.get("is_live") else ""
+        if live:
+            # The diagnostic names which live state the source reported.
+            raise Failure("live_unsupported", f"live media ({live})")
         requested = info.get("requested_formats") or [info]
         if [str(item.get("format_id") or "") for item in requested] != list(plan["formats"]):
             raise Failure("format_unavailable", "the planned formats are no longer offered")

@@ -795,9 +795,13 @@ class Shell:
 
     async def save_destination(self, name: str, title: str) -> str | None:
         """Where the person saves ``name``: the platform's own Save dialog
-        (Neutralino's, everywhere but Linux), starting in their Downloads
-        folder; None when they cancel."""
+        (Neutralino's on Windows, ``macos_save_dialog`` on macOS; Linux has
+        its own, ``SessionBus``), starting in their Downloads folder; None
+        when they cancel. On macOS a dialog that fails raises
+        ``DialogFailed``."""
         downloads = Path.home() / "Downloads"
+        if sys.platform == "darwin":
+            return await macos_save_dialog(title, name, downloads if downloads.is_dir() else None)
         start = downloads / name if downloads.is_dir() else Path(name)
         try:
             chosen = await self.call("os.showSaveDialog", {"title": title, "defaultPath": str(start)},
@@ -819,6 +823,79 @@ class Shell:
             self._next += 1
             await self.ws.send_str(json.dumps({"id": f"dp-{self._next}", "method": "app.exit",
                                                "accessToken": self.token, "data": {}}))
+
+
+# ── macOS: the Save dialog ─────────────────────────────────────────────────
+# AppleScript's own ``choose file name``, run by osascript, as Neutralino's
+# os.showSaveDialog also runs it on macOS (portable-file-dialogs). Neutralino
+# passes its whole defaultPath as the proposed *name*, so its dialog opened
+# outside Downloads, offering a name full of slashes (shown by macOS as ":"),
+# and Save put a file of that name wherever the dialog happened to be
+# (MAC-02). Here the folder and the name are given apart. The script text is
+# fixed: the title, name and folder reach it only as osascript's arguments
+# (``on run argv``), never inside the script, so no value can change it. It
+# activates osascript first, so the dialog is in front of the window, focused.
+OSASCRIPT = "/usr/bin/osascript"
+# AppleScript's "User canceled." (errAEUserCanceled), as osascript reports it: "(-128)".
+_CANCELLED = "-128"
+_APPLESCRIPT_ERROR = re.compile(r"\((-?\d+)\)\s*$")
+
+
+class DialogFailed(RuntimeError):
+    """The Save dialog itself failed (not the person's Cancel). Its message
+    names only what happened (exit status, AppleScript error number), never a
+    path or name."""
+
+
+def macos_save_command(title: str, name: str, folder: Path | None) -> list[str]:
+    """osascript's command line: ``choose file name`` with the prompt and the
+    proposed name and, when there is one, the folder it opens in -- each an
+    argument, never script text."""
+    location = " default location ((POSIX file (item 3 of argv)) as alias)" if folder is not None else ""
+    script = ("on run argv",
+              # osascript is a process with no window of its own: brought to the
+              # front first, its dialog opens above the DownloadPulse window, focused.
+              "activate",
+              f"set chosen to choose file name with prompt (item 1 of argv) default name (item 2 of argv){location}",
+              "return POSIX path of chosen",
+              "end run")
+    return [OSASCRIPT, *(part for line in script for part in ("-e", line)),
+            title, name, *([str(folder)] if folder is not None else [])]
+
+
+def macos_save_answer(returncode: int, stdout: bytes, stderr: bytes) -> str | None:
+    """The dialog's answer: the chosen absolute path; None for Cancel;
+    ``DialogFailed`` for anything else."""
+    if returncode == 0:
+        path = stdout.decode("utf-8", "replace").rstrip("\n")
+        if path and os.path.isabs(path):
+            return path
+        raise DialogFailed("osascript answered no absolute path")
+    found = _APPLESCRIPT_ERROR.search(stderr.decode("utf-8", "replace"))
+    if found and found.group(1) == _CANCELLED:
+        return None
+    raise DialogFailed(f"osascript exit {returncode}, AppleScript error {found.group(1) if found else 'unknown'}")
+
+
+async def macos_save_dialog(title: str, name: str, folder: Path | None) -> str | None:
+    """Show the Save dialog and wait for the person, at most DIALOG_SECONDS.
+    A dialog still open at that limit, or at Quit, is ended (SIGKILL:
+    AppleScript's dialog ignores SIGTERM)."""
+    try:
+        process = await asyncio.create_subprocess_exec(
+            *macos_save_command(title, name, folder), stdin=asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+    except OSError as exc:
+        raise DialogFailed(f"osascript did not start ({type(exc).__name__})") from None
+    try:
+        stdout, stderr = await asyncio.wait_for(process.communicate(), DIALOG_SECONDS)
+    except TimeoutError:
+        raise DialogFailed(f"no answer within {DIALOG_SECONDS}s") from None
+    finally:
+        if process.returncode is None:
+            process.kill()
+            await process.wait()
+    return macos_save_answer(process.returncode, stdout, stderr)
 
 
 class NativeError(RuntimeError):
@@ -1459,13 +1536,34 @@ def tray_menu(status: dict | None, words: Words, platform: str = sys.platform) -
     ]}
 
 
+# macOS: the standard Edit menu, ``(id, native action, Cmd key)``; None is a
+# separator. Cocoa delivers a menu's Cmd shortcuts only through the menu bar,
+# so without these items Cmd+Z/X/C/V/A never reach the window's web view
+# (MAC-01). An upper-case key adds Shift (Redo: Shift+Cmd+Z).
+EDIT_ITEMS = (("undo", "undo:", "z"), ("redo", "redo:", "Z"), None,
+              ("cut", "cut:", "x"), ("copy", "copy:", "c"), ("paste", "paste:", "v"),
+              ("select_all", "selectAll:", "a"))
+
+
 def main_menu(words: Words) -> list:
-    """macOS: the application menu (Neutralino's ``window.setMainMenu`` takes
-    the menu list itself), with Quit on Cmd+Q, chosen as the loop's own event
-    (``mainMenuItemClicked``, an item without a native ``action``), never
-    NSApp's termination."""
+    """macOS: the main menu (Neutralino's ``window.setMainMenu`` takes the
+    menu list itself).
+
+    * The application menu: Quit on Cmd+Q, chosen as the loop's own event
+      (``mainMenuItemClicked``, an item without a native ``action``), never
+      NSApp's termination.
+    * Edit (``EDIT_ITEMS``): each item's native ``action`` is sent along
+      Cocoa's responder chain to the focused web view, which undoes, cuts,
+      copies, pastes or selects as it does for any Mac editing command
+      (refusing what a password field or read-only text refuses). Nothing
+      reaches this loop or the page's script, and the page gains no
+      clipboard access of its own."""
+    edit = [{"text": "-"} if item is None else
+            {"id": item[0], "text": words(f"desktop.menu.{item[0]}"), "action": item[1], "shortcut": item[2]}
+            for item in EDIT_ITEMS]
     return [{"id": "app", "text": "DownloadPulse", "menuItems": [
-        {"id": "quit", "text": words("desktop.tray.quit"), "shortcut": "q"}]}]
+        {"id": "quit", "text": words("desktop.tray.quit"), "shortcut": "q"}]},
+        {"id": "edit", "text": words("desktop.menu.edit"), "menuItems": edit}]
 
 
 def open_methods(*, hidden: bool, minimized: bool) -> tuple[str, ...]:
@@ -2051,8 +2149,9 @@ async def _serve(channel: Channel, words: Words, backend, native, window: Window
     if (unavailable := local_port_notice(status, words)) is not None:
         await native.notice(*unavailable)
     if sys.platform == "darwin":
-        # The application menu: its Quit (Cmd+Q) is this loop's Quit, never
-        # the shell's own termination (_end_shell).
+        # The main menu: its Quit (Cmd+Q) is this loop's Quit, never the
+        # shell's own termination (_end_shell); its Edit menu carries Cmd+Z/X/C/V/A
+        # to the window's web view.
         await window.call("window.setMainMenu", main_menu(words))
     applied_frame = None                        # the frame last given to the window (apply_frame)
     next_poll = time.monotonic() + POLL_SECONDS
@@ -2226,7 +2325,7 @@ async def _serve(channel: Channel, words: Words, backend, native, window: Window
                     status = current
                     await native.tray(tray_menu(status, words))
                 if relabel and sys.platform == "darwin":
-                    # macOS: the application menu (its Quit) speaks the new language too.
+                    # macOS: the main menu (Quit, Edit) speaks the new language too.
                     await window.call("window.setMainMenu", main_menu(words))
                 # The window frame in the page's theme, whenever the page says a new one.
                 frame = (await channel.ask("frame")).get("frame")
@@ -2523,13 +2622,17 @@ async def show_in_folder(reveal, platform: str = sys.platform) -> bool:
 
 async def _save(channel, native, words, waiting: dict) -> None:
     """One desktop save: the person's Save dialog, then its answer to the
-    backend (a path, or None for cancelled), which writes the file."""
-    path = None
+    backend (a path, or None for cancelled, or ``failed`` when the dialog
+    itself failed), which writes the file or says why it did not."""
+    path, failed = None, {}
     try:
         path = await native.save_destination(str(waiting.get("name") or "downloadpulse-file"), words("desktop.save.title"))
+    except DialogFailed as exc:
+        logger.error("the Save dialog failed: %s", exc)
+        failed = {"failed": True}
     finally:
         try:
-            await channel.ask("saved", save=waiting["save"], path=path)
+            await channel.ask("saved", save=waiting["save"], path=path, **failed)
         except (ConnectionError, OSError, ValueError) as exc:
             logger.error("a desktop save's answer did not reach the backend: %s", exc)
 

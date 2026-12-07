@@ -70,5 +70,11 @@ def test_the_macos_application_menu_is_drawn_in_the_chosen_language(tmp_path):
     config.write_text("{}", encoding="utf-8")
     words = supervisor.Words(config)
     assert supervisor.main_menu(words)[0]["menuItems"][0]["text"] == "Quit DownloadPulse"
+    assert [item.get("text") for item in supervisor.main_menu(words)[1]["menuItems"]] == [
+        "Undo", "Redo", "-", "Cut", "Copy", "Paste", "Select All"]
     assert words.choose("de")
     assert supervisor.main_menu(words)[0]["menuItems"][0]["text"] == "DownloadPulse beenden"
+    # MAC-01: the Edit menu follows the language too.
+    assert [item.get("text") for item in supervisor.main_menu(words)[1]["menuItems"]] == [
+        "Widerrufen", "Wiederholen", "-", "Ausschneiden", "Kopieren", "Einsetzen", "Alles auswählen"]
+    assert supervisor.main_menu(words)[1]["text"] == "Bearbeiten"

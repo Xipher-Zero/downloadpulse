@@ -88,6 +88,10 @@ OPERATOR_REASONS = (
     ("verification_challenge", "YouTube requested verification",
      "YouTube requested additional verification during media extraction. This may be temporary; an account "
      "requirement has not been established."),
+    ("live_unsupported", "Live media",
+     "The source reports this media as live: a stream that is live now, one that has not started yet, or one that "
+     "has just ended and is not yet available as a recording. DownloadPulse cannot download a live stream while it is "
+     "live, so this will not be retried."),
     ("drm_protected", "Protected by DRM",
      "The source offers this media only with DRM (copy protection). DownloadPulse does not download DRM-protected "
      "media, so this will not be retried."),

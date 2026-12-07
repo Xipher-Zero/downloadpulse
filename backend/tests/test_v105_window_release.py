@@ -144,6 +144,19 @@ async def test_only_the_window_opens_a_save_dialog_and_a_local_port_client_is_re
         assert (await ask("saved", save=waiting[0]["save"], path=str(chosen)))["ok"] is True
         assert await saving == (200, {"saved": True, "name": "chosen-backup.zip"})
         assert chosen.stat().st_size > 0
+        # MAC-02: a Save dialog that itself failed is a failed save -- never "cancelled" -- and writes nothing.
+        before = set(tmp_path.rglob("*"))
+        failing = asyncio.ensure_future(desktop.exchange("POST", saves[0]))
+        for _ in range(200):
+            waiting = (await ask("saves"))["saves"]
+            if waiting:
+                break
+            await asyncio.sleep(0.05)
+        assert (await ask("saved", save=waiting[0]["save"], path=str(chosen), failed=True)).get("error") == "refused"
+        assert (await ask("saved", save=waiting[0]["save"], path=None, failed=True))["ok"] is True
+        status, body = await failing
+        assert (status, body["code"]) == (500, "desktop.save_failed")
+        assert {path for path in tmp_path.rglob("*") if path.parent == tmp_path} <= before
     finally:
         await desktop.stop()
 

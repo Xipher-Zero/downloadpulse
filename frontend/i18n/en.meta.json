@@ -1328,6 +1328,48 @@
    "owner": "frontend/static/app.js",
    "criticality": "normal"
   },
+  "desktop.menu.edit": {
+   "category": "label",
+   "context": "macOS desktop app: title of the standard Edit menu in the menu bar. Use the name macOS itself uses for this menu in the language.",
+   "owner": "desktop/supervisor.py",
+   "criticality": "normal"
+  },
+  "desktop.menu.undo": {
+   "category": "action",
+   "context": "macOS desktop app, Edit menu item (Cmd+Z): undoes the last edit in the focused text field. Use the macOS standard wording.",
+   "owner": "desktop/supervisor.py",
+   "criticality": "normal"
+  },
+  "desktop.menu.redo": {
+   "category": "action",
+   "context": "macOS desktop app, Edit menu item (Shift+Cmd+Z): redoes the edit just undone. Use the macOS standard wording.",
+   "owner": "desktop/supervisor.py",
+   "criticality": "normal"
+  },
+  "desktop.menu.cut": {
+   "category": "action",
+   "context": "macOS desktop app, Edit menu item (Cmd+X): cuts the selected text to the clipboard. Use the macOS standard wording.",
+   "owner": "desktop/supervisor.py",
+   "criticality": "normal"
+  },
+  "desktop.menu.copy": {
+   "category": "action",
+   "context": "macOS desktop app, Edit menu item (Cmd+C): copies the selected text to the clipboard. Use the macOS standard wording.",
+   "owner": "desktop/supervisor.py",
+   "criticality": "normal"
+  },
+  "desktop.menu.paste": {
+   "category": "action",
+   "context": "macOS desktop app, Edit menu item (Cmd+V): pastes the clipboard into the focused text field. Use the macOS standard wording.",
+   "owner": "desktop/supervisor.py",
+   "criticality": "normal"
+  },
+  "desktop.menu.select_all": {
+   "category": "action",
+   "context": "macOS desktop app, Edit menu item (Cmd+A): selects all text in the focused field or page. Use the macOS standard wording.",
+   "owner": "desktop/supervisor.py",
+   "criticality": "normal"
+  },
   "processing.resume_paused_count": {
    "category": "action",
    "context": "Topbar button (Admin) that resumes the downloads paused one by one; count = how many are paused.",
