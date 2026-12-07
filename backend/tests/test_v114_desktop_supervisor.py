@@ -994,7 +994,7 @@ async def test_a_failed_dialog_is_said_to_the_backend_as_failed_and_a_cancel_as_
 async def test_only_macos_uses_its_own_save_dialog(tmp_path, monkeypatch):
     """macOS: the supervisor's own dialog, opened in Downloads with the bare
     name; Windows keeps Neutralino's os.showSaveDialog unchanged (the
-    Neutralino answer test above) and Linux its portal."""
+    Neutralino answer test below) and Linux its portal."""
     (tmp_path / "Downloads").mkdir()
     monkeypatch.setenv("HOME", str(tmp_path))
     seen = []
@@ -1190,14 +1190,20 @@ def test_the_shell_composites_with_texturemapper_on_linux_and_a_persons_own_choi
 
 
 @pytest.mark.asyncio
-async def test_the_shells_save_dialog_answer_is_read_as_neutralino_sends_it(tmp_path):
+async def test_the_shells_save_dialog_answer_is_read_as_neutralino_sends_it(tmp_path, monkeypatch):
     """Neutralino answers os.showSaveDialog with {"returnValue": <path>, "success":
     true} (api/os/os.cpp), "" for Cancel. The supervisor reads the path from it:
-    before, it took the whole answer for a path, so every save on Windows and
-    macOS was 'cancelled'. A real WebSocket answering exactly as Neutralino does."""
+    before, it took the whole answer for a path, so every save on Windows was
+    'cancelled'. A real WebSocket answering exactly as Neutralino does. Only
+    Windows asks Neutralino (macOS runs its own dialog, the tests above), so the
+    platform is Windows here on every host: on a Mac host it would otherwise
+    open a real osascript dialog that nobody answers. Set after the imports, so
+    no module (ssl) is first loaded while sys.platform reads "win32"."""
     import json as _json
 
     from aiohttp import ClientSession, web
+
+    monkeypatch.setattr(supervisor.sys, "platform", "win32")
 
     answers = iter(["C:/Users/person/Downloads/trace.json", ""])
 
