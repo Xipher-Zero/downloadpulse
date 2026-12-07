@@ -218,6 +218,44 @@ test('a drag the desktop shell captured shows the same overlay, unchanged until 
   await expect(overlay(page)).toHaveAttribute('data-state', 'hidden');
 });
 
+test('while a shell drag lasts, a mouse move, a blur or the engine\'s own drag events never end its overlay', async ({page}) => {
+  test.setTimeout(30_000);
+  await isolate(page);
+  await boot(page);
+  await watchState(page);
+  const data = await transfer(page, {files: [{name: 'a.torrent', body: 'd4:infoe'}]});
+  await native(page, {phase: 'enter', kind: 'files'});
+  await expect(overlay(page)).toHaveAttribute('data-state', 'accept');
+  // Held: everything an engine may say meanwhile (WebKit, told nothing of the drag).
+  await page.mouse.move(600, 400);
+  await page.mouse.move(650, 420);
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+  await fireAt(page, '#content', 'dragleave', data, -1, 300);
+  await fireAt(page, '#content', 'dragleave', data, 300, 300);
+  await page.evaluate(() => window.dispatchEvent(new DragEvent('dragend', {bubbles: true})));
+  await fireAt(page, '#content', 'dragenter', await transfer(page, {text: 'hello'}), 300, 300);
+  await page.waitForTimeout(1500);
+  expect(await states(page)).toEqual(['accept']);
+  await expect(overlay(page)).toHaveAttribute('data-state', 'accept');
+  // The shell's leave ends it; the next drag ends on its drop; a third on Escape.
+  await native(page, {phase: 'leave'});
+  await expect(overlay(page)).toHaveAttribute('data-state', 'hidden');
+  await native(page, {phase: 'enter', kind: 'link'});
+  await page.mouse.move(610, 410);
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+  await native(page, {phase: 'drop'});
+  await expect(overlay(page)).toHaveAttribute('data-state', 'hidden');
+  await native(page, {phase: 'enter', kind: 'files'});
+  await page.keyboard.press('Escape');
+  await expect(overlay(page)).toHaveAttribute('data-state', 'hidden');
+  expect(await states(page)).toEqual(['accept', 'hidden', 'accept', 'hidden', 'accept', 'hidden']);
+  // Once the shell's drag is over, the page's own rules are back: a mouse move ends a drag it never heard end.
+  await fireAt(page, '#content', 'dragenter', data, 600, 400);
+  await expect(overlay(page)).toHaveAttribute('data-state', 'accept');
+  await page.mouse.move(700, 450);
+  await expect(overlay(page)).toHaveAttribute('data-state', 'hidden');
+});
+
 test('a shell drag carrying neither files nor links, or one while a dialog is open, shows nothing', async ({page}) => {
   await isolate(page);
   await boot(page);

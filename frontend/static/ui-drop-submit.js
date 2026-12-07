@@ -35,8 +35,10 @@
  * hears none of its drag events, but the shell tells it the drag's course
  * (event dp-native-drag, a fixed detail: phase enter, leave or drop, and on
  * entry a coarse kind, files or link). The overlay follows that course as it
- * follows a drag here -- the same states and rules, no timer, gone only on
- * leave, drop, blur or Escape -- and the drop's files reach the page through
+ * follows a drag here -- the same states and rules, no timer -- and while it
+ * lasts only the shell's leave or drop, or Escape, ends it: a mouse move, a
+ * blur or a web drag event the engine says meanwhile does not (1.0.12, V3d).
+ * The drop's files reach the page through
  * the shell (desktop/supervisor.py; app.js, event desktop_drop), which says
  * what was added or why nothing was. */
 (function () {
@@ -45,6 +47,11 @@
   const overlay = document.getElementById('dp-drop-overlay');
   let depth = 0;
   let inPage = false;              // the drag started in this document
+  // A drag the desktop shell captured (dp-native-drag) is under way: from its
+  // enter until the shell says it left or dropped, only the shell (or Escape)
+  // ends the overlay -- the engine may still say mouse moves, a blur or web
+  // drag events of its own meanwhile, and none of them is the drag's end.
+  let native = false;
 
   function types(transfer) {
     return transfer ? Array.from(transfer.types || []) : [];
@@ -70,7 +77,12 @@
   }
   function reset() {
     depth = 0;
+    native = false;
     show('hidden');
+  }
+  // Every end but the shell's own and Escape: ignored while a native drag lasts.
+  function resetUnlessNative() {
+    if (!native) reset();
   }
   function follow(event) {
     const state = stateFor(event);
@@ -120,20 +132,20 @@
   }
 
   window.addEventListener('dragstart', () => { inPage = true; }, true);
-  window.addEventListener('dragend', () => { inPage = false; reset(); }, true);
+  window.addEventListener('dragend', () => { inPage = false; resetUnlessNative(); }, true);
 
   window.addEventListener('dragenter', event => {
     depth += 1;
-    follow(event);
+    if (!native) follow(event);
   });
 
   window.addEventListener('dragleave', event => {
     depth = Math.max(0, depth - 1);
-    if (!depth || leftWindow(event)) reset();
+    if (!depth || leftWindow(event)) resetUnlessNative();
   });
 
   window.addEventListener('dragover', event => {
-    const state = follow(event);
+    const state = native ? overlay?.dataset.state : follow(event);
     if (!nativeInsertion(event) && event.dataTransfer) event.dataTransfer.dropEffect = state === 'accept' ? 'copy' : 'none';
   });
 
@@ -158,14 +170,18 @@
   window.addEventListener('dp-native-drag', event => {
     const detail = event.detail || {};
     if (detail.phase === 'enter') {
-      show(detail.kind !== 'files' && detail.kind !== 'link' || dialogOpen() ? 'hidden' : permitted());
+      const state = detail.kind !== 'files' && detail.kind !== 'link' || dialogOpen() ? 'hidden' : permitted();
+      native = state !== 'hidden';
+      show(state);
     } else if (detail.phase === 'leave' || detail.phase === 'drop') {
       reset();
     }
   });
 
-  window.addEventListener('blur', reset);
+  window.addEventListener('blur', resetUnlessNative);
   window.addEventListener('keydown', event => { if (event.key === 'Escape') reset(); });
   // No mouse move is said while a drag lasts: one means it has ended.
-  window.addEventListener('mousemove', () => { if (overlay && overlay.dataset.state !== 'hidden') reset(); });
+  window.addEventListener('mousemove', () => {
+    if (!native && overlay && overlay.dataset.state !== 'hidden') reset();
+  });
 })();
