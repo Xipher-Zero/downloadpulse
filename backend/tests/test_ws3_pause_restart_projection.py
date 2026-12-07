@@ -151,3 +151,23 @@ async def test_bulk_pause_without_the_consent_field_pauses_as_before(tmp_path, m
     core, video, _a, _spool, _waiting = await _lab(tmp_path, monkeypatch)
     assert (await _bulk(core, [video]))["ok"] == 1
     assert (await core.repository.get(video)).paused
+
+
+async def test_after_a_stop_the_paused_row_says_its_resume_restarts(tmp_path, monkeypatch):
+    """V5 (1.0.12 validation): a Stop discards the restart-only download's
+    progress, so the paused row projects ``resume_restarts`` (its Resume
+    reads Restart). A paused resumable download and one paused before it
+    started do not; a running row never does."""
+    core, video, _a, spool, waiting = await _lab(tmp_path, monkeypatch)
+    assert {tid: (await _rows(core))[tid]["resume_restarts"] for tid in (video, spool, waiting)} == {
+        video: False, spool: False, waiting: False}
+    for tid in (video, spool, waiting):
+        await core.application.pause(tid)
+    rows = await _rows(core)
+    assert {tid: rows[tid]["status"] for tid in (video, spool, waiting)} == {
+        video: "paused", spool: "paused", waiting: "paused"}
+    assert {tid: rows[tid]["resume_restarts"] for tid in (video, spool, waiting)} == {
+        video: True, spool: False, waiting: False}
+    # Resumed, it is no longer paused: no Restart.
+    await core.application.resume(video)
+    assert (await _rows(core))[video]["resume_restarts"] is False

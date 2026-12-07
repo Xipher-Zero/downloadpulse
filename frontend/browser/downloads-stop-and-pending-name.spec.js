@@ -24,14 +24,14 @@ function observeRuntime(page) {
   return errors;
 }
 
-function item(id, {status = 'downloading', discards = false, name = `Download ${id}`, parts = null} = {}) {
+function item(id, {status = 'downloading', discards = false, restarts = false, name = `Download ${id}`, parts = null} = {}) {
   return {
     id, name, display_name: name, display_name_parts: parts, status, presentation_status: status,
     presentation_label: status, presentation_badge_status: status, attention_required: false,
     progress: 40, active_execution_progress: null, active_execution_basis: null, size_bytes: 1000, source: 'manual',
     hash: '', label: '', created_at: '2026-12-06T00:00:00Z', current_source_identity: {kind: 'link'},
     providers: [], historical_providers: [], delivering_provider_ids: [], input_required: null,
-    pause_discards_progress: discards,
+    pause_discards_progress: discards, resume_restarts: restarts,
   };
 }
 
@@ -103,6 +103,55 @@ function refusal(attempts) {
     params: {count: attempts.length}, message: 'Pausing restarts active downloads that cannot resume; nothing was paused.',
     transfers: attempts.map((attempt, index) => ({transfer_id: 9901 + index, attempt_ids: [attempt], name: 'watch'})),
   }})};
+}
+
+/* V5 (1.0.12 validation): Stop wears Pause's yellow (the pause family), and
+ * once a Stop has discarded the progress (``resume_restarts``) the paused
+ * row's Resume says Restart -- green, the same Resume, at once, no dialog. */
+const material = el => { const s = getComputedStyle(el); return [s.backgroundImage, s.backgroundColor, s.borderColor, s.color].join('|'); };
+for (const [surface, body, open] of [['Downloads', 't-tbody', openDownloads], ['Download Activity', 'dash-tbody', async () => {}]]) {
+  test(`${surface}: Stop is yellow like Pause; after a discarding Stop, Resume says Restart and starts at once`, async ({ page }) => {
+    await isolateExternalFonts(page);
+    const errors = observeRuntime(page);
+    const rows = [item(9911, {discards: true}), item(9912), item(9913, {status: 'paused', restarts: true}),
+                  item(9914, {status: 'paused'})];
+    await serve(page, rows);
+    const resumed = [];
+    await page.route(url => /^\/api\/torrents\/\d+\/resume$/.test(url.pathname), route => {
+      resumed.push(new URL(route.request().url()).pathname);
+      return route.fulfill({status: 200, contentType: 'application/json', body: '{"ok":true}'});
+    });
+    await page.setViewportSize({width: 1920, height: 900});
+    await page.goto('/');
+    await open(page);
+    // Settled colours, not a theme change's transition frames.
+    await page.addStyleTag({content: '*, *::before, *::after { transition: none !important; }'});
+    for (const theme of ['dark', 'light']) {
+      await page.evaluate(light => document.body.classList.toggle('light', light), theme === 'light');
+      const stop = action(page, body, 9911), pause = action(page, body, 9912);
+      await expect(stop).toHaveAttribute('data-dp-click', 'stopT');
+      await expect(pause).toHaveAttribute('data-dp-click', 'pauseT');
+      expect(await stop.evaluate(material), `${theme} Stop`).toBe(await pause.evaluate(material));
+      const restart = action(page, body, 9913), resume = action(page, body, 9914);
+      expect(await restart.evaluate(material), `${theme} Restart`).toBe(await resume.evaluate(material));
+    }
+    // Restart: its own word and tooltip; the plain paused row keeps Resume.
+    const restart = action(page, body, 9913);
+    await expect(restart).toHaveAttribute('data-dp-click', 'resumeT');
+    await expect(restart).toHaveAttribute('data-dp-restart', 'true');
+    await expect(restart).toHaveAccessibleName('Restart');
+    await expect(restart).toHaveAttribute('data-tooltip', /from the beginning/);
+    // Restart's glyph is the rotate (refresh) mark, Resume keeps play.
+    await expect(restart.locator('svg[data-dp-lucide="refresh"]')).toHaveCount(1);
+    await expect(action(page, body, 9914).locator('svg[data-dp-lucide="play"]')).toHaveCount(1);
+    await expect(action(page, body, 9914)).toHaveAccessibleName('Resume');
+    await expect(action(page, body, 9914)).not.toHaveAttribute('data-dp-restart', 'true');
+    // At once: no confirmation, one Resume request.
+    await restart.click();
+    await expect.poll(() => resumed).toEqual(['/api/torrents/9913/resume']);
+    await expect(page.locator('.dp-settings-modal, [role="dialog"]:visible, [role="alertdialog"]:visible')).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
 }
 
 test('Pause All asks first with the count the server gave; Cancel pauses nothing, Confirm sends the attempts', async ({ page }) => {

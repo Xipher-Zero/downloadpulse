@@ -61,3 +61,12 @@ async def pause_restart_ids(engine) -> frozenset[int]:
     above. Empty when unavailable: Stop is never claimed without it."""
     getter = getattr(engine, "pause_restart_ids", None)
     return await getter() if callable(getter) else frozenset()
+
+
+async def resume_restart_ids(engine, transfer_ids) -> frozenset[int]:
+    """The paused transfers of ``transfer_ids`` whose Resume starts over
+    (``TransferEngine.resume_restart_ids``: their last writers' durable facts
+    and their executors' declared capabilities), passed through like the sets
+    above. Empty when unavailable: Restart is never claimed without it."""
+    getter = getattr(engine, "resume_restart_ids", None)
+    return await getter(transfer_ids) if callable(getter) else frozenset()

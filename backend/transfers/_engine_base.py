@@ -139,7 +139,7 @@ from transfers.candidate_activation import reconcile_native_transition, resolve_
 from transfers import material as mat
 from transfers.continuation import parks_on_pause, plan_continuation
 from transfers.manual_queue_move import (
-    RestartConfirmationRequired, affected_transfers, displaced, pause_discards_progress,
+    RestartConfirmationRequired, affected_transfers, displaced, pause_discards_progress, resume_restarts,
 )
 from transfers.filesystem import (
     adoptable_material, destination, flush_payload, material_initially_absent, materialization_plan,
@@ -1471,6 +1471,15 @@ class TransferEngine:
         """Transfers a Pause would restart now: the Downloads projection's
         ``pause_discards_progress`` (the row's Stop). Read once per page."""
         return frozenset(int(writer["transfer_id"]) for writer in await self.pause_restart_writers())
+
+    async def resume_restart_ids(self, transfer_ids) -> frozenset[int]:
+        """Paused transfers of ``transfer_ids`` whose Resume starts over: an
+        unfinished artifact's last writer discarded what it had acquired
+        (``resume_restarts``). The Downloads projection's ``resume_restarts``
+        (the row's Restart). Read once per page."""
+        return frozenset(
+            int(attempt["transfer_id"]) for attempt in await self.repository.paused_ended_attempts(transfer_ids)
+            if resume_restarts(attempt, self.registry.executors.get(attempt["executor_id"])))
 
     async def _require_pause_consent(self, transfer_ids, confirmed) -> None:
         """The in-app Pause All and bulk pause consent: refuse, changing

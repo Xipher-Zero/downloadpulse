@@ -163,3 +163,37 @@ application.engine.canonical = HeldCanonicalOwnership(
 # a settings change recomposes the real registry).
 application.engine.configure_policy(replace(application.engine.policy, retry_delay=3.0))
 app.state.application = application
+
+
+# The sign-in page as each installation draws it (validation V8): the REAL
+# renderer (api.auth_routes._login_page, its inline style and markup) for a
+# stated method set and language, with only the settings it reads replaced
+# for this one response -- password, OpenID Connect, or both -- so its fit to
+# short windows is measured for every variant. Nothing is signed in, issued
+# or stored; the contract runtime's own settings are untouched.
+from fastapi import Request  # noqa: E402
+from fastapi.routing import APIRoute  # noqa: E402
+
+import api.auth_routes as auth_routes  # noqa: E402
+
+_SIGN_IN_VARIANTS = {
+    "password": {"auth_password_enabled": True, "auth_oidc_enabled": False},
+    "oidc": {"auth_password_enabled": False, "auth_oidc_enabled": True},
+    "both": {"auth_password_enabled": True, "auth_oidc_enabled": True},
+}
+
+
+async def contract_sign_in(request: Request, variant: str, locale: str = "en", error: str = ""):
+    settings = auth_routes.get_settings().model_copy(update={
+        **_SIGN_IN_VARIANTS[variant], "deployment_type": "server",
+        "oidc_provider_name": "Example Identity", "oidc_issuer_url": "https://id.example.test/realms/dp",
+        "oidc_client_id": "downloadpulse-contract", "public_base_url": "https://downloadpulse.example.test"})
+    reader = auth_routes.get_settings
+    auth_routes.get_settings = lambda: settings
+    try:
+        return await auth_routes._login_page(request, csrf_token="contract", return_to="/", error=error, locale=locale)
+    finally:
+        auth_routes.get_settings = reader
+
+
+app.router.routes.insert(0, APIRoute("/__contract/sign-in/{variant}", contract_sign_in, methods=["GET"]))

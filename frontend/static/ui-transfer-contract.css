@@ -196,7 +196,7 @@
 }
 
 /* Pause/Resume material is shared by both list implementations. */
-:is(#dash-tbody, #t-tbody, .dp-downloads-styled-tbody) button[data-dp-click="pauseT"],
+:is(#dash-tbody, #t-tbody, .dp-downloads-styled-tbody) button:is([data-dp-click="pauseT"], [data-dp-click="stopT"]),
 #view-torrents .dp-downloads-bulk-action--pause {
   background: linear-gradient(135deg,
     rgba(125, 91, 30, .91) 0%,
@@ -206,7 +206,7 @@
   color: #ffd35b !important;
   box-shadow: inset 0 1px rgba(255,255,255,.06), 0 5px 15px rgba(113, 79, 20, .15) !important;
 }
-body.light :is(#dash-tbody, #t-tbody, .dp-downloads-styled-tbody) button[data-dp-click="pauseT"],
+body.light :is(#dash-tbody, #t-tbody, .dp-downloads-styled-tbody) button:is([data-dp-click="pauseT"], [data-dp-click="stopT"]),
 body.light #view-torrents .dp-downloads-bulk-action--pause {
   --dp-op-hue: var(--dp-state-caution);
   background: var(--dp-op-surface) !important;
@@ -215,7 +215,7 @@ body.light #view-torrents .dp-downloads-bulk-action--pause {
   text-shadow: none !important;
   box-shadow: inset 0 1px rgba(255,255,255,.55), var(--dp-op-glow) !important;
 }
-body.light :is(#dash-tbody, #t-tbody, .dp-downloads-styled-tbody) button[data-dp-click="pauseT"]:hover,
+body.light :is(#dash-tbody, #t-tbody, .dp-downloads-styled-tbody) button:is([data-dp-click="pauseT"], [data-dp-click="stopT"]):hover,
 body.light #view-torrents .dp-downloads-bulk-action--pause:hover {
   background: var(--dp-op-surface-hover) !important;
   border-color: var(--dp-op-hue) !important;

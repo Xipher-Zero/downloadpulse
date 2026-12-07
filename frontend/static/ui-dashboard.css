@@ -1062,7 +1062,7 @@ body.light :is(#t-tbody, .dp-downloads-styled-tbody) tr[data-status="downloading
 /* Operational control grammar: green means resume/go; amber means pause.
    Red remains reserved for failures and destructive actions. */
 #btn-pause-all,
-button[data-dp-click="pauseT"] {
+button:is([data-dp-click="pauseT"], [data-dp-click="stopT"]) {
   background: linear-gradient(135deg,
     rgba(125, 91, 30, .91) 0%,
     rgba(90, 69, 31, .94) 52%,
@@ -1072,7 +1072,7 @@ button[data-dp-click="pauseT"] {
   box-shadow: inset 0 1px rgba(255,255,255,.06), 0 5px 15px rgba(113, 79, 20, .15) !important;
 }
 body.light #btn-pause-all,
-body.light button[data-dp-click="pauseT"] {
+body.light button:is([data-dp-click="pauseT"], [data-dp-click="stopT"]) {
   background: linear-gradient(135deg, #fff3cf 0%, #f8dfa2 52%, #edca76 100%) !important;
   border-color: #d5a63e !important;
   color: #8b620b !important;
@@ -1542,15 +1542,31 @@ body.light :is(#t-tbody, .dp-downloads-styled-tbody) tr:has(.badge-partial) .pro
   align-items: baseline;
   column-gap: 8px;
 }
+/* The estimate's text starts at its slot's inline start (its reserved 13ch
+   end at the bar's end), so the rate before it sits a fixed 8px from where
+   the estimate begins: an estimate that grows or shrinks changes only where
+   its own text ends, never where the rate is. */
 :is(#dash-tbody, #t-tbody, .dp-downloads-styled-tbody) .prog-eta {
-  margin: 3px 0 0 auto;
+  margin: 3px 0 0;
+  margin-inline-start: auto;
   min-width: 13ch;
-  text-align: right;
+  text-align: start;
   font-family: var(--mono);
   font-size: 10px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   color: var(--dp-text-secondary);
+}
+/* Its reserved width: the widest estimate in the shown language
+   (data-dp-eta-reserve, app.js), laid out with no height and not shown or
+   announced, so a longer word for "ETA" reserves its own room too. */
+:is(#dash-tbody, #t-tbody, .dp-downloads-styled-tbody) .prog-eta::after {
+  content: attr(data-dp-eta-reserve) / "";
+  display: block;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  white-space: nowrap;
 }
 /* The current download rate, immediately before the estimate (inline-start,
    so its mirror in a right-to-left language), in the estimate's type. The

@@ -25261,8 +25261,8 @@
    "backTranslation": "A debrid service can also add the torrents that another service is currently delivering, so as to be ready to take over if needed, and when a download switches to another service, the torrent already started can be kept as a backup instead of being removed. This is each service's <b>Prepare backup torrents</b> setting: on by default for AllDebrid, Debrid-Link, Premiumize and Real-Debrid, and off by default for TorBox. Backup torrents use that account's torrent slots and limits; a new download that needs a slot takes it first."
   },
   "help.howitworks.pause_resume_retry.pause": {
-   "source": "3d0703847248dab1",
-   "translation": "bff1912878fe8eaa",
+   "source": "79b7940b5ffd7b5b",
+   "translation": "453849553f780fe8",
    "provenance": [
     "ai-generated",
     "ai-review"
@@ -34509,6 +34509,22 @@
   "transfer.action.stop_tooltip": {
    "source": "8f46d07f6a33dab5",
    "translation": "9b1793f18d603c4b",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "transfer.action.restart": {
+   "source": "6b983a81e5e8099e",
+   "translation": "c4627c0baf67349b",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "transfer.action.restart_tooltip": {
+   "source": "da7deeed975e6bc3",
+   "translation": "3978d1a495b9e178",
    "provenance": [
     "ai-generated",
     "ai-review"

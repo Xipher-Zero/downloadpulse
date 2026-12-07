@@ -246,6 +246,38 @@ body[data-dp-palette] .primary,body[data-dp-palette] .primary .oidc-mark { color
   .auth-action.primary[type="submit"] { width:100%; }
   .foot { font-size:11px; }.auth-backdrop { opacity:.72; }
 }
+/* A short window: the card's spacing, mark and type follow the window's
+   height (each clamp reaches its full value at 1000px), so every method set
+   -- password, OpenID Connect or both, in any language -- fits without
+   scrolling down to a 480px-tall window. Nothing is hidden or clipped; below
+   that the page scrolls whole, as before. */
+@media (max-height:999px) {
+  body { padding-top:clamp(10px,10vh - 32px,58px);padding-bottom:clamp(24px,4vh + 6px,42px); }
+  .card { padding:clamp(12px,7vh - 22px,48px) 54px clamp(10px,4vh - 10px,30px); }
+  .brand-lockup { margin-bottom:clamp(4px,3.2vh - 10px,22px); }
+  .brand-pulse { height:clamp(44px,11.8vh,118px);top:clamp(0px,.3vh,3px); }
+  .brand-mark { width:clamp(32px,16vh - 50px,110px);height:clamp(32px,16vh - 50px,110px); }
+  .brand { margin-top:clamp(3px,1.4vh,14px);font-size:clamp(22px,6vh - 14px,46px); }
+  .brand-sub { margin-top:clamp(2px,1.3vh,13px);font-size:clamp(13px,1.9vh,19px);line-height:1.25; }
+  .error { margin-bottom:clamp(8px,1.8vh,18px);padding-block:clamp(6px,1.1vh,11px); }
+  label { margin:clamp(4px,2.6vh - 8px,18px) 0 clamp(3px,.8vh,8px);font-size:clamp(13px,1.4vh,14px);line-height:1.25; }
+  input { height:clamp(36px,5.8vh,58px); }
+  .password-reveal { width:clamp(34px,4.2vh,42px);height:clamp(34px,4.2vh,42px);padding:clamp(7px,1vh,10px); }
+  .auth-action { min-height:clamp(38px,6vh,60px);margin-top:clamp(8px,3.2vh - 8px,24px); }
+  .divider { margin-top:clamp(8px,3.8vh - 11px,27px);line-height:1.25; }
+  .foot { margin-top:clamp(6px,3vh - 9px,21px);padding-top:clamp(6px,2.6vh - 7px,19px);gap:clamp(2px,.8vh,8px);line-height:1.4; }
+  .foot-icon { flex-basis:clamp(16px,2.1vh,21px);width:clamp(16px,2.1vh,21px);height:clamp(16px,2.1vh,21px); }
+}
+@media (max-height:999px) and (max-width:700px) {
+  body { padding:clamp(24px,4.6vh - 2.8px,36px) 14px; }
+  .card { padding:clamp(14px,3.4vh,34px) 24px clamp(12px,2.4vh,24px); }
+  .brand-mark { width:clamp(36px,8.6vh,86px);height:clamp(36px,8.6vh,86px); }
+  .brand { font-size:clamp(24px,3.6vh,36px); }.brand-sub { font-size:clamp(13px,1.6vh,16px); }
+  .brand-pulse { height:clamp(44px,10.4vh,104px);top:0; }.auth-action { min-height:clamp(40px,5.6vh,56px); }
+}
+@media (max-height:999px) and (max-width:460px) {
+  .card { padding-left:17px;padding-right:17px; }.brand { font-size:clamp(24px,3.2vh,32px); }
+}
 @media (prefers-reduced-motion: reduce) { * { scroll-behavior:auto!important;transition:none!important; } }
 """
 

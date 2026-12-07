@@ -227,7 +227,10 @@ paused job it resumes itself (`continuation.parks_on_pause`) loses what it acqui
 with Partial Transfers off). The Downloads list projects it per row
 (`pause_discards_progress`, one read of the current writers per page), and Downloads
 and Download Activity then show that row's Pause as **Stop**, which asks first and
-then makes the same nonterminal Pause; Resume restarts it from the beginning. The
+then makes the same nonterminal Pause; Resume restarts it from the beginning. Once
+paused, the list projects `resume_restarts` for such a row (`manual_queue_move.resume_restarts`:
+an unfinished artifact's last writer ended without succeeding, had acquired something, and
+its executor keeps nothing a retired writer acquired), and its Resume reads **Restart**. The
 in-app Pause All (`POST /processing/pause`) and bulk pause (`POST /torrents/bulk`)
 send `confirm_restart`: under the execution-admission lock, the pause is refused
 unchanged (`409`, `confirmation: restart_required`, code

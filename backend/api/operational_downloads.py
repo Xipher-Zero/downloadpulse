@@ -650,6 +650,10 @@ async def list_operational_torrents(
     # The transfers a Pause would restart now (their row's Pause is Stop):
     # one read of the current writers for the whole page, never per row.
     pause_restart_ids = await live_admission.pause_restart_ids(getattr(application, "engine", None))
+    # The paused transfers whose Resume starts over, a Stop having discarded
+    # their progress (their row's Resume is Restart): one read for the page.
+    resume_restart_ids = await live_admission.resume_restart_ids(
+        getattr(application, "engine", None), [int(row["id"]) for row in rows])
     # Roots routed from the same facts share one routing decision on this page.
     route_memo: dict = {}
 
@@ -662,6 +666,7 @@ async def list_operational_torrents(
         projected["queue_position"] = int(rank) if projected["queue_member"] and rank is not None else None
         projected["queue_restart_consent"] = projected["queue_member"] and int(projected["id"]) in restart_consent_ids
         projected["pause_discards_progress"] = int(projected["id"]) in pause_restart_ids
+        projected["resume_restarts"] = int(projected["id"]) in resume_restart_ids
         current_root_resource_state = projected.pop("_current_root_resource_state", None)
         paused = bool(int(projected.pop("_paused_intent", 0) or 0))
         challenge_row = _decode_projection_value(projected.pop("_input_challenge", None), None)

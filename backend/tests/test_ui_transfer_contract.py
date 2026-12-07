@@ -78,7 +78,8 @@ def test_transfer_actions_share_recent_activity_geometry() -> None:
         "padding: 0 8px !important",
         "border-radius: 8px !important",
         "font-size: 11.5px !important",
-        "button[data-dp-click=\"pauseT\"]",
+        # Stop wears Pause's material (V5, 1.0.12 validation).
+        "button:is([data-dp-click=\"pauseT\"], [data-dp-click=\"stopT\"])",
         "button[data-dp-click=\"resumeT\"]",
         "button[data-dp-click=\"retryT\"]",
         # Dark: the translucent active treatment; light: the material of its hue.

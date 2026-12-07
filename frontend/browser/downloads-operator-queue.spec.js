@@ -942,7 +942,7 @@ test('C2 cancel and failure keep the selection; a pending action holds the page;
 });
 
 /* UX-03: each queue member shows its place in the whole queue (the server's
- * queue_position) inside the grip's 14px footprint, above its dots, in every
+ * queue_position) inside the grip's footprint (16px for one or two figures, V4), above its dots, in every
  * view; history shows none; a move shows the server's new places, never a
  * guess; the place has its own accessible name. */
 const places = page => page.locator('#t-tbody tr[data-torrent-id]').evaluateAll(rows => Object.fromEntries(rows.map(r => {
@@ -963,7 +963,7 @@ test('U-Q the queue position is the server\'s place in the whole queue, in every
       label: place.getAttribute('aria-label'), role: place.getAttribute('role'), describedby: cell.getAttribute('aria-describedby'),
       placeId: place.id, center: Math.abs((r(place).left + r(place).right) / 2 - (r(g).left + r(g).right) / 2)};
   });
-  expect(grip.width).toBe(14);
+  expect(grip.width).toBe(16);                        // the place column: one or two figures (V4)
   expect(grip.placeBottom).toBeLessThanOrEqual(grip.dotsTop + 0.5);
   expect(grip.center).toBeLessThan(1);
   expect([grip.placeShown, grip.role, grip.label]).toEqual(['visible', 'img', 'Queue position 3']);
@@ -994,9 +994,108 @@ test('U-Q the queue position is the server\'s place in the whole queue, in every
     return {width: r(s).width, label: s.querySelector('.dp-queue-position').getAttribute('aria-label'),
       hidden: s.closest('[aria-hidden="true"]') !== null};
   });
-  expect(slot).toEqual({width: 14, label: 'Queue position 3', hidden: false});
+  expect(slot).toEqual({width: 16, label: 'Queue position 3', hidden: false});
   await page.locator('#torrent-order').selectOption('queue');
   await page.locator('#torrent-search').fill('item 03');
   await expect.poll(() => queue.page().search).toBe('item 03');
   await expect.poll(() => places(page)).toEqual({3: '4'});        // its place, not the list's first row
+});
+
+/* V4 (1.0.12 validation): the place is a numbered disc in the theme's accent --
+ * a 16px circle for one or two figures, a pill of the same height beyond --
+ * inside a place column as wide as the table's widest place, on every row:
+ * it never overlaps a name, a handheld name starts where every row's does,
+ * the Actions track is unchanged, nothing overflows, and its figure keeps
+ * at least 4.5:1 in dark and light. */
+test('V4 the queue position is a theme-coloured numbered disc that fits five figures without moving the action track', async ({ page }) => {
+  await isolateExternalFonts(page);
+  let rows = [];
+  await page.route(url => url.pathname === '/api/torrents', route => route.fulfill({
+    status: 200, contentType: 'application/json', body: JSON.stringify({items: rows, total: rows.length})}));
+  const tables = {none: [], two: [1, 12], three: [1, 345], four: [1, 6789], five: [1, 12345]};
+  const make = places => [...places.map((place, index) => transfer(index + 1, {queue_position: place})),
+    transfer(9, {status: 'completed', progress: 100, queue_member: false, queue_position: null})];
+  const measure = () => page.locator('#t-tbody').evaluate(body => {
+    const box = el => el.getBoundingClientRect();
+    const L = c => { const n = c.match(/[\d.]+/g).map(Number), v = (c.startsWith('color(') ? n.slice(0, 3).map(x => x * 255) : n.slice(0, 3))
+      .map(x => { x /= 255; return x <= .03928 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4; }); return .2126 * v[0] + .7152 * v[1] + .0722 * v[2]; };
+    const table = body.closest('table');
+    return {
+      overflow: Math.max(document.scrollingElement.scrollWidth - innerWidth,
+        box(table).right - box(document.getElementById('view-torrents')).right),
+      action: box(body.querySelector('tr .dp-downloads-action-cell')).width,
+      names: [...body.querySelectorAll('tr[data-torrent-id] .dp-downloads-name-copy')].map(el => Math.round(box(el).left * 2) / 2),
+      places: [...body.querySelectorAll('.dp-queue-position')].map(place => {
+        const s = getComputedStyle(place), column = place.closest('.dp-queue-grip, .dp-queue-slot');
+        const name = place.closest('td').querySelector('.dp-downloads-name-copy');
+        const a = L(s.backgroundColor), b = L(s.color);
+        return {text: place.textContent, w: box(place).width, h: box(place).height, radius: parseFloat(s.borderTopLeftRadius),
+          inColumn: box(place).left >= box(column).left - 0.5 && box(place).right <= box(column).right + 0.5,
+          clear: box(column).right <= box(name).left + 0.5, inTable: box(place).left >= box(table).left - 0.5,
+          contrast: (Math.max(a, b) + .05) / (Math.min(a, b) + .05)};
+      }),
+    };
+  });
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({width, height: 900});
+    let baseline = null;
+    for (const [shape, places] of Object.entries(tables)) {
+      rows = make(places);
+      await page.goto('/');
+      await page.evaluate(async () => { nav(document.querySelector('#sidebar .nav-item[data-view="torrents"]')); await loadTorrents(); });
+      await expect(page.locator('#t-tbody tr[data-torrent-id]')).toHaveCount(places.length + 1);
+      for (const theme of ['dark', 'light']) {
+        await page.evaluate(light => document.body.classList.toggle('light', light), theme === 'light');
+        const g = await measure(), where = `${shape} at ${width}px, ${theme}`;
+        baseline ??= g;
+        expect(g.overflow, where).toBeLessThanOrEqual(0);
+        expect(Math.abs(g.action - baseline.action), `${where}: Actions track`).toBeLessThanOrEqual(0.5);
+        if (width < 780) expect(new Set(g.names).size, `${where}: names aligned`).toBe(1);
+        expect(g.places.map(p => p.text), where).toEqual(places.map(String));
+        for (const p of g.places) {
+          expect([p.h, p.inColumn, p.clear, p.inTable], `${where} ${p.text}`).toEqual([16, true, true, true]);
+          expect(p.radius, `${where} ${p.text}`).toBeGreaterThanOrEqual(8);
+          if (p.text.length <= 2) expect(p.w, `${where} ${p.text}: a circle`).toBe(16);
+          expect(p.contrast, `${where} ${p.text}: contrast`).toBeGreaterThanOrEqual(4.5);
+        }
+      }
+    }
+  }
+});
+
+/* V4 in a right-to-left language (G9-R-1): the place column mirrors to the
+ * row's start edge (right), so the disc never covers the name at handheld
+ * widths or at the 780px desktop layout. */
+test('V4 RTL: the queue disc stays clear of the name at 320, 390 and 780 px', async ({ page }) => {
+  await isolateExternalFonts(page);
+  let rows = [];
+  await page.route(url => url.pathname === '/api/torrents', route => route.fulfill({
+    status: 200, contentType: 'application/json', body: JSON.stringify({items: rows, total: rows.length})}));
+  const tables = {two: [1, 12], four: [1, 6789], five: [1, 12345]};
+  for (const width of [320, 390, 780]) {
+    await page.setViewportSize({width, height: 900});
+    for (const [shape, places] of Object.entries(tables)) {
+      rows = [...places.map((place, index) => transfer(index + 1, {queue_position: place})),
+        transfer(9, {status: 'completed', progress: 100, queue_member: false, queue_position: null})];
+      await page.goto('/');
+      await page.evaluate(() => window.DPI18n.setLocale('ar', {catalog: '/i18n/ar.js', dir: 'rtl'}));
+      await page.evaluate(async () => { nav(document.querySelector('#sidebar .nav-item[data-view="torrents"]')); await loadTorrents(); });
+      await expect(page.locator('#t-tbody tr[data-torrent-id]')).toHaveCount(places.length + 1);
+      const g = await page.locator('#t-tbody').evaluate(body => {
+        const box = el => el.getBoundingClientRect(), table = body.closest('table');
+        return {dir: getComputedStyle(body).direction,
+          places: [...body.querySelectorAll('.dp-queue-position')].map(place => {
+            const disc = box(place), name = box(place.closest('td').querySelector('.dp-downloads-name-copy'));
+            return {disc: [disc.left, disc.right], name: [name.left, name.right],
+              clear: disc.right <= name.left + 0.5 || disc.left >= name.right - 0.5,
+              atStart: disc.left >= name.right - 0.5,                               // right of the name, in RTL
+              inTable: disc.left >= box(table).left - 0.5 && disc.right <= box(table).right + 0.5};
+          })};
+      });
+      const where = `RTL ${shape} at ${width}px`;
+      expect(g.dir, where).toBe('rtl');
+      expect(g.places.length, where).toBe(places.length);
+      for (const p of g.places) expect([p.clear, p.atStart, p.inTable], `${where} ${JSON.stringify(p)}`).toEqual([true, true, true]);
+    }
+  }
 });

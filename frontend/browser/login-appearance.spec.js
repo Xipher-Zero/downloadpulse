@@ -161,8 +161,11 @@ test('below 701px the card is centred while it fits and scrolls whole when it do
     scrollTo(0, 0);
     return facts;
   });
-  for (const width of [320, 360, 390, 430, 460, 560, 699, 700]) {
-    await page.setViewportSize({width, height: 844});
+  // V8 (1.0.12): the card compacts with the window's height, so a short phone
+  // window from 480px fits it too.
+  for (const [width, height] of [[320, 844], [360, 844], [390, 844], [430, 844], [460, 844], [560, 844], [699, 844],
+                                 [700, 844], [320, 568], [390, 600]]) {
+    await page.setViewportSize({width, height});
     const facts = await place();
     expect(facts.fits, `${width}`).toBe(true);
     expect(Math.abs(facts.dx), `${width}`).toBeLessThanOrEqual(0.5);
@@ -173,7 +176,7 @@ test('below 701px the card is centred while it fits and scrolls whole when it do
     expect(facts.version.below, `${width}`).toBeLessThanOrEqual(10);
     expect(facts.version.right, `${width}`).toBeLessThanOrEqual(1);
   }
-  for (const [width, height] of [[320, 568], [390, 600], [667, 375]]) {
+  for (const [width, height] of [[320, 300], [390, 300], [667, 300]]) {
     await page.setViewportSize({width, height});
     const facts = await place();
     expect(facts.fits, `${width}x${height}`).toBe(false);
@@ -348,4 +351,50 @@ test('an Admin publishes the login theme from the end of the theme menu, and onl
     for (const account of [publisher, viewer]) await api(admin.page, 'DELETE', `/accounts/${account.id}`);
     await admin.context.close();
   }
+});
+
+/* V8 (1.0.12 validation): a short window never scrolls the sign-in page. The
+ * card's spacing, mark and type follow the window's height, so password,
+ * OpenID Connect, or both -- in English and in Arabic (right to left) -- fit
+ * whole down to 480px tall; nothing is hidden or clipped. Below that the page
+ * scrolls whole, its top on screen. The variants are the server's own sign-in
+ * renderer on the contract runtime (browser_contract_app /__contract/sign-in). */
+test('V8 the sign-in card fits a short window without scrolling for every method set and language', async ({browser}) => {
+  const CONTRACT = process.env.DP_CONTRACT_BASE_URL;
+  expect(CONTRACT, 'DP_CONTRACT_BASE_URL must be provided by browser CI').toBeTruthy();
+  const context = await browser.newContext({baseURL: CONTRACT});
+  const page = await context.newPage();
+  await fonts(page);
+  const facts = () => page.evaluate(() => {
+    scrollTo(0, 0);
+    const card = document.querySelector('.card'), r = card.getBoundingClientRect();
+    const controls = [...card.querySelectorAll('input:not([type="hidden"]), button, a.auth-action, .foot')].map(el => el.getBoundingClientRect());
+    return {scroll: document.scrollingElement.scrollHeight - innerHeight, wide: document.scrollingElement.scrollWidth - innerWidth,
+      clipped: card.scrollHeight - card.clientHeight, top: r.top, bottom: r.bottom - innerHeight,
+      controlsShown: controls.every(c => c.height > 0 && c.top >= r.top - 0.5 && c.bottom <= r.bottom + 0.5),
+      dir: document.documentElement.dir};
+  });
+  for (const variant of ['password', 'oidc', 'both']) {
+    for (const locale of ['en', 'ar']) {
+      await page.goto(`/__contract/sign-in/${variant}?locale=${locale}`);
+      const shape = {password: [1, 0], oidc: [0, 1], both: [1, 1]}[variant];
+      expect([await page.locator('#password').count(), await page.locator('a.auth-action.oidc').count()], variant).toEqual(shape);
+      for (const [width, height] of [[1280, 560], [800, 600], [1280, 480], [390, 600]]) {
+        await page.setViewportSize({width, height});
+        const f = await facts(), where = `${variant} ${locale} ${width}x${height}`;
+        expect(f.dir, where).toBe(locale === 'ar' ? 'rtl' : 'ltr');
+        expect(f.scroll, `${where}: no vertical scrollbar`).toBeLessThanOrEqual(0);
+        expect(f.wide, where).toBeLessThanOrEqual(0);
+        expect(f.clipped, `${where}: nothing clipped`).toBeLessThanOrEqual(0);
+        expect(f.controlsShown, where).toBe(true);
+        expect(f.top, where).toBeGreaterThanOrEqual(0);
+      }
+      // Below the 480px minimum the page scrolls whole: its top on screen, its end reached.
+      await page.setViewportSize({width: 1280, height: 400});
+      const below = await facts();
+      expect(below.top, `${variant} ${locale} 1280x400`).toBeGreaterThanOrEqual(0);
+      expect(below.clipped).toBeLessThanOrEqual(0);
+    }
+  }
+  await context.close();
 });

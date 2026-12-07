@@ -1816,20 +1816,24 @@ function acquisitionEtaText(seconds) {
 }
 function acquisitionEtaMarkup(eta) {
   const T = (key, values) => esc(DPI18n.t(key, values));
+  // The widest estimate under 1000 hours, in the shown language: the slot
+  // every estimate reserves (ui-dashboard.css, never shown or announced), so
+  // the rate before it holds its place whatever the estimate says.
+  const reserve = ' data-dp-eta-reserve="' + T('transfer.eta.value', {time: '999:59:59'}) + '"';
   if (eta?.indeterminate === true) {
-    return '<span class="prog-eta is-indeterminate" data-role="transfer-eta"' +
+    return '<span class="prog-eta is-indeterminate" data-role="transfer-eta"' + reserve +
       ' aria-label="' + T('transfer.eta.indeterminate.label') + '"' +
       ' data-tooltip="' + T('transfer.eta.indeterminate.tooltip') + '">' + T('transfer.eta.value', {time: '∞'}) + '</span>';
   }
   const text = acquisitionEtaText(eta?.seconds);
   if (text === null) {
-    return '<span class="prog-eta is-unavailable" data-role="transfer-eta" aria-label="' + T('transfer.eta.unavailable.label') + '"' +
+    return '<span class="prog-eta is-unavailable" data-role="transfer-eta"' + reserve + ' aria-label="' + T('transfer.eta.unavailable.label') + '"' +
       ' data-tooltip="' + T('transfer.eta.unavailable.tooltip') + '">—</span>';
   }
   // Every figure reads the same: "ETA" already says it is a prediction, so
   // whether it is held (``held``) or best-effort (``estimated``) changes
   // neither its look nor its words.
-  return '<span class="prog-eta" data-role="transfer-eta" aria-label="' + T('transfer.eta.label', {time: text}) + '"' +
+  return '<span class="prog-eta" data-role="transfer-eta"' + reserve + ' aria-label="' + T('transfer.eta.label', {time: text}) + '"' +
     ' data-tooltip="' + T('transfer.eta.tooltip') + '">' + T('transfer.eta.value', {time: text}) + '</span>';
 }
 

@@ -2084,10 +2084,10 @@
     "reason": "The per-row Stop button that replaces Pause on a download that cannot resume."
    },
    {
-    "text": "Resume",
+    "text": "Restart",
     "kind": "control",
-    "key": "transfer.action.resume",
-    "reason": "Resume for one download is the per-row button, not the bulk action or engine-activity button."
+    "key": "transfer.action.restart",
+    "reason": "The per-row Restart button that replaces Resume on a paused download a Stop restarted."
    }
   ],
   "help.howitworks.pause_resume_retry.pause_all": [

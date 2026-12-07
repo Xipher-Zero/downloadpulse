@@ -102,7 +102,8 @@ def test_canonical_dashboard_keeps_action_color_grammar_and_primary_add_depth() 
         dashboard_css(),
         (
             "#btn-pause-all",
-            'button[data-dp-click="pauseT"]',
+            # Stop wears Pause's material (V5, 1.0.12 validation).
+            'button:is([data-dp-click="pauseT"], [data-dp-click="stopT"])',
             "#btn-resume-all",
             "#btn-resume-paused",
             'button[data-dp-click="resumeT"]',

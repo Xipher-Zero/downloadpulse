@@ -25515,8 +25515,8 @@
    ]
   },
   "help.howitworks.pause_resume_retry.pause": {
-   "source": "3d0703847248dab1",
-   "translation": "5a73b60fb85a84c2",
+   "source": "79b7940b5ffd7b5b",
+   "translation": "8e0ca0736b9e6bd0",
    "provenance": [
     "ai-generated",
     "ai-review"
@@ -34789,6 +34789,22 @@
   "transfer.action.stop_tooltip": {
    "source": "8f46d07f6a33dab5",
    "translation": "68c94d02072bc77b",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "transfer.action.restart": {
+   "source": "6b983a81e5e8099e",
+   "translation": "4d1e6caec77227ec",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "transfer.action.restart_tooltip": {
+   "source": "da7deeed975e6bc3",
+   "translation": "fdd94b2dab4bea5e",
    "provenance": [
     "ai-generated",
     "ai-review"

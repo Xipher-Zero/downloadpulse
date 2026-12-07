@@ -780,19 +780,23 @@ body.light #view-torrents .empty-icon {
      height (Actions' 36px buttons and their cells' 8px) leaves them, so the
      row is no taller and nothing is clipped. */
   #view-torrents .t-table .dp-downloads-name-cell { padding-block: 5px; }
-  #view-torrents .t-table .dp-downloads-name-cell:not(:last-child) { padding-right: 4px; }
+  #view-torrents .t-table .dp-downloads-name-cell:not(:last-child) { padding-inline-end: 4px; }
   #view-torrents .t-table .dp-downloads-action-cell { padding-inline: 4px; }
   #view-torrents .t-table .dp-downloads-select-cell { padding-inline: 0; }
-  /* The queue grip is the row's left-edge gutter: it stands in the Name
-     cell's 14px left padding (its own 14px width), over the whole height of
+  /* The queue grip is the row's start-edge gutter (left, or right in a
+     right-to-left language): it stands in the Name cell's start padding (as
+     wide as the place column), over the whole height of
      the summary and centred on the row, and reserves nothing beside it -- the
      name, its slot and its metadata line start where every row's do. */
   #view-torrents td[data-queue-drag="true"] .dp-queue-grip,
   #view-torrents .dp-downloads-name-cell .dp-queue-slot {
     align-self: stretch;
-    margin-left: calc(-1 * var(--dp-queue-grip-size));
-    margin-right: calc(-1 * var(--dp-name-line-gap));
+    margin-inline-start: calc(-1 * var(--dp-queue-slot-size));
+    margin-inline-end: calc(-1 * var(--dp-name-line-gap));
   }
+  /* That start padding is as wide as the queue's place column, on every row
+     of the table, so a name starts where every other row's does. */
+  #view-torrents .t-table .dp-downloads-name-cell { padding-inline-start: var(--dp-queue-slot-size); }
   /* Where the table is narrower than 336px (a 362px window), the summary's
      metadata line closes its gaps from 6px to 4px. */
   @container dp-downloads-table (width < 336px) {
@@ -846,12 +850,12 @@ body.light #view-torrents .empty-icon {
 #view-torrents :is(.dp-queue-grip, .dp-queue-slot) {
   display: inline-grid;
   place-items: center;
-  flex: 0 0 var(--dp-queue-grip-size);
-  width: var(--dp-queue-grip-size);
+  flex: 0 0 var(--dp-queue-slot-size);
+  width: var(--dp-queue-slot-size);
   color: var(--dp-text-muted);
 }
 #view-torrents .dp-queue-grip {
-  margin-left: calc(-1 * var(--dp-queue-grip-overhang));
+  margin-inline-start: calc(-1 * var(--dp-queue-grip-overhang));
   touch-action: none;
 }
 /* Where the row does not drag, the place alone stands in the Name cell's
@@ -859,31 +863,55 @@ body.light #view-torrents .empty-icon {
    name starts where it did. Below 780px it takes the grip's own box (above). */
 #view-torrents .dp-queue-slot {
   align-self: stretch;
-  margin-inline-start: calc(-1 * var(--dp-queue-grip-size));
+  margin-inline-start: calc(-1 * var(--dp-queue-slot-size));
   margin-inline-end: calc(-1 * var(--dp-name-line-gap));
 }
 #view-torrents .dp-queue-grip svg { width: 14px; height: 14px; }
-/* The transfer's place in the queue, in the grip's own footprint: above its
-   dots where the row drags (both visible at rest, the drag surface unchanged),
-   alone in the same footprint where it does not. A longer figure gets
-   smaller, tighter type so it stays within the 14px column; it never widens
-   the row or moves the name. */
+/* The transfer's place in the queue: a numbered disc in the theme's accent
+   (its fill the accent, its figure the accent's own contrast ink, the pair
+   every palette defines for primary controls), above the grip's dots where
+   the row drags (both visible at rest, the drag surface unchanged), alone in
+   the same column where it does not. One or two figures are a 16px circle;
+   more lengthen it to a pill at the same height, four and five in smaller
+   type. The column is as wide as the widest place the table shows
+   (--dp-queue-slot-size, below), the same on every row, so a place never
+   overlaps a name and the row's other tracks are untouched. */
+#view-torrents .t-table { --dp-queue-slot-size: 14px; }
+#view-torrents .t-table:has(.dp-queue-position) { --dp-queue-slot-size: 16px; }
+#view-torrents .t-table:has(.dp-queue-position[data-digits="3"]) { --dp-queue-slot-size: 24px; }
+#view-torrents .t-table:has(.dp-queue-position[data-digits="4"]) { --dp-queue-slot-size: 26px; }
+#view-torrents .t-table:has(.dp-queue-position[data-digits="5"]) { --dp-queue-slot-size: 31px; }
 #view-torrents .dp-queue-grip:has(.dp-queue-position) {
   align-content: center;
-  row-gap: 1px;
+  row-gap: 2px;
 }
 #view-torrents .dp-queue-position {
   justify-self: center;
-  font-size: 10px;
-  font-weight: 600;
+  box-sizing: border-box;
+  display: inline-grid;
+  place-items: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 2px;
+  border-radius: var(--dp-radius-pill);
+  background: var(--dp-accent-purple);
+  /* Deepened a fifth away from its ink (the ink's opposite), so the figure
+     keeps at least 4.5:1 in every palette; where relative colour is not
+     supported, the plain accent above stands. */
+  background: color-mix(in srgb, var(--dp-accent-purple) 80%,
+    rgb(from var(--dp-accent-contrast) calc(255 - r) calc(255 - g) calc(255 - b)));
+  color: var(--dp-accent-contrast);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--dp-accent-purple) 55%, transparent),
+    0 1px 3px color-mix(in srgb, var(--dp-accent-purple) 30%, transparent);
+  font-family: var(--dp-font-sans);
+  font-size: 9.5px;
+  font-weight: 700;
   line-height: 1;
   font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
   white-space: nowrap;
-  color: inherit;
 }
-#view-torrents .dp-queue-position[data-digits="3"] { font-size: 8.5px; letter-spacing: -0.045em; }
-#view-torrents .dp-queue-position[data-digits="4"] { font-size: 6px; letter-spacing: -0.1em; }
-#view-torrents .dp-queue-position[data-digits="5"] { font-size: 5.5px; letter-spacing: -0.08em; }
+#view-torrents .dp-queue-position:is([data-digits="4"], [data-digits="5"]) { font-size: 8.5px; }
 #view-torrents td[data-queue-drag="true"] {
   cursor: grab;
   user-select: none;

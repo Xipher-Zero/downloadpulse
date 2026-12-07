@@ -194,7 +194,7 @@ def test_downloads_desktop_columns_preserve_provider_identity_status_progress_an
     # (Actions' track is its buttons and that 8px; the checkbox stays centred in
     # its 36px track); the former narrow-table allowance exception is folded in.
     assert "--dp-downloads-action-allowance: 8px;" in handheld
-    assert ".dp-downloads-name-cell:not(:last-child) { padding-right: 4px; }" in handheld
+    assert ".dp-downloads-name-cell:not(:last-child) { padding-inline-end: 4px; }" in handheld
     assert ".dp-downloads-action-cell { padding-inline: 4px; }" in handheld
     assert ".dp-downloads-select-cell { padding-inline: 0; }" in handheld
     assert "--dp-downloads-action-allowance: 10px;" not in css and "padding-inline: 5px;" not in css

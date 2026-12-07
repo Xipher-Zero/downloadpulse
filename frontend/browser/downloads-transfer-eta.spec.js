@@ -570,3 +570,58 @@ test('the rate shows only where the line has room for it whole, and moves nothin
     }
   }
 });
+
+/* V6 (1.0.12 validation): the rate sits in a fixed place, 8px before where the
+ * estimate's text begins -- an estimate of any length never moves it -- at
+ * desktop and narrow widths, on Downloads and Download Activity, and mirrored
+ * in a right-to-left language. (The handheld summary shows neither.) */
+test('the rate holds one place beside the estimate whatever the estimate says, in both directions', async ({ page }) => {
+  await isolateExternalFonts(page);
+  await downloads(page, [rated(9941, 5452595)]);
+  const etas = [{seconds: 5, held: false}, {seconds: 754, held: false}, {seconds: 3725, held: false},
+                {seconds: 999 * 3600 + 59 * 60 + 59, held: false}, {seconds: null, held: false, indeterminate: true}, null];
+  const probe = surface => page.evaluate(([surface, etas]) => {
+    const cell = document.querySelector(`${surface} tr[data-torrent-id="9941"] [data-role="transfer-progress"]`);
+    if (!cell || !cell.getClientRects().length) return null;
+    const html = cell.innerHTML, rtl = getComputedStyle(cell).direction === 'rtl';
+    const seen = etas.map(eta => {
+      cell.innerHTML = progress(40, 'downloading', null, null, eta, 5452595);
+      const slot = cell.querySelector('.prog-rate-slot').getBoundingClientRect();
+      const rate = cell.querySelector('[data-role="transfer-rate"]').getBoundingClientRect();
+      const range = document.createRange();
+      range.selectNodeContents(cell.querySelector('[data-role="transfer-eta"]'));
+      const text = range.getBoundingClientRect();
+      return {shown: rate.top >= slot.top - 0.5 && rate.bottom <= slot.bottom + 0.5,
+              edge: rtl ? rate.left : rate.right,                         // the rate's side toward the estimate
+              gap: rtl ? rate.left - text.right : text.left - rate.right, // to where the estimate's text begins
+              numeric: getComputedStyle(cell.querySelector('[data-role="transfer-rate"]')).fontVariantNumeric};
+    });
+    cell.innerHTML = html;
+    return seen;
+  }, [surface, etas]);
+  const show = view => page.evaluate(async view => {
+    nav(document.querySelector(`#sidebar .nav-item[data-view="${view}"]`));
+    if (view === 'dashboard') await loadRecent(); else await loadTorrents();
+  }, view);
+  let measured = 0;
+  for (const locale of ['en', 'ar']) {
+    if (locale === 'ar') await page.evaluate(() => window.DPI18n.setLocale('ar', {catalog: '/i18n/ar.js', dir: 'rtl'}));
+    for (const [view, surface] of [['torrents', '#t-tbody'], ['dashboard', '#dash-tbody']]) {
+      await show(view);
+      for (const width of [900, 1280, 1920]) {
+        await resize(page, width);
+        const seen = await probe(surface);
+        const where = `${surface} ${locale} at ${width}px`;
+        if (!seen || !seen[0].shown) continue;                        // no room for the rate here: set aside, as before
+        measured += 1;
+        expect(seen.every(s => s.shown), where).toBe(true);
+        expect(Math.max(...seen.map(s => s.edge)) - Math.min(...seen.map(s => s.edge)), where).toBeLessThanOrEqual(0.5);
+        // Close to the estimate: 8px before where its text begins, whatever it says.
+        for (const s of seen) expect(Math.abs(s.gap - 8), where).toBeLessThanOrEqual(0.5);
+        expect(seen[0].numeric).toContain('tabular-nums');
+      }
+    }
+  }
+  expect(measured).toBeGreaterThanOrEqual(6);                         // desktop and narrow, both surfaces, both directions
+  await page.evaluate(() => window.DPI18n.setLocale('en'));
+});

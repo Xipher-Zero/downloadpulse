@@ -3297,6 +3297,18 @@
    "owner": "frontend/static/ui-dashboard-transfer-presentation.js",
    "criticality": "normal"
   },
+  "transfer.action.restart": {
+   "category": "action",
+   "context": "Row button, in place of Resume, on a paused download whose earlier progress was discarded by a Stop (it cannot resume): pressing it starts the download again from the beginning, at once, without asking. Same action as Resume; only the word differs.",
+   "owner": "frontend/static/ui-dashboard-transfer-presentation.js",
+   "criticality": "normal"
+  },
+  "transfer.action.restart_tooltip": {
+   "category": "tooltip/aria",
+   "context": "Tooltip of a row's Restart: why this paused download says Restart rather than Resume.",
+   "owner": "frontend/static/ui-dashboard-transfer-presentation.js",
+   "criticality": "normal"
+  },
   "transfer.stop.title": {
    "category": "modal-title",
    "context": "Dialog asked before a row's Stop: the download cannot resume, so stopping it discards its progress.",
