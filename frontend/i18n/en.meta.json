@@ -1880,9 +1880,12 @@
   },
   "processing.pause_restart.title": {
    "category": "modal-title",
-   "context": "Dialog asked before Pause All or pausing selected downloads, when some downloads in progress cannot resume.",
+   "context": "Dialog asked before Pause All or pausing selected downloads, when some downloads in progress cannot resume: the title, singular for one download (said without its number), else how many will restart from the beginning.",
    "owner": "frontend/static/app.js",
-   "criticality": "normal"
+   "criticality": "normal",
+   "args": {
+    "count": "plural: downloads"
+   }
   },
   "processing.pause_restart.message": {
    "category": "critical-warning",
@@ -24413,7 +24416,7 @@
   },
   "transfer.name.pending_site": {
    "category": "label",
-   "context": "A video download's provisional title while its real title has not been read yet, e.g. 'YouTube Download — Name Pending'. SITE is the website's own name, never translated. Replaced by the real title when it is known.",
+   "context": "A media download's provisional title (a video or audio link) while its real title has not been read yet, e.g. 'YouTube Download — Name Pending'. SITE is the website's own name, never translated. Replaced by the real title when it is known.",
    "owner": "frontend/static/app.js",
    "criticality": "normal",
    "args": {
@@ -24422,7 +24425,7 @@
   },
   "transfer.name.pending": {
    "category": "label",
-   "context": "A video download's provisional title while its real title has not been read yet and its website has no known name. Replaced by the real title when it is known.",
+   "context": "A media download's provisional title (a video or audio link) while its real title has not been read yet and its website has no known name: 'Media' as in audio or video media, not a particular kind. Replaced by the real title when it is known.",
    "owner": "frontend/static/app.js",
    "criticality": "normal"
   },

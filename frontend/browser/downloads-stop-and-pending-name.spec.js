@@ -120,6 +120,8 @@ test('Pause All asks first with the count the server gave; Cancel pauses nothing
   await page.locator('#btn-pause-all').click();
   const dialog = page.getByRole('alertdialog');
   await expect(dialog).toContainText('2 downloads cannot be resumed and will restart from the beginning.');
+  // The title follows the count too (processing.pause_restart.title, an ICU plural): two downloads, said with their number.
+  await expect(dialog).toHaveAccessibleName('2 Downloads Will Restart');
   await dialog.getByRole('button', {name: 'Cancel'}).click();
   expect(bodies).toEqual([{confirm_restart: []}]);
   await expect(page.locator('#btn-pause-all')).toBeVisible();
@@ -147,6 +149,8 @@ test('bulk Pause asks the same, for the selection, with one download said in the
   await page.locator('#t-tbody tr[data-torrent-id="9901"] .t-chk').check();
   await page.locator('[data-dp-click="bulkPause"]').click();
   await expect(page.getByRole('alertdialog')).toContainText('1 download cannot be resumed and will restart from the beginning. Pausing it will discard');
+  // One download: the title in the singular, never "Downloads Will Restart".
+  await expect(page.getByRole('alertdialog')).toHaveAccessibleName('Download Will Restart');
   await page.getByRole('alertdialog').getByRole('button', {name: 'Pause Anyway'}).click();
   await expect.poll(() => bodies.length).toBe(2);
   expect(bodies).toEqual([{ids: [9901], action: 'pause', confirm_restart: []},
@@ -157,14 +161,14 @@ test('a provisional media title is said in the page language, the site kept; a r
   await isolateExternalFonts(page);
   await serve(page, [
     item(9911, {name: 'YouTube Download — Name Pending', parts: {form: 'pending', site: 'YouTube'}}),
-    item(9912, {name: 'Video Download — Name Pending', parts: {form: 'pending', site: null}}),
+    item(9912, {name: 'Media Download — Name Pending', parts: {form: 'pending', site: null}}),
     item(9913, {name: 'The Real Title.webm'}),
   ]);
   await page.goto('/');
   await openDownloads(page);
   const title = id => page.locator(`#t-tbody tr[data-torrent-id="${id}"] .t-name`);
   await expect(title(9911)).toHaveText('YouTube Download — Name Pending');
-  await expect(title(9912)).toHaveText('Video Download — Name Pending');
+  await expect(title(9912)).toHaveText('Media Download — Name Pending');
   await expect(page.locator('#dash-tbody tr[data-torrent-id="9911"] .t-name')).toHaveCount(1);
   await page.evaluate(() => window.DPI18n.setLocale('fr', {catalog: '/i18n/fr.js'}));
   await openDownloads(page);

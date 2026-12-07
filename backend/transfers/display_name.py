@@ -40,7 +40,7 @@ transfer with no artifact filename yet, whose stored name is still exactly
 the placeholder its link was given at submission
 (``transfers.requests.direct_link_filename`` of its root link) and whose link
 an integration declares it names a site for (``IntegrationPresentation
-.pending_site``), is titled "<site> Download — Name Pending" ("Video Download
+.pending_site``), is titled "<site> Download — Name Pending" ("Media Download
 — Name Pending" when the site has no curated name). Projected only: the
 stored name, filenames and identity are never touched, and the first real
 name -- a resolved file, or a root the provider renamed -- replaces it.
@@ -73,11 +73,11 @@ class TransferDisplayName(NamedTuple):
 
 def pending_name(site: Optional[str]) -> TransferDisplayName:
     """A provisional title: the ``site`` a medium is on, or none known
-    (``"Video"``); its parts ``{"form": "pending", "site"}`` let the browser
+    (``"Media"``); its parts ``{"form": "pending", "site"}`` let the browser
     and the browser extension say it in the reader's language
     (``transfer.name.pending_site`` / ``transfer.name.pending``)."""
     site = str(site or "").strip() or None
-    return TransferDisplayName(f"{site or 'Video'} Download — Name Pending", {"form": "pending", "site": site})
+    return TransferDisplayName(f"{site or 'Media'} Download — Name Pending", {"form": "pending", "site": site})
 
 
 def _declared_pending_site(address: str) -> Optional[str]:

@@ -117,6 +117,8 @@ const read = (page, view) => page.evaluate(view => {
   return {
     headings: [...table.querySelectorAll('thead th')].filter(shown).map(th => th.querySelector('#chk-all') ? 'select' : (th.firstChild?.textContent || '').trim()),
     over: wrap.scrollWidth - wrap.clientWidth,
+    // Any row offering two actions (as drawn): the table's one action track then holds both.
+    twoButtons: [...tbody.querySelectorAll('tr[data-torrent-id] .actions')].some(node => [...node.querySelectorAll('.btn')].filter(shown).length >= 2),
     rows: [...tbody.querySelectorAll('tr[data-torrent-id]')].map(tr => {
       const cell = tr.children[0], meta = cell.querySelector('.dp-transfer-provider-meta'), main = meta.querySelector('.dp-transfer-meta-main');
       const size = meta.querySelector('.dp-recent-size, .dp-downloads-size'), name = cell.querySelector('.t-name');
@@ -254,7 +256,9 @@ test.describe('handheld transfer lists', () => {
           // The columns are the table: no phantom or dead track; Actions is its buttons and 8px (Downloads) or its one
           // button and its insets (Dashboard); the checkbox centred in its 36px track; Summary takes every other pixel.
           expect(Math.abs(row.columns.reduce((a, b) => a + b, 0) - row.tableWidth), `${where}: columns fill the table`).toBeLessThanOrEqual(0.6);
-          if (row.actions && view === 'dashboard') expect(Math.round(row.actions.width), `${where}: Action track`).toBe(54);
+          // One track for the table: a button and its insets (4 + 36 + 14 = 54px), or, where any row holds two (9702 is
+          // failed and downloading: Pause and Retry), both and their 4px gap (4 + 2 * 36 + 4 + 14 = 94px).
+          if (row.actions && view === 'dashboard') expect(row.actions.width, `${where}: Action track`).toBeCloseTo(t.twoButtons ? 94 : 54, 1);
           if (row.checkbox !== null) expect(Math.abs(row.checkbox), `${where}: checkbox centred`).toBeLessThanOrEqual(0.6);
           expect(row.valueLeft, `${where}: the value beside the name`).toBeGreaterThanOrEqual(row.nameRight);
           expect(Math.abs(row.valueTop - row.nameTop), `${where}: the value on the name's line`).toBeLessThanOrEqual(2);
@@ -282,6 +286,31 @@ test.describe('handheld transfer lists', () => {
       const t = await read(page, view);
       expect(t.headings, `${view} 780px`).toEqual(view === 'dashboard' ? ['Name', 'Status', 'Progress', 'Action'] : ['Name', 'Status', 'Progress', 'Actions', 'select']);
       expect(t.rows.every(row => row.valueMarkup === null && row.glyph === null && row.track === null && !row.consentInActions)).toBe(true);
+    }
+  });
+
+  test('Download Activity\'s handheld Action track: one button 54px; where any row holds two, both and their real 4px gap, 94px exactly', async ({page}) => {
+    // Without 9702 (failed and downloading: Pause and Retry) every row offers one action.
+    const one = ITEMS.filter(item => item.id !== 9702);
+    for (const [items, two, track] of [[one, false, 54], [ITEMS, true, 94]]) {
+      await page.unrouteAll({behavior: 'ignoreErrors'});
+      await open(page, items, {width: 390, view: 'dashboard'});
+      for (const width of [779, 390, 320]) {
+        await page.setViewportSize({width, height: 900});
+        await settle(page);
+        const t = await read(page, 'dashboard'), at = `${two ? 'two' : 'one'} button(s) ${width}px`;
+        expect(t.twoButtons, at).toBe(two);
+        for (const row of t.rows) {
+          expect(row.actions.width, `${at} #${row.id}: Action track`).toBeCloseTo(track, 1);
+          expect([row.actions.gap, row.actions.padding], `${at} #${row.id}`).toEqual(['4px', ['4px', '14px']]);
+        }
+        // The two buttons fill the track's content box exactly: 36 + 4 + 36 between its 4px and 14px insets.
+        if (two) expect(await page.evaluate(() => {
+          const cell = document.querySelector('#dash-tbody tr[data-torrent-id="9702"]').lastElementChild;
+          const [a, b] = [...cell.querySelectorAll('.actions .btn')].map(node => node.getBoundingClientRect()), c = cell.getBoundingClientRect();
+          return [Math.round((a.left - c.left) * 10) / 10, Math.round((b.left - a.right) * 10) / 10, Math.round((c.right - b.right) * 10) / 10];
+        }), `${at}: insets and gap`).toEqual([4, 4, 14]);
+      }
     }
   });
 

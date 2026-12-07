@@ -3642,11 +3642,11 @@ async function confirmPauseRestarts(transfers) {
   const count = transfers.length;
   const accepted = await window.DPSettingsModal.confirm({
     tone: 'danger',
-    title: DPI18n.t('processing.pause_restart.title'),
+    title: DPI18n.t('processing.pause_restart.title', {count}),
     message: DPI18n.t('processing.pause_restart.message', {count}),
     confirmLabel: DPI18n.t('processing.pause_restart.confirm'),
     cancelLabel: DPI18n.t('common.cancel'),
-    keys: {title: 'processing.pause_restart.title', message: 'processing.pause_restart.message',
+    keys: {title: 'processing.pause_restart.title', titleValues: {count}, message: 'processing.pause_restart.message',
            messageValues: {count}, accept: 'processing.pause_restart.confirm', cancel: 'common.cancel'},
   });
   return accepted ? transfers.flatMap(item => (item?.attempt_ids || []).map(String)) : null;

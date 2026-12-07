@@ -5,7 +5,7 @@ exactly the placeholder its link was given at submission
 (``direct_link_filename``), and an integration names the link's site
 (``IntegrationPresentation.pending_site``: Media Downloads, from the explicit
 yt-dlp extractor that recognizes it), the title is "<site> Download — Name
-Pending" ("Video Download — Name Pending" for a recognized site with no
+Pending" ("Media Download — Name Pending" for a recognized site with no
 curated name). The stored name, filenames and identity never change; a real
 name -- a resolved file or a renamed root -- wins; the journal keeps the
 name the transfer has. Both projections (the Downloads list and the
@@ -52,7 +52,7 @@ async def test_each_curated_site_and_the_generic_fallback():
         assert _title(url).pending == {"site": site}
     # Recognized by an explicit extractor, on no curated site: the generic title.
     generic = _title("https://www.ted.com/talks/some_talk")
-    assert generic == ("Video Download — Name Pending", {"form": "pending", "site": None})
+    assert generic == ("Media Download — Name Pending", {"form": "pending", "site": None})
     assert generic.pending == {"site": None} and pending_name("") == generic
 
 

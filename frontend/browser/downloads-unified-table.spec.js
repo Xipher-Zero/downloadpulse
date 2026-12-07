@@ -551,16 +551,25 @@ test('the Downloads header has no Refresh control at any width; its title, filte
     const filters = getComputedStyle(head.querySelector('.filter-tabs')).display !== 'none' ? head.querySelector('.filter-tabs') : document.getElementById('torrent-filter');
     return {refresh: refresh.length, controls: [...head.children].map(node => node.id || node.className.split(' ')[0]),
       filters: inside(filters), filter: filters.id || filters.className, title: inside(head.querySelector('#torrent-card-title')),
+      // The status words' help chip: mounted after the filters at every width, drawn only from a 930px header
+      // (its container, the header's content box).
+      chip: getComputedStyle(head.querySelector(':scope > .dp-settings-help-chip')).display !== 'none',
+      headerWidth: head.clientWidth - parseFloat(getComputedStyle(head).paddingLeft) - parseFloat(getComputedStyle(head).paddingRight),
       search: getComputedStyle(document.getElementById('torrent-search')).display !== 'none',
       order: getComputedStyle(document.getElementById('torrent-order')).display !== 'none',
       overflow: head.scrollWidth > head.clientWidth + 1};
   });
+  const seen = {drawn: 0, hidden: 0};
   for (const width of [1560, 1389, 1000, 780, 779, 390]) {
     await resize(page, width);
-    const state = await header();
-    expect(state, `${width}px`).toEqual({refresh: 0, controls: ['torrent-card-title', 'filter-tabs', 'torrent-filter', 'torrent-filter-menu'],
-      filters: true, filter: width >= 780 ? 'filter-tabs' : 'torrent-filter', title: true, search: true, order: true, overflow: false});
+    const {headerWidth, ...state} = await header();
+    expect(state, `${width}px`).toEqual({refresh: 0, controls: ['torrent-card-title', 'filter-tabs', 'dp-settings-help-chip', 'torrent-filter', 'torrent-filter-menu'],
+      filters: true, filter: width >= 780 ? 'filter-tabs' : 'torrent-filter', chip: width >= 780 && headerWidth >= 930,
+      title: true, search: true, order: true, overflow: false});
+    seen[state.chip ? 'drawn' : 'hidden'] += 1;
   }
+  // Both sides of the chip's 930px header threshold were reached.
+  expect(seen.drawn > 0 && seen.hidden > 0, JSON.stringify(seen)).toBe(true);
   // The list still refreshes itself through its one path.
   const log = {before: 0};
   await page.route('**/api/torrents?*', route => { log.before += 1; return route.fallback(); });
