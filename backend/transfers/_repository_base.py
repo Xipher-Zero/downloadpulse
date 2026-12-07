@@ -2319,13 +2319,13 @@ class TransferRepository:
     async def queue_writers(self) -> tuple[dict, ...]:
         """Every current authorized writer occupying an execution slot, with
         the durable facts a displacement is decided from: its transfer,
-        artifact, executor, native state, last recorded progress, the
+        artifact, executor, execution handle, native state, last recorded progress, the
         continuation plan it was admitted under, and whether its transfer
         holds a pause intent."""
         placeholders = ",".join("?" for _ in self._OCCUPYING_EXECUTION_STATES)
         async with get_db() as db:
             rows = await db.fetchall(
-                f"""SELECT e.id AS attempt_id, e.transfer_id, f.id AS artifact_id, e.executor_id, e.state,
+                f"""SELECT e.id AS attempt_id, e.transfer_id, f.id AS artifact_id, e.executor_id, e.handle, e.state,
                        e.progress, e.continuation, e.native_transition_from,
                        f.status AS artifact_state, t.name, COALESCE(p.paused,0) AS paused
                     FROM execution_attempts e JOIN download_files f ON f.execution_attempt_id=e.id
@@ -2334,7 +2334,8 @@ class TransferRepository:
                     WHERE {_QUEUE_MEMBER_SQL.replace('status', 't.status')} AND e.authorized=1
                     AND e.state IN ({placeholders}) ORDER BY e.transfer_id, f.id""",
                 self._OCCUPYING_EXECUTION_STATES)
-        return tuple({**row, "progress": codec.load(row["progress"], {}) or {},
+        return tuple({**row, "handle": codec.handle(codec.load(row["handle"])),
+                      "progress": codec.load(row["progress"], {}) or {},
                       "continuation": codec.load(row["continuation"], {}) or {}} for row in rows)
 
     async def artifact_transfers(self, artifact_ids) -> dict[int, int]:

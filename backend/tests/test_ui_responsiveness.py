@@ -25,6 +25,7 @@ def test_live_refresh_keeps_action_nodes_stable_and_coalesces_core_loaders():
 def test_async_controls_acknowledge_clicks_immediately():
     js = (REPO_ROOT / "frontend/static/app.js").read_text()
     downloads_js = (REPO_ROOT / "frontend/static/ui-downloads.js").read_text()
+    processing_js = (REPO_ROOT / "frontend/static/ui-processing-presentation.js").read_text()
     # DP 1.0.12 canonical flattening: style.css is now a pure @import list;
     # the universal .btn material (including this active-state transform) is
     # the :is(.dp-btn, .btn) bridge in ui-universal-language.css, not a
@@ -33,14 +34,23 @@ def test_async_controls_acknowledge_clicks_immediately():
     css = (REPO_ROOT / "frontend/static/ui-universal-language.css").read_text()
 
     # Pause/Resume are shared with Dashboard Recent and stay in app.js;
-    # Retry/Delete are Downloads-only and live in ui-downloads.js.
+    # Delete is Downloads-only and lives in ui-downloads.js. 1.0.12 WS5b: a
+    # row's Retry is shared by Downloads and Download Activity, so it lives in
+    # their one owner (DPProcessingPresentation.retry), not in ui-downloads.js.
     from i18n_node import english
 
     # WS3b: each pending label is a catalog key the shared pending owner says.
     for key, label in (("processing.pausing", "Pausing…"), ("processing.resuming", "Resuming…")):
         assert f"setButtonPending(button, true, '{key}')" in js and english(key) == label
-    for key, label in (("details.route.retrying", "Retrying…"), ("downloads.action.deleting", "Deleting…")):
-        assert f"setButtonPending(button, true, '{key}')" in downloads_js and english(key) == label
+    assert "setButtonPending(button, true, 'downloads.action.deleting')" in downloads_js
+    assert english("downloads.action.deleting") == "Deleting…"
+    # Retry says it is pending before its request is sent; Downloads' Retry is that owner's.
+    retry = processing_js[processing_js.index("async function retry(id,button){"):]
+    retry = retry[:retry.index("\n}\n")]
+    assert retry.index("setButtonPending(button,true,'details.route.retrying');") < retry.index("await api('POST',")
+    assert english("details.route.retrying") == "Retrying…"
+    assert "retryT: (el, event) => { event.stopPropagation(); window.DPProcessingPresentation.retry(rowTransferId(el), el); }," in downloads_js
+    assert "details.route.retrying" not in downloads_js
 
     assert ':is(.dp-btn, .btn):not(:disabled):active' in css
     assert 'aria-busy' in js

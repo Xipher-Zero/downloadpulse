@@ -407,7 +407,8 @@ test('compact actions run their own commands; pending keeps the glyph; Clear end
   const pause = page.locator('.dp-downloads-bulk-action--pause');
   await pause.click();
   await expect.poll(() => state.bulk.length).toBe(1);
-  expect(state.bulk[0]).toEqual({ids: [9801, 9802], action: 'pause'});
+  // 1.0.12 WS3: the in-app bulk pause asks first (confirm_restart: [] -- downloads-stop-and-pending-name.spec.js).
+  expect(state.bulk[0]).toEqual({ids: [9801, 9802], action: 'pause', confirm_restart: []});
   await expect(pause).toBeDisabled();
   await expect(pause).toHaveAttribute('aria-busy', 'true');
   await expect(pause.locator('svg[data-dp-lucide="pause"]')).toHaveCount(1);

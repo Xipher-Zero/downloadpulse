@@ -521,8 +521,9 @@ async def list_activity_events(
     if sum((before is not None, after is not None, bool(last))) > 1:
         raise DisplayError(400, "Use only one of before, after or last.", code="activity.one_anchor_only")
     if view == "grouped" and (after is not None or last):
-        raise DisplayError(400, "In the By item view, pages are read from the newest; there is no last page to "
-                                "jump to.", code="activity.grouped_newest_only")
+        raise DisplayError(
+            400, "In the By item view, pages are read from the newest; there is no last page to jump to.",
+            code="activity.grouped_newest_only")
     if window_start is not None and timeframe == "all":
         raise DisplayError(400, "window_start applies only to a relative timeframe.", code="activity.window_start_relative_only")
     since = None if timeframe == "all" else (

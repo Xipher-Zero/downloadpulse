@@ -11,7 +11,7 @@ test('Activity Log keeps Search first and its one filter control after it, apart
   const span=node=>{const r=node.getBoundingClientRect();return{left:r.left,right:r.right,top:r.top,bottom:r.bottom,width:r.width,height:r.height};};
   return {children:[...row.children].filter(node=>!node.hidden).map(node=>node.id||node.className),search:span(row.querySelector('#ev-search')),filter:span(row.querySelector('#ev-filter'))};
  });
- expect(geometry.children).toEqual(['ev-search','ev-filter']);
+ expect(geometry.children).toEqual(['ev-search','ev-filter','ev-view']); // 1.0.12 WS7: the view switch closes the row
  expect(geometry.search.right).toBeLessThanOrEqual(geometry.filter.left+1);
  expect(Math.abs((geometry.search.top+geometry.search.bottom)/2-(geometry.filter.top+geometry.filter.bottom)/2)).toBeLessThan(1);
  expect(geometry.filter.width).toBeGreaterThan(0);

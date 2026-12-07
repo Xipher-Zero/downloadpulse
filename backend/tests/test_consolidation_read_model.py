@@ -90,7 +90,9 @@ async def test_explicit_consolidated_query_preserves_durable_history_access(oper
     assert result == {
         # Every list item says whether Show in folder is offered (1.0.3,
         # projected by the backend); a consolidated transfer never offers it.
-        "items": [{"id": consolidated_id, "status": "consolidated", "reveal_available": False}],
+        # 1.0.12 WS5b: every list item carries queue_position; settled history has none.
+        "items": [{"id": consolidated_id, "status": "consolidated", "reveal_available": False,
+                   "queue_position": None}],
         "total": 1,
         "search": {"query": None, "mode": "none", "transfer_id": None, "status": "complete", "pending": 0,
                    "finality": "exact", "notice": None},

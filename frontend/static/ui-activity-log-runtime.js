@@ -193,7 +193,7 @@ list.scrollTop=0;list.replaceChildren(block);}
 // still copy of one an earlier answer is still crossfading out (that is not a page to replace).
 function replace(commit){const list=document.getElementById('event-list'),block=list?.querySelector(':scope > .dp-activity-placeholder:not(.dp-motion-still)');
 if(block&&window.DPMotion)window.DPMotion.resolve({region:block,host:list,content:()=>Array.from(list.children).filter(node=>!node.classList.contains('dp-motion-still'))},commit);else commit();}
-const ACTIONS=Object.freeze({first:()=>go({kind:'first'}),previous:()=>go(view==='grouped'?{kind:'previous',before:trail[nav.page-2]??null}:{kind:'previous',after:nav.first}),next:()=>go({kind:'next',before:nav.oldest}),last:()=>go({kind:'last'})});
+const ACTIONS=Object.freeze({first:()=>go({kind:'first'}),previous:()=>go({kind:'previous',...(view==='grouped'?{before:trail[nav.page-2]??null}:{after:nav.first})}),next:()=>go({kind:'next',before:nav.oldest}),last:()=>go({kind:'last'})});
 function changed(c){opened=new Set();expanded=new Set();histories.clear();restart();void fetchPage();}
 // Everything or By item: a new investigation with the same filters and search, open groups kept.
 function syncView(){for(const button of document.querySelectorAll('#ev-view [data-view]')){const on=button.dataset.view===view;button.classList.toggle('is-active',on);button.setAttribute('aria-pressed',String(on));}}

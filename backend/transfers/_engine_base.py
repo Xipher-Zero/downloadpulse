@@ -1454,12 +1454,14 @@ class TransferEngine:
         """The writers a DownloadPulse Pause would restart now
         (``pause_discards_progress``), of ``transfer_ids`` or of every
         transfer: read from the current writers' durable facts and their
-        executors' declared capabilities, nothing else. A read; it pauses
-        nothing."""
+        executors' declared capabilities, nothing else. Each writer is owned
+        work, so its executor is the one its handle is bound to
+        (``executor_for_handle``), whatever that integration's enabled state.
+        A read; it pauses nothing."""
         wanted = None if transfer_ids is None else frozenset(int(item) for item in transfer_ids)
         writers = []
         for writer in await self.repository.queue_writers():
-            executor = self.registry.executors.get(writer["executor_id"])
+            executor = self.registry.executor_for_handle(writer["handle"])
             if (executor is not None and (wanted is None or int(writer["transfer_id"]) in wanted)
                     and pause_discards_progress(writer, executor)):
                 writers.append(writer)

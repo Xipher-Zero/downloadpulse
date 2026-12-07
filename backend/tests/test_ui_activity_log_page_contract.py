@@ -54,7 +54,14 @@ def test_auto_refresh_is_one_island_left_of_refresh_on_by_default_and_kept_for_t
     # only the tab session's own choice (below).
     for persisted in ("localStorage", "settingsData.activity_log_auto", "PUT", "PATCH"):
         assert persisted not in runtime
-    assert runtime.count("sessionStorage.getItem(") == 1 and runtime.count("sessionStorage.setItem(") == 1   # the one choice
+    # The tab session keeps two choices and nothing else: Auto Refresh (below) and, 1.0.12 WS7,
+    # the view (Everything / By item), each read once and written once under its own key.
+    assert runtime.count("sessionStorage.getItem(") == 2 and runtime.count("sessionStorage.setItem(") == 2
+    assert "const VIEW_CHOICE='dp-activity-view';" in runtime and "const LIVE_CHOICE='dp-activity-auto-refresh';" in runtime
+    assert ("function chosenView(){try{return sessionStorage.getItem(VIEW_CHOICE)==='grouped'?'grouped':'events';}"
+            "catch(_){return 'events';}}") in runtime
+    assert "function chooseView(value){try{sessionStorage.setItem(VIEW_CHOICE,value);}catch(_){}}" in runtime
+    assert "function choose(on){try{sessionStorage.setItem(LIVE_CHOICE,on?'on':'off');}catch(_){}}" in runtime
     # On unless switched off: the operator's choice lasts for the tab session (sessionStorage),
     # restored on every entry, and is nothing the server keeps.
     # 1.0.14: entering the page follows the session's choice -- or, below 780px only, on while the

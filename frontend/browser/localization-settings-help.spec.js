@@ -144,7 +144,7 @@ test('L14/L16-WS4b: every topic, for every reader, is said whole in en-XA with t
       }
     }
   }
-  expect(topics).toBe(12 * 33);
+  expect(topics).toBe(12 * 34);                                    // 1.0.12 WS5a: + download-status
   expect(await page.evaluate(() => window.DPI18n.diagnostics())).toEqual([]);
   await setLocale(page, 'en');
 });

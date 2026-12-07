@@ -435,7 +435,8 @@ test('at 320px the widest toolbar -- Pause, Resume, Reset, Move to Top, Delete a
   await page.locator('#t-tbody tr[data-torrent-id="9801"] .t-chk').check();
   await page.locator('.dp-downloads-bulk-action--pause').click();
   await expect.poll(() => state.bulk.length).toBe(1);
-  expect(state.bulk[0]).toEqual({ids: [9801], action: 'pause'});
+  // 1.0.12 WS3: the in-app bulk pause asks first (confirm_restart: [] -- downloads-stop-and-pending-name.spec.js).
+  expect(state.bulk[0]).toEqual({ids: [9801], action: 'pause', confirm_restart: []});
   await page.locator('#t-tbody tr[data-torrent-id="9802"] .t-chk').check();
   await page.locator('.dp-downloads-bulk-action--clear').click();
   await expect(page.locator('#bulk-bar')).not.toHaveClass(/\bvisible\b/);
