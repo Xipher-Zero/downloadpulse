@@ -4001,6 +4001,11 @@
    "owner": "backend/transfers/request_context.py",
    "english": "referrer may not carry a user name or password",
    "reason": "External delivery API (/external/v1, the browser extension): a submission's cookies/referrer refused; external/service.py carries it under that API's own machine code `invalid_request` for programmatic callers, and no first-party interface shows it. Programmatic API contract: English for API clients, kept apart from interface text."
+  },
+  {
+   "owner": "frontend/static/auth.js",
+   "english": "Canvas",
+   "reason": "CSS system colour keyword (the closing blank's fallback colour), not text."
   }
  ]
 }
