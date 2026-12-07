@@ -421,7 +421,8 @@ async def test_with_no_password_closing_hides_at_once_and_opening_is_as_before(q
     try:
         await window.events.put(("windowClose", None))
         assert await _until(lambda: window.hidden)
-        assert channel.order[:2] == ["lock", "window.hide:settled"]
+        order = [entry for entry in channel.order if not entry.startswith("window.setMainMenu")]   # macOS's menu
+        assert order[:2] == ["lock", "window.hide:settled"]
         await window.events.put(("trayMenuItemClicked", {"id": "open"}))
         assert await _until(lambda: _shown(channel) == ["window.show:settled"])
         assert _ops(channel, "locked") == ["locked"] and native.noticed == []
