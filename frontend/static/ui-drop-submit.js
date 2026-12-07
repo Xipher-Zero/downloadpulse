@@ -30,9 +30,15 @@
  * account cannot add downloads, or a dialog is open. A drop the page keeps
  * (text onto a field) or one from the page itself is not a drop to add.
  *
- * The desktop application on Linux and macOS captures a drop in its shell
- * instead (desktop/supervisor.py): the page hears no drag there, and is
- * handed the files (app.js, event desktop_drop). */
+ * The desktop application on Linux and macOS captures a drag from another
+ * application in its shell instead (desktop-drop-capture.patch): the page
+ * hears none of its drag events, but the shell tells it the drag's course
+ * (event dp-native-drag, a fixed detail: phase enter, leave or drop, and on
+ * entry a coarse kind, files or link). The overlay follows that course as it
+ * follows a drag here -- the same states and rules, no timer, gone only on
+ * leave, drop, blur or Escape -- and the drop's files reach the page through
+ * the shell (desktop/supervisor.py; app.js, event desktop_drop), which says
+ * what was added or why nothing was. */
 (function () {
   'use strict';
 
@@ -51,9 +57,12 @@
   function dialogOpen() {
     return Boolean(window.DPModal?.mode) || Boolean(window.DPSettingsModal?.showing());
   }
+  function permitted() {
+    return window.downloadPulseAuth?.can('transfers.submit') ? 'accept' : 'denied';
+  }
   function stateFor(event) {
     if (inPage || !carriesDrop(event.dataTransfer) || dialogOpen() || nativeInsertion(event)) return 'hidden';
-    return window.downloadPulseAuth?.can('transfers.submit') ? 'accept' : 'denied';
+    return permitted();
   }
 
   function show(state) {
@@ -142,6 +151,17 @@
       return nothingAdded('drop.nothing_added', 'drop.overlay.hint');
     }
     window.DPTransferFiles.submitDropped(dropped);
+  });
+
+  // The desktop shell's drag (above): only a drag carrying files or links
+  // shows the overlay, never while a dialog is open.
+  window.addEventListener('dp-native-drag', event => {
+    const detail = event.detail || {};
+    if (detail.phase === 'enter') {
+      show(detail.kind !== 'files' && detail.kind !== 'link' || dialogOpen() ? 'hidden' : permitted());
+    } else if (detail.phase === 'leave' || detail.phase === 'drop') {
+      reset();
+    }
   });
 
   window.addEventListener('blur', reset);

@@ -183,6 +183,55 @@ test('the overlay stays, unchanged, for the whole of one drag and leaves only wh
   await expect(overlay(page)).toHaveAttribute('data-state', 'hidden');
 });
 
+// The desktop window on Linux and macOS (1.0.12): its shell captures a drag from another
+// application and tells the page its course by fixed scripts (dp-native-drag); the overlay
+// follows it as it follows the page's own drag -- the same states, no timer.
+const native = (page, detail) => page.evaluate(d => window.dispatchEvent(new CustomEvent('dp-native-drag', {detail: d})), detail);
+
+test('a drag the desktop shell captured shows the same overlay, unchanged until it leaves or drops', async ({page}) => {
+  test.setTimeout(30_000);
+  await isolate(page);
+  await boot(page);
+  await watchState(page);
+  await native(page, {phase: 'enter', kind: 'files'});
+  await expect(overlay(page)).toHaveAttribute('data-state', 'accept');
+  // At rest, nothing said for 2 s, then 5 s: no timer hides it.
+  await page.waitForTimeout(2000);
+  expect(await states(page)).toEqual(['accept']);
+  await page.waitForTimeout(5000);
+  expect(await states(page)).toEqual(['accept']);
+  // Out of the window: hidden, once.
+  await native(page, {phase: 'leave'});
+  await expect(overlay(page)).toHaveAttribute('data-state', 'hidden');
+  expect(await states(page)).toEqual(['accept', 'hidden']);
+  // Back in with a link, then dropped: hidden, as a drop on the page hides it.
+  await native(page, {phase: 'enter', kind: 'link'});
+  await expect(overlay(page)).toHaveAttribute('data-state', 'accept');
+  await native(page, {phase: 'drop'});
+  await expect(overlay(page)).toHaveAttribute('data-state', 'hidden');
+  expect(await states(page)).toEqual(['accept', 'hidden', 'accept', 'hidden']);
+  await expect(page.locator('#toasts .toast')).toHaveCount(0);   // the drop's words come with its files
+  // Escape ends it too.
+  await native(page, {phase: 'enter', kind: 'files'});
+  await expect(overlay(page)).toHaveAttribute('data-state', 'accept');
+  await page.keyboard.press('Escape');
+  await expect(overlay(page)).toHaveAttribute('data-state', 'hidden');
+});
+
+test('a shell drag carrying neither files nor links, or one while a dialog is open, shows nothing', async ({page}) => {
+  await isolate(page);
+  await boot(page);
+  await watchState(page);
+  await native(page, {phase: 'enter', kind: 'other'});
+  await native(page, {phase: 'enter'});
+  await native(page, 'enter');
+  await page.evaluate(() => window.DPModal.open({mode: 'details', title: 'x'}));
+  await native(page, {phase: 'enter', kind: 'files'});
+  await page.waitForTimeout(300);
+  expect(await states(page)).toEqual([]);
+  await expect(overlay(page)).toHaveAttribute('data-state', 'hidden');
+});
+
 test('a drag that starts in the page, plain text, or a drag while a dialog is open shows nothing', async ({page}) => {
   await isolate(page);
   await boot(page);
@@ -235,6 +284,14 @@ test('an account that cannot add downloads sees the denied overlay, and its drop
   await expect(overlay(page).locator('.dp-drop-hint:visible')).toHaveText("Your account can't add downloads");
   await expect(overlay(page).locator('img[src="/icons/dp/card-error.svg"]')).toBeVisible();
   await expect(overlay(page).locator('img[src="/icons/dp/card-download.svg"]')).toBeHidden();
+  // The desktop shell's drag shows the same denied overlay.
+  await fire(page, '#content', 'dragleave', data);
+  await expect(overlay(page)).toHaveAttribute('data-state', 'hidden');
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('dp-native-drag', {detail: {phase: 'enter', kind: 'files'}})));
+  await expect(overlay(page)).toHaveAttribute('data-state', 'denied');
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('dp-native-drag', {detail: {phase: 'leave'}})));
+  await expect(overlay(page)).toHaveAttribute('data-state', 'hidden');
+  await fire(page, '#content', 'dragenter', data);
   expect((await fire(page, '#content', 'drop', data)).prevented).toBe(true);
   // It says so (1.0.12): a drop never ends in silence.
   await expect(page.locator('#toasts .toast')).toHaveCount(1);
@@ -624,7 +681,7 @@ test('a drop with nothing to add says so: an empty link drag, plain text', async
 
 // V3 (1.0.12): the desktop window on Linux and macOS captures a drop in its shell; the
 // supervisor reads the files, and the window's page (event desktop_drop) takes each one
-// once and submits the drop as it submits its own, saying at once that it is adding.
+// once and submits the drop as it submits its own (the overlay came from dp-native-drag, above).
 test('a drop the desktop shell captured: the page takes its files and submits them as its own drop', async ({page}) => {
   await isolate(page);
   const uploads = await mockUploads(page);
@@ -641,8 +698,8 @@ test('a drop the desktop shell captured: the page takes its files and submits th
             {token: 'c'.repeat(32), name: 'gone.torrent'}],
     refused: ['notes.pdf'], failed: 1, skipped: 0, links: ['https://dp-drop.example/x.bin'],
   }));
-  await expect(page.locator('#toasts .toast .dp-toast-title, #toasts .toast').filter({hasText: 'Adding…'}).first()).toBeAttached();
   await expect(lastToast(page).locator('.dp-toast-title')).toHaveText('Added 2 of 5');
+  await expect(page.locator('#toasts .toast')).toHaveCount(1);   // one summary, no "Adding…" first
   await expect(lastToast(page).locator('.dp-toast-body')).toHaveText(
     '1 unsupported (notes.pdf), 2 not added 1 link added to Quick Add: review it, then press Add.');
   expect(taken).toEqual(['a'.repeat(32), 'b'.repeat(32), 'c'.repeat(32)]);
@@ -652,4 +709,12 @@ test('a drop the desktop shell captured: the page takes its files and submits th
   // Nothing at all to add (every entry refused by the shell's reader): it says so.
   await page.evaluate(() => takeDesktopDrop({files: [], refused: [], failed: 0, skipped: 0, links: []}));
   await expect(lastToast(page).locator('.dp-toast-title')).toHaveText('Nothing was added');
+
+  // A dialog open: nothing is taken, and it says why, as a drop on the page does.
+  taken.length = 0;
+  await page.evaluate(() => window.DPModal.open({mode: 'details', title: 'x'}));
+  await page.evaluate(() => takeDesktopDrop({files: [{token: 'd'.repeat(32), name: 'three.torrent'}],
+                                              refused: [], failed: 0, skipped: 0, links: []}));
+  await expect(lastToast(page).locator('.dp-toast-body')).toHaveText('Close the open dialog, then drop again.');
+  expect(taken).toEqual([]);
 });

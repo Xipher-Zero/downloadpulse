@@ -1,8 +1,81 @@
 diff --git a/lib/webview/webview.h b/lib/webview/webview.h
-index 0d95254..13a40b8 100755
+index 0d95254..30867ec 100755
 --- a/lib/webview/webview.h
 +++ b/lib/webview/webview.h
-@@ -383,6 +383,13 @@ public:
+@@ -184,6 +184,23 @@ static webkit_policy_decision_ignore_func webkit_policy_decision_ignore = nullpt
+ 
+ static void *dlib = nullptr;
+ 
++// DownloadPulse: the page is told of a native drag's course (the window's drop
++// overlay) by a fixed script, never anything the drag carries. WebKitGTK 2.40+
++// evaluate_javascript, else the older run_javascript.
++using dp_evaluate_javascript_func = void (*)(WebKitWebView*, const char*, gssize, const char*, const char*,
++                                             void*, void*, void*);
++using dp_run_javascript_func = void (*)(WebKitWebView*, const char*, void*, void*, void*);
++static dp_evaluate_javascript_func dp_evaluate_javascript = nullptr;
++static dp_run_javascript_func dp_run_javascript = nullptr;
++static bool dp_drag_inside = false;
++static void dp_drag_say(GtkWidget *webview, const char *script) {
++  if(dp_evaluate_javascript) {
++    dp_evaluate_javascript((WebKitWebView*)webview, script, -1, nullptr, nullptr, nullptr, nullptr, nullptr);
++  } else if(dp_run_javascript) {
++    dp_run_javascript((WebKitWebView*)webview, script, nullptr, nullptr, nullptr);
++  }
++}
++
+ class gtk_webkit_engine {
+ public:
+   gtk_webkit_engine(bool debug, bool openInspector, void *window, bool transparent, const std::string &args, bool emitDropEvents)
+@@ -347,6 +364,8 @@ public:
+ 
+ 
+     if(emitDropEvents) {
++      dp_evaluate_javascript = (dp_evaluate_javascript_func)(dlsym(dlib, "webkit_web_view_evaluate_javascript"));
++      dp_run_javascript = (dp_run_javascript_func)(dlsym(dlib, "webkit_web_view_run_javascript"));
+       GtkTargetEntry targets[] = {{(gchar *)"text/uri-list", 0, 0}};
+       gtk_drag_dest_set(m_webview, GTK_DEST_DEFAULT_ALL, targets, 1,
+                         GDK_ACTION_COPY);
+@@ -354,16 +373,38 @@ public:
+       g_signal_connect(
+           G_OBJECT(m_webview), "drag-motion",
+           G_CALLBACK(+[](
+-              GtkWidget*, GdkDragContext*, gint, gint, guint, gpointer) {
++              GtkWidget* widget, GdkDragContext*, gint, gint, guint, gpointer) {
++              // DownloadPulse: the first motion of a drag carrying addresses is its entry.
++              if(!dp_drag_inside) {
++                dp_drag_inside = true;
++                dp_drag_say(widget, "window.dispatchEvent(new CustomEvent('dp-native-drag',"
++                                    "{detail:{phase:'enter',kind:'files'}}))");
++              }
+               return true;
+           }),
+           nullptr
+       );
+ 
++      // DownloadPulse: the drag left the window (GTK says so before a drop too).
++      g_signal_connect(
++          G_OBJECT(m_webview), "drag-leave",
++          G_CALLBACK(+[](GtkWidget* widget, GdkDragContext*, guint, gpointer) {
++              if(dp_drag_inside) {
++                dp_drag_inside = false;
++                dp_drag_say(widget, "window.dispatchEvent(new CustomEvent('dp-native-drag',"
++                                    "{detail:{phase:'leave'}}))");
++              }
++          }),
++          nullptr
++      );
++
+       g_signal_connect(
+         G_OBJECT(m_webview), "drag-drop",
+           G_CALLBACK(+[](GtkWidget* widget, GdkDragContext* context,
+               gint, gint, guint time, gpointer) {
++              dp_drag_inside = false;
++              dp_drag_say(widget, "window.dispatchEvent(new CustomEvent('dp-native-drag',"
++                                  "{detail:{phase:'drop'}}))");
+               return true;
+           }),
+       nullptr);
+@@ -383,6 +424,13 @@ public:
                              droppedPaths.push_back(path);
                              g_free(path);
                          }
@@ -16,55 +89,143 @@ index 0d95254..13a40b8 100755
                      }
                      g_strfreev(uris);
                  }
-@@ -497,6 +504,7 @@ using browser_engine = gtk_webkit_engine;
+@@ -497,6 +545,123 @@ using browser_engine = gtk_webkit_engine;
  
  #include <CoreGraphics/CoreGraphics.h>
  #include <objc/objc-runtime.h>
 +#include <strings.h>  // DownloadPulse: strncasecmp (a dropped link's scheme)
++#include <dlfcn.h>    // DownloadPulse: NSPasteboardURLReadingFileURLsOnlyKey
++
++// DownloadPulse: a drop on the window, captured at its web view (see
++// dp_drop_capture). What a drag from another application carries that the
++// window takes: the paths of its file URLs, else an http(s) link; empty when
++// neither (the drag is WebKit's).
++static std::vector<std::string> dp_dropped(id info) {
++  std::vector<std::string> dropped;
++  if(((id(*)(id, SEL))objc_msgSend)(info, sel_registerName("draggingSource"))) {
++    return dropped;                       // started in this application: the page's own drag
++  }
++  id pasteboard = ((id(*)(id, SEL))objc_msgSend)(info, sel_registerName("draggingPasteboard"));
++  id yes = ((id(*)(id, SEL, BOOL))objc_msgSend)((id)objc_getClass("NSNumber"), sel_registerName("numberWithBool:"), YES);
++  id *named = (id *)dlsym(RTLD_DEFAULT, "NSPasteboardURLReadingFileURLsOnlyKey");
++  id key = named ? *named : ((id(*)(id, SEL, const char *))objc_msgSend)(
++      (id)objc_getClass("NSString"), sel_registerName("stringWithUTF8String:"), "NSPasteboardURLReadingFileURLsOnlyKey");
++  id options = ((id(*)(id, SEL, id, id))objc_msgSend)((id)objc_getClass("NSDictionary"),
++      sel_registerName("dictionaryWithObject:forKey:"), yes, key);
++  id classes = ((id(*)(id, SEL, id))objc_msgSend)((id)objc_getClass("NSArray"), sel_registerName("arrayWithObject:"),
++      (id)objc_getClass("NSURL"));
++  id urls = ((id(*)(id, SEL, id, id))objc_msgSend)(pasteboard, sel_registerName("readObjectsForClasses:options:"),
++      classes, options);
++  unsigned long count = urls ? ((unsigned long (*)(id, SEL))objc_msgSend)(urls, sel_registerName("count")) : 0;
++  for(unsigned long i = 0; i < count; i++) {
++    id url = ((id(*)(id, SEL, unsigned long))objc_msgSend)(urls, sel_registerName("objectAtIndex:"), i);
++    id path = ((id(*)(id, SEL))objc_msgSend)(url, sel_registerName("path"));
++    const char *cpath = path ? ((const char *(*)(id, SEL))objc_msgSend)(path, sel_registerName("UTF8String")) : nullptr;
++    if(cpath) {
++      dropped.push_back(cpath);
++    }
++  }
++  if(dropped.empty()) {
++    id urlType = ((id(*)(id, SEL, const char *))objc_msgSend)((id)objc_getClass("NSString"),
++        sel_registerName("stringWithUTF8String:"), "public.url");
++    id link = ((id(*)(id, SEL, id))objc_msgSend)(pasteboard, sel_registerName("stringForType:"), urlType);
++    const char *clink = link ? ((const char *(*)(id, SEL))objc_msgSend)(link, sel_registerName("UTF8String")) : nullptr;
++    if(clink && (strncasecmp(clink, "http://", 7) == 0 || strncasecmp(clink, "https://", 8) == 0)) {
++      dropped.push_back(clink);
++    }
++  }
++  return dropped;
++}
++
++static Class dp_drop_base = nullptr;      // the web view's own class, WebKit's handling
++
++// The page is told of the drag's course (the window's drop overlay) by a fixed
++// script, never anything the drag carries.
++static void dp_drag_say(id webview, const char *script) {
++  id js = ((id(*)(id, SEL, const char *))objc_msgSend)((id)objc_getClass("NSString"),
++      sel_registerName("stringWithUTF8String:"), script);
++  ((void (*)(id, SEL, id, id))objc_msgSend)(webview, sel_registerName("evaluateJavaScript:completionHandler:"),
++      js, nullptr);
++}
++#define DP_DRAG_SAID(detail) "window.dispatchEvent(new CustomEvent('dp-native-drag',{detail:" detail "}))"
++
++static unsigned long dp_drop_operation(id self, SEL cmd, id info) {
++  std::vector<std::string> dropped = dp_dropped(info);
++  if(!dropped.empty()) {
++    if(cmd == sel_registerName("draggingEntered:")) {
++      dp_drag_say(self, dropped[0].rfind("/", 0) == 0 ? DP_DRAG_SAID("{phase:'enter',kind:'files'}")
++                                                      : DP_DRAG_SAID("{phase:'enter',kind:'link'}"));
++    }
++    return 1;                             // NSDragOperationCopy
++  }
++  struct objc_super base = {self, dp_drop_base};
++  return ((unsigned long (*)(struct objc_super *, SEL, id))objc_msgSendSuper)(&base, cmd, info);
++}
++
++static BOOL dp_drop_prepare(id self, SEL cmd, id info) {
++  if(!dp_dropped(info).empty()) {
++    return YES;
++  }
++  struct objc_super base = {self, dp_drop_base};
++  return ((BOOL (*)(struct objc_super *, SEL, id))objc_msgSendSuper)(&base, cmd, info);
++}
++
++static BOOL dp_drop_perform(id self, SEL cmd, id info) {
++  std::vector<std::string> dropped = dp_dropped(info);
++  if(!dropped.empty()) {
++    dp_drag_say(self, DP_DRAG_SAID("{phase:'drop'}"));
++    if(webview::filesDropped) {
++      webview::filesDropped(dropped);
++    }
++    return YES;
++  }
++  struct objc_super base = {self, dp_drop_base};
++  return ((BOOL (*)(struct objc_super *, SEL, id))objc_msgSendSuper)(&base, cmd, info);
++}
++
++static void dp_drop_pass(id self, SEL cmd, id info) {
++  if(!dp_dropped(info).empty()) {         // WebKit never saw this drag enter
++    dp_drag_say(self, DP_DRAG_SAID("{phase:'leave'}"));
++    return;
++  }
++  struct objc_super base = {self, dp_drop_base};
++  ((void (*)(struct objc_super *, SEL, id))objc_msgSendSuper)(&base, cmd, info);
++}
++
++// The web view becomes an instance of a subclass of its own class with those
++// dragging methods; its drag types stay registered (WebKit's own).
++static void dp_drop_capture(id webview) {
++  Class own = object_getClass(webview);
++  Class capture = objc_getClass("DPDropCaptureWebView");
++  if(!capture) {
++    dp_drop_base = own;
++    capture = objc_allocateClassPair(own, "DPDropCaptureWebView", 0);
++    class_addMethod(capture, sel_registerName("draggingEntered:"), (IMP)dp_drop_operation, "Q@:@");
++    class_addMethod(capture, sel_registerName("draggingUpdated:"), (IMP)dp_drop_operation, "Q@:@");
++    class_addMethod(capture, sel_registerName("prepareForDragOperation:"), (IMP)dp_drop_prepare, "B@:@");
++    class_addMethod(capture, sel_registerName("performDragOperation:"), (IMP)dp_drop_perform, "B@:@");
++    class_addMethod(capture, sel_registerName("draggingExited:"), (IMP)dp_drop_pass, "v@:@");
++    class_addMethod(capture, sel_registerName("concludeDragOperation:"), (IMP)dp_drop_pass, "v@:@");
++    objc_registerClassPair(capture);
++  }
++  object_setClass(webview, capture);
++}
  
  #define NSBackingStoreBuffered 2
  
-@@ -665,6 +673,17 @@ public:
-                     droppedPaths.push_back(cpath);
-                 }
-             }
-+            // DownloadPulse: no file, a web link dragged from a browser (http or
-+            // https) is said as the address itself, which a path never is.
-+            if(droppedPaths.empty()) {
-+                id urlType = ((id(*)(id, SEL, const char *))objc_msgSend)(
-+                    "NSString"_cls, "stringWithUTF8String:"_sel, "public.url");
-+                id link = ((id(*)(id, SEL, id))objc_msgSend)(pasteboard, "stringForType:"_sel, urlType);
-+                const char *clink = link ? ((const char *(*)(id, SEL))objc_msgSend)(link, "UTF8String"_sel) : nullptr;
-+                if(clink && (strncasecmp(clink, "http://", 7) == 0 || strncasecmp(clink, "https://", 8) == 0)) {
-+                    droppedPaths.push_back(clink);
-+                }
-+            }
-             filesDropped(droppedPaths);
-             return YES;
-         },
-@@ -674,7 +693,11 @@ public:
-       id filenamesType = ((id(*)(id, SEL, const char *))objc_msgSend)(
-           "NSString"_cls, "stringWithUTF8String:"_sel, "NSFilenamesPboardType");
-       id draggedTypes = ((id(*)(id, SEL, id))objc_msgSend)(
--          "NSArray"_cls, "arrayWithObject:"_sel, filenamesType);
-+          "NSMutableArray"_cls, "arrayWithObject:"_sel, filenamesType);
-+      // DownloadPulse: a web link too (public.url, NSPasteboardTypeURL).
-+      ((void (*)(id, SEL, id))objc_msgSend)(draggedTypes, "addObject:"_sel,
-+          ((id(*)(id, SEL, const char *))objc_msgSend)(
-+              "NSString"_cls, "stringWithUTF8String:"_sel, "public.url"));
-       ((void (*)(id, SEL, id))objc_msgSend)(
-           m_window, "registerForDraggedTypes:"_sel, draggedTypes);
-     }
-@@ -738,6 +761,13 @@ public:
+@@ -738,6 +903,16 @@ public:
      ((void (*)(id, SEL, id, id))objc_msgSend)(
          m_manager, "addScriptMessageHandler:name:"_sel, delegate,
          "external"_str);
-+    // DownloadPulse: the web view, which fills the window, gives up its own
-+    // drag destination, so a drop reaches the window, whose delegate captures
-+    // it (above); otherwise the web view takes every drop and filesDropped is
-+    // never said.
++    // DownloadPulse: the drop is captured at the web view itself, which fills
++    // the window and is the drag destination AppKit picks (the window and its
++    // delegate above are never asked while it is). The web view's own class is
++    // given a runtime subclass (dp_drop_capture) whose dragging methods take a
++    // drag from another application carrying file URLs, or an http(s) link, and
++    // say it (filesDropped); anything else -- a drag from the page itself, text --
++    // goes to WebKit as before.
 +    if(emitDropEvents) {
-+      ((void (*)(id, SEL))objc_msgSend)(m_webview, "unregisterDraggedTypes"_sel);
++      dp_drop_capture(m_webview);
 +    }
  
      if(transparent) {

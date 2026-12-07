@@ -7406,12 +7406,6 @@
    "owner": "frontend/static/ui-drop-submit.js",
    "criticality": "normal"
   },
-  "drop.adding": {
-   "category": "toast",
-   "context": "Short toast at once when files or links are dropped on the desktop window (Linux and macOS, where the window shows no drop overlay): they are being added; the summary toast follows.",
-   "owner": "frontend/static/app.js",
-   "criticality": "normal"
-  },
   "upload.batch.added": {
    "category": "toast",
    "context": "Summary toast after several files were chosen or dropped, when every one was added as a download.",

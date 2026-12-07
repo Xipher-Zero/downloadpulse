@@ -38,7 +38,8 @@ from test_v103_desktop_lifecycle import Running, Words, _Stream, _stop, _until  
 from test_v105_desktop_window_release import Channel as LoopChannel, TestWindow, Tray  # noqa: E402
 from test_v114_desktop_local_port import _port_backend  # noqa: E402
 
-POSIX = pytest.mark.skipif(os.name == "nt", reason="the drop is captured natively on Linux and macOS only")
+POSIX = pytest.mark.only_on(sys.platform == "darwin" or sys.platform.startswith("linux"),
+                            reason="the drop is captured natively on Linux and macOS only")
 
 
 def _files(root: Path) -> dict[str, Path]:
@@ -111,7 +112,16 @@ def test_the_shell_captures_drops_natively_on_linux_and_macos_and_never_on_windo
     # The option is the patched shell's (Neutralino 6.10.0 has no such command-line switch).
     patch = (ROOT / "packaging/desktop/neutralino/desktop-drop-capture.patch").read_text(encoding="utf-8")
     assert '{"--window-emit-drop-events", {"/modes/window/emitDropEvents", "bool"}},' in patch
-    assert '"unregisterDraggedTypes"_sel' in patch and 'g_uri_peek_scheme(uris[i])' in patch
+    # macOS: the web view keeps its drag types and is the capture itself.
+    assert "unregisterDraggedTypes" not in patch and 'g_uri_peek_scheme(uris[i])' in patch
+    for capture in ('objc_allocateClassPair(own, "DPDropCaptureWebView", 0)', "object_setClass(webview, capture)",
+                    '"performDragOperation:"', '"draggingEntered:"', '"draggingUpdated:"', '"prepareForDragOperation:"',
+                    '"readObjectsForClasses:options:"', "NSPasteboardURLReadingFileURLsOnlyKey", "objc_msgSendSuper"):
+        assert capture in patch, capture
+    # The page is told the drag's course (its overlay) by fixed scripts only, on both engines.
+    for said in ("{phase:'enter',kind:'files'}", "{phase:'enter',kind:'link'}", "{phase:'leave'}", "{phase:'drop'}",
+                 '"drag-leave"', '"webkit_web_view_evaluate_javascript"', '"evaluateJavaScript:completionHandler:"'):
+        assert said in patch, said
 
 
 class DropChannel(LoopChannel):

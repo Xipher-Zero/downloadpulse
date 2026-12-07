@@ -24,8 +24,9 @@
 # localhost at its own port, and refuses a WebSocket carrying an Origin.
 # desktop-drop-capture.patch (Linux's too): --window-emit-drop-events turns on
 # Neutralino's native drop capture (filesDropped, to the supervisor); on macOS
-# the web view gives up its own drag destination so the drop reaches the
-# window, and a web link (http, https) is said as well as a file.
+# the web view itself captures it (a runtime subclass of its class takes a drag
+# from another application carrying file URLs or an http(s) link; anything
+# else stays WebKit's), and a web link is said as well as a file.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 mkdir -p "$1"; out="$(cd "$1" && pwd)"
@@ -38,7 +39,7 @@ FRAME_PATCH_SHA256=209ba63df784de9344708e4755d3b689ae177a1b1b095222bdf0f588c1144
 SERVER_PATCH=shell-server-boundary.patch
 SERVER_PATCH_SHA256=73ea8318c48ddfaed2d3782ac9a69f7a6af571cdf8468bf0c7cd178b480e48be
 DROP_PATCH=desktop-drop-capture.patch
-DROP_PATCH_SHA256=26363b233bc1c73e4aefca9df44edce2b180589df4286ebf653f47070e8f4fb8
+DROP_PATCH_SHA256=1b37936cf601a07158e0803f870c2a3b5d44478402f6c5667e1f4037f5e7c1da
 work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
 git clone -q --depth 1 --branch "$TAG" https://github.com/neutralinojs/neutralinojs.git "$work/src"
 [ "$(git -C "$work/src" rev-parse HEAD)" = "$COMMIT" ] || { echo "$TAG is not $COMMIT"; exit 1; }

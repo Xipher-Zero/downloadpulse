@@ -159,7 +159,7 @@ async def test_a_page_that_never_asks_for_the_sign_in_page_holds_the_window_only
 
 
 def test_only_the_control_channel_ends_the_windows_sessions():
-    callers = sorted(str(path.relative_to(BACKEND)) for path in BACKEND.rglob("*.py")
+    callers = sorted(path.relative_to(BACKEND).as_posix() for path in BACKEND.rglob("*.py")
                      if "tests" not in path.parts and "revoke_window(" in path.read_text(encoding="utf-8"))
     assert callers == ["application/desktop_control.py", "auth/sessions.py"], callers
     source = (BACKEND / "application" / "desktop_control.py").read_text(encoding="utf-8")

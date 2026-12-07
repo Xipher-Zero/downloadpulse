@@ -21,7 +21,7 @@ sha256sum -c - <<SUMS
 1a7ccc59b73a080c5f288fd5995071adeec5888318a57af21a5638d3af7c9896  $here/macos-main-thread-shutdown.patch
 209ba63df784de9344708e4755d3b689ae177a1b1b095222bdf0f588c114430f  $here/macos-frame-theme.patch
 73ea8318c48ddfaed2d3782ac9a69f7a6af571cdf8468bf0c7cd178b480e48be  $here/shell-server-boundary.patch
-26363b233bc1c73e4aefca9df44edce2b180589df4286ebf653f47070e8f4fb8  $here/desktop-drop-capture.patch
+1b37936cf601a07158e0803f870c2a3b5d44478402f6c5667e1f4037f5e7c1da  $here/desktop-drop-capture.patch
 SUMS
 cp "$here/linux-gtk-main-thread.patch" "$here/linux-cookie-store.patch" "$here/linux-background.patch" "$here/macos-main-thread-shutdown.patch" \
    "$here/macos-frame-theme.patch" "$here/shell-server-boundary.patch" "$here/desktop-drop-capture.patch" \
@@ -55,6 +55,7 @@ Source: \`neutralinojs-6.10.0-$COMMIT.tar.gz\`, the tree of tag $TAG at commit $
   refuses a WebSocket that carries an Origin (a web page's).
   \`desktop-drop-capture.patch\` (Linux, macOS): \`--window-emit-drop-events\` turns on the window's native
   drop capture (\`filesDropped\`); a web link (http, https) is said as well as a file, and on macOS the web
-  view gives up its own drag destination so the drop reaches the window.
+  view itself captures a drag from another application carrying files or a link (a runtime subclass of its
+  class); anything else stays WebKit's.
 EOF
 ls -la "$out"

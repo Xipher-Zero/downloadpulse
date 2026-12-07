@@ -1124,7 +1124,6 @@
   "drop.overlay.denied_hint": "Your account can't add downloads",
   "drop.nothing_added": "Nothing was added",
   "drop.dialog_open": "Close the open dialog, then drop again.",
-  "drop.adding": "Adding…",
   "upload.batch.added": "{count, plural, one {Added # download} other {Added # downloads}}",
   "upload.batch.added_some": "{added, plural, =0 {Nothing added} one {Added {added} of {total}} other {Added {added} of {total}}}",
   "upload.batch.unsupported": "{count, plural, one {# unsupported ({names})} other {# unsupported ({names})}}",

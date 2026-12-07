@@ -2342,7 +2342,7 @@ class TransferRepository:
         """For each paused transfer of ``transfer_ids``: the last execution
         attempt of each unfinished canonical artifact that has no current
         writer, when that attempt ended without succeeding (``cancelled`` or
-        ``failed``) -- with its executor, last recorded progress and the
+        ``failed``) -- with its executor and execution handle, last recorded progress and the
         continuation plan it ran under. A read for the Downloads projection's
         ``resume_restarts`` (``manual_queue_move.resume_restarts``)."""
         ids = sorted({int(item) for item in transfer_ids})
@@ -2351,7 +2351,8 @@ class TransferRepository:
         marks = ",".join("?" for _ in ids)
         async with get_db() as db:
             rows = await db.fetchall(
-                f"""SELECT e.id AS attempt_id, e.transfer_id, e.executor_id, e.state, e.progress, e.continuation
+                f"""SELECT e.id AS attempt_id, e.transfer_id, e.executor_id, e.handle, e.state, e.progress,
+                       e.continuation
                     FROM download_files f
                     JOIN transfer_pause_intents p ON p.torrent_id=f.torrent_id AND COALESCE(p.paused,0)=1
                     JOIN execution_attempts e ON e.id=(
@@ -2361,7 +2362,8 @@ class TransferRepository:
                     AND f.execution_attempt_id IS NULL AND f.status!='completed'
                     AND e.state IN ('cancelled','failed')
                     ORDER BY e.transfer_id, f.id""", ids)
-        return tuple({**row, "progress": codec.load(row["progress"], {}) or {},
+        return tuple({**row, "handle": codec.handle(codec.load(row["handle"])),
+                      "progress": codec.load(row["progress"], {}) or {},
                       "continuation": codec.load(row["continuation"], {}) or {}} for row in rows)
 
     async def artifact_transfers(self, artifact_ids) -> dict[int, int]:

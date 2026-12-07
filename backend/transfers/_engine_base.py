@@ -1476,10 +1476,12 @@ class TransferEngine:
         """Paused transfers of ``transfer_ids`` whose Resume starts over: an
         unfinished artifact's last writer discarded what it had acquired
         (``resume_restarts``). The Downloads projection's ``resume_restarts``
-        (the row's Restart). Read once per page."""
+        (the row's Restart). The attempt is owned work: its executor is the
+        one its stored handle is bound to (``executor_for_handle``). Read once
+        per page."""
         return frozenset(
             int(attempt["transfer_id"]) for attempt in await self.repository.paused_ended_attempts(transfer_ids)
-            if resume_restarts(attempt, self.registry.executors.get(attempt["executor_id"])))
+            if resume_restarts(attempt, self.registry.executor_for_handle(attempt["handle"])))
 
     async def _require_pause_consent(self, transfer_ids, confirmed) -> None:
         """The in-app Pause All and bulk pause consent: refuse, changing

@@ -3432,19 +3432,25 @@ function announceNothingAdded(titleKey, bodyKey) {
  * desktop_drop to this window's page alone): desktop/supervisor.py read each
  * file; this page takes each one once (GET /desktop/drops/{token}) and submits
  * the drop as it submits one of its own -- the same kinds, ceilings, file
- * selection and summary. The page heard no drag, so it says at once that the
- * drop is being added. A file that cannot be taken counts as not added. */
+ * selection and summary, under the same rules (a dialog open, an account that
+ * may not add downloads). The page showed the drag's overlay from the shell's
+ * dp-native-drag (ui-drop-submit.js). A file that cannot be taken counts as
+ * not added. */
 async function takeDesktopDrop(drop) {
   const items = Array.isArray(drop?.files) ? drop.files : [];
   const links = Array.isArray(drop?.links) ? drop.links.filter(link => typeof link === 'string') : [];
   const refused = Array.isArray(drop?.refused) ? drop.refused.filter(name => typeof name === 'string') : [];
   const count = value => (Number.isInteger(value) && value > 0 ? value : 0);
   let failed = count(drop?.failed);
+  // The rules of a drop onto the page itself (ui-drop-submit.js).
+  if (window.DPModal?.mode || window.DPSettingsModal?.showing()) {
+    announceNothingAdded('drop.nothing_added', 'drop.dialog_open');
+    return;
+  }
   if (!window.downloadPulseAuth?.can('transfers.submit')) {
     announceNothingAdded('drop.overlay.denied_title', 'drop.overlay.denied_hint');
     return;
   }
-  toast(DPI18n.t('drop.adding'), 'info');
   const files = [];
   for (const item of items) {
     try {

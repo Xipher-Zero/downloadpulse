@@ -295,7 +295,9 @@ def test_the_dmg_window_puts_the_application_beside_an_applications_link_on_its_
     assert settings["files"] == ["/build/DownloadPulse.app"]
     assert settings["symlinks"] == {"Applications": "/Applications"}
     assert settings["background"] == "/build/dmg-background.tiff"
-    assert settings["icon"] == "/build/DownloadPulse.app/Contents/Resources/DownloadPulse.icns"
+    # dmgbuild runs on macOS; os.path.join's separator is the host's (backslash on Windows).
+    from pathlib import PurePath
+    assert PurePath(settings["icon"]).as_posix() == "/build/DownloadPulse.app/Contents/Resources/DownloadPulse.icns"
     assert settings["format"] == "UDZO" and settings["volume_name"] == "DownloadPulse"
     # Each icon in the slot the derived background draws for it, in a window of its size.
     assert settings["icon_locations"] == {"DownloadPulse.app": assemble.DMG_APP, "Applications": assemble.DMG_APPLICATIONS}

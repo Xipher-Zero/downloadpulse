@@ -81,7 +81,7 @@ async def test_a_blank_is_acknowledged_once_with_its_own_nonce_and_a_new_blank_s
 
 def test_nothing_but_the_control_channel_tells_a_page_to_blank():
     # The event is made in one place, bound into the channel alone; no route reaches it.
-    callers = sorted(str(path.relative_to(BACKEND)) for path in BACKEND.rglob("*.py")
+    callers = sorted(path.relative_to(BACKEND).as_posix() for path in BACKEND.rglob("*.py")
                      if "tests" not in path.parts and re.search(r"_sse_blank_window\b(?!``)",
                                                                 path.read_text(encoding="utf-8")))
     assert callers == ["api/routes.py"], callers
