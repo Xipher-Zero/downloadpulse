@@ -934,6 +934,7 @@ def _fake_osascript(tmp_path, body):
     return script
 
 
+@pytest.mark.only_on(POSIX, reason="the fake osascript is a shell script, run on macOS and Linux")
 @pytest.mark.asyncio
 async def test_the_macos_save_dialog_runs_osascript_with_exactly_its_arguments(tmp_path, monkeypatch):
     record = tmp_path / "argv"
@@ -950,6 +951,7 @@ async def test_the_macos_save_dialog_runs_osascript_with_exactly_its_arguments(t
     assert await supervisor.macos_save_dialog("Save File", "trace.json", folder) is None
 
 
+@pytest.mark.only_on(POSIX, reason="the fake osascript is a shell script, run on macOS and Linux")
 @pytest.mark.asyncio
 async def test_a_macos_save_dialog_left_open_past_its_limit_is_ended_and_failed(tmp_path, monkeypatch):
     pid = tmp_path / "pid"
@@ -997,6 +999,7 @@ async def test_only_macos_uses_its_own_save_dialog(tmp_path, monkeypatch):
     Neutralino answer test below) and Linux its portal."""
     (tmp_path / "Downloads").mkdir()
     monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))         # Path.home() on Windows
     seen = []
 
     async def dialog(title, name, folder):
