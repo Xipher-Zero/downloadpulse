@@ -70,7 +70,9 @@ class Channel:
                 "locale": {"locale": "en"}, "quit_prompt": {"prompted": self.prompted},
                 "frame": {"frame": None}, "saves": {"saves": []},
                 # The window's lock (1.0.12 MAC-04): nothing to end, its page may be shown.
-                "lock": {"ended": 0}, "locked": {"pending": False}}[op]
+                "lock": {"ended": 0}, "locked": {"pending": False},
+                # Its blank as it closes (1.0.12 V2): no signed-in page to blank.
+                "blank": {"told": False}}[op]
 
 
 class Shell:

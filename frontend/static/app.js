@@ -5414,6 +5414,15 @@ document.addEventListener('DOMContentLoaded', () => {
           DPWindowState.park();
         });
 
+        // The window is closing to the tray with its sign-in about to end: its
+        // own signed-in page (the server sends no other) covers itself with a
+        // blank in its theme's background and says when it is drawn (auth.js).
+        es.addEventListener('desktop_blank', function(e) {
+          let payload = {};
+          try { payload = JSON.parse(e.data || '{}'); } catch (_) {}
+          window.downloadPulseAuth.blankWindow(payload.nonce);
+        });
+
         // The account's role changed: its session continues under the new
         // authority, so start over from what the server now allows.
         es.addEventListener('account_changed', function() {

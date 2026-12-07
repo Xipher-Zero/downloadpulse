@@ -90,7 +90,85 @@
   // history, not from the back/forward cache.
   const desktopWindow = window.downloadPulseWindow === true;
   function conceal() {
+    if (blank) return;                          // the blank already shows nothing, in the theme's colour
     document.documentElement.style.setProperty('display', 'none', 'important');
+  }
+
+  // Closed to the tray with its sign-in about to end (1.0.12 V2): the desktop
+  // supervisor has the backend tell this page alone (SSE desktop_blank, with a
+  // single-use nonce) to cover itself at once with a blank in its theme's own
+  // background -- the --bg the mode and palette in force give the body, never a
+  // colour of its own -- so the window closes showing nothing: no content, no
+  // form. Once that blank is drawn (two animation frames on) the page says so
+  // (POST /api/desktop/blanked) and the window is hidden; hidden, its sign-in
+  // ends and the sign-in page replaces this page. The blank stays until then.
+  // Shown again while still blank (the macOS Dock), the page asks the server
+  // once BLANK_RECHECK_MS have passed since the blank: an ended session goes
+  // to the sign-in page; one that was not ended (the lock failed) is shown as
+  // it was.
+  const BLANK_RECHECK_MS = 1500;
+  let blank = null;
+
+  function blankColour() {
+    const colour = getComputedStyle(document.body || document.documentElement).getPropertyValue('--bg').trim();
+    return colour && CSS.supports('color', colour) ? colour : 'Canvas';
+  }
+
+  function blankWindow(nonce) {
+    if (!desktopWindow || typeof nonce !== 'string' || !nonce) return;
+    if (!blank) {
+      const colour = blankColour();
+      const cover = document.createElement('div');
+      cover.id = 'dp-window-blank';
+      cover.setAttribute('aria-hidden', 'true');
+      for (const [name, value] of [['position', 'fixed'], ['inset', '0'], ['z-index', '2147483647'],
+        ['background', colour], ['display', 'block']]) cover.style.setProperty(name, value, 'important');
+      // The canvas too, and nothing of the page under it -- a dialog in the top layer included.
+      document.documentElement.style.setProperty('background', colour, 'important');
+      document.documentElement.appendChild(cover);
+      document.body?.style.setProperty('display', 'none', 'important');
+      blank = {cover, at: performance.now()};
+    }
+    requestAnimationFrame(() => requestAnimationFrame(() => acknowledgeBlank(nonce)));
+  }
+
+  function acknowledgeBlank(nonce) {
+    const headers = {'Content-Type': 'application/json'};
+    const init = {method: 'POST', headers, body: JSON.stringify({nonce})};
+    // Straight to the backend while the session's CSRF token is known (no session check first).
+    const sent = csrfToken
+      ? nativeFetch('/api/desktop/blanked', {...init, credentials: 'same-origin',
+        headers: {...headers, 'X-CSRF-Token': csrfToken}})
+      : downloadPulseFetch('/api/desktop/blanked', init);
+    sent.catch(() => {});                       // unsaid: the supervisor's bound closes it the WS2 way
+  }
+
+  function unblank() {
+    if (!blank) return;
+    blank.cover.remove();
+    document.documentElement.style.removeProperty('background');
+    document.body?.style.removeProperty('display');
+    blank = null;
+  }
+
+  if (desktopWindow) {
+    document.addEventListener('visibilitychange', () => {
+      if (!blank || document.visibilityState !== 'visible') return;
+      const shown = blank;
+      setTimeout(async () => {
+        if (blank !== shown || redirecting) return;
+        let response;
+        try {
+          response = await nativeFetch('/api/auth/session', {credentials: 'same-origin', cache: 'no-store',
+            headers: {'Accept': 'application/json'}});
+        } catch (_) {
+          return;                               // unknown: it stays blank
+        }
+        if (blank !== shown || redirecting) return;
+        if (response.status === 401) redirectToLogin();
+        else if (response.ok) unblank();
+      }, Math.max(0, shown.at + BLANK_RECHECK_MS - performance.now()));
+    });
   }
 
   function redirectToLogin() {
@@ -1147,6 +1225,7 @@
 
   window.downloadPulseAuth = Object.freeze({
     fetch: downloadPulseFetch,
+    blankWindow,
     pendingMutations: () => pendingMutations,
     refreshSession,
     session: () => sessionState,

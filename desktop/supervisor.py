@@ -45,8 +45,10 @@ window to the tray ends the window's own sign-in (1.0.12 MAC-04: the backend's
 op ``lock``, which ends only the sessions signed in through the window, never
 a browser's, a server's or one through Local Port, and stops no transfer), so
 opening it again asks for the password; the window is hidden only once its
-page has gone to the sign-in page, and a hidden window is shown again only
-once its page is on the sign-in page (op ``locked``, ``page_signed_out``).
+page shows nothing it showed signed in -- a blank in its theme's background
+the page drew (1.0.12 V2: op ``blank``, ``window_blanked``), else the sign-in
+page -- and a hidden window is shown again only once its page is on the
+sign-in page (op ``locked``, ``page_signed_out``).
 Minimizing and focus are not closing. A new run is signed out on every
 platform: sessions live only in the backend's memory, and Quit ends the
 backend. What the native
@@ -97,6 +99,14 @@ LOCK_POLL_SECONDS = 0.1
 # it is hidden, so the last frame its web view draws -- what the system shows
 # again first (the macOS Dock, a hidden window's snapshot) -- is that page.
 LOCK_SETTLE_SECONDS = 0.2
+# Closing to the tray with a sign-in to end (1.0.12 V2): how long the window's
+# page has to say it has covered itself with its blank (op ``blanked``: drawn,
+# two animation frames on) before the close falls back to the order above, how
+# often it is asked meanwhile, and the one short margin after it says so before
+# the window is hidden, so the blank is the frame the system keeps.
+BLANK_SECONDS = 1.0
+BLANK_POLL_SECONDS = 0.01
+BLANK_MARGIN_SECONDS = 0.03
 QUIT_SECONDS = 60
 SHELL_EXIT_SECONDS = 10
 # How long the backend's shutdown waits for a request still open (an event
@@ -2170,6 +2180,29 @@ async def page_signed_out(channel: "Channel") -> bool:
     return True
 
 
+async def window_blanked(channel: "Channel") -> bool:
+    """Whether the window's page has covered itself with its blank (1.0.12 V2):
+    told (op ``blank``: only the window's own page signed in with a window
+    session, never a browser's) and said drawn (op ``blanked``) within
+    BLANK_SECONDS. False -- the close then keeps the order that needs no page
+    (lock, the page on the sign-in page while shown, then hide) -- when no such
+    page was told, or none said so in time (logged)."""
+    started = time.monotonic()
+    told = await channel.ask("blank")
+    if not told.get("told"):
+        return False
+    deadline = started + BLANK_SECONDS
+    while not (await channel.ask("blanked")).get("blanked"):
+        if time.monotonic() >= deadline:
+            logger.warning("the window's page did not say its blank was drawn within %ss; it is locked before "
+                           "it is hidden", BLANK_SECONDS)
+            return False
+        await asyncio.sleep(BLANK_POLL_SECONDS)
+    await asyncio.sleep(BLANK_MARGIN_SECONDS)
+    logger.info("the window's page is blank (%.0f ms)", (time.monotonic() - started) * 1000)
+    return True
+
+
 async def _serve(channel: Channel, words: Words, backend, native, window: Window, *,
                  release_allowed: bool = False, park: bool = False) -> int:
     """One run's loop. ``native`` shows the tray and the notices (the shell,
@@ -2255,11 +2288,35 @@ async def _serve(channel: Channel, words: Words, backend, native, window: Window
             if event in {"windowMinimize", "windowRestore"}:
                 window.minimized = event == "windowMinimize"
             elif event == "windowClose":
-                if native.tray_shown:
+                if native.tray_shown and await window_blanked(channel):
+                    # Hidden where the tray can open it again, and its sign-in
+                    # ends (1.0.12 MAC-04), with nothing shown as it closes
+                    # (V2): its page has covered itself with a blank in its
+                    # theme's background and drawn it, so that blank is the
+                    # last frame -- what the macOS Dock or a hidden window's
+                    # snapshot shows first -- and it stays until the page is
+                    # replaced. Then, hidden, the sign-in ends and the page
+                    # goes to the sign-in page; Open still waits for it
+                    # (``bring_forward``).
+                    window.hidden, window.hidden_since = True, time.monotonic()
+                    await window.call("window.hide")
+                    locked = await channel.ask("lock")
+                    if "error" in locked:
+                        logger.error("the window was closed to the tray; its sign-in could not be ended (%s)",
+                                     locked["error"])
+                    elif locked.get("ended"):
+                        window.signed_out = await page_signed_out(channel)
+                        logger.info("the window was closed to the tray; its sign-in ended%s",
+                                    "" if window.signed_out else ", but its page is not on the sign-in page yet")
+                    else:
+                        logger.info("the window was closed to the tray")
+                elif native.tray_shown:
                     # Hidden where the tray can open it again, and its sign-in
                     # ends (1.0.12 MAC-04): Open asks for the password. Only
-                    # the window's own sessions; downloads keep running. In
-                    # order: the sign-in ends, the page goes to the sign-in
+                    # the window's own sessions; downloads keep running. With
+                    # no blank drawn (no signed-in page to blank -- open mode,
+                    # the sign-in page -- or none said so in time), in order:
+                    # the sign-in ends, the page goes to the sign-in
                     # page while the window is still shown (a hidden web view
                     # may draw nothing), it settles, and only then is the
                     # window hidden -- so whatever shows it again (the tray, the

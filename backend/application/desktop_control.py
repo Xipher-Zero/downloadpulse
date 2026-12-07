@@ -71,6 +71,17 @@ The tray asks four things, each answered by its existing owner:
   many. Nothing else changes: no browser, server or Local Port session, no
   API or browser-extension token, no transfer. With no password (open mode)
   there is none to end;
+* ``blank`` -- the window is being closed to the tray with its sign-in about
+  to end (1.0.12 V2): the window's own page alone -- a page at the window's
+  address signed in with a window session, which the ``lock`` that follows
+  ends (``api.routes._sse_blank_window``, bound by the edge: ``bind_edge``) --
+  is told to cover itself with a blank in its theme's background, with a fresh
+  single-use nonce; ``told`` says whether such a page was there. The page
+  acknowledges once the blank is drawn (POST /desktop/blanked,
+  ``acknowledge_blank``), which triggers nothing; the blank stays until the
+  page is replaced (the sign-in page);
+* ``blanked`` -- whether that page has acknowledged the blank: the supervisor
+  hides the window once it has, then locks it while hidden;
 * ``locked`` -- whether the window's page has yet to reach the sign-in page
   since a ``lock`` ended its sign-in (``window_signed_out``: the sign-in page
   asked at the window's own address): the supervisor shows a hidden window
@@ -123,7 +134,8 @@ _FIELDS = {"status": {"id", "op"}, "events": {"id", "op", "after", "limit"},
            "saves": {"id", "op"}, "saved": {"id", "op", "save", "path", "failed"}, "frame": {"id", "op"},
            "locale": {"id", "op"}, "appearance": {"id", "op"}, "show": {"id", "op"}, "quit_prompt": {"id", "op"},
            "release_prompt": {"id", "op"}, "released": {"id", "op", "nonce"},
-           "park": {"id", "op"}, "unpark": {"id", "op"}, "lock": {"id", "op"}, "locked": {"id", "op"}}
+           "park": {"id", "op"}, "unpark": {"id", "op"}, "lock": {"id", "op"}, "locked": {"id", "op"},
+           "blank": {"id", "op"}, "blanked": {"id", "op"}}
 # How long a desktop save waits for its destination: the supervisor's next
 # look (its loop) and the person's own time in the dialog -- longer than the
 # dialog's own limit (the supervisor's DIALOG_SECONDS, 600) and that look, so
@@ -136,12 +148,15 @@ MAX_PATH = 4096
 # What only the HTTP edge holds, bound by it at import (``bind_edge``, as
 # ``services.event_bus.bind_publisher``): this module never imports the API.
 # ``prompt_window(nonce) -> bool``: the quit prompt, sent to the window's own
-# page alone; ``stats(application) -> dict``: the ``/api/stats`` counters.
-_edge: dict = {"prompt_window": None, "prompt_release": None, "park_window": None, "stats": None}
+# page alone; ``blank_window(nonce) -> bool``: the blank, to the window's own
+# signed-in page alone; ``stats(application) -> dict``: the ``/api/stats`` counters.
+_edge: dict = {"prompt_window": None, "prompt_release": None, "park_window": None, "blank_window": None,
+               "stats": None}
 
 
-def bind_edge(*, prompt_window, prompt_release, park_window, stats) -> None:
-    _edge.update(prompt_window=prompt_window, prompt_release=prompt_release, park_window=park_window, stats=stats)
+def bind_edge(*, prompt_window, prompt_release, park_window, blank_window, stats) -> None:
+    _edge.update(prompt_window=prompt_window, prompt_release=prompt_release, park_window=park_window,
+                 blank_window=blank_window, stats=stats)
 
 
 # The window frame in the page's theme (``set_frame``, from PUT /desktop/frame):
@@ -344,6 +359,25 @@ def window_signed_out() -> None:
     _lock_pending = None
 
 
+# The window's blank (op ``blank``): the nonce of the one blank pending, which
+# only the window's own signed-in page was sent; and whether that page has
+# acknowledged it (POST /desktop/blanked, ``acknowledge_blank``), read by the
+# supervisor (op ``blanked``). A new blank replaces the earlier one.
+_blank_nonce: str | None = None
+_blank_acknowledged = False
+
+
+def acknowledge_blank(nonce) -> bool:
+    """The window page's word that its blank is drawn: only with the nonce of
+    the blank pending, and only once. False -- and nothing changes -- without
+    one. It covers nothing and shows nothing: the page blanked itself."""
+    global _blank_nonce, _blank_acknowledged
+    if not _nonce_matches(nonce, _blank_nonce):
+        return False
+    _blank_nonce, _blank_acknowledged = None, True
+    return True
+
+
 class ChannelRefused(RuntimeError):
     """The desktop backend's control channel is absent or not two private pipes."""
 
@@ -403,6 +437,7 @@ async def answer(application, request) -> dict:
     """The answer to one request; a refusal for anything outside its operations (``_FIELDS``)."""
     global _show_requested, _quit_requested, _reveal, _quit_nonce
     global _release_nonce, _release_answer, _release_handed, _restore, _parked, _unparked, _lock_pending
+    global _blank_nonce, _blank_acknowledged
     if not isinstance(request, dict) or not isinstance(request.get("id"), int) or isinstance(request.get("id"), bool):
         return {"id": None, "error": "refused"}
     ident, op = request["id"], request.get("op")
@@ -480,6 +515,19 @@ async def answer(application, request) -> dict:
         if ended:
             _lock_pending = time.monotonic()
         return {"id": ident, "ended": ended}
+    if op == "blank":
+        # A new blank replaces any earlier one and its acknowledgement: only its nonce is accepted.
+        _blank_nonce, _blank_acknowledged = secrets.token_urlsafe(32), False
+        try:
+            told = _edge["blank_window"] is not None and await _edge["blank_window"](_blank_nonce)
+        except Exception:  # noqa: BLE001 -- a failed telling is no page told
+            logger.exception("the window's page could not be told to blank itself")
+            told = False
+        if not told:
+            _blank_nonce = None                     # no signed-in window page to blank
+        return {"id": ident, "told": bool(told)}
+    if op == "blanked":
+        return {"id": ident, "blanked": _blank_acknowledged}
     if op == "locked":
         from auth.policy import interactive_auth_enabled
         from core.config import get_settings

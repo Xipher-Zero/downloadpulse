@@ -1533,6 +1533,28 @@ async def desktop_window_state(body: DesktopWindowState, request: Request):
     return {"recorded": True}
 
 
+# ── the desktop window's blank as it closes to the tray (1.0.12 V2) ─────────
+# The supervisor alone has the window's page blank itself (op ``blank``, event
+# desktop_blank, to the window's own signed-in page); the page says here, with
+# that blank's single-use nonce, once the blank is drawn, and the supervisor
+# then hides the window. This route blanks nothing and shows nothing: without
+# the nonce pending it is refused, and only the window's own page may say it.
+
+class DesktopBlanked(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+    nonce: str = Field(max_length=128)
+
+
+@router.post("/desktop/blanked")
+async def desktop_window_blanked(body: DesktopBlanked, request: Request):
+    _require_window(request)
+    from application.desktop_control import acknowledge_blank
+    if not acknowledge_blank(body.nonce):
+        # Never shown: the page does not read the answer (no words to say, no catalog key).
+        return JSONResponse(status_code=409, content={"acknowledged": False})
+    return {"acknowledged": True}
+
+
 @router.get("/desktop/window-state")
 async def desktop_window_restore(request: Request):
     _require_window(request)
@@ -3064,17 +3086,23 @@ def _sse_sessions_ended(fingerprints: frozenset[bytes], account_id: str | None, 
                 _sse_evict(queue, frame)            # it still learns why, then ends
 
 
-async def _sse_window_only(event: str, nonce: str, capability) -> bool:
+async def _sse_window_only(event: str, nonce: str, capability, *, window_session: bool = False) -> bool:
     """One single-use prompt to the desktop window's own page alone: a
     connection opened at the window's address (``_SseSubscriber.window``), still
     authorized, whose current principal may answer it -- never a browser tab or
-    a Local Port client. Whether any such page was sent it."""
+    a Local Port client. ``window_session``: only a connection signed in with a
+    window session (``SessionRecord.window``: one the window's ``lock`` ends).
+    Whether any such page was sent it."""
     frame = _SseGatedFrame(capability, f"event: {event}\ndata: {_json.dumps({'nonce': nonce})}\n\n")
     sent = False
     async with _sse_lock:
         for queue, subscriber in list(_sse_subscribers.items()):
             if not subscriber.window or not _sse_still_authorized(subscriber) \
                     or not permits(_sse_principal(subscriber), capability):
+                continue
+            if window_session and not (subscriber.session_token
+                                       and (record := session_store.resolve(subscriber.session_token)) is not None
+                                       and record.window):
                 continue
             try:
                 queue.put_nowait(frame)
@@ -3108,8 +3136,19 @@ async def _sse_park_window() -> bool:
     return await _sse_window_only("desktop_park", secrets.token_urlsafe(16), ACTIONS["api.routes.desktop_window_parked"])
 
 
+async def _sse_blank_window(nonce: str) -> bool:
+    """The desktop window closed to the tray with its sign-in about to end
+    (``application.desktop_control`` op ``blank``): its own page alone -- at the
+    window's address, signed in with a window session, which the lock that
+    follows ends, so the page then leaves for the sign-in page -- covers itself
+    with a blank and acknowledges it (POST /desktop/blanked) with the single-use
+    nonce. Never a browser tab, a Local Port client or an unsigned page."""
+    return await _sse_window_only("desktop_blank", nonce, ACTIONS["api.routes.desktop_window_blanked"],
+                                  window_session=True)
+
+
 bind_desktop_edge(prompt_window=_sse_prompt_window, prompt_release=_sse_prompt_release,
-                  park_window=_sse_park_window, stats=get_stats)
+                  park_window=_sse_park_window, blank_window=_sse_blank_window, stats=get_stats)
 session_store.on_revocation(_sse_sessions_ended)
 
 
