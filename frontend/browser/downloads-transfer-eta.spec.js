@@ -154,7 +154,7 @@ test('the estimate sits right-aligned beneath the bar without moving the row', a
     expect(withEta.whiteSpace).toBe('nowrap');
     expect(withEta.numeric).toContain('tabular-nums');
     // A changing value never moves the row: "—", "ETA ∞" and every estimate
-    // under 1000 h take the reserved width.
+    // under a day take the reserved width.
     const heights = await page.evaluate(values => {
       const cell = document.querySelector('#t-tbody tr[data-torrent-id="9821"] [data-role="transfer-progress"]');
       const html = cell.innerHTML;
@@ -164,7 +164,7 @@ test('the estimate sits right-aligned beneath the bar without moving the row', a
       cell.innerHTML = html;
       return result;
     }, [null, {seconds: 5, held: false}, {seconds: null, held: false, indeterminate: true},
-        {seconds: 999 * 3600 + 59 * 60 + 59, held: true, estimated: true}]);
+        {seconds: 23 * 3600 + 59 * 60 + 59, held: true, estimated: true}]);
     expect(new Set(heights.values).size, `width ${width}`).toBe(1);
     // Where the column has room, the row is exactly as tall as without an estimate.
     if (width === 1440) expect(Math.abs(heights.values[0] - heights.without)).toBeLessThanOrEqual(0.5);
@@ -479,8 +479,10 @@ test('the rate sits immediately before the estimate, mirrored in a right-to-left
     range.selectNodeContents(cell.querySelector('.prog-pct'));
     const pct = range.getBoundingClientRect();
     const rtl = getComputedStyle(cell).direction === 'rtl';
-    return {rtl, gap: Math.round(rtl ? rate.left - eta.right : eta.left - rate.right),
-            etaAtEnd: Math.abs(rtl ? eta.left - bar.left : eta.right - bar.right) <= 1.5,
+    // As 1.0.11 placed the estimate: at the bar's end, or, right to left,
+    // beside the percentage (8px); the rate left of it in both.
+    return {rtl, gap: Math.round(eta.left - rate.right),
+            etaAtEnd: Math.abs(rtl ? eta.right - (pct.left - 8) : eta.right - bar.right) <= 1.5,
             sameTop: Math.abs(rate.top - eta.top) <= 0.5, clearOfPct: rtl ? rate.right <= pct.left : rate.left >= pct.right};
   });
   await resize(page, 1280);
@@ -571,57 +573,98 @@ test('the rate shows only where the line has room for it whole, and moves nothin
   }
 });
 
-/* V6 (1.0.12 validation): the rate sits in a fixed place, 8px before where the
- * estimate's text begins -- an estimate of any length never moves it -- at
- * desktop and narrow widths, on Downloads and Download Activity, and mirrored
- * in a right-to-left language. (The handheld summary shows neither.) */
-test('the rate holds one place beside the estimate whatever the estimate says, in both directions', async ({ page }) => {
+
+/* V6 (1.0.12 validation, corrected as V6b): the estimate stands exactly
+ * where 1.0.11 (724943e) put it -- in a left-to-right language its text ends
+ * at the bar's end; in a right-to-left one it sits right, 8px from the
+ * percentage -- and only the rate moved: a fixed 8px left of the estimate's
+ * slot, reserved for "ETA 23:59:59" in the shown language, so an estimate of
+ * any length within that never moves it. The expected positions are the
+ * estimate's text as measured on 724943e for this one fixture (one row, an
+ * existing install, 900px tall), on Downloads and Download Activity, at 1280
+ * and 780px; the handheld summary (below 780px) shows neither, as in 1.0.11. */
+const V6_ETAS = {'0:05': {seconds: 5}, '12:34': {seconds: 754}, '12:34:56': {seconds: 12 * 3600 + 34 * 60 + 56},
+  '23:59:59': {seconds: 23 * 3600 + 59 * 60 + 59}, '30:00:00': {seconds: 30 * 3600}, '999:59:59': {seconds: 999 * 3600 + 59 * 60 + 59},
+  'inf': {seconds: null, indeterminate: true}, 'none': null};
+const V6_WITHIN_RESERVE = ['0:05', '12:34', '12:34:56', '23:59:59', 'inf', 'none'];
+// [left, right] of the estimate's text on 724943e (G9-R V6b measurement).
+const V6_ETA_724943E = {
+  torrents: {
+    1280: {en: {'0:05': [964, 1012], '12:34': [958, 1012], '12:34:56': [940, 1012], '23:59:59': [940, 1012], '30:00:00': [940, 1012], '999:59:59': [934, 1012], inf: [982, 1012], none: [1006, 1012]},
+           ar: {'0:05': [742, 802], '12:34': [736, 802], '12:34:56': [718, 802], '23:59:59': [718, 802], '30:00:00': [718, 802], '999:59:59': [712, 802], inf: [760, 802], none: [796, 802]}},
+    780: {en: {'0:05': [548, 596], '12:34': [542, 596], '12:34:56': [524, 596], '23:59:59': [524, 596], '30:00:00': [524, 596], '999:59:59': [518, 596], inf: [566, 596], none: [590, 596]},
+          ar: {'0:05': [242, 302], '12:34': [236, 302], '12:34:56': [218, 302], '23:59:59': [218, 302], '30:00:00': [218, 302], '999:59:59': [212, 302], inf: [260, 302], none: [296, 302]}}},
+  dashboard: {
+    1280: {en: {'0:05': [800.94, 848.94], '12:34': [794.94, 848.94], '12:34:56': [776.94, 848.94], '23:59:59': [776.94, 848.94], '30:00:00': [776.94, 848.94], '999:59:59': [770.94, 848.94], inf: [818.94, 848.94], none: [842.94, 848.94]},
+           ar: {'0:05': [557.5, 617.5], '12:34': [551.5, 617.5], '12:34:56': [533.5, 617.5], '23:59:59': [533.5, 617.5], '30:00:00': [533.5, 617.5], '999:59:59': [527.5, 617.5], inf: [575.5, 617.5], none: [611.5, 617.5]}},
+    780: {en: {'0:05': [614, 662], '12:34': [608, 662], '12:34:56': [590, 662], '23:59:59': [590, 662], '30:00:00': [590, 662], '999:59:59': [584, 662], inf: [632, 662], none: [656, 662]},
+          ar: {'0:05': [242, 302], '12:34': [236, 302], '12:34:56': [218, 302], '23:59:59': [218, 302], '30:00:00': [218, 302], '999:59:59': [212, 302], inf: [260, 302], none: [296, 302]}}},
+};
+
+test('the estimate stands where 1.0.11 put it and the rate holds one place left of it, in both directions', async ({ page }) => {
+  test.setTimeout(90000);
   await isolateExternalFonts(page);
-  await downloads(page, [rated(9941, 5452595)]);
-  const etas = [{seconds: 5, held: false}, {seconds: 754, held: false}, {seconds: 3725, held: false},
-                {seconds: 999 * 3600 + 59 * 60 + 59, held: false}, {seconds: null, held: false, indeterminate: true}, null];
-  const probe = surface => page.evaluate(([surface, etas]) => {
-    const cell = document.querySelector(`${surface} tr[data-torrent-id="9941"] [data-role="transfer-progress"]`);
-    if (!cell || !cell.getClientRects().length) return null;
-    const html = cell.innerHTML, rtl = getComputedStyle(cell).direction === 'rtl';
-    const seen = etas.map(eta => {
-      cell.innerHTML = progress(40, 'downloading', null, null, eta, 5452595);
-      const slot = cell.querySelector('.prog-rate-slot').getBoundingClientRect();
-      const rate = cell.querySelector('[data-role="transfer-rate"]').getBoundingClientRect();
-      const range = document.createRange();
-      range.selectNodeContents(cell.querySelector('[data-role="transfer-eta"]'));
-      const text = range.getBoundingClientRect();
-      return {shown: rate.top >= slot.top - 0.5 && rate.bottom <= slot.bottom + 0.5,
-              edge: rtl ? rate.left : rate.right,                         // the rate's side toward the estimate
-              gap: rtl ? rate.left - text.right : text.left - rate.right, // to where the estimate's text begins
-              numeric: getComputedStyle(cell.querySelector('[data-role="transfer-rate"]')).fontVariantNumeric};
-    });
-    cell.innerHTML = html;
-    return seen;
-  }, [surface, etas]);
-  const show = view => page.evaluate(async view => {
-    nav(document.querySelector(`#sidebar .nav-item[data-view="${view}"]`));
-    if (view === 'dashboard') await loadRecent(); else await loadTorrents();
-  }, view);
-  let measured = 0;
+  await page.route(url => url.pathname === '/api/setup/state', route => route.fulfill({
+    status: 200, contentType: 'application/json', body: JSON.stringify({
+      initial: {complete: true, phase: 'finished', administrator: 'none'}, rerun: null, development_build: false,
+      setup_preview: false, desktop: false, download_folder_chosen: true, suggested_download_folder: null}),
+  }));
+  const row = eta => ({...rated(9951, 5452595, eta && {held: false, ...eta}), name: 'Measured transfer', size_bytes: 1000000000});
+  let rows = [row(V6_ETAS['0:05'])];
+  await page.route(url => url.pathname === '/api/torrents', route => route.fulfill({
+    status: 200, contentType: 'application/json', body: JSON.stringify({items: rows, total: rows.length})}));
+  await page.goto('/');
+  const measure = tbody => page.evaluate(tbody => {
+    const tr = document.querySelector(`${tbody} tr[data-torrent-id="9951"]`);
+    const eta = tr && tr.querySelector('[data-role="transfer-eta"]');
+    if (!eta || !eta.getClientRects().length) return null;
+    const range = document.createRange();
+    range.selectNodeContents(eta);
+    const text = range.getBoundingClientRect(), slot = eta.getBoundingClientRect();
+    const rate = tr.querySelector('[data-role="transfer-rate"]').getBoundingClientRect();
+    const rateSlot = tr.querySelector('.prog-rate-slot').getBoundingClientRect();
+    return {text: [text.left, text.right], slot: [slot.left, slot.right],
+            shown: rate.top >= rateSlot.top - 0.5 && rate.bottom <= rateSlot.bottom + 0.5 && rate.width > 0,
+            rateRight: rate.right};
+  }, tbody);
+  let rated_ = 0;
   for (const locale of ['en', 'ar']) {
     if (locale === 'ar') await page.evaluate(() => window.DPI18n.setLocale('ar', {catalog: '/i18n/ar.js', dir: 'rtl'}));
-    for (const [view, surface] of [['torrents', '#t-tbody'], ['dashboard', '#dash-tbody']]) {
-      await show(view);
-      for (const width of [900, 1280, 1920]) {
+    for (const [view, tbody] of [['torrents', '#t-tbody'], ['dashboard', '#dash-tbody']]) {
+      await page.evaluate(view => nav(document.querySelector(`#sidebar .nav-item[data-view="${view}"]`)), view);
+      for (const width of [1280, 780, 390]) {
         await resize(page, width);
-        const seen = await probe(surface);
-        const where = `${surface} ${locale} at ${width}px`;
-        if (!seen || !seen[0].shown) continue;                        // no room for the rate here: set aside, as before
-        measured += 1;
-        expect(seen.every(s => s.shown), where).toBe(true);
-        expect(Math.max(...seen.map(s => s.edge)) - Math.min(...seen.map(s => s.edge)), where).toBeLessThanOrEqual(0.5);
-        // Close to the estimate: 8px before where its text begins, whatever it says.
-        for (const s of seen) expect(Math.abs(s.gap - 8), where).toBeLessThanOrEqual(0.5);
-        expect(seen[0].numeric).toContain('tabular-nums');
+        const seen = {};
+        for (const [label, eta] of Object.entries(V6_ETAS)) {
+          rows = [row(eta)];
+          await page.evaluate(async view => { if (view === 'dashboard') await loadRecent(); else await loadTorrents(); }, view);
+          seen[label] = await measure(tbody);
+        }
+        const where = `${tbody} ${locale} at ${width}px`;
+        if (width < 780) {                                            // the handheld summary: no estimate, as in 1.0.11
+          for (const label of Object.keys(V6_ETAS)) expect(seen[label], `${where}: ${label}`).toBeNull();
+          continue;
+        }
+        // The estimate's text, edge for edge, where 724943e drew it.
+        for (const [label, [left, right]] of Object.entries(V6_ETA_724943E[view][width][locale])) {
+          expect(seen[label], `${where}: ${label}`).not.toBeNull();
+          expect(Math.abs(seen[label].text[0] - left), `${where}: ${label} left`).toBeLessThanOrEqual(1);
+          expect(Math.abs(seen[label].text[1] - right), `${where}: ${label} right`).toBeLessThanOrEqual(1);
+        }
+        const within = V6_WITHIN_RESERVE.map(label => seen[label]);
+        // One reserved slot for every estimate under a day, as wide as "ETA 12:34:56".
+        expect(Math.max(...within.map(s => s.slot[1] - s.slot[0])) - Math.min(...within.map(s => s.slot[1] - s.slot[0])), where).toBeLessThanOrEqual(0.5);
+        expect(Math.abs((seen['12:34:56'].slot[1] - seen['12:34:56'].slot[0]) - (seen['12:34:56'].text[1] - seen['12:34:56'].text[0])), where).toBeLessThanOrEqual(0.5);
+        if (!within[0].shown) continue;                               // no room for the rate here: set aside, as before
+        rated_ += 1;
+        expect(within.every(s => s.shown), where).toBe(true);
+        // The rate does not move as the estimate goes from "ETA 0:05" to "ETA 12:34:56" (or "∞", "—").
+        expect(Math.max(...within.map(s => s.rateRight)) - Math.min(...within.map(s => s.rateRight)), where).toBeLessThanOrEqual(0.5);
+        // Close to the estimate: 8px left of its slot.
+        for (const s of within) expect(Math.abs(s.slot[0] - s.rateRight - 8), where).toBeLessThanOrEqual(0.5);
       }
     }
   }
-  expect(measured).toBeGreaterThanOrEqual(6);                         // desktop and narrow, both surfaces, both directions
+  expect(rated_).toBeGreaterThanOrEqual(4);
   await page.evaluate(() => window.DPI18n.setLocale('en'));
 });

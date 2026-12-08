@@ -1816,10 +1816,12 @@ function acquisitionEtaText(seconds) {
 }
 function acquisitionEtaMarkup(eta) {
   const T = (key, values) => esc(DPI18n.t(key, values));
-  // The widest estimate under 1000 hours, in the shown language: the slot
-  // every estimate reserves (ui-dashboard.css, never shown or announced), so
-  // the rate before it holds its place whatever the estimate says.
-  const reserve = ' data-dp-eta-reserve="' + T('transfer.eta.value', {time: '999:59:59'}) + '"';
+  // The widest estimate under a day, in the shown language: the slot every
+  // estimate reserves (ui-dashboard.css, never shown or announced). The
+  // estimate's text ends at the slot's end, so the rate before the slot holds
+  // its place whatever the estimate says; only a rarer, longer one (a day or
+  // more) widens the slot and nudges the rate.
+  const reserve = ' data-dp-eta-reserve="' + T('transfer.eta.value', {time: '23:59:59'}) + '"';
   if (eta?.indeterminate === true) {
     return '<span class="prog-eta is-indeterminate" data-role="transfer-eta"' + reserve +
       ' aria-label="' + T('transfer.eta.indeterminate.label') + '"' +

@@ -1532,9 +1532,9 @@ body.light :is(#t-tbody, .dp-downloads-styled-tbody) tr:has(.badge-partial) .pro
    Progress the width for that line and decide where its words fit; if a
    column is ever narrower, the estimate moves to the next line,
    right-aligned, rather than overlapping or being cut. The estimate's width
-   is reserved for "ETA 999:59:59" (13ch), so "—", "ETA ∞" and any estimate
-   under 1000 hours take the same room and a changing value never moves the row;
-   tabular figures. The secondary text token keeps it legible in both themes,
+   is reserved for "ETA 23:59:59" in the shown language (below), so "—",
+   "ETA ∞" and any estimate under a day take the same room and a changing
+   value never moves the row or the rate; tabular figures. The secondary text token keeps it legible in both themes,
    and every figure -- held, best-effort or measured -- has the same type. */
 :is(#dash-tbody, #t-tbody, .dp-downloads-styled-tbody) .prog-line {
   display: flex;
@@ -1542,22 +1542,23 @@ body.light :is(#t-tbody, .dp-downloads-styled-tbody) tr:has(.badge-partial) .pro
   align-items: baseline;
   column-gap: 8px;
 }
-/* The estimate's text starts at its slot's inline start (its reserved 13ch
-   end at the bar's end), so the rate before it sits a fixed 8px from where
-   the estimate begins: an estimate that grows or shrinks changes only where
-   its own text ends, never where the rate is. */
+/* The estimate stands exactly where 1.0.11 put it, by 1.0.11's own
+   physical rules (left margin auto, text right-aligned): in a left-to-right
+   language its text ends at the bar's end; in a right-to-left one it sits
+   at the right, 8px from the percentage, its text ending there. The rate
+   sits a fixed 8px left of the estimate's reserved slot, so an estimate
+   that grows or shrinks within it changes only where its own text begins,
+   never where the rate is. */
 :is(#dash-tbody, #t-tbody, .dp-downloads-styled-tbody) .prog-eta {
-  margin: 3px 0 0;
-  margin-inline-start: auto;
-  min-width: 13ch;
-  text-align: start;
+  margin: 3px 0 0 auto;
+  text-align: right;
   font-family: var(--mono);
   font-size: 10px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   color: var(--dp-text-secondary);
 }
-/* Its reserved width: the widest estimate in the shown language
+/* Its reserved width: the widest estimate under a day in the shown language
    (data-dp-eta-reserve, app.js), laid out with no height and not shown or
    announced, so a longer word for "ETA" reserves its own room too. */
 :is(#dash-tbody, #t-tbody, .dp-downloads-styled-tbody) .prog-eta::after {
@@ -1568,8 +1569,8 @@ body.light :is(#t-tbody, .dp-downloads-styled-tbody) tr:has(.badge-partial) .pro
   visibility: hidden;
   white-space: nowrap;
 }
-/* The current download rate, immediately before the estimate (inline-start,
-   so its mirror in a right-to-left language), in the estimate's type. The
+/* The current download rate, immediately left of the estimate in either
+   direction (below), in the estimate's type. The
    rate and estimate are one flex item that wraps as the estimate alone did:
    the rate's slot asks for no room (size containment) and takes only what
    the line leaves beside the percentage and its words. The rate shows there
@@ -1605,10 +1606,22 @@ body.light :is(#t-tbody, .dp-downloads-styled-tbody) tr:has(.badge-partial) .pro
 :is(#dash-tbody, #t-tbody, .dp-downloads-styled-tbody) .prog-rate {
   min-width: 10ch;
   margin-inline-end: 8px;
-  text-align: end;
+  text-align: right;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   color: var(--dp-text-secondary);
+}
+/* In a right-to-left language the same physical order holds -- the rate's
+   slot left, the estimate right, beside the percentage, as 1.0.11 placed
+   it -- so the rate keeps to its slot's right, 8px from the estimate. */
+[dir="rtl"] :is(#dash-tbody, #t-tbody, .dp-downloads-styled-tbody) .prog-tail {
+  flex-direction: row-reverse;
+}
+[dir="rtl"] :is(#dash-tbody, #t-tbody, .dp-downloads-styled-tbody) .prog-rate-slot {
+  justify-content: flex-start;
+}
+[dir="rtl"] :is(#dash-tbody, #t-tbody, .dp-downloads-styled-tbody) .prog-rate {
+  margin-inline: 8px 0;
 }
 
 /* Download Activity decides where its own columns have the room: from 1600px

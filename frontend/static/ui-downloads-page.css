@@ -701,7 +701,7 @@ body.light #view-torrents .empty-icon {
    (about a 1284px window) -- 1166px is the narrowest table on which the full
    composition still holds its widest action group (three buttons) with Name
    at its floor and Progress's percentage and estimate on one line (150px:
-   "100.0%", its 8px gap and the estimate's 13ch) -- its Status badges and
+   "100.0%", its 8px gap and the estimate's reserve) -- its Status badges and
    row actions show their glyph alone (ui-transfer-contract.css, under this
    same container condition) and their tracks narrow to that content: Status
    to its icon chip (35px and the cell's 14px each side: 63px), each action
