@@ -85,6 +85,7 @@ from seven_zip_parser_check import FIXTURES, RAR_FIXTURES, crafted_rar_with_xz_z
     ("rar4-single.rar", "-trar"),
     ("rar4-multi.rar", "-trar"),
     ("rar4-multi.r00", "-trar"),
+    ("rar5-unicode.rar", "-trar5"),
 ])
 def test_real_rar_fixtures_pin_the_parser_their_magic_declares(name, switch):
     assert _seven_zip_type_switches(FIXTURES / name) == [switch]

@@ -59,6 +59,11 @@ from core.processes import WINDOWLESS
 # The most of an external tool's own output kept for a diagnostic.
 _TOOL_OUTPUT_TAIL_BYTES = 4096
 
+# 7-Zip writes its console output in UTF-8 on every platform, so the listing
+# is decoded the same way everywhere: on Windows its default is the console's
+# OEM code page, in which a non-ASCII member or folder name is not UTF-8.
+_SEVEN_ZIP_OUTPUT_UTF8 = "-sccUTF-8"
+
 logger = logging.getLogger("downloadpulse.extractor")
 
 # ---------------------------------------------------------------------------
@@ -170,8 +175,12 @@ def _run_tool(
     started = time.monotonic()
     try:
         with tempfile.TemporaryFile() as capture:
+            # No stdin: a tool that would ask (7-Zip's password prompt for an
+            # encrypted archive tried without one) reads end-of-file and fails
+            # at once, and never reads the backend's own stdin.
             process = subprocess.Popen(
                 cmd,
+                stdin=subprocess.DEVNULL,
                 stdout=capture,
                 stderr=subprocess.STDOUT,
                 text=True,
@@ -363,7 +372,7 @@ def _seven_zip_extract_command(
     (``-spor``, its default: 25.x does it too, and 25.x has no ``-spod`` to turn
     it off), which would move the output out of a staging directory whose path
     contains one; ``-o.`` has none, on every 7-Zip version."""
-    cmd = [binary, "x", "-mmt=1", *type_switches, os.path.abspath(archive), "-o.", "-y"]
+    cmd = [binary, "x", "-mmt=1", _SEVEN_ZIP_OUTPUT_UTF8, *type_switches, os.path.abspath(archive), "-o.", "-y"]
     if password:
         cmd.insert(-1, f"-p{password}")
     return cmd
@@ -381,7 +390,7 @@ def _list_7z(cmd: List[str], archive: Path, timeout: int = 300) -> Tuple[int, st
         kwargs["preexec_fn"] = lambda: os.nice(10)
     tail: collections.deque[str] = collections.deque(maxlen=8)
     process = subprocess.Popen(
-        cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8", **kwargs,
+        cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8", **kwargs,
     )
     timer = threading.Timer(timeout, process.kill)
 
@@ -423,7 +432,7 @@ def _preflight_7z(archive: Path, binary: str, candidates: list[str]) -> None:
     last_output = ""
     type_switches = _seven_zip_type_switches(archive)
     for pw in candidates:
-        cmd = [binary, "l", "-slt", *type_switches]
+        cmd = [binary, "l", "-slt", _SEVEN_ZIP_OUTPUT_UTF8, *type_switches]
         if pw:
             cmd.append(f"-p{pw}")
         cmd.append(str(archive))

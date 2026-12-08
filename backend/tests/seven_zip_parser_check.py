@@ -13,11 +13,15 @@ supervisor puts the bundled tools first -- on every desktop platform:
     python -I seven_zip_parser_check.py <backend-dir> <tools-dir> <work-dir>
 
 It prints one PASS/FAIL line per case and exits non-zero on any failure.
+Besides the parser pin it checks non-ASCII member and folder names (the
+listing is read as UTF-8 on every platform) and that an encrypted archive
+tried with no password fails at once instead of waiting on stdin.
 """
 from __future__ import annotations
 
 import lzma
 import os
+import shutil
 import struct
 import subprocess
 import sys
@@ -29,6 +33,10 @@ RAR5_MAGIC = b"Rar!\x1a\x07\x01\x00"
 CRAFTED_PAYLOAD = b"reached through the XZ decoder\n"
 MULTI_PAYLOAD = bytes((i * 7 + 3) % 251 for i in range(6000))
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "seven_zip"
+UNICODE_NAME = "café 日本 🎉.txt"
+UNICODE_PAYLOAD = b"hello from a non-ASCII name\n"
+UNICODE_FOLDER = "dossier é 日本 🎉"
+ENCRYPTED_DEADLINE_SECONDS = 60
 
 # Fixture file -> (member name, expected bytes). Multi-volume sets are named by
 # their first volume; the other volumes sit beside it.
@@ -37,6 +45,7 @@ RAR_FIXTURES = {
     "rar5-multi.part1.rar": ("rar5-multi.bin", MULTI_PAYLOAD),
     "rar4-single.rar": ("rar4.txt", b"hello from a RAR4 archive\n"),
     "rar4-multi.rar": ("rar4-multi.bin", MULTI_PAYLOAD),
+    "rar5-unicode.rar": (UNICODE_NAME, UNICODE_PAYLOAD),
 }
 
 
@@ -69,7 +78,36 @@ def _files(root: Path) -> dict[str, bytes]:
     }
 
 
+def _kill_tree(process: subprocess.Popen) -> None:
+    """End a child that is still waiting, and the 7-Zip it started."""
+    if os.name == "nt":   # PATH holds only the tools: name taskkill by its full path
+        taskkill = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "taskkill.exe")
+        subprocess.run([taskkill, "/F", "/T", "/PID", str(process.pid)], capture_output=True)
+    else:                 # the child leads its own process group (start_new_session)
+        import signal
+        os.killpg(process.pid, signal.SIGKILL)
+    process.wait()
+
+
+def _encrypted_child(backend: Path, tools: Path, archive: Path) -> int:
+    """Child mode: extract ``archive`` (encrypted, no password configured);
+    exit 0 once it failed, as it must. Its stdin is a pipe nobody writes."""
+    os.environ["PATH"] = str(tools)
+    sys.path.insert(0, str(backend))
+    from postprocessors.archive.secure import _extract_secure_sync
+    try:
+        _extract_secure_sync(archive, archive.parent / "out")
+    except Exception as exc:  # noqa: BLE001 -- refusal expected
+        print(f"refused ({type(exc).__name__})")
+        return 0
+    print("EXTRACTED without a password")
+    return 1
+
+
 def main(backend: Path, tools: Path, work: Path) -> int:
+    # The report names non-ASCII files; a Windows console's code page cannot
+    # print them all (``-I`` ignores PYTHONIOENCODING).
+    sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
     os.environ["PATH"] = str(tools)
     sys.path.insert(0, str(backend))
     from postprocessors.archive.secure import _extract_secure_sync
@@ -142,7 +180,49 @@ def main(backend: Path, tools: Path, work: Path) -> int:
     except Exception as exc:  # noqa: BLE001
         report(False, "plain.7z", f"{type(exc).__name__}: {exc}")
 
-    # 4. A destination whose path holds '*' (POSIX only; Windows forbids it):
+    # 4. Non-ASCII names: a 7z and a RAR5 whose member is non-ASCII, inside a
+    #    folder whose name is non-ASCII (CJK, accents, emoji).
+    d = case_dir("unicode")
+    folder = d / UNICODE_FOLDER
+    (folder / "src").mkdir(parents=True)
+    (folder / "src" / UNICODE_NAME).write_bytes(UNICODE_PAYLOAD)
+    subprocess.run([str(seven), "a", "-t7z", str(folder / "unicode.7z"), UNICODE_NAME], cwd=folder / "src",
+                   check=True, capture_output=True)
+    shutil.copyfile(FIXTURES / "rar5-unicode.rar", folder / "unicode.rar")
+    for name in ("unicode.7z", "unicode.rar"):
+        out = folder / ("out-" + name.replace(".", "-"))
+        try:
+            _extract_secure_sync(folder / name, out)
+            got = _files(out)
+            report(got == {UNICODE_NAME: UNICODE_PAYLOAD}, f"non-ascii-{name}", f"{sorted(got)}")
+        except Exception as exc:  # noqa: BLE001
+            report(False, f"non-ascii-{name}", f"{type(exc).__name__}: {str(exc)[:160]}")
+
+    # 5. An encrypted 7z (names encrypted too) and no password configured: it
+    #    must fail at once, even when the backend's stdin is open and silent.
+    d = case_dir("encrypted")
+    (d / "src").mkdir()
+    (d / "src" / "secret.txt").write_bytes(b"secret\n")
+    subprocess.run([str(seven), "a", "-t7z", "-pnot-configured", "-mhe=on", str(d / "locked.7z"), "secret.txt"],
+                   cwd=d / "src", check=True, capture_output=True)
+    # The child's stdin stays open and is never written (no ``communicate``,
+    # which would close it): a tool that reads it would wait.
+    said = d / "child.txt"
+    with said.open("w", encoding="utf-8") as sink:
+        child = subprocess.Popen([sys.executable, "-I", __file__, "--encrypted", str(backend), str(tools),
+                                  str(d / "locked.7z")], stdin=subprocess.PIPE, stdout=sink,
+                                 stderr=subprocess.STDOUT, start_new_session=os.name != "nt")
+        try:
+            child.wait(timeout=ENCRYPTED_DEADLINE_SECONDS)
+            report(child.returncode == 0, "encrypted-no-password",
+                   said.read_text(encoding="utf-8", errors="replace").strip()[-160:])
+        except subprocess.TimeoutExpired:
+            report(False, "encrypted-no-password", f"still waiting after {ENCRYPTED_DEADLINE_SECONDS}s (stdin)")
+            _kill_tree(child)
+        finally:
+            child.stdin.close()
+
+    # 6. A destination whose path holds '*' (POSIX only; Windows forbids it):
     #    7-Zip must not move the output out of DownloadPulse's staging directory.
     if os.name == "posix":
         d = case_dir("star")
@@ -163,6 +243,8 @@ def main(backend: Path, tools: Path, work: Path) -> int:
 
 
 if __name__ == "__main__":
+    if len(sys.argv) == 5 and sys.argv[1] == "--encrypted":
+        sys.exit(_encrypted_child(Path(sys.argv[2]), Path(sys.argv[3]), Path(sys.argv[4])))
     if len(sys.argv) != 4:
         print(__doc__)
         sys.exit(2)

@@ -145,3 +145,51 @@ def test_rar_extract_pins_the_parser_of_the_verified_rar_version(tmp_path, magic
     assert run_tool.call_args.kwargs["cwd"] == stage
     assert [arg for arg in command if arg.startswith("-o")] == ["-o."]
     preflight.assert_called_once()
+
+
+def test_7zip_output_is_utf8_on_every_platform_for_listing_and_extraction(tmp_path):
+    # X1b: on Windows 7-Zip's console output defaults to the OEM code page, and
+    # the listing is read as UTF-8: a non-ASCII member or folder name failed.
+    with patch("postprocessors.archive.extractor._list_7z", return_value=(0, "")) as list_7z:
+        _preflight_7z(Path("payload.7z"), "7z", [""])
+    assert "-sccUTF-8" in list_7z.call_args.args[0]
+
+    with patch("postprocessors.archive.extractor._seven_zip_binary", return_value="/opt/7z"), patch(
+        "postprocessors.archive.extractor._preflight_7z"
+    ), patch("postprocessors.archive.extractor._run_tool", return_value=(0, "")) as run_tool:
+        _extract_7z_to(Path("payload.7z"), tmp_path)
+    assert "-sccUTF-8" in run_tool.call_args.args[0]
+
+
+def test_archive_tools_never_read_the_backends_stdin(tmp_path):
+    # X1b: 7-Zip asks for a password on stdin when an encrypted archive is
+    # tried without one. A tool that reads stdin must get end-of-file at once,
+    # even while the backend's own stdin is open and silent (a pipe).
+    import subprocess
+    import sys
+    import textwrap
+
+    tool = tmp_path / "reads_stdin.py"
+    tool.write_text("import sys\nsys.stdin.read()\nprint('----------')\nprint()\nsys.exit(2)\n")
+    archive = tmp_path / "payload.7z"
+    archive.write_bytes(b"7z")
+    backend = Path(__file__).resolve().parents[1]
+    child = textwrap.dedent(f"""
+        import sys
+        sys.path.insert(0, {str(backend)!r})
+        from pathlib import Path
+        from postprocessors.archive.extractor import _list_7z, _run_tool
+        cmd = [sys.executable, {str(tool)!r}]
+        assert _run_tool(cmd, timeout=60)[0] == 2
+        assert _list_7z(cmd, Path({str(archive)!r}), timeout=60)[0] == 2
+        print("done")
+    """)
+    process = subprocess.Popen([sys.executable, "-c", child], stdin=subprocess.PIPE,
+                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    try:
+        assert process.wait(timeout=30) == 0, process.stdout.read()
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.wait()
+        process.stdin.close()
