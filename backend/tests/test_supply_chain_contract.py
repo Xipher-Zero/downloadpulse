@@ -518,7 +518,9 @@ def test_the_build_actions_run_their_privileged_images_by_digest_in_every_workfl
 
 def test_dependabot_covers_every_dependency_ecosystem_the_repository_ships():
     config = yaml.safe_load((ROOT / ".github" / "dependabot.yml").read_text(encoding="utf-8"))
-    updates = {entry["package-ecosystem"]: entry for entry in config["updates"]}
+    pip = [entry for entry in config["updates"] if entry["package-ecosystem"] == "pip"]
+    updates = {entry["package-ecosystem"]: entry for entry in config["updates"] if entry["package-ecosystem"] != "pip"}
+    updates["pip"] = next(entry for entry in pip if entry.get("directory") == "/backend")
     assert set(updates) == {"pip", "github-actions", "npm", "docker"}
     assert updates["npm"]["directory"] == "/frontend/browser"
     assert (ROOT / "frontend" / "browser" / "package-lock.json").is_file()
@@ -529,6 +531,20 @@ def test_dependabot_covers_every_dependency_ecosystem_the_repository_ships():
     # The SABnzbd-pinned pip closure stays ignored, and its minor/patch group stays.
     assert {"dependency-name": "sabctools"} in updates["pip"]["ignore"]
     assert "minor-and-patch" in updates["pip"]["groups"]
+    # AUDIT-1.0.12 R3-D2: the desktop locks get update PRs for the packages only they carry (the shared
+    # pins move with /backend and a regeneration, held equal by test_v114_desktop_supervisor.py).
+    desktop = next(entry for entry in pip if entry is not updates["pip"])
+    assert len(pip) == 2 and set(desktop["directories"]) == {
+        "/packaging/desktop/windows", "/packaging/desktop/macos", "/packaging/desktop/linux"}
+    canonical = {name.lower() for name in re.findall(r"(?m)^([A-Za-z0-9_.-]+)==",
+                                                      (ROOT / "backend" / "requirements.txt").read_text(encoding="utf-8"))}
+    desktop_only = set()
+    for directory in desktop["directories"]:
+        for lock in (ROOT / directory.lstrip("/")).glob("*requirements.txt"):
+            desktop_only |= {name.lower() for name in re.findall(r"(?m)^([A-Za-z0-9_.-]+)==", lock.read_text(encoding="utf-8"))}
+    desktop_only -= canonical | {"pywin32"}     # pywin32: the version the bundled SABnzbd names
+    assert {entry["dependency-name"].lower() for entry in desktop["allow"]} == desktop_only
+    assert (ROOT / "docs" / "DESKTOP_BUNDLED_BINARIES.md").is_file()
 
 
 def test_policy_documents_build_provenance_and_the_real_publishing_branches():

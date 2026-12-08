@@ -1,6 +1,7 @@
 # Dependabot: automated dependency update PRs.
 # - Python (pip): weekly check for backend/requirements*.{in,txt}
-#   (runtime, dev, and the qa lint/security tooling set)
+#   (runtime, dev, and the qa lint/security tooling set), and for the packages
+#   only the desktop locks carry (packaging/desktop/{windows,macos,linux}, AUDIT-1.0.12 R3-D2)
 # - GitHub Actions: weekly check for workflow action versions
 # - npm: weekly check for the Playwright contract suite (frontend/browser)
 # - Docker: weekly check for the digest-pinned base images of the application
@@ -57,6 +58,40 @@ updates:
         update-types:
           - minor
           - patch
+
+  # The desktop locks (AUDIT-1.0.12 R3-D2). Each is the canonical backend lock plus a few
+  # platform-only packages; the shared pins must stay equal to backend/requirements.txt
+  # (tests/test_v114_desktop_supervisor.py), so they move only with the /backend entry above and a
+  # regeneration of these locks (the command in each lock's header). Here: only the packages no other
+  # lock carries. pywin32 is pinned to the version the bundled SABnzbd names, like its closure above.
+  # packaging/desktop/test-runner-requirements.txt is not listed: every pin in it equals
+  # backend/requirements-dev.txt's (tests/test_v114_desktop_artifacts_contract.py) and moves with it.
+  # Bundled upstream binaries (7-Zip, UnRAR, Neutralino, the Python runtime ...) have no Dependabot
+  # ecosystem: docs/DESKTOP_BUNDLED_BINARIES.md lists them and how each is watched.
+  - package-ecosystem: pip
+    directories:
+      - /packaging/desktop/windows
+      - /packaging/desktop/macos
+      - /packaging/desktop/linux
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Europe/Berlin
+    open-pull-requests-limit: 5
+    labels:
+      - dependencies
+      - python
+      - desktop
+    allow:
+      - dependency-name: "colorama"
+      - dependency-name: "tzdata"
+      - dependency-name: "pyobjc-core"
+      - dependency-name: "pyobjc-framework-Cocoa"
+      - dependency-name: "jeepney"
+      - dependency-name: "dmgbuild"
+      - dependency-name: "ds-store"
+      - dependency-name: "mac-alias"
 
   - package-ecosystem: github-actions
     directory: /

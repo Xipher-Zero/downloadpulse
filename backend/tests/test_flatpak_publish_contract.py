@@ -1,8 +1,10 @@
 """The signed Flatpak repository's publication contract (.github/workflows/flatpak-publish.yml,
 packaging/desktop/flatpak/publish-repo.sh): only the latest release is published, only a bundle
 whose GitHub digest and Desktop Artifacts provenance check out, signed by the key whose public
-half is in the repository, uploaded objects first, to the primary server (required) and the
-standby (a failover mirror), the newest five versions kept."""
+half is in the repository, uploaded objects first, to the primary server and the standby (the
+failover mirror; both required), the newest five versions kept. AUDIT-1.0.12: the keys are secrets
+of the flatpak-publish environment (R3-2), and the copy downloaded from the primary server is
+verified against the committed public key before the signing key is loaded (R3-3)."""
 
 import re
 import subprocess
@@ -45,7 +47,7 @@ def test_five_versions_are_kept():
     assert "KEEP:" not in WORKFLOW
 
 
-def test_uploads_put_objects_first_and_the_standby_never_blocks():
+def test_uploads_put_objects_first_and_a_failed_standby_fails_the_run():
     primary = WORKFLOW[WORKFLOW.index("Upload to the primary server"):WORKFLOW.index("Upload to the standby server")]
     standby = WORKFLOW[WORKFLOW.index("Upload to the standby server"):WORKFLOW.index("The served repository offers")]
     for step, host in ((primary, "PRIMARY"), (standby, "STANDBY")):
@@ -53,8 +55,51 @@ def test_uploads_put_objects_first_and_the_standby_never_blocks():
         assert first < second and step.count(f'"dpflatpak@${host}:"') == 2
         # The refs and the signed summary wait for the second pass.
         assert "--exclude '/repo/refs/' --exclude '/repo/summar*'" in step[:second]
-    assert standby.index("continue-on-error: true") < standby.index("rsync")
     assert "continue-on-error" not in primary
+    # AUDIT-1.0.12 R3-3: the standby's outcome is held only until the served check has run, then a
+    # standby that did not take this version fails the run (never green with a stale failover).
+    assert "id: standby" in standby and standby.index("continue-on-error: true") < standby.index("rsync")
+    check = WORKFLOW[WORKFLOW.index("- name: The standby server took this version"):WORKFLOW.index("- name: Forget the keys")]
+    assert WORKFLOW.index("The served repository offers") < WORKFLOW.index("- name: The standby server took this version")
+    assert "steps.standby.outcome" in check and '[ "$OUTCOME" != success ]' in check and "exit 1" in check
+    assert "continue-on-error" not in check
+
+
+def _step(name: str) -> str:
+    start = WORKFLOW.index(f"- name: {name}")
+    end = WORKFLOW.find("\n      - ", start + 1)
+    return WORKFLOW[start:end if end != -1 else len(WORKFLOW)]
+
+
+def test_the_keys_are_secrets_of_the_release_only_environment():
+    """AUDIT-1.0.12 R3-2: only the publish job, in the flatpak-publish environment, reads the keys."""
+    assert WORKFLOW.count("environment: flatpak-publish") == 1
+    assert WORKFLOW.count("secrets.FLATPAK_GPG_PRIVATE_KEY") == 1 and WORKFLOW.count("secrets.FLATPAK_DEPLOY_SSH_KEY") == 1
+    for workflow in (ROOT / ".github" / "workflows").glob("*.yml"):
+        if workflow.name != "flatpak-publish.yml":
+            assert "FLATPAK_GPG_PRIVATE_KEY" not in workflow.read_text() and "FLATPAK_DEPLOY_SSH_KEY" not in workflow.read_text()
+
+
+def test_the_primary_copy_is_verified_before_the_signing_key_is_loaded():
+    """AUDIT-1.0.12 R3-3: download, verify against the committed public key, only then import the key."""
+    download = WORKFLOW.index('rsync -a "dpflatpak@$PRIMARY:" "$site/"')
+    verify = WORKFLOW.index('verify-repo.sh "$site"')
+    key_import = WORKFLOW.index("gpg --batch --quiet --import")
+    sign = WORKFLOW.index('publish-repo.sh "$BUNDLE"')
+    assert WORKFLOW.count("gpg --batch --quiet --import") == 1
+    assert download < verify < key_import < sign < WORKFLOW.index("Upload to the primary server")
+    assert "secrets.FLATPAK_GPG_PRIVATE_KEY" in _step("The signing key")
+    assert "secrets." not in _step("The primary server's repository, verified")
+    # The signed result is verified (with the new commit expected) before any upload, the key already gone.
+    repo = _step("Add it to the repository")
+    assert repo.index('rm -rf "$GNUPGHOME"') < repo.index('verify-repo.sh "$SITE" "$commit"')
+    # A first publish (empty server folder) needs the explicit bootstrap input.
+    assert "ALLOW_EMPTY: ${{ github.event_name == 'workflow_dispatch' && inputs.bootstrap && '1' || '0' }}" in WORKFLOW
+    verify_script = (FLATPAK / "verify-repo.sh").read_text()
+    assert 'pubkey="$here/downloadpulse-flatpak.gpg"' in verify_script
+    for check in ("gpg-verify-summary=true", "unexpected ref", "unexpected config entry", "unexpected top-level entry",
+                  "summary index has no signature", "Good signature from", "has no repository marker", "symlink"):
+        assert check in verify_script, check
 
 
 def test_hosts_are_pinned_and_the_token_is_read_only():

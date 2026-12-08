@@ -10,8 +10,16 @@
 # packaging/desktop/flatpak/downloadpulse-flatpak.gpg) and prunes. The served folder is copied
 # from the primary server and back to each server over rrsync (user dpflatpak, secret
 # FLATPAK_DEPLOY_SSH_KEY, host keys in packaging/desktop/flatpak/known_hosts): new objects
-# first, then the refs and the signed summary, then what pruning removed. The standby
-# server is a failover mirror: a failure there is reported, not fatal.
+# first, then the refs and the signed summary, then what pruning removed.
+#
+# Both secrets live in the flatpak-publish environment, whose deployment rules admit only release
+# tags and main (docs/SUPPLY_CHAIN_POLICY.md §7): no other branch's workflow can read them
+# (AUDIT-1.0.12 R3-2). The copy from the primary server is not trusted (AUDIT-1.0.12 R3-3):
+# packaging/desktop/flatpak/verify-repo.sh checks it against the committed public key alone (its
+# shape, config, refs, signed summary and index, and every commit's signature) BEFORE the signing
+# key is loaded, and checks the signed result again before anything is uploaded. The standby
+# server is the failover mirror: it is uploaded after the primary, and a failure there fails the
+# run (after the served check has still run), so a stale standby is never green.
 name: Flatpak Publish
 
 on:
@@ -22,6 +30,10 @@ on:
       tag:
         description: "Release tag to publish (vX.Y.Z; must be the latest release)"
         required: true
+      bootstrap:
+        description: "First publish only: accept an empty served folder on the primary server"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -39,6 +51,8 @@ env:
 jobs:
   publish:
     runs-on: ubuntu-24.04
+    # The signing key and the deploy key are this environment's secrets (release tags and main only).
+    environment: flatpak-publish
     timeout-minutes: 90
     permissions:
       contents: read
@@ -88,28 +102,50 @@ jobs:
           sudo apt-get update -qq
           sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends flatpak ostree rsync
 
-      - name: The signing key and the deploy key
+      - name: The deploy key
         env:
-          GPG_KEY: ${{ secrets.FLATPAK_GPG_PRIVATE_KEY }}
           SSH_KEY: ${{ secrets.FLATPAK_DEPLOY_SSH_KEY }}
         run: |
           set -euo pipefail
-          [ -n "$GPG_KEY" ] && [ -n "$SSH_KEY" ] || { echo "::error::FLATPAK_GPG_PRIVATE_KEY and FLATPAK_DEPLOY_SSH_KEY are required"; exit 1; }
-          export GNUPGHOME="$RUNNER_TEMP/gnupg"; install -d -m 0700 "$GNUPGHOME"
-          printf '%s\n' "$GPG_KEY" | gpg --batch --quiet --import
-          echo "GNUPGHOME=$GNUPGHOME" >> "$GITHUB_ENV"
+          [ -n "$SSH_KEY" ] || { echo "::error::FLATPAK_DEPLOY_SSH_KEY is required (flatpak-publish environment)"; exit 1; }
           install -d -m 0700 "$RUNNER_TEMP/ssh"
           printf '%s\n' "$SSH_KEY" > "$RUNNER_TEMP/ssh/key"; chmod 0600 "$RUNNER_TEMP/ssh/key"
           echo "RSYNC_RSH=ssh -i $RUNNER_TEMP/ssh/key -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$GITHUB_WORKSPACE/packaging/desktop/flatpak/known_hosts" >> "$GITHUB_ENV"
 
-      - name: Add it to the repository (signed, the newest 5 kept)
-        id: repo
+      # Nothing the primary server holds is trusted until it checks out against the committed public key,
+      # and no private key is on this runner yet.
+      - name: The primary server's repository, verified before anything is signed
+        env:
+          ALLOW_EMPTY: ${{ github.event_name == 'workflow_dispatch' && inputs.bootstrap && '1' || '0' }}
         run: |
           set -euo pipefail
           site="$RUNNER_TEMP/site"; mkdir -p "$site"
           rsync -a "dpflatpak@$PRIMARY:" "$site/"
-          packaging/desktop/flatpak/publish-repo.sh "$BUNDLE" "$site" "$KEY_FPR"
+          packaging/desktop/flatpak/verify-repo.sh "$site"
           echo "SITE=$site" >> "$GITHUB_ENV"
+
+      - name: The signing key (only now, after the copy verified)
+        env:
+          GPG_KEY: ${{ secrets.FLATPAK_GPG_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          [ -n "$GPG_KEY" ] || { echo "::error::FLATPAK_GPG_PRIVATE_KEY is required (flatpak-publish environment)"; exit 1; }
+          export GNUPGHOME="$RUNNER_TEMP/gnupg"; install -d -m 0700 "$GNUPGHOME"
+          printf '%s\n' "$GPG_KEY" | gpg --batch --quiet --import
+          echo "GNUPGHOME=$GNUPGHOME" >> "$GITHUB_ENV"
+
+      - name: Add it to the repository (signed, the newest 5 kept), and verify the result
+        id: repo
+        run: |
+          set -euo pipefail
+          packaging/desktop/flatpak/publish-repo.sh "$BUNDLE" "$SITE" "$KEY_FPR"
+          # The private key leaves the runner as soon as it has signed: later steps get an empty keyring.
+          gpgconf --kill all; rm -rf "$GNUPGHOME"
+          export GNUPGHOME="$RUNNER_TEMP/gnupg-empty"; install -d -m 0700 "$GNUPGHOME"
+          echo "GNUPGHOME=$GNUPGHOME" >> "$GITHUB_ENV"
+          commit="$(sed -n 's/^commit=//p' "$GITHUB_OUTPUT" | tail -1)"
+          [ -n "$commit" ] || { echo "::error::publish-repo.sh reported no commit"; exit 1; }
+          packaging/desktop/flatpak/verify-repo.sh "$SITE" "$commit"
 
       - name: Upload to the primary server
         run: |
@@ -117,7 +153,10 @@ jobs:
           rsync -a --exclude-from=packaging/desktop/flatpak/rsync-local.exclude --ignore-existing --exclude '/repo/refs/' --exclude '/repo/summar*' --exclude '/repo/config' "$SITE/" "dpflatpak@$PRIMARY:"
           rsync -a --exclude-from=packaging/desktop/flatpak/rsync-local.exclude --delay-updates --delete-after "$SITE/" "dpflatpak@$PRIMARY:"
 
+      # The failover mirror. Its result is checked by the last step, after the served check has run:
+      # a standby that did not take this version fails the run.
       - name: Upload to the standby server (failover mirror)
+        id: standby
         continue-on-error: true
         run: |
           set -euo pipefail
@@ -138,6 +177,21 @@ jobs:
           [ "$(flatpak --user remote-ls downloadpulse --app --columns=version)" = "$VERSION" ]
           { echo "### Flatpak repository: DownloadPulse $VERSION"; echo '```'; cat "$RUNNER_TEMP/info"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
+      - name: The standby server took this version
+        if: ${{ !cancelled() && steps.standby.outcome != 'skipped' }}
+        env:
+          OUTCOME: ${{ steps.standby.outcome }}
+        run: |
+          set -euo pipefail
+          if [ "$OUTCOME" != success ]; then
+            echo "::error::the standby server ($STANDBY) did not take this version: failover would serve an older repository. Re-sync it from the primary (docs/SUPPLY_CHAIN_POLICY.md §7)."
+            echo "**Standby server: NOT updated ($OUTCOME).**" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          echo "Standby server: updated." >> "$GITHUB_STEP_SUMMARY"
+
       - name: Forget the keys
         if: always()
-        run: rm -rf "$RUNNER_TEMP/gnupg" "$RUNNER_TEMP/ssh"
+        run: |
+          gpgconf --kill all 2>/dev/null || true
+          rm -rf "$RUNNER_TEMP/gnupg" "$RUNNER_TEMP/gnupg-empty" "$RUNNER_TEMP/ssh"

@@ -542,3 +542,155 @@ None of these may be promoted to a mutable tag (`latest`, a `v*` release
 tag) without independently clearing `Tests`, `CodeQL`, `Browser Runtime`,
 `Container Security`, and `Candidate Runtime Qualification` on the exact
 resulting digest, per the existing `release-promotion.yml` gate.
+
+## 7. Release secrets, the Flatpak repository key and its publication
+
+AUDIT-1.0.12 R3-2 and R3-3. This section owns where the desktop release secrets live, who can read
+them, how the Flatpak repository key is kept, rotated and revoked, and what Flatpak Publish checks
+before it signs anything.
+
+### 7a. The secrets live in environments, not in the repository
+
+| Secret | GitHub environment | Deployment rule (the only refs whose jobs can read it) | The one job that references it |
+|---|---|---|---|
+| `FLATPAK_GPG_PRIVATE_KEY` (the repository signing key) | `flatpak-publish` | tags `v*`; branch `main` | `flatpak-publish.yml` `publish` |
+| `FLATPAK_DEPLOY_SSH_KEY` (rrsync write access to the served folder on both servers) | `flatpak-publish` | as above | as above |
+| `SIGNPATH_API_TOKEN` (Windows code signing requests; dormant) | `windows-signing`, **when SignPath is activated**; until then it stays as it is (unused) | branches `1.0.*` (the release and hotfix lines) | a dedicated signing job in `desktop-artifacts.yml`, added with the activation |
+
+- A Flatpak publication runs on a `release: published` event (its ref is the release tag) or by hand
+  from `main`; Desktop Artifacts' approved commit is pushed to a release branch. No other ref needs
+  these secrets, so a workflow on any other branch (a pushed branch rewriting its own workflow file)
+  gets nothing.
+- An environment secret is only a restriction once the repository-wide secret of the same name is
+  **deleted**: a job with an environment still sees repository secrets. The settings steps are in the
+  1.0.12 X2 operator packet. Until they are done, the workflows still work with the repository secrets.
+- A tag `v*` passes the `flatpak-publish` rule, so creating `v*` tags is restricted to the maintainer
+  by a tag ruleset (same packet). The rule closes "any branch"; it does not close a compromised
+  maintainer account, which remains the residual (R3-2, L).
+- No other workflow may name the Flatpak secrets (`tests/test_flatpak_publish_contract.py`).
+- **SignPath, when activated.** The token moves into `windows-signing` together with the activation, used
+  by a dedicated signing job of its own that alone carries `environment: windows-signing` (the build
+  matrix gets no environment and no environment expression). Until then the dormant step reads the
+  token exactly as before, and nothing signs.
+
+### 7b. Flatpak repository key custody
+
+**The key.** One ed25519 OpenPGP **primary** key, usage sign + certify, **no expiry, no subkey**,
+fingerprint `2D31A7BD46F6CB6E55B12597F4285BF6B1FE4E5A`. Its public half is
+`packaging/desktop/flatpak/downloadpulse-flatpak.gpg`, embedded (`GPGKey=`) in the served
+`downloadpulse.flatpakrepo` and `downloadpulse.flatpakref`, and printed on the site's Linux install
+page. `publish-repo.sh` refuses any other signing key.
+
+**Where the private key lives.**
+1. The `flatpak-publish` environment secret (online, used by CI only, §7a).
+2. The maintainer's offline backup: the exported secret key and its revocation certificate
+   (`gpg --gen-revoke`), on encrypted removable media, two copies in separate places. Never on a
+   server, in a repository, in a workflow artifact or in a chat or audit packet.
+3. Nowhere else. A working copy made for maintenance is deleted afterwards.
+
+**The deploy key** (`FLATPAK_DEPLOY_SSH_KEY`): an SSH key whose public half is in `dpflatpak`'s
+`authorized_keys` on both servers, behind a forced `rrsync` to the served folder. Rotation: generate a
+new key offline, add its public half on both servers, replace the environment secret, run a publication
+(or `rsync --list-only` with it to each server), then remove the old public half from both servers.
+
+**What a client trusts.** A person who added the repository has the public key **as exported on the day
+they added it**, stored in their installation's keyring for the remote. Flatpak 1.18 and OSTree have no
+way for a repository to update that keyring (flatpak issue #6517; the proposed `xa.gpg-keys-url`
+support, flatpak PR #6798, is not merged as of 2026-12-07). Verified with OSTree 2026.4 against scratch
+repositories and throwaway keys (X2 packet, `subkey-test.txt`):
+- a commit or summary signed by a **new signing subkey** of the same primary is **rejected** by a client
+  holding the old export ("Can't check signature: public key not found"); it is accepted only after the
+  client imports the new export (primary + subkey binding);
+- a commit signed by a subkey **while it was valid** is rejected once that subkey has **expired** in the
+  client's keyring ("BAD signature ... Key expired"): an expiry date reaches users only through a key
+  import, so an expiring key stops every update for users who did not re-import before it;
+- a commit carrying **two signatures** (primary and subkey) is accepted by both old and new keyrings.
+
+So moving CI to an expiring signing subkey is **not** transparent to existing users today.
+
+**Rotation (operator procedure; choose one).**
+- **(A) Now: online primary, narrowed.** Keep the current key, readable only through `flatpak-publish`
+  (§7a), with the offline backup and revocation certificate made and checked. No user impact.
+- **(B) Offline primary, CI subkey, with a one-time user step.**
+  1. On an offline machine with the backup: `gpg --quick-add-key 2D31A7BD46F6CB6E55B12597F4285BF6B1FE4E5A ed25519 sign <expiry>`
+     (a long expiry, e.g. 5y; extending it later reaches users only by another import).
+  2. Export the public key with the subkey (`gpg --export 2D31A7BD…`) and commit it as
+     `downloadpulse-flatpak.gpg`; `publish-repo.sh` and `verify-repo.sh` then need the signing check
+     changed to accept the subkey of that primary (a code change, reviewed as such). The served
+     `.flatpakrepo`/`.flatpakref` and the site pick it up on the next publication.
+  3. Transition: CI signs with **both** the primary and the subkey (`--gpg-sign` twice), so every
+     client keeps verifying, while the release notes and the site ask users to run
+     `flatpak remote-modify --gpg-import=downloadpulse-flatpak.gpg downloadpulse` (with `--user` for a
+     per-user remote) once.
+  4. Cutover, announced in advance: replace the environment secret with the subkey alone
+     (`gpg --armor --export-secret-subkeys <subkey fingerprint>!`, so the primary's secret part is a stub);
+     keep the primary offline. Users who did not import must then import or re-add the remote before
+     they receive updates; the Flatpak bundle on the release page stays available.
+  5. Renew the subkey's expiry (offline) well before it lapses, and ship the new export the same way.
+- **(C) Transparent rotation, later.** When a flatpak release supports repository-published key updates
+  (flatpak PR #6798's `xa.gpg-keys-url`: new subkeys of an already trusted primary are imported
+  automatically) and it is the version users run, do (B) without the user step.
+
+Recommendation: (A) now; (C) when flatpak ships it; (B) only if the operator accepts a user-visible step.
+
+**Revocation (key compromise).** Clients do not fetch revocations, so revoking only protects people who
+re-add the remote. Steps: remove the secret from the environment; stop publishing; generate a new key
+offline; publish the new public key (repository, `.flatpakrepo`/`.flatpakref`, site, release notes)
+and the revocation certificate; every user runs `flatpak remote-modify --gpg-import=<new key> downloadpulse`
+or removes and re-adds the remote. Until they do, their flatpak still trusts the old key: a compromise
+is a user-visible recovery, which is why the key is readable only through `flatpak-publish`.
+
+### 7c. What Flatpak Publish checks (R3-3)
+
+- The served folder copied from the primary server is not trusted. `packaging/desktop/flatpak/verify-repo.sh`
+  checks it against the committed public key alone, **before** the signing key is on the runner: only
+  the expected files (no symlinks), an archive repository whose config has only the keys our tools write
+  (a `flatpak.*` key would become summary metadata such as `redirect-url`), exactly the app ref and the
+  two appstream refs, a summary and summary index signed by the key and agreeing with the refs, every
+  retained commit signed by the key, and the repository marker in the newest app commit (older retained ones may predate it). A failure stops the
+  run with nothing signed or uploaded.
+- An empty folder passes only with the dispatch input `bootstrap` (a first publication).
+- After `publish-repo.sh` signs, the private key is deleted and the result is verified again, with the
+  new commit expected, before anything is uploaded.
+- The primary is uploaded first (required), then the standby. The served check of `downloadpulse.net`
+  still runs if the standby upload failed, and then the run **fails**: a stale failover mirror is never
+  green.
+- **Re-syncing the standby** after such a failure, without publishing again (a re-run would add a second
+  commit of the same version): with the deploy key, copy the primary down (`rsync -a dpflatpak@<primary>: site/`),
+  run `verify-repo.sh site`, then the workflow's two upload passes to the standby (objects first with
+  `--ignore-existing` and the refs, summary and config excluded, then `--delay-updates --delete-after`).
+
+## 8. Desktop artifacts
+
+AUDIT-1.0.12 R3-D3. The desktop installers (Windows EXE, macOS DMG, Linux Flatpak) are release
+artifacts with their own supply chain beside the image's (§1–§6).
+
+- **Where they are built.** `desktop-artifacts.yml`: Windows and Linux on GitHub-hosted runners, macOS
+  on the self-hosted Mac (no secret reaches it). Each platform builds and smoke-tests its own installer.
+- **Publication is per commit and explicit.** Only the commit the repository variable
+  `DESKTOP_INSTALLERS_UPLOAD_SHA` names in full hands its installers and their corresponding source to
+  the handover; every other run publishes nothing.
+- **Build provenance** (AUDIT-1.0.9 R3-4). Every published set gets a signed SLSA build provenance
+  attestation naming `desktop-artifacts.yml`, the commit and the run, by a hosted job that holds the only
+  `id-token`/`attestations` write. Flatpak Publish verifies it (`gh attestation verify --signer-workflow
+  … --source-digest <tag commit>`) and the asset's GitHub digest before it imports a bundle.
+- **Python.** The desktop runtime locks (`packaging/desktop/{windows,macos,linux}/requirements.txt`) are
+  fully hashed and installed `--require-hashes`; their shared pins equal `backend/requirements.txt`
+  (tests). The test runner installs beside the layout, never inside it, from its own hash lock
+  (`packaging/desktop/test-runner-requirements.txt`, AUDIT-1.0.9 R3-2). Dependabot covers the
+  desktop-only packages (`.github/dependabot.yml`).
+- **Bundled upstream binaries** (7-Zip, UnRAR, the Python runtime, Neutralino, aria2, FFmpeg, rsync,
+  …): every download is pinned by SHA-256 or by a signed upstream source; the inventory, with each
+  component's source, pin and advisory watch, is `docs/DESKTOP_BUNDLED_BINARIES.md`. A pin change is a
+  new candidate and requalifies the desktop, as §6 requires for the image.
+- **Signing.** Windows: SignPath Foundation, only for the approved commit, with the token moving into the
+  `windows-signing` environment and a dedicated signing job at activation (§7a); the result is checked (one file, valid Authenticode, SignPath
+  Foundation, the same product and version) before it is install-tested, hashed and attested. Unsigned
+  until SignPath is set up. macOS: ad hoc signature in CI; notarization needs operator credentials and is
+  never run by the scripts. Linux: the Flatpak repository's GPG key (§7b); the bundle on the release page
+  is covered by the provenance attestation and `SHA256SUMS`.
+- **Known limit.** No automated advisory gate scans the desktop installers (the image has Container
+  Security's Trivy gate). The watch in `docs/DESKTOP_BUNDLED_BINARIES.md` is manual, at every release
+  preparation and monthly. An automated check (for example a filesystem/SBOM scan of the assembled
+  layouts) is a backlog item (AUDIT-1.0.12 R3-1 option c). §4c's 7-Zip record covers the image only; the
+  desktop's 7-Zip is tracked in the inventory.
