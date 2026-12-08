@@ -948,12 +948,14 @@ async def login_page(request: Request, next: str = "/"):
     if desktop_installation():
         # The desktop window's own page is on the sign-in page now: a window
         # closed to the tray may be shown again (``desktop_control`` op
-        # ``locked``, 1.0.12 MAC-04). Decided by the connection, never by what
-        # a client sent; a browser through Local Port says nothing here.
+        # ``locked``, 1.0.12 MAC-04). Only at the window's own address (a
+        # browser through Local Port says nothing here), and only with the
+        # cookie of a window session the lock ended: a request without it --
+        # any other program, a web page's plain GET -- clears nothing (R1-1).
         from application.desktop_control import window_signed_out
         from application.desktop_listener import window_request
         if window_request(request):
-            window_signed_out()
+            window_signed_out(existing_token)
 
     response = await _issue_login_page(request, return_to=return_to)
     if existing_token:

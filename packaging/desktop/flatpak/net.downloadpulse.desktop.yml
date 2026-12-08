@@ -140,8 +140,8 @@ modules:
       # asset digest; RARLAB publishes none: pinned to the file first verified
       # for DownloadPulse, as its macOS release is).
       - type: file
-        url: https://github.com/ip7z/7zip/releases/download/25.01/7z2501-linux-x64.tar.xz
-        sha256: 4ca3b7c6f2f67866b92622818b58233dc70367be2f36b498eb0bdeaaa44b53f4
+        url: https://github.com/ip7z/7zip/releases/download/26.06/7z2606-linux-x64.tar.xz
+        sha256: 2b539cf067b2ad48e1baa5093dbaa8818b73542d1222a0ffde9dc5f2922ea62e
       - type: file
         url: https://www.rarlab.com/rar/rarlinux-x64-723.tar.gz
         sha256: 759b4b6aa0d9f77131882162951193f3a0e54bf60e1d8dc4255aa308accab588

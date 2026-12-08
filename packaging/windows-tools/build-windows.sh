@@ -65,12 +65,12 @@ versions+=("netless-launcher $(sha256sum "$here/netless-launcher.c" | cut -c1-16
 
 for exe in "$out/bin/par2.exe" "$out/bin/zstd.exe" "$out/bin/netless-launcher.exe"; do $HOST-strip --strip-unneeded "$exe"; done
 
-7z x -y -o"$work/7zip" "$work/7z2501-x64.exe" 7z.exe 7z.dll License.txt >/dev/null
+7z x -y -o"$work/7zip" "$work/7z2606-x64.exe" 7z.exe 7z.dll License.txt >/dev/null
 install -m 0755 "$work/7zip/7z.exe" "$work/7zip/7z.dll" "$out/bin/"
-7z x -y -o"$work/7zip-extra" "$work/7z2501-extra.7z" x64/7za.exe >/dev/null
+7z x -y -o"$work/7zip-extra" "$work/7z2606-extra.7z" x64/7za.exe >/dev/null
 install -m 0755 "$work/7zip-extra/x64/7za.exe" "$out/bin/7za.exe"
 cp "$work/7zip/License.txt" "$out/copyright/7-zip"
-versions+=("7-zip 25.01 (official x64 release)")
+versions+=("7-zip 26.06 (official x64 release)")
 7z x -y -o"$work/unrar" "$work/unrarw64.exe" UnRAR.exe license.txt >/dev/null
 install -m 0755 "$work/unrar/UnRAR.exe" "$out/bin/"
 cp "$work/unrar/license.txt" "$out/copyright/unrar"

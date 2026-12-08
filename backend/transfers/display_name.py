@@ -40,8 +40,11 @@ transfer with no artifact filename yet, whose stored name is still exactly
 the placeholder its link was given at submission
 (``transfers.requests.direct_link_filename`` of its root link) and whose link
 an integration declares it names a site for (``IntegrationPresentation
-.pending_site``), is titled "<site> Download — Name Pending" ("Media Download
-— Name Pending" when the site has no curated name). Projected only: the
+.pending_site``), is titled "<site> Download — Name Pending", or, when the
+site has no curated name, "<label> — Name Pending" with the label that
+integration declares for one transfer (``IntegrationPresentation
+.transfer_label``, else its name): Media Downloads' "Media Download — Name
+Pending". Core composes; it names no integration. Projected only: the
 stored name, filenames and identity are never touched, and the first real
 name -- a resolved file, or a root the provider renamed -- replaces it.
 """
@@ -71,25 +74,31 @@ class TransferDisplayName(NamedTuple):
         return {"site": parts.get("site")} if isinstance(parts, dict) and parts.get("form") == "pending" else None
 
 
-def pending_name(site: Optional[str]) -> TransferDisplayName:
-    """A provisional title: the ``site`` a medium is on, or none known
-    (``"Media"``); its parts ``{"form": "pending", "site"}`` let the browser
-    and the browser extension say it in the reader's language
-    (``transfer.name.pending_site`` / ``transfer.name.pending``)."""
+def pending_name(site: Optional[str], label: str) -> TransferDisplayName:
+    """A provisional title: "<site> Download — Name Pending" for the ``site``
+    a medium is on, else "<label> — Name Pending" with the declaring
+    integration's own ``label`` for one transfer; its parts ``{"form":
+    "pending", "site"}`` let the browser and the browser extension say it in
+    the reader's language (``transfer.name.pending_site`` /
+    ``transfer.name.pending``)."""
     site = str(site or "").strip() or None
-    return TransferDisplayName(f"{site or 'Media'} Download — Name Pending", {"form": "pending", "site": site})
+    text = f"{site} Download — Name Pending" if site else f"{str(label).strip()} — Name Pending"
+    return TransferDisplayName(text, {"form": "pending", "site": site})
 
 
-def _declared_pending_site(address: str) -> Optional[str]:
-    """The site an integration declares ``address`` names while its title
-    is unread (``IntegrationPresentation.pending_site``): its name, ``""``
-    when unnamed, ``None`` when no integration claims it."""
+def _declared_pending_site(address: str) -> Optional[tuple[str, str]]:
+    """``(site, label)`` from the integration that declares ``address`` names
+    a site while its title is unread (``IntegrationPresentation.pending_site``):
+    the site's name, ``""`` when unnamed, and that integration's label for
+    one transfer (``transfer_label``, else its name); ``None`` when no
+    integration claims it."""
     from integrations.catalog import definitions
     for definition in definitions:
-        declared = definition.presentation.pending_site
+        presentation = definition.presentation
+        declared = presentation.pending_site
         site = declared(address) if declared is not None else None
         if site is not None:
-            return site
+            return site, presentation.transfer_label or definition.name
     return None
 
 
@@ -105,8 +114,8 @@ def provisional_name(root_source: Optional[str], root_name: Optional[str]) -> Op
         return None
     if str(root_name or "").strip() != direct_link_filename(source):
         return None
-    site = _declared_pending_site(source)
-    return None if site is None else pending_name(site)
+    declared = _declared_pending_site(source)
+    return None if declared is None else pending_name(*declared)
 
 
 def multi_file_name(name: str, count: int) -> TransferDisplayName:

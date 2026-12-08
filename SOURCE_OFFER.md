@@ -90,7 +90,7 @@ SHA-256. It holds:
 - `macos-and-flatpak-tools/`: the macOS and Flatpak helpers' sources as their
   recipes use them -- Debian's signed source packages (`.dsc` and the trees
   with Debian's and DownloadPulse's patches applied) of aria2, OpenSSL, c-ares,
-  libssh2, FFmpeg, par2cmdline and zstd; rsync 3.5.2; and the 7-Zip 25.01
+  libssh2, FFmpeg, par2cmdline and zstd; rsync 3.5.2; and the 7-Zip 26.06
   source (sources only: the official 7-Zip and RAR binary releases the recipes
   take unmodified are not in it);
 - `windows-tools/`: each Windows recipe's own `source/` -- the source packages

@@ -87,18 +87,19 @@ def test_7zip_type_switches_pin_plain_7z_and_magic_validate_rar(tmp_path):
 
     rar5 = tmp_path / "payload.rar"
     rar5.write_bytes(b"Rar!\x1a\x07\x01\x00" + b"payload")
-    assert _seven_zip_type_switches(rar5) == []
+    assert _seven_zip_type_switches(rar5) == ["-trar5"]
 
     rar4 = tmp_path / "payload.r00"
     rar4.write_bytes(b"Rar!\x1a\x07\x00" + b"payload")
-    assert _seven_zip_type_switches(rar4) == []
+    assert _seven_zip_type_switches(rar4) == ["-trar"]
 
 
-def test_7zip_composite_formats_keep_nested_mode_but_exclude_xz():
+def test_7zip_is_never_given_a_composite_archive():
+    # tar.zst/tzst/tar.lzma are decoded by their exact codec, then the
+    # validated TAR path: no 7-Zip parser selection exists for them.
     for name in ("payload.tar.zst", "payload.tzst", "payload.tar.lzma"):
-        switches = _seven_zip_type_switches(Path(name))
-        assert "-t*:r" in switches
-        assert "-stxxz" in switches
+        with pytest.raises(ValueError, match="Unsupported 7-Zip input format"):
+            _seven_zip_type_switches(Path(name))
 
 
 def test_7zip_preflight_uses_same_strict_parser_policy():
@@ -110,25 +111,37 @@ def test_7zip_preflight_uses_same_strict_parser_policy():
     assert "-t*:r" not in command
 
 
-def test_7zip_extract_uses_strict_7z_parser():
-    with patch("postprocessors.archive.extractor._tool_available", return_value=True), patch(
+def test_7zip_extract_uses_strict_7z_parser(tmp_path):
+    with patch("postprocessors.archive.extractor._seven_zip_binary", return_value="/opt/7z"), patch(
         "postprocessors.archive.extractor._preflight_7z"
     ), patch("postprocessors.archive.extractor._run_tool", return_value=(0, "")) as run_tool:
-        _extract_7z_to(Path("payload.7z"), Path("/tmp/dp-security-test"))
+        _extract_7z_to(Path("payload.7z"), tmp_path)
 
     command = run_tool.call_args.args[0]
     assert "-t7z" in command
+    assert command[0] == "/opt/7z"
 
 
-def test_rar_extract_uses_magic_validated_7zip_autodetect(tmp_path):
+@pytest.mark.parametrize("magic,switch", [
+    (b"Rar!\x1a\x07\x01\x00", "-trar5"),
+    (b"Rar!\x1a\x07\x00", "-trar"),
+])
+def test_rar_extract_pins_the_parser_of_the_verified_rar_version(tmp_path, magic, switch):
     archive = tmp_path / "payload.rar"
-    archive.write_bytes(b"Rar!\x1a\x07\x01\x00" + b"payload")
+    archive.write_bytes(magic + b"payload")
+    stage = tmp_path / "stage"
+    stage.mkdir()
 
-    with patch("postprocessors.archive.extractor._tool_available", return_value=True), patch(
+    with patch("postprocessors.archive.extractor._seven_zip_binary", return_value="/opt/7z"), patch(
         "postprocessors.archive.extractor._preflight_7z"
-    ), patch("postprocessors.archive.extractor._run_tool", return_value=(0, "")) as run_tool:
-        _extract_rar_to(archive, Path("/tmp/dp-security-test"))
+    ) as preflight, patch("postprocessors.archive.extractor._run_tool", return_value=(0, "")) as run_tool:
+        _extract_rar_to(archive, stage)
 
     command = run_tool.call_args.args[0]
-    assert "-trar" not in command
+    assert [arg for arg in command if arg.startswith("-t")] == [switch]
     assert str(archive) in command
+    # 7-Zip writes into its working directory, the staging directory; no
+    # ``-o`` path that 7-Zip could rewrite (``*`` -> archive name) is given.
+    assert run_tool.call_args.kwargs["cwd"] == stage
+    assert [arg for arg in command if arg.startswith("-o")] == ["-o."]
+    preflight.assert_called_once()

@@ -111,7 +111,10 @@ def test_7z_listing_budget_is_validated_before_extraction(tmp_path, monkeypatch)
 def test_rar_extraction_fails_closed_without_preflight_capable_7z():
     source = (Path(__file__).resolve().parents[1] / "postprocessors" / "archive" / "extractor.py").read_text()
     rar = source.split("def _extract_rar_to", 1)[1].split("def _extract_rar(", 1)[0]
-    assert "_preflight_7z" in rar
+    assert "_extract_with_seven_zip(" in rar
+    seven_zip = source.split("def _extract_with_seven_zip", 1)[1].split("def _extract_7z_to", 1)[0]
+    assert "_preflight_7z" in seven_zip
+    rar = rar + seven_zip
     assert '"unrar"' not in rar
     assert '"unrar-free"' not in rar
     dockerfile = (Path(__file__).resolve().parents[2] / "Dockerfile").read_text()
@@ -196,7 +199,10 @@ def test_external_extractor_has_live_staging_budget_watch():
     assert "def validate_staging_tree" in safety
     assert "watch_dir: Path | None" in extractor
     assert "validate_staging_tree(watch_dir, watch_archive)" in extractor
-    assert extractor.count("watch_dir=dest, watch_archive=archive") == 2
+    # One 7-Zip extraction routine, used by both 7z and RAR, runs under the watch.
+    assert extractor.count("watch_dir=dest, watch_archive=archive") == 1
+    for caller in ("def _extract_7z_to", "def _extract_rar_to"):
+        assert "_extract_with_seven_zip(" in extractor.split(caller, 1)[1].split("\ndef ", 1)[0]
 
 
 def test_security_and_compose_document_current_boundaries():

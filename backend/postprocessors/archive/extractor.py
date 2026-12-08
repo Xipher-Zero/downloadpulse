@@ -3,12 +3,15 @@ services/extractor.py — Post-download archive extraction service.
 
 Supports: .zip, .tar, .tar.gz, .tgz, .tar.bz2, .tar.xz, .gz,
           .bz2, .xz, .7z, .rar, multi-part .rar (*.part1.rar / *.r00),
-          .tar.zst / .tar.lzma (via 7z binary)
+          .tar.zst / .tar.lzma
 
 Strategy:
   1. Python-native for zip / tar / gz / bz2 / xz (zero extra deps)
-  2. System binary `7z` (Debian 7zip; RAR via 7zip-rar) for .7z, .tar.zst, .tar.lzma, and RAR
-  3. RAR extraction fails closed unless a 7z-compatible binary is available
+  2. System binary `7z` (Debian 7zip; RAR via 7zip-rar) for .7z and RAR only, each
+     pinned to the one parser its verified format needs (`_seven_zip_type_switches`)
+  3. .tar.zst / .tar.lzma: their exact outer codec, then the validated TAR path
+     (`postprocessors/archive/secure.py`), never 7-Zip
+  4. RAR extraction fails closed unless a 7z-compatible binary is available
 
 After successful extraction the source archive is deleted.
 """
@@ -66,7 +69,7 @@ logger = logging.getLogger("downloadpulse.extractor")
 _ZIP_EXTS  = {".zip"}
 _TAR_EXTS  = {".tar", ".tar.gz", ".tgz", ".tar.bz2", ".tbz2",
                ".tar.xz", ".txz"}
-# .tar.zst and .tar.lzma need 7z — keep separate so _extract_sync routes correctly
+# .tar.zst and .tar.lzma: exact codec + validated TAR (never 7-Zip); kept separate for routing
 _TAR_7Z_EXTS = {".tar.zst", ".tzst", ".tar.lzma"}
 _GZ_EXTS   = {".gz"}   # single-file gzip (not .tar.gz — that's handled by tar)
 _BZ2_EXTS  = {".bz2"}
@@ -149,19 +152,18 @@ def archive_paths_from_downloads(paths: Iterable[str | Path]) -> List[Path]:
 # Extraction helpers
 # ---------------------------------------------------------------------------
 
-def _tool_available(name: str) -> bool:
-    return shutil.which(name) is not None
-
-
 def _run_tool(
     cmd: List[str],
     timeout: int = 3600,
     *,
     watch_dir: Path | None = None,
     watch_archive: Path | None = None,
+    cwd: Path | None = None,
 ) -> Tuple[int, str]:
     """Run an external command and optionally enforce a live staging budget."""
     kwargs = dict(WINDOWLESS)
+    if cwd is not None:
+        kwargs["cwd"] = str(cwd)
     if os.name == "posix":
         kwargs["preexec_fn"] = lambda: os.nice(10)
 
@@ -311,13 +313,7 @@ def _get_extraction_passwords() -> list[str]:
 
 
 def _rar_version(archive: Path) -> int:
-    """Validate RAR content by magic bytes and return major format version.
-
-    7-Zip 25.x distinguishes its forced legacy RAR parser from RAR5.  Forcing
-    ``-trar`` against a valid RAR5 archive makes 7-Zip reject it as "not archive".
-    Validate the content ourselves, then allow 7-Zip to choose the RAR4/RAR5
-    parser from the already-verified bytes.
-    """
+    """Validate RAR content by magic bytes and return major format version."""
     try:
         with archive.open("rb") as source:
             header = source.read(max(len(_RAR4_MAGIC), len(_RAR5_MAGIC)))
@@ -332,26 +328,45 @@ def _rar_version(archive: Path) -> int:
 
 
 def _seven_zip_type_switches(archive: Path) -> list[str]:
-    """Constrain native 7-Zip parser selection for each supported input.
+    """Pin native 7-Zip to the ONE parser of the format DownloadPulse verified.
 
-    Plain 7z/RAR inputs can be pinned to one parser. Composite tar.zst and
-    tar.lzma inputs need 7-Zip's recursive open behavior to reach the inner tar,
-    so retain that mode but explicitly exclude XZ. This prevents a mismatched
-    file from being routed into the vulnerable/unneeded XZ decoder while keeping
-    the existing composite archive behavior intact.
+    Without ``-t`` 7-Zip falls back to a signature search when its first parse
+    fails, so a file that only starts with a RAR signature can be opened as a
+    ZIP (or DMG, ...) found further in, and reach that format's decoders (the
+    XZ decoder of CVE-2026-14266 among them). Every input therefore gets
+    exactly one parser: ``.7z`` the 7z parser, RAR the parser of the RAR
+    version its magic declares -- ``-trar5`` for RAR5 (7-Zip's legacy ``-trar``
+    parser refuses RAR5) and ``-trar`` for RAR 1.5-4.x. A pinned parser opens
+    the rest of a multi-volume set itself. Nothing else is given to 7-Zip:
+    composite TAR inputs are decoded by their exact codec (``secure.py``).
     """
     suffix = _suffix(archive)
     if suffix in _7Z_EXTS:
         return ["-t7z"]
     if suffix in _RAR_EXTS:
-        _rar_version(archive)
-        # Do not force -trar here.  7-Zip 25.x rejects valid RAR5 archives when
-        # forced through that legacy parser, while auto-detection correctly
-        # identifies the already magic-validated input as Rar5.
-        return []
-    if suffix in _TAR_7Z_EXTS:
-        return ["-t*:r", "-stxxz"]
+        return ["-trar5"] if _rar_version(archive) == 5 else ["-trar"]
     raise ValueError(f"Unsupported 7-Zip input format: {archive.name}")
+
+
+def _seven_zip_binary(name: str) -> str | None:
+    """The absolute path of a 7-Zip binary on PATH, resolved before 7-Zip runs
+    in the staging directory (so no PATH entry is read relative to it)."""
+    found = shutil.which(name)
+    return os.path.abspath(found) if found else None
+
+
+def _seven_zip_extract_command(
+    binary: str, type_switches: list[str], archive: Path, password: str
+) -> list[str]:
+    """``x`` into the CURRENT directory, which the caller sets to the staging
+    directory. 7-Zip replaces a ``*`` in an ``-o`` path with the archive name
+    (``-spor``, its default: 25.x does it too, and 25.x has no ``-spod`` to turn
+    it off), which would move the output out of a staging directory whose path
+    contains one; ``-o.`` has none, on every 7-Zip version."""
+    cmd = [binary, "x", "-mmt=1", *type_switches, os.path.abspath(archive), "-o.", "-y"]
+    if password:
+        cmd.insert(-1, f"-p{password}")
+    return cmd
 
 
 def _list_7z(cmd: List[str], archive: Path, timeout: int = 300) -> Tuple[int, str]:
@@ -417,31 +432,35 @@ def _preflight_7z(archive: Path, binary: str, candidates: list[str]) -> None:
         if rc == 0:
             return
     raise RuntimeError(
-        f"{binary} could not safely inspect {archive.name}: {last_output[-160:]}"
+        f"{os.path.splitext(os.path.basename(binary))[0]} could not safely inspect {archive.name}: {last_output[-160:]}"
     )
+
+
+def _extract_with_seven_zip(archive: Path, dest: Path) -> bool:
+    """Preflight, then extract, ``archive`` into the isolated staging ``dest``
+    with the first 7-Zip binary found, pinned to the verified parser. False
+    when no 7-Zip binary is found (the caller says what that means)."""
+    passwords = _get_extraction_passwords()
+    candidates = [""] + passwords if passwords else [""]
+    type_switches = _seven_zip_type_switches(archive)
+    for name in ("7z", "7za", "7zz"):
+        binary = _seven_zip_binary(name)
+        if binary is None:
+            continue
+        _preflight_7z(archive, binary, candidates)
+        for pw in candidates:
+            cmd = _seven_zip_extract_command(binary, type_switches, archive, pw)
+            rc, _out = _run_tool(cmd, watch_dir=dest, watch_archive=archive, cwd=dest)
+            if rc == 0:
+                return True
+        raise RuntimeError(f"{name} failed to extract {archive.name}")
+    return False
 
 
 def _extract_7z_to(archive: Path, dest: Path) -> None:
     """Use system 7z inside an already-isolated staging directory."""
-    passwords = _get_extraction_passwords()
-    candidates = [""] + passwords if passwords else [""]
-    type_switches = _seven_zip_type_switches(archive)
-    for binary in ("7z", "7za", "7zz"):
-        if not _tool_available(binary):
-            continue
-        _preflight_7z(archive, binary, candidates)
-        for pw in candidates:
-            cmd = [
-                binary, "x", "-mmt=1", *type_switches,
-                str(archive), f"-o{dest}", "-y",
-            ]
-            if pw:
-                cmd.insert(-1, f"-p{pw}")
-            rc, _out = _run_tool(cmd, watch_dir=dest, watch_archive=archive)
-            if rc == 0:
-                return
-        raise RuntimeError(f"{binary} failed to extract {archive.name}")
-    raise RuntimeError("No 7z binary found (install 7zip in the container)")
+    if not _extract_with_seven_zip(archive, dest):
+        raise RuntimeError("No 7z binary found (install 7zip in the container)")
 
 
 def _extract_7z(archive: Path, dest: Path) -> None:
@@ -452,27 +471,8 @@ def _extract_7z(archive: Path, dest: Path) -> None:
 
 def _extract_rar_to(archive: Path, dest: Path) -> None:
     """Extract RAR into an isolated staging directory."""
-    passwords = _get_extraction_passwords()
-    candidates = [""] + passwords if passwords else [""]
-    type_switches = _seven_zip_type_switches(archive)
-
-    for binary in ("7z", "7za", "7zz"):
-        if not _tool_available(binary):
-            continue
-        _preflight_7z(archive, binary, candidates)
-        for pw in candidates:
-            cmd = [
-                binary, "x", "-mmt=1", *type_switches,
-                str(archive), f"-o{dest}", "-y",
-            ]
-            if pw:
-                cmd.insert(-1, f"-p{pw}")
-            rc, _out = _run_tool(cmd, watch_dir=dest, watch_archive=archive)
-            if rc == 0:
-                return
-        raise RuntimeError(f"{binary} failed to extract {archive.name}")
-
-    raise RuntimeError("Safe RAR extraction requires a 7z-compatible binary")
+    if not _extract_with_seven_zip(archive, dest):
+        raise RuntimeError("Safe RAR extraction requires a 7z-compatible binary")
 
 
 def _extract_rar(archive: Path, dest: Path) -> None:
@@ -491,9 +491,10 @@ def _extract_into_directory(archive: Path, dest: Path) -> None:
     elif s in _TAR_EXTS:
         _extract_tar(archive, dest)
     elif s in _TAR_7Z_EXTS:
-        # tar.zst and tar.lzma: Python tarfile cannot decompress these natively;
-        # route through 7z which handles them correctly.
-        _extract_7z(archive, dest)
+        # tar.zst and tar.lzma: their exact outer codec, then the validated TAR
+        # path -- never 7-Zip's recursive format probe.
+        from postprocessors.archive.secure import _extract_composite_into_stage
+        _extract_composite_into_stage(archive, dest)
     elif s in _GZ_EXTS:
         # Could be a .gz that is NOT a tar — check magic bytes via tarfile
         if is_tar(archive):

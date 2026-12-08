@@ -13,8 +13,10 @@ real sockets and the real sign-in form:
   Port, a paired browser extension's token and the transfer controls are
   untouched; with no password there is nothing to end;
 * op ``locked`` stays pending until the window's own page asks for the
-  sign-in page (a browser through Local Port asking says nothing), and is never
-  pending while sign-in is off;
+  sign-in page with the cookie of the session the lock ended (a browser
+  through Local Port asking says nothing; a cookieless or foreign request at
+  the window's own address says nothing either: R1-1), and is never pending
+  while sign-in is off;
 * nothing but the control channel can end the window's sessions;
 * a new run (the backend started again) does not know any earlier session.
 """
@@ -54,11 +56,11 @@ def test_revoke_window_ends_only_the_windows_sessions_and_says_which():
     browser, _ = store.create(principal, lifetime_seconds=3600)
     assert store.resolve(window).window is True and store.resolve(browser).window is False
 
-    assert store.revoke_window() == 1
+    assert store.revoke_window() == frozenset({store.fingerprint(window)})
     assert store.resolve(window) is None and store.resolve(browser) is not None
     assert announced == [(frozenset({store.fingerprint(window)}), None, True)]
     # Nothing left to end: no-op, nothing announced.
-    assert store.revoke_window() == 0 and len(announced) == 1
+    assert store.revoke_window() == frozenset() and len(announced) == 1
 
 
 def test_a_role_change_keeps_a_window_session_the_windows():
@@ -67,7 +69,7 @@ def test_a_role_change_keeps_a_window_session_the_windows():
     window, _ = store.create(Principal.password_session(person), lifetime_seconds=3600, window=True)
     store.rebind_account(person)
     assert store.resolve(window).window is True
-    assert store.revoke_window() == 1
+    assert len(store.revoke_window()) == 1
 
 
 def test_a_new_run_knows_no_earlier_window_session():
@@ -84,6 +86,7 @@ def test_a_new_run_knows_no_earlier_window_session():
 @pytest.fixture
 def control(monkeypatch):
     monkeypatch.setattr(desktop_control, "_lock_pending", None)
+    monkeypatch.setattr(desktop_control, "_lock_ended", frozenset())
     return desktop_control
 
 
@@ -117,7 +120,12 @@ async def test_lock_ends_the_windows_sessions_and_holds_its_page_until_it_signs_
         # Closed again before the page got there: still pending (nothing ended this time).
         assert await control.answer(app, {"id": 4, "op": "lock"}) == {"id": 4, "ended": 0}
         assert (await control.answer(app, {"id": 5, "op": "locked"}))["pending"] is True
-        control.window_signed_out()
+        # R1-1: no cookie, or any cookie but the ended window session's, clears nothing.
+        assert control.window_signed_out("") is False
+        assert control.window_signed_out(browser) is False
+        assert control.window_signed_out("not-a-session") is False
+        assert (await control.answer(app, {"id": 51, "op": "locked"}))["pending"] is True
+        assert control.window_signed_out(window) is True
         assert (await control.answer(app, {"id": 6, "op": "locked"}))["pending"] is False
         # Extra fields are refused and change nothing.
         assert await control.answer(app, {"id": 7, "op": "lock", "all": True}) == {"id": 7, "error": "refused"}
@@ -231,6 +239,18 @@ async def test_closing_to_the_tray_ends_the_windows_sign_in_and_nothing_else(tmp
             async with anonymous.get(local_address.base + "/login") as reply:
                 assert reply.status == 200
         assert (await ask("locked"))["pending"] is True
+        # R1-1: a cookieless GET at the window's OWN address -- any other program on the
+        # computer, or a web page's plain GET -- is not the locked page: nothing is cleared.
+        async with aiohttp.ClientSession() as anonymous:
+            async with anonymous.get(window_address.base + "/login",
+                                     headers={"Origin": "https://evil.example"}) as reply:
+                assert reply.status == 200
+            # Nor does a cookie that is not the ended window session's.
+            async with anonymous.get(window_address.base + "/login",
+                                     headers={"Cookie": "downloadpulse-session=forged"}) as reply:
+                assert reply.status == 200
+        assert (await ask("locked"))["pending"] is True
+        # The window's own page, still holding its ended session's cookie, does.
         async with window.http.get(window_address.base + "/login?next=%2F", allow_redirects=False) as reply:
             assert reply.status == 200 and 'name="csrf_token"' in await reply.text()
         assert (await ask("locked"))["pending"] is False

@@ -53,7 +53,7 @@ async def test_each_curated_site_and_the_generic_fallback():
     # Recognized by an explicit extractor, on no curated site: the generic title.
     generic = _title("https://www.ted.com/talks/some_talk")
     assert generic == ("Media Download — Name Pending", {"form": "pending", "site": None})
-    assert generic.pending == {"site": None} and pending_name("") == generic
+    assert generic.pending == {"site": None} and pending_name("", "Media Download") == generic
 
 
 async def test_a_real_name_always_wins_and_other_links_are_untouched():
@@ -132,9 +132,44 @@ async def test_the_extension_job_view_says_the_site_beside_the_english_name():
                "projection": json.dumps(projection)}
         return projection, await ExternalClients._view(SimpleNamespace(_estimate=none, _latest_control=none), job)
 
-    projection, shown = await view(pending_name("YouTube"))
+    projection, shown = await view(pending_name("YouTube", "Media Download"))
     assert (shown["name"], shown["name_pending"]) == ("YouTube Download — Name Pending", {"site": "YouTube"})
-    projection, shown = await view(pending_name(None))
+    projection, shown = await view(pending_name(None, "Media Download"))
     assert shown["name_pending"] == {"site": None}
     projection, shown = await view(transfer_display_name(["The Real Title.webm"]))
     assert "name_pending" not in projection and (shown["name"], shown["name_pending"]) == ("The Real Title.webm", None)
+
+
+async def test_replacement_test_the_pending_wording_is_the_declaring_integrations(monkeypatch):
+    # R1-D1 (1.0.12 audit), Rule P4: core composes the provisional title; the
+    # words in it come from the integration that declares the site. Replace
+    # Media Downloads with another declarer and core's output follows it, with
+    # nothing in core naming either.
+    from types import SimpleNamespace
+
+    import integrations.catalog as catalog
+    from integrations.definition import IntegrationPresentation
+
+    def archive_site(address):
+        return ("Example Archive" if "named" in address else "") if "archive.example" in address else None
+
+    other = SimpleNamespace(name="Archive Fetches", presentation=IntegrationPresentation(
+        transfer_label="Archive Fetch", pending_site=archive_site))
+    unlabelled = SimpleNamespace(name="Vault Fetches", presentation=IntegrationPresentation(
+        pending_site=lambda address: "" if "vault.example" in address else None))
+    monkeypatch.setattr(catalog, "definitions", (other, unlabelled))
+
+    assert _title("https://archive.example/item/1") == (
+        "Archive Fetch — Name Pending", {"form": "pending", "site": None})
+    assert _title("https://archive.example/named/2") == (
+        "Example Archive Download — Name Pending", {"form": "pending", "site": "Example Archive"})
+    assert _title("https://vault.example/x") == ("Vault Fetches — Name Pending", {"form": "pending", "site": None})
+    # Media Downloads gone: its links get no provisional title from core.
+    assert _title(WATCH) == (direct_link_filename(WATCH), None)
+
+    import inspect
+    import transfers.display_name as display_name
+    code = inspect.getsource(display_name.pending_name) + inspect.getsource(display_name._declared_pending_site)
+    code = "\n".join(line for line in code.splitlines() if not line.strip().startswith(('"', "'", "#"))
+                     and '"""' not in line)
+    assert "Media" not in code

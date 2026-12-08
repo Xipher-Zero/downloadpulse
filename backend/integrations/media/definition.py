@@ -209,7 +209,8 @@ definition = IntegrationDefinition(
         transfer_label="Media Download",
         transfer_theme="hot-rose",
         error_reasons=OPERATOR_REASONS,
-        # "YouTube Download — Name Pending" until the title is read.
+        # "YouTube Download — Name Pending" until the title is read; on no
+        # curated site, the transfer label above: "Media Download — Name Pending".
         pending_site=pending_site,
     ),
 )

@@ -84,7 +84,8 @@ The tray asks four things, each answered by its existing owner:
   hides the window once it has, then locks it while hidden;
 * ``locked`` -- whether the window's page has yet to reach the sign-in page
   since a ``lock`` ended its sign-in (``window_signed_out``: the sign-in page
-  asked at the window's own address): the supervisor shows a hidden window
+  asked at the window's own address with the cookie of a session that lock
+  ended -- a request without one changes nothing): the supervisor shows a hidden window
   again only once it has not (``pending`` false). Never pending while no
   interactive sign-in is on, nor LOCK_PENDING_SECONDS after the lock: a page
   still signed in when its sign-in ended reaches the server within that
@@ -445,16 +446,32 @@ def end_park() -> None:
 # on the monotonic clock; None otherwise. Pending at most LOCK_PENDING_SECONDS:
 # longer than any page still signed in takes to hear from the server (its
 # event stream reconnects every 10 s, its session is checked every 60 s).
+# ``_lock_ended``: the fingerprints of the window sessions the lock ended --
+# only a page that still holds one of their cookies is the page that was
+# locked (``window_signed_out``).
 _lock_pending: float | None = None
+_lock_ended: frozenset[bytes] = frozenset()
 LOCK_PENDING_SECONDS = 120.0
 
 
-def window_signed_out() -> None:
+def window_signed_out(session_token: str) -> bool:
     """The window's own page asked for the sign-in page (GET /login at the
-    window's address, with no session): nothing it showed signed in is left
-    to be shown again (op ``locked``)."""
-    global _lock_pending
-    _lock_pending = None
+    window's address) with the cookie of a window session the lock ended:
+    nothing it showed signed in is left to be shown again (op ``locked``).
+
+    Anything else changes nothing -- a request with no cookie, or with any
+    other one (R1-1, 1.0.12 audit): another program on the computer, or a
+    web page sending a plain GET to the window's port, holds no cookie of the
+    window's own store, so it cannot mark a closed window ready to be shown.
+    Whether it cleared the pending lock."""
+    global _lock_pending, _lock_ended
+    if _lock_pending is None or not session_token:
+        return False
+    from auth.sessions import session_store
+    if session_store.fingerprint(session_token) not in _lock_ended:
+        return False
+    _lock_pending, _lock_ended = None, frozenset()
+    return True
 
 
 # The window's blank (op ``blank``): the nonce of the one blank pending, which
@@ -534,7 +551,7 @@ def _project_event(item: dict) -> dict:
 async def answer(application, request) -> dict:
     """The answer to one request; a refusal for anything outside its operations (``_FIELDS``)."""
     global _show_requested, _quit_requested, _reveal, _quit_nonce
-    global _release_nonce, _release_answer, _release_handed, _restore, _parked, _unparked, _lock_pending
+    global _release_nonce, _release_answer, _release_handed, _restore, _parked, _unparked, _lock_pending, _lock_ended
     global _blank_nonce, _blank_acknowledged
     if not isinstance(request, dict) or not isinstance(request.get("id"), int) or isinstance(request.get("id"), bool):
         return {"id": None, "error": "refused"}
@@ -611,8 +628,11 @@ async def answer(application, request) -> dict:
         from auth.sessions import session_store
         ended = session_store.revoke_window()
         if ended:
+            # Closed again before the page got there: its earlier cookie still counts.
+            still = _lock_pending is not None and time.monotonic() - _lock_pending < LOCK_PENDING_SECONDS
+            _lock_ended = (_lock_ended if still else frozenset()) | ended
             _lock_pending = time.monotonic()
-        return {"id": ident, "ended": ended}
+        return {"id": ident, "ended": len(ended)}
     if op == "blank":
         # A new blank replaces any earlier one and its acknowledgement: only its nonce is accepted.
         _blank_nonce, _blank_acknowledged = secrets.token_urlsafe(32), False

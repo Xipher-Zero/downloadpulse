@@ -55,18 +55,18 @@ def make_rar_header(path: Path, version: int) -> None:
         raise ValueError(version)
 
 
-def test_rar5_magic_uses_7zip_autodetect_not_legacy_trar(tmp_path):
+def test_rar5_magic_pins_the_rar5_parser(tmp_path):
     archive = tmp_path / "payload.rar"
     make_rar_header(archive, 5)
     assert _rar_version(archive) == 5
-    assert _seven_zip_type_switches(archive) == []
+    assert _seven_zip_type_switches(archive) == ["-trar5"]
 
 
-def test_rar4_magic_uses_7zip_autodetect(tmp_path):
+def test_rar4_magic_pins_the_legacy_rar_parser(tmp_path):
     archive = tmp_path / "payload.rar"
     make_rar_header(archive, 4)
     assert _rar_version(archive) == 4
-    assert _seven_zip_type_switches(archive) == []
+    assert _seven_zip_type_switches(archive) == ["-trar"]
 
 
 def test_rar_extension_with_invalid_magic_fails_before_parser_selection(tmp_path):
@@ -74,6 +74,55 @@ def test_rar_extension_with_invalid_magic_fails_before_parser_selection(tmp_path
     archive.write_bytes(b"not-a-rar")
     with pytest.raises(ValueError, match="RAR signature mismatch"):
         _seven_zip_type_switches(archive)
+
+
+from seven_zip_parser_check import FIXTURES, RAR_FIXTURES, crafted_rar_with_xz_zip
+
+
+@pytest.mark.parametrize("name,switch", [
+    ("rar5-single.rar", "-trar5"),
+    ("rar5-multi.part1.rar", "-trar5"),
+    ("rar4-single.rar", "-trar"),
+    ("rar4-multi.rar", "-trar"),
+    ("rar4-multi.r00", "-trar"),
+])
+def test_real_rar_fixtures_pin_the_parser_their_magic_declares(name, switch):
+    assert _seven_zip_type_switches(FIXTURES / name) == [switch]
+
+
+def test_rar_fixture_set_is_complete():
+    names = {p.name for p in FIXTURES.iterdir()}
+    assert set(RAR_FIXTURES) <= names
+    assert {"rar5-multi.part2.rar", "rar5-multi.part3.rar", "rar4-multi.r00", "rar4-multi.r01"} <= names
+
+
+def test_rar5_signature_in_front_of_a_zip_reaches_only_the_rar5_parser(tmp_path):
+    # R3-1: without -t, 7-Zip's signature search opens this as the ZIP behind
+    # the RAR5 magic and decodes its XZ entry. Pinned, only Rar5 may open it.
+    archive = tmp_path / "test.rar"
+    archive.write_bytes(crafted_rar_with_xz_zip())
+    assert _seven_zip_type_switches(archive) == ["-trar5"]
+
+
+def test_composite_tar_never_reaches_7zip_on_the_base_extractor(tmp_path, monkeypatch):
+    import lzma
+    from postprocessors.archive import extractor
+
+    payload = io.BytesIO()
+    with tarfile.open(fileobj=payload, mode="w") as tf:
+        info = tarfile.TarInfo("inner.txt")
+        info.size = 5
+        tf.addfile(info, io.BytesIO(b"inner"))
+    archive = tmp_path / "payload.tar.lzma"
+    archive.write_bytes(lzma.compress(payload.getvalue(), format=lzma.FORMAT_ALONE))
+
+    def no_seven_zip(name):
+        raise AssertionError(f"7-Zip looked up for a composite archive: {name}")
+
+    monkeypatch.setattr(extractor, "_seven_zip_binary", no_seven_zip)
+    dest = tmp_path / "out"
+    extractor._extract_into_directory(archive, dest)
+    assert (dest / "inner.txt").read_bytes() == b"inner"
 
 
 # ---------------------------------------------------------------------------

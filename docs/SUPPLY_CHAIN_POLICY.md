@@ -433,34 +433,54 @@ it is removed from this list once the image ships the fix.
 
 ### 7zip: CVE-2026-14266 (HIGH, Debian status `affected`)
 
-- **What:** a heap buffer overflow in 7-Zip's XZ decompression, reachable with
-  a crafted archive (ZDI-26-444; fixed upstream in 7-Zip 26.02). CVSS vector
-  `AV:L/AC:H/PR:N/UI:R`. The image carries Debian's `25.01+dfsg-1~deb13u2`.
+- **What:** a heap buffer overflow in 7-Zip's XZ decompression (`C/XzDec.c`),
+  reachable with a crafted archive (ZDI-26-444; fixed upstream in 7-Zip
+  26.02). CVSS vector `AV:L/AC:H/PR:N/UI:R`. The image carries Debian's
+  `25.01+dfsg-1~deb13u2`. In 25.01 only the XZ, ZIP (method 95), DMG and
+  SquashFS handlers reach `XzDec.c`: XZ is not a 7z codec, and neither the 7z
+  nor the RAR decoders call it, so a real `.7z` or RAR cannot reach it.
 - **How DownloadPulse reaches 7-Zip:** only through archive extraction, which
   is off by default (`extract_enabled: false`). 7-Zip is never reachable
   over the network: it has no listener, is not exposed through the API, and
   only runs as a child of the extractor, against files that have already been
   downloaded. Those archives are still untrusted content, so the limit is
-  which formats reach 7-Zip, not who can reach it:
+  which parsers 7-Zip may use on them, not who can reach it:
   - `.xz`, `.tar.xz` and `.txz` are decoded by Python's `lzma` (the system
     liblzma), never by 7-Zip;
   - `.tar.zst`, `.tzst` and `.tar.lzma` are decoded by `zstd` or Python's
     `lzma`, then read by Python's validated TAR path
     (`postprocessors/archive/secure.py`), never by 7-Zip;
-  - 7-Zip receives only `.7z`, pinned to its 7z parser (`-t7z`), and RAR whose
-    signature DownloadPulse has already verified. Neither format uses the XZ
-    container, and the parser policy keeps the XZ handler out
-    (`_seven_zip_type_switches`, `-stxxz` on the composite path).
-- **Residual risk:** the public advisory does not say whether the faulty
-  routine is shared with the LZMA2 decoder that `.7z` archives use. Until
-  that is known, a crafted `.7z` should be assumed able to reach it. 7-Zip
-  runs as the unprivileged runtime account (uid 99), in its own process and in
-  an isolated staging directory, with the extraction budgets of
-  `SECURITY.md` → Archive extraction.
+  - 7-Zip receives only `.7z` and RAR, and every call (listing and
+    extraction) pins its ONE parser (`_seven_zip_type_switches`): `-t7z`,
+    or, for RAR whose signature DownloadPulse has verified, `-trar5` (RAR5)
+    or `-trar` (RAR 1.5-4.x). Multi-volume sets open through the same pinned
+    parser.
+- **Correction (1.0.12 audit, R3-1/V1):** this entry used to say that RAR
+  "cannot reach the XZ code". That was false: until 1.0.12 RAR went to 7-Zip
+  with no `-t`, and an unpinned 7-Zip falls back to a signature search when
+  its first parse fails. A file that only starts with a RAR signature was
+  opened as the ZIP behind it, and its XZ entry was decoded in `XzDec.c`
+  (reproduced with the shipped 7-Zip and DownloadPulse's own extractor). The
+  pin closes that route for the XZ decoder and for every other handler, on
+  any 7-Zip version: the crafted file is refused before anything is
+  extracted (`backend/tests/seven_zip_parser_check.py`).
+- **Server image:** **closed by the pin.** The image still installs Debian's
+  vulnerable `7zip`, but DownloadPulse never lets it choose a parser, so the
+  vulnerable decoder is unreachable from DownloadPulse's extraction. The
+  residual risk is a flaw in the 7z or RAR parsers themselves. 7-Zip runs as
+  the unprivileged runtime account (uid 99), in its own process and in an
+  isolated staging directory, with the extraction budgets of `SECURITY.md` →
+  Archive extraction.
+- **Desktop packages:** they bundle upstream 7-Zip **26.06** (Windows
+  `7z.exe`/`7z.dll`/`7za.exe`, macOS and Linux `7zz`), which carries the fix
+  and the later 26.03-26.06 fixes, and run it under the same pin. There
+  7-Zip runs as the person's own account, without the image's uid-99
+  isolation.
 - **Exit:** Debian publishes a fixed `7zip`. The image installs `7zip` from
   the repository at build time, so the next image build takes the fix. The
   gate then treats the advisory as fixable, so an older image is held back
-  until it is rebuilt. Remove this entry in the same change.
+  until it is rebuilt. Remove this entry in the same change; the parser pin
+  stays.
 
 ## 5. Python dependency lock and hash refresh procedure
 

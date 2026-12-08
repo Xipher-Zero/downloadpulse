@@ -324,8 +324,10 @@ class IntegrationPresentation:
     # not resolved a name and its link's URL-derived placeholder is all it
     # has (``transfers.display_name``): ``pending_site(address)`` is the
     # site's display name, ``""`` for a claimed address on no named site, or
-    # ``None`` when this integration does not claim the address. Presentation
-    # only: never persisted, never a filename, identity or routing input.
+    # ``None`` when this integration does not claim the address. On no named
+    # site the title is this integration's own ``transfer_label`` (else its
+    # name) + " — Name Pending". Presentation only: never persisted, never a
+    # filename, identity or routing input.
     pending_site: Optional[Callable[[str], Optional[str]]] = None
 
     def error_reason(self, native_code: str | None) -> tuple[str, str] | None:

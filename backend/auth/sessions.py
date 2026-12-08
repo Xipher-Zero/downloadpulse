@@ -186,19 +186,20 @@ class SessionStore:
         self._announce(targets)
         return len(targets)
 
-    def revoke_window(self) -> int:
+    def revoke_window(self) -> frozenset[bytes]:
         """Every session signed in through the desktop application's own
         window (``SessionRecord.window``), and no other: the window was closed
         to the tray (``application.desktop_control`` op ``lock``, 1.0.12
         MAC-04), so opening it again asks for the password. A browser's
         session -- through Local Port or on a server -- and every other
-        credential are untouched. How many ended; each one's live event
-        streams end with it (``on_revocation``)."""
+        credential are untouched. Which ended (their non-secret fingerprints,
+        ``fingerprint``); each one's live event streams end with it
+        (``on_revocation``)."""
         targets = [key for key, record in self._entries.items() if record.window]
         for key in targets:
             self._entries.pop(key, None)
         self._announce(targets)
-        return len(targets)
+        return frozenset(targets)
 
     def revoke_account(self, account_id: str) -> int:
         """Every session of one account, whatever mechanism issued it. The
