@@ -124,7 +124,15 @@ withdrawal and the per-client limits. Its pause and resume are its person's own 
   otherwise absent or `null`; `name` keeps the English title for older
   extensions; added in 1.0.12), `source`
   (a summary without query, credentials or payload), `phase`, `reason`, `actionability`, `paused_by`, `error`,
-  `progress`, `estimate` and `control`. A completed download is settled.
+  `progress`, `estimate`, `control`, `pause_discards_progress` (a Pause would
+  discard the progress made and the download starts over: the extension's Pause
+  is Stop and asks first, as the Downloads row does) and `resume_restarts` (the
+  paused download's Resume starts over: its Resume reads Restart) -- both the
+  engine owners' facts (`TransferEngine.pause_restart_ids` / `resume_restart_ids`)
+  for the transfer the job's controls act on, derived into the job's projection
+  like `name`, so a change of either moves the cursor; `false` without an engine,
+  and for a job not refreshed since; older extensions ignore them; added in
+  1.0.12. A completed download is settled.
 
 ## 2b. Open DownloadPulse (the desktop application)
 `POST /api/browser/v1/application/show` (a browser token; nothing else is

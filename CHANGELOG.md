@@ -33,7 +33,8 @@
   downloads keep running.
 - **Stop instead of Pause for downloads that would start over**, with a confirmation. Pause All and
   bulk pause ask first when they include such downloads. A download that will start over when
-  resumed shows **Restart**.
+  resumed shows **Restart**. The browser extension (1.0.15) shows the same Stop, confirmation and
+  Restart in its popup.
 - **Media links not yet named** read "Site Download — Name Pending", with the site's name (or
   "Media Download — Name Pending"), until the real name is known.
 - **Show in folder is a folder icon** on every Downloads layout, with its name as the tooltip.

@@ -1523,6 +1523,12 @@ class ExternalClients:
         }
         phase, reason, actionability = mapping.get(status, ("processing", "processing", "wait"))
         projection.update(phase=phase, reason=reason, actionability=actionability)
+        if _kind(job) == BROWSER:
+            # Stop and Restart (1.0.12): the engine owners' facts for the transfer
+            # its controls act on, in the projection like ``name``, so a change
+            # is one the browser's cursor sees. Passed through, never decided here.
+            subject = int(transfer["id"]) if transfer else transfer_id
+            projection["pause_discards_progress"], projection["resume_restarts"] = await self._restart_facts(subject)
         if status == "paused":
             active = await self._active_pause(job["id"])
             hold = await self.repository.pause_hold(int(transfer["id"]) if transfer else transfer_id)
@@ -1847,6 +1853,21 @@ class ExternalClients:
         etas = await engine.acquisition_etas([transfer_id])
         return acquisition_eta_payload(etas.get(transfer_id))
 
+    async def _restart_facts(self, transfer_id: int) -> tuple[bool, bool]:
+        """Whether the transfer's Pause would discard its progress now
+        (``pause_discards_progress``: the extension's Stop) and whether its
+        Resume starts over (``resume_restarts``: its Restart), read from the
+        engine's own owners (``TransferEngine.pause_restart_ids`` and
+        ``resume_restart_ids``) through its existing access, as ``_estimate``
+        reaches the engine. ``False`` without an engine or its owners."""
+        engine = getattr(self.application, "engine", None)
+        if engine is None:
+            return False, False
+        from application import dispatch_admission as live_admission
+        stop = transfer_id in await live_admission.pause_restart_ids(engine)
+        restart = transfer_id in await live_admission.resume_restart_ids(engine, [transfer_id])
+        return stop, restart
+
     async def _view(self, job: dict) -> dict:
         projection = json.loads(job["projection"]) if job["projection"] else {}
         if _kind(job) == BROWSER:
@@ -1862,6 +1883,9 @@ class ExternalClients:
                 "paused_by": projection.get("paused_by"), "error": projection.get("error"),
                 "progress": projection.get("progress"), "estimate": await self._estimate(job, projection),
                 "control": await self._latest_control(job["id"]),
+                # Derived in the projection (``_plan``); ``False`` for one not yet refreshed.
+                "pause_discards_progress": projection.get("pause_discards_progress", False),
+                "resume_restarts": projection.get("resume_restarts", False),
             }
         delivery = dict(projection.get("delivery") or {"state": "unavailable", "reason": "not_ready",
                                                         "generation": None})
