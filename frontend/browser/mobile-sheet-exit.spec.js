@@ -39,21 +39,46 @@ async function openSheet(page, sheet) {
 
 /* From now until the sheet is no longer drawn, each frame: how far its panel
  * has travelled toward its bar, as a share of its height (0 at rest, 1 back
- * at the bar's edge), from its drawn box clipped to the sheet's box. */
+ * at the bar's edge), from its drawn box clipped to the sheet's box. Also the
+ * exit itself, which no frame sampling decides: the panel's transform
+ * transition, where it ends (the same share, for its end transform) and
+ * whether it had run to its end when the sheet was hidden. */
 const watch = (page, sheet) => page.evaluate(([box, panel, toward]) => {
   const sheet = document.querySelector(box), body = document.querySelector(panel);
   const out = window.__exit = {frames: [], done: false, start: performance.now()};
+  const clipped = (shell, top, height) => 1 - Math.max(0, Math.min(shell.bottom, top + height) - Math.max(shell.top, top)) / height;
   const share = () => {
     const shell = sheet.getBoundingClientRect(), part = body.getBoundingClientRect();
-    const shown = Math.max(0, Math.min(shell.bottom, part.bottom) - Math.max(shell.top, part.top));
-    return {shown: 1 - shown / part.height, sign: Math.sign(new DOMMatrixReadOnly(getComputedStyle(body).transform).m42)};
+    return {shown: clipped(shell, part.top, part.height), sign: Math.sign(new DOMMatrixReadOnly(getComputedStyle(body).transform).m42)};
   };
   out.before = share().shown;
+  const rest = {shell: sheet.getBoundingClientRect(), part: body.getBoundingClientRect(), y: new DOMMatrixReadOnly(getComputedStyle(body).transform).m42};
+  // The share an end transform (resolved against the panel's own size) leaves drawn.
+  const endOf = transform => {
+    const probe = document.createElement('div');
+    probe.style.cssText = `position:fixed;left:0;top:0;width:${body.offsetWidth}px;height:${body.offsetHeight}px;visibility:hidden;transform:${transform}`;
+    document.body.append(probe);
+    const y = new DOMMatrixReadOnly(getComputedStyle(probe).transform).m42;
+    probe.remove();
+    return {travelled: Math.round(clipped(rest.shell, rest.part.top + y - rest.y, rest.part.height) * 1000) / 1000, sign: Math.sign(y)};
+  };
+  // The transition the close starts: looked for only once the close was asked for.
+  const exitMotion = () => {
+    if (out.motion || out.asked === undefined) return;
+    const motion = body.getAnimations().find(item => item instanceof CSSTransition && item.transitionProperty === 'transform');
+    if (!motion) return;
+    const entry = out.motion = {...endOf(motion.effect.getKeyframes().at(-1).transform), state: 'running'};
+    // 'finished' only if it ran to its end; a transition cut short (the sheet hidden mid-way) is cancelled.
+    motion.finished.then(() => { entry.state = 'finished'; }, () => { entry.state = 'cancelled'; });
+  };
   // Where the panel was drawn when the close was asked for (the key or press arriving).
   const asked = () => { if (out.asked === undefined) { out.asked = Math.round((performance.now() - out.start)); out.at = share().shown; } };
   ['keydown', 'pointerdown'].forEach(type => window.addEventListener(type, asked, {capture: true, once: true}));
   const tick = () => {
-    if (getComputedStyle(sheet).display === 'none') { out.done = true; out.end = performance.now(); return; }
+    if (getComputedStyle(sheet).display === 'none') {
+      out.done = true; out.end = performance.now(); return;
+    }
+    exitMotion();
     const {shown, sign} = share();
     out.frames.push({t: Math.round(performance.now() - out.start), travelled: Math.round(shown * 1000) / 1000, sign});
     requestAnimationFrame(tick);
@@ -65,10 +90,19 @@ const exited = page => page.waitForFunction(() => window.__exit?.done, null, {ti
   .then(() => page.evaluate(() => window.__exit))
   .then(exit => ({...exit, frames: exit.frames.filter(frame => exit.asked !== undefined && frame.t >= exit.asked)}));
 
-// The exit as drawn: several frames, travelling toward the bar only, the last
-// one drawn close to the bar before the sheet goes -- never gone at once. A
-// loaded runner draws fewer frames of the same exit, so the floor is the
-// start, a frame on the way and the last: three.
+// The exit as drawn: several frames, travelling toward the bar only -- never
+// gone at once -- and the panel's own roll-back, which ends at the bar and had
+// run to that end when the sheet was hidden. A loaded runner draws fewer frames
+// of the same exit (which frame is the last one sampled before the hide is up
+// to the runner, so where it was drawn is no measure of the end), so the floor
+// is the start, a frame on the way and the last: three.
+function expectRolledBack(exit, label, toward) {
+  const travel = exit.frames.map(frame => frame.travelled);
+  expect(exit.motion, `${label}: the panel rolls back by its transform transition`).toBeTruthy();
+  expect(exit.motion.travelled, `${label}: the roll-back ends at the bar (${travel.join(' ')})`).toBeGreaterThanOrEqual(0.8);
+  expect(exit.motion.sign, `${label}: the roll-back ends toward the bar`).toBe(toward);
+  expect(exit.motion.state, `${label}: hidden only once the roll-back has run to its end`).toBe('finished');
+}
 function expectExit(exit, label, {toward, from = 0} = {}) {
   const travel = exit.frames.map(frame => frame.travelled);
   expect(exit.frames.length, `${label}: frames drawn while closing (${travel.join(' ')})`).toBeGreaterThanOrEqual(3);
@@ -76,7 +110,7 @@ function expectExit(exit, label, {toward, from = 0} = {}) {
   for (let i = 1; i < travel.length; i += 1) {
     expect(travel[i], `${label}: the panel moves back toward its bar only (${travel.join(' ')})`).toBeGreaterThanOrEqual(travel[i - 1] - 0.01);
   }
-  expect(travel.at(-1), `${label}: the last frame before it hides (${travel.join(' ')})`).toBeGreaterThanOrEqual(0.8);
+  expectRolledBack(exit, label, toward);
   expect(exit.frames.filter(frame => frame.travelled > 0.02).every(frame => frame.sign === toward), `${label}: direction`).toBe(true);
 }
 
@@ -222,7 +256,7 @@ test.describe('handheld sheets present their whole exit', () => {
     expect(lowest, `turns back at once: ${travel.join(' ')}`).toBeLessThanOrEqual(1);
     expect(travel[lowest], `starts where drawn (${from}): ${travel.join(' ')}`).toBeGreaterThanOrEqual(from - 0.2);
     for (let i = lowest + 1; i < travel.length; i += 1) expect(travel[i]).toBeGreaterThanOrEqual(travel[i - 1] - 0.01);
-    expect(travel.at(-1)).toBeGreaterThanOrEqual(0.8);
+    expectRolledBack(exit, 'More closed while opening', 1);
   });
 
   test('one sheet drawn at a time: asking for another lets the open one finish its exit first, then the other slides in; quick switches end on the last request, nothing else drawn', async ({page}) => {
@@ -230,13 +264,37 @@ test.describe('handheld sheets present their whole exit', () => {
     const IDS = {theme: 'theme-picker', more: 'shell-more', cap: 'runtime-cap-menu'};
     // Every frame: which sheets are drawn, and how far each panel is from rest (0) toward its bar (1).
     const record = () => page.evaluate(ids => {
-      const out = window.__handoff = {frames: [], start: performance.now()};
+      const out = window.__handoff = {frames: [], exits: {}, start: performance.now()};
       const end = performance.now() + 1500;
+      // Each sheet's closing roll-back: where its end transform leaves the
+      // panel, and whether it had run to that end when the sheet was hidden.
+      const motions = {};
+      const endOf = (sheet, motion) => {
+        const panel = sheet.firstElementChild, box = sheet.getBoundingClientRect(), part = panel.getBoundingClientRect();
+        const probe = document.createElement('div');
+        probe.style.cssText = `position:fixed;left:0;top:0;width:${panel.offsetWidth}px;height:${panel.offsetHeight}px;visibility:hidden;transform:${motion.effect.getKeyframes().at(-1).transform}`;
+        document.body.append(probe);
+        const y = new DOMMatrixReadOnly(getComputedStyle(probe).transform).m42;
+        probe.remove();
+        const top = part.top - new DOMMatrixReadOnly(getComputedStyle(panel).transform).m42 + y;
+        return Math.round((1 - Math.max(0, Math.min(box.bottom, top + part.height) - Math.max(box.top, top)) / part.height) * 100) / 100;
+      };
       const tick = () => {
         const shown = {};
         for (const [name, id] of Object.entries(ids)) {
           const sheet = document.getElementById(id);
-          if (getComputedStyle(sheet).display === 'none') continue;
+          if (getComputedStyle(sheet).display === 'none') {
+            if (motions[name]) out.exits[name] = {t: Math.round(performance.now() - out.start), end: motions[name].end, state: motions[name].state};
+            delete motions[name];
+            continue;
+          }
+          if (!motions[name] && 'dpSheetExit' in sheet.dataset) {
+            const motion = sheet.firstElementChild.getAnimations().find(item => item instanceof CSSTransition && item.transitionProperty === 'transform');
+            if (motion) {
+              const entry = motions[name] = {end: endOf(sheet, motion), state: 'running'};
+              motion.finished.then(() => { entry.state = 'finished'; }, () => { entry.state = 'cancelled'; });
+            }
+          }
           const box = sheet.getBoundingClientRect(), part = sheet.firstElementChild.getBoundingClientRect();
           const visible = Math.max(0, Math.min(box.bottom, part.bottom) - Math.max(box.top, part.top));
           shown[name] = Math.round((1 - visible / part.height) * 100) / 100;
@@ -248,7 +306,8 @@ test.describe('handheld sheets present their whole exit', () => {
     }, IDS);
     const recorded = async () => {
       await page.waitForFunction(() => performance.now() - window.__handoff.start > 1500);
-      return page.evaluate(() => window.__handoff.frames);
+      const {frames, exits} = await page.evaluate(() => ({frames: window.__handoff.frames, exits: window.__handoff.exits}));
+      return Object.assign(frames, {exits});
     };
     const centre = async sheet => {
       const box = await page.locator(SHEETS[sheet].open).boundingBox();
@@ -262,7 +321,10 @@ test.describe('handheld sheets present their whole exit', () => {
       for (const frame of frames) expect(Object.keys(frame.shown).length, `${label}: two sheets drawn at ${frame.t} ms (${trace})`).toBeLessThanOrEqual(1);
       const out = frames.filter(frame => from in frame.shown), into = frames.filter(frame => to in frame.shown);
       expect(out.length, `${label}: ${from} drawn while leaving (${trace})`).toBeGreaterThanOrEqual(4);
-      expect(out.at(-1).shown[from], `${label}: ${from} back at its bar before it goes (${trace})`).toBeGreaterThanOrEqual(0.8);
+      const exit = frames.exits[from];
+      expect(exit, `${label}: ${from} rolls back by its transform transition (${trace})`).toBeTruthy();
+      expect(exit.end, `${label}: ${from}'s roll-back ends at its bar (${trace})`).toBeGreaterThanOrEqual(0.8);
+      expect(exit.state, `${label}: ${from} hidden only once its roll-back has run to its end (${trace})`).toBe('finished');
       expect(into.length, `${label}: ${to} drawn`).toBeGreaterThan(0);
       expect(into[0].t, `${label}: ${to} only after ${from} is gone (${trace})`).toBeGreaterThan(out.at(-1).t);
       expect(into[0].shown[to], `${label}: ${to} slides in from its bar (${trace})`).toBeGreaterThanOrEqual(0.5);
