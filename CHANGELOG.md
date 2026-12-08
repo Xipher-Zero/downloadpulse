@@ -1,5 +1,78 @@
 # Changelog
 
+## [1.0.12] — Drag and drop, and fixes from external testing
+
+### Added
+
+- **Drag and drop anywhere in the window.** Drop `.torrent`, `.nzb` and Metalink (`.meta4`,
+  Metalink 4 `.metalink`) files to add them; a dropped list of links, or link text, opens in Quick
+  Add for review. A full-window overlay shows while you drag and stays for the whole drag; an
+  account that can't add downloads sees "Can't add here". Several files are added one at a time,
+  with one summary; several torrents open their file selection one after another. A dropped file
+  no longer replaces the page, and the file picker accepts several files at once. The Linux and
+  macOS desktop apps take file-manager and Finder drops natively; Windows and browsers keep their
+  web drop.
+- **An Activity Log "By item" view**, beside Everything: events grouped per download, with each
+  download's full history on request.
+- **Per-download speed** on each download's progress line; the estimate stays where 1.0.11 put
+  it.
+- **The queue position** shows on each queued download in the Downloads list, as an
+  accent-coloured disc.
+- **Retry on Download Activity**, the same as on Downloads.
+- **macOS: an Edit menu** (Undo, Redo, Cut, Copy, Paste, Select All), so the usual Cmd shortcuts
+  work in the window.
+- **macOS: an "Install DownloadPulse" helper in the DMG**, beside drag-to-Applications. If
+  DownloadPulse is running it offers to close it, then replaces the app (rolling back on failure)
+  and opens the new one.
+
+### Changed
+
+- **Closing a password-protected desktop window to the tray signs that window out**; it reopens
+  on the sign-in page. The window is first covered in its theme's background, so the sign-in page
+  no longer flashes as it closes. Browser, extension and integration sessions are unaffected, and
+  downloads keep running.
+- **Stop instead of Pause for downloads that would start over**, with a confirmation. Pause All and
+  bulk pause ask first when they include such downloads. A download that will start over when
+  resumed shows **Restart**.
+- **Media links not yet named** read "Site Download — Name Pending", with the site's name (or
+  "Media Download — Name Pending"), until the real name is known.
+- **Show in folder is a folder icon** on every Downloads layout, with its name as the tooltip.
+- **The sign-in page fits the window** without scrolling, down to 480 px high.
+- **Smaller fixes from testing:** the search "too short" notice waits until you stop typing; the
+  first-run folder step has Back instead of Cancel; clearer folder-check wording, and a macOS note
+  about the system's folder-access prompt; one-sentence Ready and Done tooltips, and a new Help
+  topic on download status.
+
+### Fixed
+
+- **macOS: the Save dialog** opens in front, in Downloads, with the file's own name.
+- **Details explains why a live stream can't be downloaded** while it is live.
+- **Windows: 7z and RAR archives with non-ASCII names** (or in a folder with one) now extract
+  instead of failing when they are listed.
+- **A missing or wrong archive password fails at once** instead of leaving 7-Zip waiting.
+- **The desktop apps no longer write Python bytecode into their installed app** (and so into the
+  signed macOS bundle).
+
+### Security
+
+- **7-Zip reads only the archive format DownloadPulse checked** (7z, or the RAR version in the
+  file's header), so a crafted `.rar` can no longer reach 7-Zip's other format decoders (such as
+  the XZ decoder, CVE-2026-14266). The desktop apps bundle **7-Zip 26.06** on all three platforms.
+- **Extraction stays inside its staging folder** when the download path contains a `*`, which
+  could previously extract outside it.
+- **Signing out the desktop window can no longer be undone by a request without a cookie**: only
+  the cookie of a window session that was ended clears the window's pending sign-in state.
+- **Flatpak Publish verifies the repository it copies from the primary server** (signatures,
+  summary, refs and each kept commit, checked by OSTree against the pinned key) before the signing
+  key is loaded and again after signing, and runs in its own environment. The supply-chain
+  policy documents the signing key's custody, rotation and revocation; nothing changes for
+  installed apps.
+
+### Release engineering
+
+- **Dependabot covers the desktop apps' dependency locks**, and the desktop apps' bundled upstream
+  programs are tracked in `docs/DESKTOP_BUNDLED_BINARIES.md`.
+
 ## [1.0.11] — The Linux app from a signed Flatpak repository
 
 ### Added
