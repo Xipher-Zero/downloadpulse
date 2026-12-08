@@ -72,7 +72,7 @@ PATHS = ("build-and-smoke-test", "publish", "hotfix-publish")
 
 # (event, ref, publish_sha) -> the one job that runs
 CASES = [
-    ("push", "refs/heads/1.0.12", False, "publish"),
+    ("push", "refs/heads/1.0.13", False, "publish"),
     ("push", "refs/heads/main", False, "publish"),
     ("push", "refs/heads/staging/x", False, "publish"),
     ("push", "refs/tags/v1.0.14", False, "publish"),
@@ -84,14 +84,14 @@ CASES = [
     ("workflow_dispatch", "refs/heads/fix/x", True, "publish"),
     ("workflow_dispatch", "refs/heads/chore/x", True, "publish"),
     ("workflow_dispatch", "refs/heads/main", False, "build-and-smoke-test"),
-    ("workflow_dispatch", "refs/heads/1.0.12", True, "build-and-smoke-test"),
+    ("workflow_dispatch", "refs/heads/1.0.13", True, "build-and-smoke-test"),
     ("workflow_dispatch", "refs/heads/staging/x", True, "build-and-smoke-test"),
 ]
 
 
 # The hotfix lane (hotfix true): (event, ref, publish_sha) -> the one job that runs.
 HOTFIX_CASES = [
-    ("workflow_dispatch", "refs/heads/1.0.12", False, "hotfix-publish"),
+    ("workflow_dispatch", "refs/heads/1.0.13", False, "hotfix-publish"),
     ("workflow_dispatch", "refs/heads/1.0.11", False, "hotfix-publish"),
     ("workflow_dispatch", "refs/heads/main", False, "build-and-smoke-test"),
     ("workflow_dispatch", "refs/heads/staging/1.0.11", False, "build-and-smoke-test"),
@@ -99,9 +99,9 @@ HOTFIX_CASES = [
     ("workflow_dispatch", "refs/heads/feature/x", False, "build-and-smoke-test"),
     # publish_sha wins on its own refs and never combines with a hotfix publication
     ("workflow_dispatch", "refs/heads/main", True, "publish"),
-    ("workflow_dispatch", "refs/heads/1.0.12", True, "build-and-smoke-test"),
+    ("workflow_dispatch", "refs/heads/1.0.13", True, "build-and-smoke-test"),
     # a push never reads the dispatch input: it publishes the multi-architecture candidate
-    ("push", "refs/heads/1.0.12", False, "publish"),
+    ("push", "refs/heads/1.0.13", False, "publish"),
 ]
 
 
@@ -186,7 +186,7 @@ def test_the_testing_alias_follows_the_one_publishing_job():
     # Publication, then its signed provenance, then its verification; only then the alias.
     assert jobs["attest"]["needs"] == "publish" and jobs["provenance"]["needs"] == ["publish", "attest"]
     assert alias["needs"] == "provenance"
-    assert alias["if"] == "github.event_name == 'push' && github.ref == 'refs/heads/1.0.12'"
+    assert alias["if"] == "github.event_name == 'push' && github.ref == 'refs/heads/1.0.13'"
 
 
 def test_the_hotfix_path_runs_the_same_smoke_qualification_then_publishes_amd64_only():

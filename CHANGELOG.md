@@ -1,14 +1,21 @@
 # Changelog
 
-## [1.0.13] — Development
+## [1.0.13] — Download speed in the browser extension
 
 ### Added
 
-- **The browser extension shows each download's speed**, in its popup row beside the estimate,
-  exactly as the Downloads list shows it. The browser job view now carries `bytes_per_second`,
-  read with the estimate from the same owner as the Downloads row's speed (for a combined
-  download, the one it follows). A speed changing while it moves writes nothing; a stall, its
-  end or a lapse moves the change cursor once, so the popup shows it.
+- **The browser extension shows each download's speed** in its popup, between "Downloading" and
+  the estimate, exactly as the Downloads list shows it (extension 1.0.16 or later). When a
+  download stalls, the popup's figure follows. For developers: the browser job view carries
+  `bytes_per_second`.
+
+### Changed
+
+- **The Windows installer is not code-signed, and the build no longer prepares for it.** SignPath
+  Foundation declined the project, and no paid certificate will be used. The dormant signing steps
+  and their configuration are removed; the README and release documentation say how to check a
+  download instead (`SHA256SUMS` and the GitHub build-provenance attestation). If Windows warns
+  you, choose More info, then Run anyway.
 
 ## [1.0.12] — Drag and drop, and fixes from external testing
 
