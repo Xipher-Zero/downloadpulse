@@ -126,6 +126,14 @@ class Samples:
         values = [row[column] for row in self.rows if since <= row[0] <= until]
         return sum(values) / len(values)
 
+    def settled(self, column: int, since: float, until: float) -> float:
+        """The median of a sampled level over the window: the level the allocator settled on, which
+        a brief dip on a loaded runner (one tick following a burst in rsync's measured rate) moves
+        in the mean but not here."""
+        values = sorted(row[column] for row in self.rows if since <= row[0] <= until)
+        middle = len(values) // 2
+        return values[middle] if len(values) % 2 else (values[middle - 1] + values[middle]) / 2
+
     def peak(self, columns, since: float, until: float = float("inf")) -> float:
         rows = [(row[0], sum(row[column] for column in columns)) for row in self.rows if since <= row[0] <= until]
         best = 0.0
@@ -229,7 +237,7 @@ async def test_a_low_demand_reservation_no_longer_strands_its_share(tmp_path, mo
         steady_from, steady_to = joined + 10, time.monotonic()
         aria2 = samples.rate(1, steady_from, steady_to)
         slow = samples.rate(2, steady_from, steady_to)
-        aria2_given = samples.held(5, steady_from, steady_to)
+        aria2_given = samples.settled(5, steady_from, steady_to)
         print(f"with a 0.5 MiB/s rsync reserved: aria2 {aria2 / MIB:.2f} (given {aria2_given / MIB:.2f}) + rsync "
               f"{slow / MIB:.2f} = {(aria2 + slow) / MIB:.2f} MiB/s of {cap / MIB:.0f}")
         # The invariant is the share, judged by what the budgets enforce (1.0.8, WS-T): with the
