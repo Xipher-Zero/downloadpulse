@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.0.13] — Development
+
+### Added
+
+- **The browser extension shows each download's speed**, in its popup row beside the estimate,
+  exactly as the Downloads list shows it. The browser job view now carries `bytes_per_second`,
+  read with the estimate from the same owner as the Downloads row's speed (for a combined
+  download, the one it follows). A speed changing while it moves writes nothing; a stall, its
+  end or a lapse moves the change cursor once, so the popup shows it.
+
 ## [1.0.12] — Drag and drop, and fixes from external testing
 
 ### Added

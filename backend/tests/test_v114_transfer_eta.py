@@ -1122,11 +1122,11 @@ async def test_concurrent_publishers_leave_the_memo_equal_to_what_was_last_sent(
 
 def test_external_surfaces_report_the_one_estimate_owners_figure():
     """L27 (operator, 2026-11-17): external clients get the estimate. The
-    external job view reads the one owner (``TransferEngine.acquisition_etas``)
+    external job view reads the one owner (``TransferEngine.acquisition_progress``)
     in its one public form, at view time; SABnzbd's ``timeleft`` and
     qBittorrent's ``eta`` are that figure, else each dialect's unknown form."""
     external = (ROOT / "backend/external/service.py").read_text()
-    assert "engine.acquisition_etas(" in external and "acquisition_eta_payload(" in external
+    assert "engine.acquisition_progress(" in external and "acquisition_eta_payload(" in external
     assert '"timeleft": _timeleft(job.get("estimate"))' in (ROOT / "backend/api/arr_sabnzbd.py").read_text()
     assert '"eta": _eta(job.get("estimate"))' in (ROOT / "backend/api/arr_qbittorrent.py").read_text()
 

@@ -1529,6 +1529,12 @@ class ExternalClients:
             # is one the browser's cursor sees. Passed through, never decided here.
             subject = int(transfer["id"]) if transfer else transfer_id
             projection["pause_discards_progress"], projection["resume_restarts"] = await self._restart_facts(subject)
+            if status == "downloading":
+                # Speed (1.0.13): only the class of the owner's rate for that transfer
+                # ("moving", "zero", or ``None`` while it has no figure), so a stall or
+                # a restart of the bytes moves the cursor once, and the view then shows
+                # the owner's live figure; a figure changing while moving writes nothing.
+                projection["rate_state"] = await self._rate_state(subject)
         if status == "paused":
             active = await self._active_pause(job["id"])
             hold = await self.repository.pause_hold(int(transfer["id"]) if transfer else transfer_id)
@@ -1838,27 +1844,46 @@ class ExternalClients:
 
     # ── views ───────────────────────────────────────────────────────────────
 
-    async def _estimate(self, job: dict, projection: dict) -> dict | None:
-        """The transfer's estimated time remaining, read at view time from the
-        one estimate owner (``TransferEngine.acquisition_etas``), in its one
-        public form (``acquisition_eta_payload``), only while it downloads.
-        Never stored in the projection: a moving estimate is no change."""
+    async def _acquisition(self, job: dict, projection: dict) -> tuple[dict | None, int | None]:
+        """The transfer's estimated time remaining and current download rate
+        (bytes/second), read at view time in one call from their one owner
+        (``TransferEngine.acquisition_progress``, which the Downloads list
+        reads for its estimate and per-download speed), the estimate in its
+        one public form (``acquisition_eta_payload``), only while it
+        downloads. ``(None, None)`` otherwise, without an engine, and each
+        ``None`` where the owner has no figure. Never stored in the
+        projection: a moving estimate or rate is no change; only the rate's
+        class (``_rate_state``, in ``_plan``) is."""
         if projection.get("reason") != "downloading" or not job.get("demand_id"):
-            return None
+            return None, None
         engine = getattr(self.application, "engine", None)
         demand = await self.repository.demand(job["demand_id"])
         if engine is None or demand is None:
+            return None, None
+        # The transfer the job follows now (``_control_target``: its own, or the one it
+        # was consolidated onto), as the row's status, controls and Stop/Restart are.
+        transfer_id = await self._control_target(int(demand["transfer_id"]))
+        etas, rates = await engine.acquisition_progress([transfer_id])
+        return acquisition_eta_payload(etas.get(transfer_id)), rates.get(transfer_id)
+
+    async def _rate_state(self, transfer_id: int) -> str | None:
+        """The class of the transfer's current download rate from its one owner
+        (``TransferEngine.acquisition_progress``): ``"moving"`` above 0,
+        ``"zero"`` at a measured 0, ``None`` while the owner has no figure or
+        there is no engine. Classified, never decided: no threshold of its own."""
+        engine = getattr(self.application, "engine", None)
+        if engine is None:
             return None
-        transfer_id = int(demand["transfer_id"])
-        etas = await engine.acquisition_etas([transfer_id])
-        return acquisition_eta_payload(etas.get(transfer_id))
+        _etas, rates = await engine.acquisition_progress([transfer_id])
+        rate = rates.get(transfer_id)
+        return None if rate is None else "zero" if rate == 0 else "moving"
 
     async def _restart_facts(self, transfer_id: int) -> tuple[bool, bool]:
         """Whether the transfer's Pause would discard its progress now
         (``pause_discards_progress``: the extension's Stop) and whether its
         Resume starts over (``resume_restarts``: its Restart), read from the
         engine's own owners (``TransferEngine.pause_restart_ids`` and
-        ``resume_restart_ids``) through its existing access, as ``_estimate``
+        ``resume_restart_ids``) through its existing access, as ``_acquisition``
         reaches the engine. ``False`` without an engine or its owners."""
         engine = getattr(self.application, "engine", None)
         if engine is None:
@@ -1870,6 +1895,7 @@ class ExternalClients:
 
     async def _view(self, job: dict) -> dict:
         projection = json.loads(job["projection"]) if job["projection"] else {}
+        estimate, rate = await self._acquisition(job, projection)
         if _kind(job) == BROWSER:
             return {
                 "id": job["id"], "revision": int(job["revision"]), "cursor": int(job["change_seq"]),
@@ -1881,7 +1907,9 @@ class ExternalClients:
                 "phase": projection.get("phase", "accepted"), "reason": projection.get("reason"),
                 "actionability": projection.get("actionability", "wait"),
                 "paused_by": projection.get("paused_by"), "error": projection.get("error"),
-                "progress": projection.get("progress"), "estimate": await self._estimate(job, projection),
+                "progress": projection.get("progress"), "estimate": estimate,
+                # Read with the estimate (``_acquisition``), never in the projection.
+                "bytes_per_second": rate,
                 "control": await self._latest_control(job["id"]),
                 # Derived in the projection (``_plan``); ``False`` for one not yet refreshed.
                 "pause_discards_progress": projection.get("pause_discards_progress", False),
@@ -1900,7 +1928,7 @@ class ExternalClients:
             "phase": projection.get("phase", "accepted"), "reason": projection.get("reason"),
             "actionability": projection.get("actionability", "wait"),
             "paused_by": projection.get("paused_by"), "error": projection.get("error"),
-            "progress": projection.get("progress"), "estimate": await self._estimate(job, projection),
+            "progress": projection.get("progress"), "estimate": estimate,
             "delivery": delivery, "control": control,
         }
 

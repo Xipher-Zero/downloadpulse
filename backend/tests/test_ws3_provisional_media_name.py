@@ -130,7 +130,9 @@ async def test_the_extension_job_view_says_the_site_beside_the_english_name():
         job = {"kind": BROWSER, "id": "j", "revision": 1, "change_seq": 1, "created_at": None, "accepted_at": None,
                "updated_at": None, "display_name": "", "client_reference": None, "source_summary": "{}",
                "projection": json.dumps(projection)}
-        return projection, await ExternalClients._view(SimpleNamespace(_estimate=none, _latest_control=none), job)
+        async def nothing(*_args):
+            return None, None
+        return projection, await ExternalClients._view(SimpleNamespace(_acquisition=nothing, _latest_control=none), job)
 
     projection, shown = await view(pending_name("YouTube", "Media Download"))
     assert (shown["name"], shown["name_pending"]) == ("YouTube Download — Name Pending", {"site": "YouTube"})

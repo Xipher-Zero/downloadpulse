@@ -66,6 +66,8 @@ async def test_a_browser_submits_its_own_download_once_and_sees_only_its_own(wor
     assert "estimate" in job and job["display_name"] == "ISO"
     # Stop and Restart are claimed only from the engine's live facts: a queued link has neither.
     assert (job["pause_discards_progress"], job["resume_restarts"]) == (False, False)
+    # Its speed is the Downloads row's, read with the estimate: a queued link has none.
+    assert job["bytes_per_second"] is None
     # ``name``: the transfer's title as DownloadPulse shows it, the Downloads list's own.
     una_session = await Person.sign_in(world, "una")
     try:

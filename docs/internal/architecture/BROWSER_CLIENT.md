@@ -132,7 +132,18 @@ withdrawal and the per-client limits. Its pause and resume are its person's own 
   for the transfer the job's controls act on, derived into the job's projection
   like `name`, so a change of either moves the cursor; `false` without an engine,
   and for a job not refreshed since; older extensions ignore them; added in
-  1.0.12. A completed download is settled.
+  1.0.12), and `bytes_per_second` (the download's current speed, an integer
+  number of bytes per second: the figure the Downloads row shows, read with
+  `estimate` from the same owner, `TransferEngine.acquisition_progress`, at
+  view time; `null` unless downloading, without an engine, or while the
+  owner has no figure; for a consolidated job, the transfer it follows now, as
+  `estimate` is too; like `estimate` the figure is never in the projection, so a
+  figure changing while it moves writes nothing and a listing carries the figure
+  as of that listing; only the figure's class -- moving, a measured 0, or no
+  figure (the projection's `rate_state`, from the same owner) -- is derived into
+  the projection while downloading, so a stall, its end or a lapse moves the
+  cursor once and the next listing shows the owner's 0 or `null`; older
+  extensions ignore it; added in 1.0.13). A completed download is settled.
 
 ## 2b. Open DownloadPulse (the desktop application)
 `POST /api/browser/v1/application/show` (a browser token; nothing else is
