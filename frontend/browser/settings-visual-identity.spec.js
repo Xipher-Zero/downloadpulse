@@ -197,9 +197,20 @@ for (const theme of ['dark', 'light']) {
     for (const [tab, title, card, section, glyph] of HEADERS) {
       await page.locator(`#view-settings [data-tab="${tab}"]:not(.dp-motion-still *)`).click();
       const heading = page.locator(`.dp-settings-panel[data-panel="${tab}"] ${card} > .card-header .card-title`).first();
-      await heading.scrollIntoViewIfNeeded();
       const chip = heading.locator(':scope > .dp-settings-protocol-chip');
       await expect(chip, title).toHaveCount(1);
+      // The pixel clip below is the chip's box plus 14px: centre it, and wait until that box is
+      // still and wholly inside the viewport (a panel still settling, or a chip flush with the
+      // viewport's edge, gave "Clipped area is either empty or outside the resulting image").
+      await chip.evaluate(node => node.scrollIntoView({block: 'center', inline: 'nearest'}));
+      let last = '';
+      await expect.poll(() => chip.evaluate(node => {
+        const r = node.getBoundingClientRect();
+        const inside = r.width > 0 && r.left >= 14 && r.top >= 14
+          && r.right + 14 <= innerWidth && r.bottom + 14 <= innerHeight;
+        return inside ? [r.x, r.y, r.width, r.height].join(',') : 'outside';
+      }).then(now => { const still = now !== 'outside' && now === last; last = now; return still; }),
+      `${title}: the chip at rest inside the viewport`).toBe(true);
       await expect(heading.locator('img'), `${title}: one glyph`).toHaveCount(1);
       await expect(heading.locator('.dp-settings-card-title-text')).toHaveText(title);
       await expect(chip).toHaveClass(/\bdp-settings-header-chip\b/);
