@@ -562,8 +562,11 @@ test('Statistics: the chart takes its settled size on arrival, and a live re-rea
 // ── Settings disclosures ───────────────────────────────────────────────────
 /* Every frame from now until the disclosure body's own motion has started and
  * finished (at most `cap` ms): the body's drawn height and the top and height
- * of the element observed beside it. */
-async function track(page, body, next, cap = 1500) {
+ * of the element observed beside it. The body's own motion is played at a
+ * quarter of its rate once it starts (the same keyframes and easing, only
+ * longer), so "several distinct frames" measures the motion and not how many
+ * frames a busy runner happens to draw in 200-250 ms. */
+async function track(page, body, next, cap = 3000) {
   return page.evaluate(([bodySelector, nextSelector, limit]) => new Promise(resolve => {
     const frames = [], end = performance.now() + limit;
     let moved = false;
@@ -583,6 +586,7 @@ async function track(page, body, next, cap = 1500) {
     const sample = () => {
       const b = document.querySelector(bodySelector), n = document.querySelector(nextSelector);
       const running = !!b && b.getAnimations().length > 0;
+      if (running && !moved) b.getAnimations().forEach(animation => animation.updatePlaybackRate(0.25));
       moved = moved || running;
       frames.push({height: b && !b.hidden ? b.getBoundingClientRect().height : 0, next: placed(n),
                    span: n.getBoundingClientRect().height});
