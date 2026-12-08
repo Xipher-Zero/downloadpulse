@@ -93,7 +93,12 @@ test('application 401 still redirects when canonical session confirmation report
   sessionExpired = true;
   // The expected outcome is a navigation to /login, which can end the page before
   // an awaited answer returns: start the request and follow the URL instead.
-  await page.evaluate(() => { window.downloadPulseAuth.fetch('/api/bootstrap-expired-probe').catch(() => {}); });
+  // The redirect can come before even this evaluate returns (a fast runner): the context it
+  // ran in is then gone, which is that same expected navigation, not a failure.
+  await page.evaluate(() => { window.downloadPulseAuth.fetch('/api/bootstrap-expired-probe').catch(() => {}); })
+    .catch(error => {
+      if (!/Execution context was destroyed|navigation/i.test(String(error))) throw error;
+    });
 
   await expect(page).toHaveURL(/\/login\?next=/);
 });
