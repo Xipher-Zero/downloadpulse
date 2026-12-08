@@ -202,7 +202,13 @@ test.describe('handheld sheets present their whole exit', () => {
     await page.locator('#shell-more .dp-shell-sheet-item', {hasText: 'Activity Log'}).click();
     await page.waitForFunction(() => {
       const panel = document.querySelector('#shell-more .dp-shell-sheet-panel');
-      return new DOMMatrixReadOnly(getComputedStyle(panel).transform).m42 > 20;
+      if (new DOMMatrixReadOnly(getComputedStyle(panel).transform).m42 <= 20) return false;
+      // The press below must land while the sheet is still closing: its own exit, at a quarter
+      // of its rate from here (the same motion, only longer), so a busy runner's slower click
+      // can't arrive after the exit has ended and test a fresh open instead of a reversal.
+      document.getElementById('shell-more').getAnimations({subtree: true})
+        .forEach(animation => animation.updatePlaybackRate(0.25));
+      return true;
     });
     const hidden = page.evaluate(() => new Promise(done => {
       let seen = false;
