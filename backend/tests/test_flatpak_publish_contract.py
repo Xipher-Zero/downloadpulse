@@ -98,8 +98,12 @@ def test_the_primary_copy_is_verified_before_the_signing_key_is_loaded():
     verify_script = (FLATPAK / "verify-repo.sh").read_text()
     assert 'pubkey="$here/downloadpulse-flatpak.gpg"' in verify_script
     for check in ("gpg-verify-summary=true", "unexpected ref", "unexpected config entry", "unexpected top-level entry",
-                  "summary index has no signature", "Good signature from", "has no repository marker", "symlink"):
+                  "summary index has no signature", "has no repository marker", "symlink"):
         assert check in verify_script, check
+    # DELTA-1 D-1: each retained commit is verified by OSTree itself (pulled by checksum through a remote that
+    # requires the committed key), never by matching text a commit body could carry.
+    assert 'pull --commit-metadata-only served "$commit"' in verify_script and "--set=gpg-verify=true" in verify_script
+    assert "Good signature" not in verify_script and "ostree --repo=\"$repo\" show --gpg" not in verify_script
 
 
 def test_hosts_are_pinned_and_the_token_is_read_only():

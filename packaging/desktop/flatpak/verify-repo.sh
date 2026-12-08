@@ -83,7 +83,6 @@ grep -qx "heads/$APP_REF" <<< "$have_refs" || fail "no $APP_REF"
 refs="$(sed 's|^heads/||' <<< "$have_refs")"
 
 work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
-gpgdir="$work/gpg"; install -d -m 0700 "$gpgdir"; cp "$pubkey" "$gpgdir/trustedkeys.gpg"
 
 # The summary: signed by the committed key (OSTree checks it on fetch), naming each ref at the repository's commit.
 ostree init --mode=archive-z2 --repo="$work/check"
@@ -108,12 +107,22 @@ offered="$(flatpak --user remote-info --show-commit served "$APP_REF" 2>"$work/e
   || fail "the summary index is unreadable or not signed by the committed key: $(cat "$work/err")"
 [ "$offered" = "$head_commit" ] || fail "the summary index offers $offered, not the repository's $head_commit"
 
-# Every commit held for every ref: signed by the committed key.
+# Every commit held for every ref: signed by the committed key. Each one is pulled by checksum, alone, into
+# a fresh repository through a remote that requires the committed key's signature (OSTree's own verification
+# result and exit status; no human-readable output is parsed, so nothing a commit body says can pass it), which
+# also checks the commit object's checksum. The walk follows each commit's parent while the repository holds it.
+ostree init --mode=archive-z2 --repo="$work/commits"
+ostree --repo="$work/commits" remote add --set=gpg-verify=true --set=gpg-verify-summary=true \
+  --gpg-import="$pubkey" served "file://$(cd "$repo" && pwd)" >/dev/null
 while IFS= read -r ref; do
-  for commit in $(ostree --repo="$repo" log "$ref" | awk '/^commit /{print $2}'); do
-    shown="$(ostree --repo="$repo" show --gpg-homedir="$gpgdir" "$commit" 2>&1)" || true
-    grep -q '^ *Good signature from' <<< "$shown" \
-      || fail "$ref: commit $commit is not signed by the committed key"
+  commit="$(ostree --repo="$repo" rev-parse "$ref")"; depth=0
+  while :; do
+    ostree --repo="$work/commits" pull --commit-metadata-only served "$commit" >/dev/null 2>"$work/err" \
+      || fail "$ref: commit $commit is not signed by the committed key: $(tail -n 3 "$work/err")"
+    depth=$((depth + 1)); [ "$depth" -le 100 ] || fail "$ref: more than 100 retained commits"
+    parent="$(ostree --repo="$work/commits" rev-parse "$commit^" 2>/dev/null)" || break
+    ostree --repo="$repo" show "$parent" >/dev/null 2>&1 || break     # pruned: history ends here
+    commit="$parent"
   done
 done <<< "$refs"
 
