@@ -195,6 +195,33 @@
   }
 }
 
+/* Show in folder is always its glyph alone, at every width and in every
+   language: the compact tables' icon-only footprint (36px, the 15px glyph),
+   beside Remove with the row's own gap. Its label leaves the row but stays in
+   the button, and its name (aria-label) and DP tooltip say it. Hover, focus
+   and colours are the shared .btn-blue's, unchanged. */
+:is(#t-tbody, .dp-downloads-styled-tbody) .actions .btn.dp-downloads-reveal {
+  position: relative;
+  width: 36px !important;
+  min-width: 36px !important;
+  padding: 0 !important;
+  justify-content: center;
+}
+:is(#t-tbody, .dp-downloads-styled-tbody) .actions .dp-downloads-reveal [data-dp-icon-label] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+}
+:is(#t-tbody, .dp-downloads-styled-tbody) .actions .dp-downloads-reveal .dp-row-action-icon {
+  display: block;
+  width: 15px;
+  height: 15px;
+}
+
 /* Pause/Resume material is shared by both list implementations. */
 :is(#dash-tbody, #t-tbody, .dp-downloads-styled-tbody) button:is([data-dp-click="pauseT"], [data-dp-click="stopT"]),
 #view-torrents .dp-downloads-bulk-action--pause {
