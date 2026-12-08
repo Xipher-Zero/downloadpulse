@@ -555,7 +555,6 @@ before it signs anything.
 |---|---|---|---|
 | `FLATPAK_GPG_PRIVATE_KEY` (the repository signing key) | `flatpak-publish` | tags `v*`; branch `main` | `flatpak-publish.yml` `publish` |
 | `FLATPAK_DEPLOY_SSH_KEY` (rrsync write access to the served folder on both servers) | `flatpak-publish` | as above | as above |
-| `SIGNPATH_API_TOKEN` (Windows code signing requests; dormant) | `windows-signing`, **when SignPath is activated**; until then it stays as it is (unused) | branches `1.0.*` (the release and hotfix lines) | a dedicated signing job in `desktop-artifacts.yml`, added with the activation |
 
 - A Flatpak publication runs on a `release: published` event (its ref is the release tag) or by hand
   from `main`; Desktop Artifacts' approved commit is pushed to a release branch. No other ref needs
@@ -568,36 +567,6 @@ before it signs anything.
   by a tag ruleset (same packet). The rule closes "any branch"; it does not close a compromised
   maintainer account, which remains the residual (R3-2, L).
 - No other workflow may name the Flatpak secrets (`tests/test_flatpak_publish_contract.py`).
-- **SignPath, when activated.** The token moves into `windows-signing` together with the activation, used
-  by a dedicated signing job of its own that alone carries `environment: windows-signing` (the build
-  matrix gets no environment and no environment expression). Until then the dormant step reads the
-  token exactly as before, and nothing signs.
-
-### 7b. Flatpak repository key custody
-
-**The key.** One ed25519 OpenPGP **primary** key, usage sign + certify, **no expiry, no subkey**,
-fingerprint `2D31A7BD46F6CB6E55B12597F4285BF6B1FE4E5A`. Its public half is
-`packaging/desktop/flatpak/downloadpulse-flatpak.gpg`, embedded (`GPGKey=`) in the served
-`downloadpulse.flatpakrepo` and `downloadpulse.flatpakref`, and printed on the site's Linux install
-page. `publish-repo.sh` refuses any other signing key.
-
-**Where the private key lives.**
-1. The `flatpak-publish` environment secret (online, used by CI only, §7a).
-2. The maintainer's offline backup: the exported secret key and its revocation certificate
-   (`gpg --gen-revoke`), on encrypted removable media, two copies in separate places. Never on a
-   server, in a repository, in a workflow artifact or in a chat or audit packet.
-3. Nowhere else. A working copy made for maintenance is deleted afterwards.
-
-**The deploy key** (`FLATPAK_DEPLOY_SSH_KEY`): an SSH key whose public half is in `dpflatpak`'s
-`authorized_keys` on both servers, behind a forced `rrsync` to the served folder. Rotation: generate a
-new key offline, add its public half on both servers, replace the environment secret, run a publication
-(or `rsync --list-only` with it to each server), then remove the old public half from both servers.
-
-**What a client trusts.** A person who added the repository has the public key **as exported on the day
-they added it**, stored in their installation's keyring for the remote. Flatpak 1.18 and OSTree have no
-way for a repository to update that keyring (flatpak issue #6517; the proposed `xa.gpg-keys-url`
-support, flatpak PR #6798, is not merged as of 2026-12-07). Verified with OSTree 2026.4 against scratch
-repositories and throwaway keys (X2 packet, `subkey-test.txt`):
 - a commit or summary signed by a **new signing subkey** of the same primary is **rejected** by a client
   holding the old export ("Can't check signature: public key not found"); it is accepted only after the
   client imports the new export (primary + subkey binding);
@@ -683,10 +652,8 @@ artifacts with their own supply chain beside the image's (§1–§6).
   …): every download is pinned by SHA-256 or by a signed upstream source; the inventory, with each
   component's source, pin and advisory watch, is `docs/DESKTOP_BUNDLED_BINARIES.md`. A pin change is a
   new candidate and requalifies the desktop, as §6 requires for the image.
-- **Signing.** Windows: SignPath Foundation, only for the approved commit, with the token moving into the
-  `windows-signing` environment and a dedicated signing job at activation (§7a); the result is checked (one file, valid Authenticode, SignPath
-  Foundation, the same product and version) before it is install-tested, hashed and attested. Unsigned
-  until SignPath is set up. macOS: ad hoc signature in CI; notarization needs operator credentials and is
+- **Signing.** Windows: unsigned (SignPath Foundation declined the project on 2026-12-08; no paid
+  certificate). macOS: ad hoc signature in CI; notarization needs operator credentials and is
   never run by the scripts. Linux: the Flatpak repository's GPG key (§7b); the bundle on the release page
   is covered by the provenance attestation and `SHA256SUMS`.
 - **Known limit.** No automated advisory gate scans the desktop installers (the image has Container

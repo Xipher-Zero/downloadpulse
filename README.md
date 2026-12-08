@@ -55,9 +55,9 @@ flatpak install --user https://downloadpulse.net/flatpak/downloadpulse.flatpakre
 
 Flatpak checks every version against the repository's key (fingerprint `2D31 A7BD 46F6 CB6E 55B1 2597 F428 5BF6 B1FE 4E5A`), and `flatpak update` brings new releases. The Windows and macOS installers are not signed yet: the desktop page explains what to do when Windows or macOS warns you.
 
-### Code signing policy
+### Code signing
 
-Windows releases are to be signed with free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org). What is signed, who approves it, and what DownloadPulse sends where: [downloadpulse.net/code-signing](https://downloadpulse.net/code-signing).
+The Windows installer is not code-signed: if Windows warns you, choose More info, then Run anyway. Every release file is listed in `SHA256SUMS` and carries a GitHub build-provenance attestation. The macOS app is ad hoc signed and not notarized. The Linux Flatpak repository is GPG-signed.
 
 The desktop app is built for one person. For a household or a team, run the [server](#installation): everyone gets their own sign-in.
 

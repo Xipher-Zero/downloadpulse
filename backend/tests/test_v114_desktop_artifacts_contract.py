@@ -130,7 +130,7 @@ def test_the_handover_publishes_each_passed_platform_and_the_complete_set_only_f
             'sets+=(\'{"set":"complete","builds":"macos-arm64 windows-x64 linux-x64"}\')') in plan
     uploads = [(job, step) for job, body in JOBS.items() for step in body["steps"]
                if "actions/upload-artifact" in step.get("uses", "")]
-    assert [(job, step["with"]["retention-days"]) for job, step in uploads] == [("desktop", 1)] * 2 + [("handover", 14)] * 4   # the SignPath request (Windows), the handover
+    assert [(job, step["with"]["retention-days"]) for job, step in uploads] == [("desktop", 1)] + [("handover", 14)] * 4   # the intermediate, the handover
     intermediate = next(step for _job, step in uploads if step["with"]["name"].startswith("desktop-intermediate-"))
     assert intermediate["if"] == f"success() && {APPROVED}"         # only a platform that passed every step
     assert intermediate["with"]["name"] == "desktop-intermediate-${{ matrix.name }}-${{ github.sha }}"
@@ -689,66 +689,16 @@ def test_the_installer_test_runner_lock_keeps_the_versions_the_dev_requirements_
     assert lock["pytest"] == dev["pytest"] and lock["pytest-asyncio"] == dev["pytest-asyncio"]
 
 
-# -- Windows code signing through SignPath Foundation (dormant until SignPath is set up) --------------
+# -- Windows installers are unsigned (SignPath Foundation declined the project, 2026-12-08) -----------
 
-def _step(job: str, prefix: str) -> dict:
-    return next(step for step in _steps(job) if step.get("name", "").startswith(prefix))
-
-
-def test_windows_signing_is_only_for_the_approved_commit_once_signpath_is_set_up():
-    gate = _step("desktop", "Whether to sign the installer")
-    assert gate["if"] == "runner.os == 'Windows'" and gate["id"] == "signing"
-    assert gate["env"]["APPROVED"] == "${{ vars.DESKTOP_INSTALLERS_UPLOAD_SHA == github.sha }}"
-    assert gate["env"]["HAS_TOKEN"] == "${{ secrets.SIGNPATH_API_TOKEN != '' }}"
-    run = gate["run"]
-    # Unapproved, or no token yet: unsigned, as before. A token without its variables fails closed.
-    assert run.index('"$APPROVED" != true') < run.index('"$HAS_TOKEN" != true') < run.index("exit 1")
-    assert run.count('echo "sign=true"') == 1
-    for name in ("The unsigned installer, for the signing request", "Sign it through SignPath",
-                 "The signed installer replaces the unsigned one"):
-        assert _step("desktop", name)["if"] == "runner.os == 'Windows' && steps.signing.outputs.sign == 'true'"
-
-
-def test_the_signing_request_is_the_installer_alone_pinned_waited_on_and_checked():
-    names = [step.get("name", "") for step in _steps("desktop")]
-    built = names.index(next(n for n in names if n.startswith("The Windows installer, on this runner")))
-    signed = names.index(next(n for n in names if n.startswith("The signed installer replaces")))
-    tested = names.index(next(n for n in names if n.startswith("The same EXE installed silently")))
-    handed = names.index(next(n for n in names if n.startswith("Hand the smoke-tested outputs")))
-    assert built < signed < tested < handed                 # the signed bytes are tested, hashed, handed over
-    unsigned = _step("desktop", "The unsigned installer, for the signing request")
-    assert unsigned["with"]["path"] == "desktop-build/windows/DownloadPulse-${{ steps.signing.outputs.version }}-windows-x64.exe"
-    assert unsigned["with"]["name"] == "desktop-signing-request-${{ github.sha }}"
-    sign = _step("desktop", "Sign it through SignPath")
-    assert re.fullmatch(r"signpath/github-action-submit-signing-request@[0-9a-f]{40}", sign["uses"])
-    assert sign["with"]["github-artifact-id"] == "${{ steps.unsigned.outputs.artifact-id }}"
-    assert sign["with"]["artifact-configuration-slug"] == "windows-installer"
-    assert sign["with"]["wait-for-completion-timeout-in-seconds"] == 21600
-    assert sign["with"]["api-token"] == "${{ secrets.SIGNPATH_API_TOKEN }}"
-    check = _step("desktop", "The signed installer replaces the unsigned one")["run"]
-    assert "Get-AuthenticodeSignature" in check and "$s.Status -ne 'Valid'" in check and "SignPath Foundation" in check
-    assert "ProductVersion -ne $env:VERSION" in check and "SHA256SUMS" in check
-    assert JOBS["desktop"]["permissions"] == {"contents": "read", "actions": "read"}
-    assert 'startswith("desktop-signing-request-")' in _run("intermediates")
-    # The handover's pattern never picks up the unsigned request artifact.
-    assert not "desktop-signing-request-x".startswith("desktop-intermediate-")
-
-
-def test_the_artifact_configuration_signs_exactly_the_installer_with_its_product_metadata():
-    import xml.etree.ElementTree as ET
-    ns = {"s": "http://signpath.io/artifact-configuration/v1"}
-    root = ET.parse(ROOT / "packaging" / "desktop" / "windows" / "signpath-artifact-configuration.xml").getroot()
-    assert root.tag == "{http://signpath.io/artifact-configuration/v1}artifact-configuration"
-    (parameter,) = root.findall("s:parameters/s:parameter", ns)
-    assert parameter.attrib == {"name": "version", "required": "true"}
-    (pe,) = root.findall("s:zip-file/s:pe-file", ns)
-    assert len(list(root.find("s:zip-file", ns))) == 1          # nothing else in the ZIP is signed
-    assert pe.attrib == {"path": "DownloadPulse-${version}-windows-x64.exe", "product-name": "DownloadPulse",
-                         "product-version": "${version}"}
-    assert [child.tag.split("}")[1] for child in pe] == ["authenticode-sign"]
-    # The metadata it enforces is what the installer declares.
-    for key in ('"ProductName" "DownloadPulse"', '"ProductVersion" "${VERSION}"', '"CompanyName" "DownloadPulse"'):
-        assert f"VIAddVersionKey {key}" in NSIS
+def test_no_code_signing_service_is_wired_into_the_desktop_build():
+    """No signing step, secret, action or artifact remains; the desktop job reads contents only."""
+    text = (ROOT / ".github" / "workflows" / "desktop-artifacts.yml").read_text()
+    for gone in ("signpath", "SIGNPATH_", "desktop-signing-request-", "SIGNING.txt", "steps.signing"):
+        assert gone.lower() not in text.lower(), gone
+    assert JOBS["desktop"]["permissions"] == {"contents": "read"}
+    assert not (ROOT / "packaging" / "desktop" / "windows" / "signpath-artifact-configuration.xml").exists()
+    assert 'startswith("desktop-intermediate-")' in _run("intermediates")
 
 
 # ── No bytecode written into the program files (1.0.12 V9) ────────────────

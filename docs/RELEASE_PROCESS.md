@@ -214,14 +214,8 @@ carries, attached by the operator (a manual step: `release.py` publishes only th
 | `DownloadPulse-X.Y.Z-linux-x86_64.flatpak` | Linux desktop (offered only inside a Flatpak installed from this file; one from the signed Flatpak repository, which carries `/app/share/downloadpulse/flatpak-channel`, is updated by `flatpak update` and gets the notice only) |
 | `SHA256SUMS` | the SHA-256 of each file above, for people who download by hand |
 
-- **Windows signing** (SignPath Foundation; https://downloadpulse.net/code-signing): in Desktop Artifacts'
-  Windows job, for the commit `DESKTOP_INSTALLERS_UPLOAD_SHA` names only, once the `SIGNPATH_API_TOKEN`
-  secret and the `SIGNPATH_ORGANIZATION_ID`, `SIGNPATH_PROJECT_SLUG` and `SIGNPATH_POLICY_SLUG` variables
-  exist. It submits the installer alone (artifact configuration `windows-installer`, kept as
-  `packaging/desktop/windows/signpath-artifact-configuration.xml`) and waits up to 6 hours for the
-  maintainer to approve the request SignPath emails; the signed installer, checked (valid SignPath
-  Foundation signature, product name and version), replaces the unsigned one before it is install-tested,
-  hashed and attested. Without the secret the installer is built unsigned, as before.
+- **Windows installers are unsigned.** SignPath Foundation declined the project (2026-12-08) and no paid
+  certificate is used; `SHA256SUMS` and the build-provenance attestation are how a download is checked.
 - **Flatpak Publish** (`.github/workflows/flatpak-publish.yml`) starts when the release is published:
   it waits up to an hour for the `.flatpak` to be attached, verifies it against its GitHub digest and
   Desktop Artifacts' build provenance, adds it, plus the repository marker file, to the signed Flatpak repository on both servers
