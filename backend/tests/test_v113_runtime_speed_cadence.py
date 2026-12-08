@@ -15,6 +15,7 @@ activity, guarded. The presentation read of it is pure memory and never waits
 for the slower repository-backed occupancy fact.
 """
 from __future__ import annotations
+import math
 
 import asyncio
 from types import SimpleNamespace
@@ -67,7 +68,7 @@ async def _moving(acquiring, bytes_per_second, observe, seconds=4.0):
     observation pass every half second -- for a whole trailing window."""
     meter = acquiring.engine.throughput
     if not isinstance(meter.clock, SteppedClock):
-        meter.clock = SteppedClock(meter.clock() + 1)
+        meter.clock = SteppedClock(math.floor(meter.clock()) + 2)
     for _ in range(int(seconds / 0.5)):
         for job in acquiring.executor.jobs.values():
             job.state = ExecutionState.RUNNING
@@ -284,7 +285,7 @@ async def test_a_slow_observation_is_timed_when_its_counters_were_read(acquiring
     counter is as of the answer, so the elapsed time must be too -- timing it
     from the request would report 4 MiB/s."""
     meter = acquiring.engine.throughput
-    clock = meter.clock = SteppedClock(meter.clock() + 1)
+    clock = meter.clock = SteppedClock(math.floor(meter.clock()) + 2)
     began = clock.now
     observe_many = acquiring.executor.observe_many
     latency = [0.0]

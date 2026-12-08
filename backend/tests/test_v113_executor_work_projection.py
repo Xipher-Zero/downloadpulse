@@ -6,6 +6,7 @@ ONE observation seam, and controlled through ONE set of generic actions that
 dispatch the existing canonical DownloadPulse commands. Nothing native reaches
 the boundary and nothing the application does not own can be seen or touched.
 """
+import math
 import asyncio
 from dataclasses import replace
 from types import SimpleNamespace
@@ -163,7 +164,7 @@ async def measured(work):
     window, each reporting a different -- ignored -- rate of its own."""
     await two_executions(work)
     meter = work.engine.throughput
-    meter.clock = SteppedClock(meter.clock() + 1)
+    meter.clock = SteppedClock(math.floor(meter.clock()) + 2)
     for _ in range(9):
         for attempt, job in list(work.copier.jobs.items()):
             work.copier.jobs[attempt] = replace(

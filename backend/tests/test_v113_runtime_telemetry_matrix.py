@@ -12,6 +12,7 @@ executor can influence, one browser writer, and one value behind both the
 topbar and the browser tab.
 """
 from __future__ import annotations
+import math
 
 import asyncio
 import re
@@ -167,7 +168,7 @@ async def _acquire_both(mixed, seconds=6.0):
     [other] = mixed.other.jobs.values()
     other.state = ExecutionState.RUNNING
     other.progress = other.progress.__class__(64 * MIB, 0, 123)        # its own rate is never read
-    clock = mixed.engine.throughput.clock = SteppedClock(mixed.engine.throughput.clock() + 1)
+    clock = mixed.engine.throughput.clock = SteppedClock(math.floor(mixed.engine.throughput.clock()) + 2)
     for _ in range(int(seconds / 0.5)):
         await mixed.engine.sample_throughput()
         clock.now += 0.5
@@ -220,7 +221,7 @@ async def test_b4_a_coarse_megabyte_counter_is_smoothed_into_a_truthful_rate(mix
     await converge(mixed)
     [job] = mixed.sab.queue.values()
     job.mb = job.mbleft = 500.0
-    clock = mixed.engine.throughput.clock = SteppedClock(mixed.engine.throughput.clock() + 1)
+    clock = mixed.engine.throughput.clock = SteppedClock(math.floor(mixed.engine.throughput.clock()) + 2)
     seen = []
     for step in range(24):
         await mixed.engine.sample_throughput()

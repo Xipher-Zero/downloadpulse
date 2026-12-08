@@ -815,7 +815,7 @@ async def test_a_usenet_download_has_an_estimate_from_the_services_own_counters(
     await converge(mixed)
     [job] = mixed.sab.queue.values()
     job.mb = job.mbleft = 1000.0
-    clock = mixed.engine.throughput.clock = SteppedClock(mixed.engine.throughput.clock() + 1)
+    clock = mixed.engine.throughput.clock = SteppedClock(math.floor(mixed.engine.throughput.clock()) + 2)
     for _ in range(16):                                                  # 4 MB/s in SAB's megabytes
         await mixed.engine.sample_throughput()
         clock.now += 0.5
