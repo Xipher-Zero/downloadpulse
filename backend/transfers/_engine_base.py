@@ -409,8 +409,14 @@ def _vacancy(folder: str) -> str | None:
 class TransferEngine:
     def __init__(self, repository: TransferRepository, registry: IntegrationRegistry, *,
                  download_root: str, policy: TransferPolicy | None = None, postprocessors=(), clock=time.time,
-                 staged_input=None):
+                 staged_input=None, material_sampler=None):
         self.repository = repository
+        # The bounded content-sample definition for DownloadPulse's own local
+        # material, given by composition: ``sampler(total, read)`` -> a neutral
+        # sample. Fingerprint PRODUCTION stays outside the universal core
+        # (core compares; it names no transport reader); without one,
+        # completed-material reuse does not apply.
+        self.material_sampler = material_sampler
         # The staged-input owner (``transfers.staged_input``): core stages a submitted payload
         # for a provider that reads staged input, and converges an executor's obsolete inline
         # input -- integrations are handed only a reader.
@@ -4565,21 +4571,21 @@ class TransferEngine:
         """Neutral bounded content evidence of a completed FILE artifact's
         CURRENT local material, with the filesystem identity of the very file
         the windows were read from (``LocalMaterial``); ``None`` when that
-        material cannot be verified now. Sampled through the one shared
-        window/digest definition (``services.artifact_sampling
-        .offset_fingerprint``: first and last window, never a whole-file hash)
-        from one descriptor ``_open_material`` admitted, and trusted only if it
-        is still the same file afterwards. Reads at most two windows; writes
+        material cannot be verified now. Sampled through the injected
+        ``material_sampler`` -- the one shared window/digest definition every
+        transport sample uses (first and last window, never a whole-file hash)
+        -- from one descriptor ``_open_material`` admitted, and trusted only if
+        it is still the same file afterwards. Reads at most two windows; writes
         nothing; never contacts a provider or reads the artifact's old route."""
-        from services.artifact_sampling import offset_fingerprint
-
+        if self.material_sampler is None:
+            return None
         try:
             opened = await self._open_material(artifact)
             if opened is None:
                 return None
             descriptor, before = opened
             try:
-                sample = await offset_fingerprint(
+                sample = await self.material_sampler(
                     before.st_size,
                     lambda offset, count: asyncio.to_thread(read_payload, descriptor, offset, count))
                 if not await asyncio.to_thread(payload_unchanged, descriptor, before):

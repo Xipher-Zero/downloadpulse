@@ -25,6 +25,9 @@ _SHARED_SHA256 = "a4c3ed04a95a3da14a9d235c83d868bed7c0f45cf7f3faa751ee8f50598d22
 
 class EquivalentParcelProvider(ParcelProvider):
     def candidate(self, name="same.bin", *, payload="parcel"):
+        distinct = self.distinct_candidate(name)
+        if distinct is not None:
+            return replace(distinct, source_identity=SourceIdentity("parcel-source", f"{self.descriptor.id}:{name}"))
         return replace(
             super().candidate(name, payload=f"shared:{name}"),
             integrity=(IntegrityMetadata("sha256", _SHARED_SHA256),),

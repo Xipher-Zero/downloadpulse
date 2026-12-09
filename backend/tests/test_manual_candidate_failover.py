@@ -6,7 +6,7 @@ from dataclasses import replace
 import pytest
 
 import db.database as database
-from fake_integrations import MemoryExecutor
+from fake_integrations import MemoryExecutor, distinct_content
 from test_ws2p1_failover_progress import EquivalentParcelProvider
 from transfers.convergence_engine import TransferEngine
 from transfers.errors import Category, TransferError
@@ -176,6 +176,8 @@ async def test_unknown_wrong_and_already_active_candidates_fail_truthfully(tmp_p
         await manual_candidate_failover(engine, canonical.id, artifact.id, str(artifact.candidates[0].id))
     assert active.value.error.category == Category.RESOURCE_STATE_CONFLICT
 
+    # A different object: its own content, so it is not proven the same.
+    distinct_content(first, engine.registry.executors["memory-copy"], "other.bin", b"othr")
     other = await engine.submit((TransferRequest(
         "parcel", "different", name="other.bin", preferred_provider=first.descriptor.id,
     ),), deduplicate=False)

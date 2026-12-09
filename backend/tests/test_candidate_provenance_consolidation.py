@@ -7,7 +7,7 @@ import pytest
 import pytest_asyncio
 
 import db.database as database
-from fake_integrations import MemoryExecutor, ParcelProvider
+from fake_integrations import MemoryExecutor, ParcelProvider, distinct_content
 from transfers.engine import TransferEngine
 from transfers.errors import Category, Domain, NormalizedError, Recovery, Retryability, Stage
 from transfers.models import (
@@ -31,6 +31,9 @@ class ProvenanceParcelProvider(ParcelProvider):
     """Resolver with explicit secret-free source identity plus integrity evidence."""
 
     def candidate(self, name="payload.bin", *, payload="parcel"):
+        distinct = self.distinct_candidate(name)
+        if distinct is not None:
+            return replace(distinct, source_identity=SourceIdentity("parcel-payload", f"{self.descriptor.id}:{payload}"))
         return replace(
             super().candidate(name, payload=payload),
             integrity=(IntegrityMetadata("sha256", _SHARED_PAYLOAD_SHA256),),
@@ -229,6 +232,11 @@ async def test_complete_one_target_consolidation_survives_restart_and_never_sche
 
 @pytest.mark.asyncio
 async def test_complete_multi_target_consolidation_has_no_false_singular_owner(p2):
+    # Two different objects (each its own content), each offered again by the
+    # second provider as a member of one collection.
+    for provider in (p2.a, p2.b):
+        distinct_content(provider, p2.executor, "one.bin", b"one!")
+        distinct_content(provider, p2.executor, "two.bin", b"two!")
     first = await admit(p2, p2.a, "canonical-one", name="one.bin")
     await p2.engine.resolve_pending()
     second = await admit(p2, p2.a, "canonical-two", name="two.bin")

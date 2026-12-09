@@ -12,7 +12,7 @@ from transfers.models import (
     ExecutorCapabilities, ExecutorClaim, ExecutorHealth, FileManifest, FileManifestEntry, InputField, InputMethod,
     IntegrationDescriptor, MaterializationKind, MaterializationResult, MaterializedEntry, OutcomeKind,
     Ownership, ProviderObservation, ProviderResource, ResolutionResult, ResourceSnapshot, ResourceState,
-    SourceEntry, SourceIdentity, TransferCandidate, TransferOutcome, TransferProgress, TransferRequest,
+    IntegrityMetadata, SourceEntry, SourceIdentity, TransferCandidate, TransferOutcome, TransferProgress, TransferRequest,
 )
 
 
@@ -52,6 +52,20 @@ class ParcelProvider:
         self.cleanup_response = TransferOutcome(OutcomeKind.SUCCESS)
         self.entered = None
         self.release = None
+        # Named objects registered as genuinely distinct content
+        # (``distinct_content``); every other object keeps this fake's one
+        # shared content.
+        self.distinct = {}
+
+    def distinct_candidate(self, name):
+        """The candidate of a named object registered as distinct content: its
+        own address, and the TRUE sha256 of the bytes the memory executor
+        writes for it. ``None`` for any other object."""
+        body = self.distinct.get(name)
+        if body is None:
+            return None
+        return replace(ParcelProvider.candidate(self, name, payload=f"distinct:{name}"),
+                       integrity=(IntegrityMetadata("sha256", hashlib.sha256(body).hexdigest()),))
 
     @property
     def applicability(self):
@@ -153,6 +167,10 @@ class MemoryExecutor:
         self.calls = []
         self.jobs = {}
         self.start_errors = []
+        # Bytes per endpoint address for objects registered as distinct
+        # content (``distinct_content``); everything else is b"done".
+        self.bodies = {}
+        self._addresses = {}
 
     def claim(self, subject):
         return ExecutorClaim(any(endpoint.scheme in self.claim_schemes for endpoint in subject.candidate.endpoints))
@@ -167,6 +185,10 @@ class MemoryExecutor:
 
     def prepare(self, request):
         plan = request.work.materialization
+        candidate = getattr(getattr(request.work, "subject", None), "candidate", None)
+        endpoints = getattr(candidate, "endpoints", ())
+        if endpoints:
+            self._addresses[request.attempt_id] = endpoints[0].address
         return ExecutionHandle(self.descriptor.id, request.attempt_id,
                                {"copy_ticket": request.attempt_id, "destination": plan.target, "root": plan.root})
 
@@ -240,12 +262,13 @@ class MemoryExecutor:
         current = self.jobs[handle.attempt_id]
         handle = current.handle
         target = Path(handle.correlation["destination"])
+        body = self.bodies.get(getattr(self, "_addresses", {}).get(handle.attempt_id), b"done")
         if materialize:
             target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(b"done")
+            target.write_bytes(body)
         self.jobs[handle.attempt_id] = replace(
-            current, state=ExecutionState.SUCCEEDED, progress=TransferProgress(4, 4), activity=ExecutionActivity(),
-            controls=frozenset(), materialization=self.file_result(handle, 4))
+            current, state=ExecutionState.SUCCEEDED, progress=TransferProgress(len(body), len(body)),
+            activity=ExecutionActivity(), controls=frozenset(), materialization=self.file_result(handle, len(body)))
 
 
 class TransientInputExecutor(MemoryExecutor):
@@ -391,3 +414,17 @@ async def drain_reconsiderations(now, request_ids, step):
         await step()
         passes += 1
     return passes
+
+
+def distinct_content(provider, executor, name, body: bytes) -> str:
+    """Make the object named ``name`` genuinely distinct content: ``body`` is
+    what the memory executor writes for it and the strong digest its provider
+    advertises is the true sha256 of ``body``. Every fake object otherwise
+    shares one content (b"done", whose real sha256 several providers
+    advertise), and since DP 1.0.14 identical content under different names is
+    provably one object and consolidates -- a test needing an independent
+    acquisition must say so. Four bytes, like every fake object."""
+    assert len(body) == 4 and body != b"done"
+    provider.distinct[name] = body
+    executor.bodies[f"memory:distinct:{name}"] = body
+    return f"memory:distinct:{name}"

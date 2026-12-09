@@ -157,7 +157,10 @@ async def test_real_active_job_takes_saved_tuning_in_place_keeping_identity_byte
 
 
 async def test_real_waiting_and_paused_jobs_take_the_tuning_without_starting_or_moving(tmp_path, monkeypatch):
-    server, port, _requests = await start_origin(rate=1 * MIB)
+    # Three distinct downloads: each path its own bytes (one shared body
+    # under three names would be one provable object and consolidate).
+    server, port, _requests = await start_origin(
+        rate=1 * MIB, body_for=lambda path: path.encode().ljust(64, b"\0") + BODY[64:])
     rt = await runtime(tmp_path, monkeypatch)
     try:
         await rt.service.change_global_options({"max-concurrent-downloads": "1"})

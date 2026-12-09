@@ -17,11 +17,17 @@ from __future__ import annotations
 
 import pytest
 
+from fake_integrations import distinct_content
+
 from test_candidate_activation_phase2 import activate_with_real_claim, attach_three, build_engine3
 from transfers.models import TransferRequest
 
 
 async def _submit_single(engine, provider, payload="single"):
+    # An UNRELATED transfer: genuinely distinct content, not the shared fake
+    # bytes the canonical transfer's candidates carry (which would prove it
+    # the same object and consolidate it, whatever its name).
+    distinct_content(provider, engine.registry.executors["memory-copy"], "solo.bin", b"solo")
     transfer = await engine.submit((TransferRequest(
         "parcel", payload, name="solo.bin", preferred_provider=provider.descriptor.id,
     ),), deduplicate=False)

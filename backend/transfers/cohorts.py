@@ -18,8 +18,8 @@ from transfers.errors import TransferError
 from transfers.models import ExecutionSubject
 from transfers.mirrors import (
     REMOTE_CAPACITY_REASON, EvidenceContext, EvidenceFailureClass, EvidenceKind, EquivalenceEvidence, logical_key,
-    NAME_INDEPENDENT_UNPROVEN, material_evidence, material_reference, requires_sampling, self_evidence,
-    shared_evidence,
+    NAME_INDEPENDENT_UNPROVEN, integrity_veto, material_evidence, material_reference, requires_sampling,
+    self_evidence, shared_evidence,
 )
 
 
@@ -136,10 +136,14 @@ class MappingOutcome(str):
 
 @dataclass(frozen=True)
 class CanonicalOutcome:
-    """The proof outcome against ONE canonical artifact."""
+    """The proof outcome against ONE canonical artifact. ``past_name``: the
+    pair whose evidence proved it differs in name -- the match rests on the
+    name-independent proof contract, and its attachment must re-check that
+    contract's one-account rule (``CanonicalOwnership.attach``)."""
     primary: object
     outcome: str
     evidence: EquivalenceEvidence
+    past_name: bool = False
 
 
 @dataclass(frozen=True)
@@ -152,6 +156,8 @@ class MappingResult:
     # still unresolved. Unrelated/non-pairing canonicals never appear here and
     # can never remove an entry from it.
     plausible: tuple = ()
+    # The match rests on a proof past the names (``CanonicalOutcome``).
+    past_name: bool = False
 
     @property
     def matched(self) -> bool:
@@ -272,14 +278,24 @@ async def _proof_against_primary(primary, incoming, registry, context=None, *, n
 
     Traversal stops at the first evidence that already ``proves_individual``:
     that is the strongest requirement any consumer of a match has, so sampling
-    the artifact's remaining candidates could not change the outcome."""
+    the artifact's remaining candidates could not change the outcome -- after
+    one pass over every source when the owner is compared past its name
+    (``mirrors.integrity_veto``): a matching source never conceals another
+    source's contradicting digest."""
+    if not names_bind:
+        veto = integrity_veto(primary.candidates, incoming, past_names=True)
+        if veto is not None:
+            return CanonicalOutcome(primary, _pair_outcome(veto), veto)
     by_outcome = {}
     for left in primary.candidates:
         left = _with_known_size(left, primary.expected_bytes)
         for right in incoming:
             evidence = await shared_evidence(left, right, registry, context, names_bind=names_bind)
             if evidence.proves_individual:
-                return CanonicalOutcome(primary, MappingOutcome.MATCH, evidence)
+                # Which contract authorized THIS proof: a pair agreeing in name
+                # is the established name-bound one; any other is past its name.
+                past_name = not names_bind and not (logical_key(left) and logical_key(left) == logical_key(right))
+                return CanonicalOutcome(primary, MappingOutcome.MATCH, evidence, past_name)
             by_outcome.setdefault(_pair_outcome(evidence), []).append(evidence)
     for outcome in _CANONICAL_OUTCOME_PRECEDENCE:
         if outcome in by_outcome:
@@ -328,7 +344,8 @@ def _mapping_decision(outcomes) -> MappingResult:
                 None, evidence_of(MappingOutcome.STRUCTURALLY_UNPROVABLE), cardinality,
                 MappingOutcome.STRUCTURALLY_UNPROVABLE,
             )
-        return MappingResult(matches[0].primary, matches[0].evidence, cardinality, MappingOutcome.MATCH)
+        return MappingResult(matches[0].primary, matches[0].evidence, cardinality, MappingOutcome.MATCH,
+                             past_name=matches[0].past_name)
     for outcome in (MappingOutcome.CONTRADICTORY, MappingOutcome.STRUCTURALLY_UNPROVABLE, MappingOutcome.NONPAIRING):
         if outcome in grouped:
             return MappingResult(None, evidence_of(outcome), 0, outcome)
@@ -1211,7 +1228,9 @@ async def _reuse_completed_material(engine, record, incoming, context) -> tuple[
     invalidated before attachment, proof attempted and unavailable,
     contradicted, every potential target's material invalid, no eligible
     target."""
-    if not await _standalone_request(engine, record, incoming):
+    if engine.material_sampler is None or not await _standalone_request(engine, record, incoming):
+        # No local-material sampling capability composed, or not a standalone
+        # request: the step does not apply (nothing probed, nothing traced).
         return False, ""
     size, reason = await _incoming_size(engine, record, incoming, context)
     if size is None:
@@ -1228,8 +1247,10 @@ async def _reuse_completed_material(engine, record, incoming, context) -> tuple[
             continue
         local = sampled.fingerprint
         reference = material_reference(target.artifact.candidates, target.artifact.selected, target.size_bytes)
-        evidence = None
-        for candidate in incoming:
+        # Every incoming source's digests first: a source that would prove
+        # never conceals another's contradiction (``mirrors.integrity_veto``).
+        evidence = integrity_veto((reference,), incoming) if reference is not None else None
+        for candidate in (() if evidence is not None else incoming):
             evidence = await material_evidence(local, reference, candidate, engine.registry, context)
             if evidence.proves_individual or evidence.failure_class == EvidenceFailureClass.CONTRADICTORY:
                 break
@@ -1398,8 +1419,13 @@ async def coordinate_collection(engine, record, candidates, context: EvidenceCon
     # Strong integrity and full first+last proof retain the existing immediate
     # single-artifact fast path and never wait for siblings.
     if current_evidence.proves_individual:
+        # A match whose PROOF rests on the name-independent contract (the
+        # proving pair differs in name -- whatever other, unproven sources
+        # are named) re-checks that contract's one-account rule inside the
+        # attaching transaction; refused, the next decision is name-bound.
         attached = await engine.canonical.attach(
             current_primary, record, incoming, current_evidence.total_bytes,
+            past_name=current_mapping.past_name,
         )
         if attached:
             await _proof_disposition(

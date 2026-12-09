@@ -54,14 +54,17 @@ def _sole_material_owner_sql(owner: str) -> str:
 
 
 def _principal_scope_sql(owner: str, incoming: str) -> str:
-    """Completed-material reuse adds no cross-account reuse: every demand the
-    owning transfer EVER served -- its own and every demand consolidated onto
-    its files, withdrawn or not -- belongs to one of the principals whose
-    outstanding demand the incoming transfer carries (unattributed demand is
-    its own principal), and both sets are non-empty. A principal therefore
-    gains neither another account's material nor any destroy or redirect
+    """Completed-material reuse, and comparison past a name, stay within ONE
+    account: the incoming transfer's outstanding demand belongs to exactly one
+    principal (unattributed demand is its own principal) -- a request another
+    account has joined is never settled this way, whoever else's material it
+    could match -- and every demand the owning transfer EVER served (its own
+    and every demand consolidated onto its files, withdrawn or not) is that
+    principal's. A principal therefore gains neither another account's
+    material, nor a path or notice about it, nor any destroy or redirect
     authority over it (``auth.permissions.destruction_precondition`` asks for
-    ALL affected demand). ``incoming`` is the SQL expression of the incoming
+    ALL affected demand). Evaluated at discovery and again inside the
+    attaching transaction. ``incoming`` is the SQL expression of the incoming
     transfer id."""
     history = f"""SELECT COALESCE(hd.account_id,'') AS principal FROM transfer_demands hd
                 WHERE hd.transfer_id={owner}.torrent_id
@@ -71,7 +74,8 @@ def _principal_scope_sql(owner: str, incoming: str) -> str:
                 WHERE hc.torrent_id={owner}.torrent_id"""
     present = f"""SELECT COALESCE(pd.account_id,'') FROM transfer_demands pd
                 WHERE pd.transfer_id={incoming} AND pd.withdrawn_at IS NULL"""
-    return (f"(EXISTS({present}) AND EXISTS({history}) "
+    return (f"((SELECT COUNT(DISTINCT COALESCE(pd.account_id,'')) FROM transfer_demands pd "
+            f"WHERE pd.transfer_id={incoming} AND pd.withdrawn_at IS NULL)=1 AND EXISTS({history}) "
             f"AND NOT EXISTS(SELECT 1 FROM ({history}) h WHERE h.principal NOT IN ({present})))")
 
 
@@ -1196,7 +1200,7 @@ class CanonicalOwnership:
         return tuple(result)
 
     async def attach(self, primary: Artifact, record: RequestRecord, candidates, size: int, *,
-                     reuse: CompletedMaterial | None = None) -> bool:
+                     reuse: CompletedMaterial | None = None, past_name: bool = False) -> bool:
         """Atomically revalidate an established owner and attach one source.
 
         The owner is ordinarily a live canonical artifact. The bounded
@@ -1206,7 +1210,9 @@ class CanonicalOwnership:
         ``reuse`` -- an unrelated completed standalone object ``record`` was
         proven by content to be (``completed_reuse_targets``), still exactly
         the generation that was proven and still within the principal scope
-        (``_completed_material_holds``, read in this transaction). Either way
+        (``_completed_material_holds``, read in this transaction). A live owner
+        proven equal only past its name (``past_name``) must likewise still be
+        within that one-account scope in this transaction. Either way
         the caller's selection found its material present. Completed material is
         ownership-frozen -- its row, candidates, status and transfer are not
         touched -- and the incoming source only becomes its contributing
@@ -1235,6 +1241,13 @@ class CanonicalOwnership:
                          or (reuse is not None and int(reuse.artifact.id) == int(primary.id)
                              and await self._completed_material_holds(db, reuse, record)
                              and await self._same_file(reuse))))):
+                current = None
+            if current and past_name and not await db.fetchone(
+                    f"SELECT 1 FROM download_files f WHERE f.id=? AND {_principal_scope_sql('f', '?')}",
+                    (primary.id, int(record.transfer_id), int(record.transfer_id))):
+                # Proven equal only PAST its name (``name_independent_owner``):
+                # still the one account's alone, read in this transaction -- a
+                # request another account joined since discovery is refused.
                 current = None
             # The incoming request is still deciding in a live transfer -- or
             # it is a settled contributor's UNVERIFIED association to exactly

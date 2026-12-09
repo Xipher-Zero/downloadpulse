@@ -68,13 +68,17 @@ def oracle(body: bytes) -> str:
 class ObjectProvider(ParcelProvider):
     """A generic-shaped direct-link fixture: each request names one remote
     object address; the reported name and size are what the test sets (an
-    unknown size is 0)."""
+    unknown size is 0). ``mirrors`` gives an address further alternative
+    sources of the same requested object; ``names`` the name one source
+    reports, where it differs from the request's."""
 
     def __init__(self):
         super().__init__("object-lab")
         self.sizes = {}
         self.transient = set()
         self.digests = {}
+        self.mirrors = {}
+        self.names = {}
 
     def candidate(self, name="payload.bin", *, payload="parcel"):
         endpoint = Endpoint("memory", payload, transient=payload in self.transient)
@@ -84,7 +88,9 @@ class ObjectProvider(ParcelProvider):
 
     async def resolve(self, request):
         self.calls.append(("resolve", request.payload))
-        return ResolutionResult(ResourceState.AVAILABLE, (self.candidate(request.name, payload=request.payload),))
+        return ResolutionResult(ResourceState.AVAILABLE, tuple(
+            self.candidate(self.names.get(address, request.name), payload=address)
+            for address in (request.payload, *self.mirrors.get(request.payload, ()))))
 
 
 class ContentExecutor(MemoryExecutor):
@@ -153,7 +159,7 @@ async def build(tmp_path, engine_class=TransferEngine):
     now = [1000.0]
     engine = engine_class(repository, registry, download_root=str(tmp_path / "payloads"),
                           policy=TransferPolicy(retry_delay=0, adoption_stability_seconds=0, max_attempts=3),
-                          clock=lambda: now[0])
+                          clock=lambda: now[0], material_sampler=offset_fingerprint)
     await engine.initialize()
     return SimpleNamespace(engine=engine, repository=repository, provider=provider, executor=executor,
                            objects=objects, now=now)
@@ -636,6 +642,166 @@ async def test_b2a_equal_known_sizes_never_admit_a_transient_route_past_its_name
     assert _presampling_evidence(single("x/1", digest=("c" * 64,)), shared, names_bind=False).kind == "strong_integrity"
 
 
+# -- D-1: one account only, even for a request another account joined -------------
+
+async def test_d1_a_request_another_account_joined_is_never_settled_by_completed_material(tmp_path, db):
+    """Audit D-1: Bob joins Alice's identical pending request before its reuse
+    decision. One account's material never settles a request two accounts
+    hold: no consolidation, no completed-material notice (no path), no demand
+    of Bob's on Alice's object -- her control of it is unchanged -- and the
+    request is acquired ordinarily."""
+    core = await build(tmp_path)
+    body = payload(1)
+    a, artifact = await completed(core, body=body, account="alice")
+    core.objects["host-b.example/j1"] = body
+    pending = await submit(core, "host-b.example/j1", "copy.bin", account="alice")
+    joined = await submit(core, "host-b.example/j1", "copy.bin", account="bob")
+    assert joined.id == pending.id
+    assert {row["account_id"] for row in await core.repository.outstanding_demand(pending.id)} == {"alice", "bob"}
+    await settle(core, pending.id)
+    assert await consolidations(pending.id) == []
+    assert len(await core.repository.executions(pending.id)) == 1
+    assert {row["transfer_id"] for row in await core.repository.outstanding_demand(a.id)} == {a.id}
+    async with database.get_db() as connection:
+        notices = await connection.fetchall(
+            "SELECT detail FROM application_events WHERE transfer_id=? AND kind='consolidated'", (pending.id,))
+    assert notices == []
+    assert "host-b.example/j1" not in core.executor.sampled
+    assert (await request_row(pending.id))["equivalence_reason"] == "no_equivalence_target"
+
+
+async def test_d1_the_same_account_alone_is_still_settled(tmp_path, db):
+    core = await build(tmp_path)
+    body = payload(1)
+    _a, artifact = await completed(core, body=body, account="alice")
+    core.objects["host-b.example/j2"] = body
+    own = await submit(core, "host-b.example/j2", "copy.bin", account="alice")
+    await settle(core, own.id)
+    assert [row["canonical_artifact_id"] for row in await consolidations(own.id)] == [artifact.id]
+
+
+async def test_d1_a_live_owner_matched_past_its_name_is_refused_if_another_account_joins_before_attach(tmp_path, db):
+    """Gate 9 review G9-D1R: Alice's renamed copy is proven equal to her own
+    live download; between that proof and its attachment Bob joins the
+    request. ``attach`` re-checks the one-account rule in its transaction and
+    refuses; the joined request is then acquired ordinarily, never merged
+    onto Alice's object, and Alice's object gains no demand of Bob's."""
+    core = await build(tmp_path)
+    body = payload(4)
+    a = await _live(core, "live-a.example/r", "Episode.mkv", body)
+    core.objects["live-b.example/r"] = body
+    real_attach = core.engine.canonical.attach
+    seen = []
+
+    async def attach(primary, record, candidates, size, *, reuse=None, past_name=False):
+        seen.append(past_name)
+        if past_name and len(seen) == 1:
+            joined = await submit(core, "live-b.example/r", "renamed.bin", account="bob")
+            assert joined.id == record.transfer_id
+        return await real_attach(primary, record, candidates, size, reuse=reuse, past_name=past_name)
+
+    core.engine.canonical.attach = attach
+    b = await submit(core, "live-b.example/r", "renamed.bin", account="alice")
+    for _ in range(6):
+        await core.engine.tick()
+    assert seen[0] is True
+    assert await consolidations(b.id) == []
+    assert len(await core.repository.executions(b.id)) == 1
+    assert {row["account_id"] for row in await core.repository.outstanding_demand(a.id)} == {"alice"}
+
+
+async def _mixed_name_request(core, *, joiner=None):
+    """Alice's live ``Episode.mkv``; then Alice's request whose FIRST source
+    shares that name but cannot prove anything (its reads time out) and
+    whose second source, renamed, proves by bounded sample. ``joiner`` joins
+    the request between that proof and its attachment."""
+    body = payload(5)
+    a = await _live(core, "live-a.example/m", "Episode.mkv", body)
+    core.objects["live-c.example/m"] = core.objects["live-b.example/m"] = body
+    core.executor.unreadable.add("live-c.example/m")
+    core.provider.names["live-c.example/m"] = "Episode.mkv"
+    core.provider.mirrors["live-c.example/m"] = ("live-b.example/m",)
+    real_attach = core.engine.canonical.attach
+    seen = []
+
+    async def attach(primary, record, candidates, size, *, reuse=None, past_name=False):
+        seen.append(past_name)
+        if joiner and past_name and len(seen) == 1:
+            joined = await submit(core, "live-c.example/m", "renamed.bin", account=joiner)
+            assert joined.id == record.transfer_id
+        return await real_attach(primary, record, candidates, size, reuse=reuse, past_name=past_name)
+
+    core.engine.canonical.attach = attach
+    b = await submit(core, "live-c.example/m", "renamed.bin", account="alice")
+    for _ in range(6):
+        await core.engine.tick()
+    resolved = await core.provider.resolve(TransferRequest("parcel", "live-c.example/m", name="renamed.bin"))
+    assert [candidate.name for candidate in resolved.candidates] == ["Episode.mkv", "renamed.bin"]
+    return a, b, seen
+
+
+async def test_d1_mixed_name_sources_never_exempt_a_past_name_proof_from_the_one_account_recheck(tmp_path, db):
+    """Gate 9 G9-D1R2: a same-named source that proved nothing does not make
+    the attachment name-bound. The proof came from the renamed source, so the
+    attachment re-checks the one-account rule in its transaction: Bob joined
+    meanwhile, it is refused -- no merge onto Alice's object, no demand of
+    Bob's on it, no completed-material notice."""
+    core = await build(tmp_path)
+    a, b, seen = await _mixed_name_request(core, joiner="bob")
+    assert seen[0] is True
+    assert await consolidations(b.id) == []
+    assert {row["account_id"] for row in await core.repository.outstanding_demand(a.id)} == {"alice"}
+    async with database.get_db() as connection:
+        assert await connection.fetchall(
+            "SELECT 1 FROM application_events WHERE transfer_id=? AND kind='consolidated'", (b.id,)) == []
+
+
+async def test_d1_mixed_name_sources_of_one_account_still_consolidate_past_the_name(tmp_path, db):
+    core = await build(tmp_path)
+    a, b, seen = await _mixed_name_request(core)
+    assert seen[0] is True
+    assert [row["canonical_transfer_id"] for row in await consolidations(b.id)] == [a.id]
+    assert await core.repository.executions(b.id) == ()
+
+
+# -- D-2: every source's digests before any source proves --------------------------
+
+async def test_d2_completed_reuse_one_matching_source_never_conceals_anothers_contradiction(tmp_path, db):
+    core = await build(tmp_path)
+    body = payload(1)
+    sha = hashlib.sha256(body).hexdigest()
+    core.provider.digests["host-a.example/f/7Qx"] = (("sha256", sha),)
+    _a, artifact = await completed(core, body=body)
+    core.provider.mirrors["host-b.example/m1"] = ("host-c.example/m2",)
+    for address, digest in (("host-b.example/m1", sha), ("host-c.example/m2", "0" * 64)):
+        core.objects[address] = body                       # identical bytes and windows everywhere
+        core.provider.digests[address] = (("sha256", digest),)
+    b = await submit(core, "host-b.example/m1", "copy.bin")
+    await settle(core, b.id)
+    assert len((await core.repository.artifacts(b.id))[0].candidates) == 2
+    assert await consolidations(b.id) == []
+    assert (await request_row(b.id))["equivalence_reason"] == "completed_reuse_contradicted:integrity_mismatch"
+    assert len(await core.repository.executions(b.id)) == 1
+
+
+async def test_d2_live_owner_one_matching_source_never_conceals_anothers_contradiction(tmp_path, db):
+    core = await build(tmp_path)
+    body = payload(2)
+    sha = hashlib.sha256(body).hexdigest()
+    core.provider.digests["live-a.example/d"] = (("sha256", sha),)
+    await _live(core, "live-a.example/d", "Episode.mkv", body)
+    core.provider.mirrors["live-b.example/d1"] = ("live-c.example/d2",)
+    for address, digest in (("live-b.example/d1", sha), ("live-c.example/d2", "0" * 64)):
+        core.objects[address] = body
+        core.provider.digests[address] = (("sha256", digest),)
+    b = await submit(core, "live-b.example/d1", "renamed.bin")
+    for _ in range(4):
+        await core.engine.tick()
+    assert await consolidations(b.id) == []
+    assert (await request_row(b.id))["equivalence_reason"] == "integrity_mismatch"
+    assert len(await core.repository.executions(b.id)) == 1
+
+
 # -- B2: unknown-size live owners under other names --------------------------------
 
 async def _live(core, address, name, body):
@@ -701,7 +867,7 @@ async def test_b3_owner_completing_before_attachment_still_consolidates_without_
     real_attach = core.engine.canonical.attach
     calls = []
 
-    async def attach(primary, record, candidates, size, *, reuse=None):
+    async def attach(primary, record, candidates, size, *, reuse=None, past_name=False):
         calls.append(reuse is None)
         if reuse is None and len(calls) == 1:
             # The proof against the LIVE owner is done; its acquisition now
@@ -710,7 +876,7 @@ async def test_b3_owner_completing_before_attachment_still_consolidates_without_
                 core.executor.finish(attempt.handle)
             await core.engine.reconcile_executions()
             assert (await core.repository.get(a.id)).state == TransferState.COMPLETED
-        return await real_attach(primary, record, candidates, size, reuse=reuse)
+        return await real_attach(primary, record, candidates, size, reuse=reuse, past_name=past_name)
 
     core.engine.canonical.attach = attach
     b = await submit(core, "live-b.example/c", "renamed.bin")

@@ -8,6 +8,7 @@ from core.config import get_settings, apply_settings
 from core.desktop_storage import sandbox_persistent_roots
 from integrations.catalog import definitions, register
 from integrations.configuration import normalize_settings
+from services.artifact_sampling import offset_fingerprint
 from services.downloader_egress_guard import downloader_egress_guard
 from integrations.definition import (
     AdministeredIntegration, ConfigurableIntegration, IntegrationEnvironment, ManagedIntegration,
@@ -158,8 +159,10 @@ def compose():
     repository = TransferRepository()
     # One staged-input owner: core stages and converges with it; integrations get a reader.
     staged_input = StagedInputStore(staged_input_root(settings))
+    # The one bounded-sample definition serves core's own local material too
+    # (``material_sampler``): core compares fingerprints, never imports it.
     engine = TransferEngine(repository, IntegrationRegistry(), download_root=settings.download_folder, policy=TransferPolicy(),
-                            staged_input=staged_input)
+                            staged_input=staged_input, material_sampler=offset_fingerprint)
     consolidation_events = ConsolidationEvents(repository)
     # The canonical owner announces a committed attachment through an injected
     # callback; nothing wraps or proxies it.

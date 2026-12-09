@@ -13,7 +13,7 @@ import api.operational_downloads as downloads
 import api.routes as legacy_routes
 import db.database as database
 import main as backend_main
-from fake_integrations import MemoryExecutor, ParcelProvider
+from fake_integrations import MemoryExecutor, ParcelProvider, distinct_content
 from test_group_common_sources import group_db
 from transfers.engine import TransferEngine
 from transfers.models import IntegrityMetadata, ResolutionResult, ResourceState, SourceIdentity, TransferRequest
@@ -664,8 +664,11 @@ _SHA256 = "b1c3ed04a95a3da14a9d235c83d868bed7c0f45cf7f3faa751ee8f50598d2299"
 
 class _HostParcelProvider(ParcelProvider):
     def candidate_for(self, request):
-        candidate = super().candidate(request.name or "same.bin", payload="shared")
         host = "rapidgator.net" if request.payload == "rapidgator" else "1fichier.com"
+        distinct = self.distinct_candidate(request.name or "same.bin")
+        if distinct is not None:
+            return replace(distinct, source_identity=SourceIdentity("host", host))
+        candidate = super().candidate(request.name or "same.bin", payload="shared")
         return replace(
             candidate,
             integrity=(IntegrityMetadata("sha256", _SHA256),),
@@ -761,6 +764,9 @@ async def test_list_common_candidate_count_reflects_canonical_bindings(projectio
     await engine.resolve_pending()
     await _submit(engine, "multi.bin", "1fichier")  # consolidates onto `multi`
     await engine.resolve_pending()
+    # A different object: its own content, never proven the same as multi.bin.
+    distinct_content(engine.registry.providers["provider-a"], engine.registry.executors["memory-copy"],
+                     "single.bin", b"solo")
     single = await _submit(engine, "single.bin", "rapidgator")
     await engine.resolve_pending()
 

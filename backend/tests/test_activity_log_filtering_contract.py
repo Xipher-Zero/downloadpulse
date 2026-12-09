@@ -17,6 +17,7 @@ import api.operational_downloads as activity_routes
 from core import search_contract
 from db import database, event_journal
 from db.event_journal import JournalEvent
+from fake_integrations import distinct_content
 from test_candidate_provenance_consolidation import p2  # noqa: F401 -- the real-engine fixture
 
 
@@ -658,6 +659,8 @@ async def test_groups_outlive_deletion_consolidation_and_renaming_under_their_tr
     await p2.engine.resolve_pending()
     merged = await admit(p2, p2.b, "submission-b")
     await p2.engine.resolve_pending()
+    # A third, different object (its own content): independent, not merged.
+    distinct_content(p2.a, p2.executor, "before.bin", b"befo")
     gone = await admit(p2, p2.a, "submission-c", name="before.bin")
     await p2.engine.resolve_pending()
     relation = await p2.engine.canonical.consolidation(merged.id)

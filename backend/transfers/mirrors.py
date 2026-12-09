@@ -750,15 +750,54 @@ def material_reference(candidates, selected: int, size: int):
     if not candidates:
         return None
     chosen = candidates[selected] if 0 <= int(selected) < len(candidates) else candidates[0]
-    digests = {}
-    for candidate in candidates:
-        for algorithm, digest in _strong_integrity(candidate):
-            digests.setdefault(algorithm, set()).add(digest)
-    conflicting = {algorithm for algorithm, values in digests.items() if len(values) > 1}
+    conflicting = _conflicting_algorithms(candidates)
     kept = tuple(item for item in chosen.integrity
                  if _normalized_algorithm(item.algorithm) in _STRONG_INTEGRITY_ALGORITHMS
                  and _normalized_algorithm(item.algorithm) not in conflicting)
     return replace(chosen, integrity=kept, expected_bytes=int(size))
+
+
+def _conflicting_algorithms(candidates) -> frozenset:
+    """The strong algorithms on which one artifact's own candidates disagree:
+    stale or contradictory evidence about it, never authority against
+    anyone else."""
+    digests = {}
+    for candidate in candidates:
+        for algorithm, digest in _strong_integrity(candidate):
+            digests.setdefault(algorithm, set()).add(digest)
+    return frozenset(algorithm for algorithm, values in digests.items() if len(values) > 1)
+
+
+def integrity_veto(owner, incoming, *, past_names: bool = False) -> EquivalenceEvidence | None:
+    """The one pass over EVERY applicable source, before any single source may
+    prove a newly eligible equivalence: ``integrity_mismatch`` when a
+    comparable strong digest the owner holds authoritatively (``owner``: the
+    owning artifact's candidates -- an algorithm they disagree on themselves is
+    dropped as stale) differs from ANY of ``incoming`` (the alternative
+    sources of the one standalone object requested), so a matching source
+    never conceals a contradicting one; otherwise ``None``. Pure: digests are
+    facts already held, no route is read. Incomparable or weak digests decide
+    nothing. With ``past_names`` (an owner the request may be compared with
+    past its name) it is skipped only when EVERY owner/source pair agrees in
+    name -- then established same-name comparison keeps its precedence; once
+    any pair differs, every pair against that owner is judged this way
+    (failing closed: an independent acquisition, never a merge). Without it
+    (completed-material reuse, newly eligible whatever the names) always."""
+    owner = tuple(owner)
+    if not owner:
+        return None
+    if past_names and all(_names_agree(left, right) for left in owner for right in incoming):
+        return None
+    conflicting = _conflicting_algorithms(owner)
+    authoritative = tuple({(item.algorithm, item.digest): item for candidate in owner for item in candidate.integrity
+                           if _normalized_algorithm(item.algorithm) in _STRONG_INTEGRITY_ALGORITHMS
+                           and _normalized_algorithm(item.algorithm) not in conflicting}.values())
+    reference = replace(owner[0], integrity=authoritative)
+    for candidate in incoming:
+        evidence = _integrity_evidence(reference, candidate, veto=True)
+        if evidence is not None and evidence.failure_class == EvidenceFailureClass.CONTRADICTORY:
+            return evidence
+    return None
 
 
 def _presampling_evidence(left, right, names_bind: bool = True) -> EquivalenceEvidence | None:
@@ -844,62 +883,56 @@ async def shared_evidence(left, right, registry, context: EvidenceContext | None
     comparison attempted and not decided, and non-pairing, so a differing
     name can never hold a writer barrier or merge on weak evidence. A pair
     never admitted stays ``logical_pairing_mismatch``."""
-    evidence = await _shared_evidence(left, right, registry, context, names_bind)
+    evidence = _presampling_evidence(left, right, names_bind)
+    if evidence is None:
+        try:
+            # Sampling executors are selected by the one subject-claim router
+            # (``registry.executor_for_subject``) used for dispatch.
+            # Transient material is issued in memory for this decision only; what
+            # it proves is decided below exactly as for any other sample.
+            left_read, right_read = await _material(left, context), await _material(right, context)
+            first = _sampler(left_read, registry) if left_read is not None else None
+            second = _sampler(right_read, registry) if right_read is not None else None
+            if first is None or second is None:
+                evidence = _diagnose(left, right, _unavailable("sampler_unsupported"))
+            else:
+                if _source_key(left) == _source_key(right):
+                    # Both sides are reached through ONE source, which may admit only
+                    # one connection at a time: a proof must never need it to admit
+                    # two at once, or a one-connection source refuses the second read
+                    # on every retry and the proof never decides. Independent sources
+                    # are still sampled concurrently.
+                    a = await _fingerprint(first, left_read, context)
+                    b = await _fingerprint(second, right_read, context)
+                else:
+                    a, b = await asyncio.gather(_fingerprint(first, left_read, context),
+                                                _fingerprint(second, right_read, context))
+                # A sampler returning None has no proof capability for this candidate.
+                # Temporary acquisition failures must cross the contract explicitly as
+                # UNAVAILABLE with a retryable reason such as timeout/dns_failure.
+                if a is None or b is None:
+                    evidence = _diagnose(left, right, _unavailable("sampler_unsupported"))
+                elif isinstance(a, InputRequirement) or isinstance(b, InputRequirement):
+                    evidence = _diagnose(left, right, _unavailable("input_required"))
+                elif _fingerprint_kind(a) == FingerprintKind.UNAVAILABLE.value:
+                    evidence = _diagnose(left, right, _unavailable(str(getattr(a, "reason", "") or "sampler_unavailable")))
+                elif _fingerprint_kind(b) == FingerprintKind.UNAVAILABLE.value:
+                    evidence = _diagnose(left, right, _unavailable(str(getattr(b, "reason", "") or "sampler_unavailable")))
+                else:
+                    evidence = _compare_samples(left, right, a, b)
+        except TimeoutError:
+            evidence = _diagnose(left, right, _unavailable("timeout"))
+        except socket.gaierror:
+            evidence = _diagnose(left, right, _unavailable("dns_failure"))
+        except Exception:
+            # An exception from a sampling-capable executor may be transient. The
+            # bounded cohort policy decides whether another proof opportunity exists.
+            evidence = _diagnose(left, right, _unavailable("sampler_unavailable"))
     if (names_bind or _names_agree(left, right) or evidence.proves_individual
             or evidence.failure_class == EvidenceFailureClass.CONTRADICTORY
             or evidence.reason == "logical_pairing_mismatch"):
         return evidence
     return _diagnose(left, right, _unavailable(NAME_INDEPENDENT_UNPROVEN), NAME_INDEPENDENT_UNPROVEN)
-
-
-async def _shared_evidence(left, right, registry, context: EvidenceContext | None = None,
-                           names_bind: bool = True) -> EquivalenceEvidence:
-    decided = _presampling_evidence(left, right, names_bind)
-    if decided is not None:
-        return decided
-
-    try:
-        # Sampling executors are selected by the one subject-claim router
-        # (``registry.executor_for_subject``) used for dispatch.
-        # Transient material is issued in memory for this decision only; what
-        # it proves is decided below exactly as for any other sample.
-        left_read, right_read = await _material(left, context), await _material(right, context)
-        first = _sampler(left_read, registry) if left_read is not None else None
-        second = _sampler(right_read, registry) if right_read is not None else None
-        if first is None or second is None:
-            return _diagnose(left, right, _unavailable("sampler_unsupported"))
-        if _source_key(left) == _source_key(right):
-            # Both sides are reached through ONE source, which may admit only
-            # one connection at a time: a proof must never need it to admit
-            # two at once, or a one-connection source refuses the second read
-            # on every retry and the proof never decides. Independent sources
-            # are still sampled concurrently.
-            a = await _fingerprint(first, left_read, context)
-            b = await _fingerprint(second, right_read, context)
-        else:
-            a, b = await asyncio.gather(_fingerprint(first, left_read, context),
-                                        _fingerprint(second, right_read, context))
-        # A sampler returning None has no proof capability for this candidate.
-        # Temporary acquisition failures must cross the contract explicitly as
-        # UNAVAILABLE with a retryable reason such as timeout/dns_failure.
-        if a is None or b is None:
-            return _diagnose(left, right, _unavailable("sampler_unsupported"))
-        if isinstance(a, InputRequirement) or isinstance(b, InputRequirement):
-            return _diagnose(left, right, _unavailable("input_required"))
-
-        if _fingerprint_kind(a) == FingerprintKind.UNAVAILABLE.value:
-            return _diagnose(left, right, _unavailable(str(getattr(a, "reason", "") or "sampler_unavailable")))
-        if _fingerprint_kind(b) == FingerprintKind.UNAVAILABLE.value:
-            return _diagnose(left, right, _unavailable(str(getattr(b, "reason", "") or "sampler_unavailable")))
-        return _compare_samples(left, right, a, b)
-    except TimeoutError:
-        return _diagnose(left, right, _unavailable("timeout"))
-    except socket.gaierror:
-        return _diagnose(left, right, _unavailable("dns_failure"))
-    except Exception:
-        # An exception from a sampling-capable executor may be transient. The
-        # bounded cohort policy decides whether another proof opportunity exists.
-        return _diagnose(left, right, _unavailable("sampler_unavailable"))
 
 
 async def material_evidence(material, reference, candidate, registry,

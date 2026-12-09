@@ -48,10 +48,14 @@ MIB = 1 << 20
 BODY = b"".join(hashlib.sha256(b"handoff" + str(index).encode()).digest() for index in range(24 * MIB // 32))
 
 
-async def start_origin(*, rate=1 * MIB):
+async def start_origin(*, rate=1 * MIB, body_for=None):
     """A throttled Range-capable HTTP origin recording, per request, the Host
     it was asked for, where a ranged request began, and the bytes it sent.
-    ``/moved/<name>`` answers only with a redirect to ``mirror-c.test``."""
+    ``/moved/<name>`` answers only with a redirect to ``mirror-c.test``.
+    Every path serves ``BODY`` -- one object behind every name and host --
+    unless ``body_for(path)`` gives a path its own bytes (distinct objects:
+    identical bytes under different names are, since DP 1.0.14, provably one
+    object and consolidate)."""
     requests = []
     bound = []
 
@@ -59,15 +63,16 @@ async def start_origin(*, rate=1 * MIB):
         record = SimpleNamespace(host="", path="", start=0, end=0, ranged=False, sent=0)
         try:
             raw = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), timeout=5)
-            start, end = 0, len(BODY)
             record.path = raw.decode("iso-8859-1").split(" ", 2)[1]
+            body = body_for(record.path) if body_for else BODY
+            start, end = 0, len(body)
             for line in raw.decode("iso-8859-1").split("\r\n"):
                 name, _, value = line.partition(":")
                 if name.casefold() == "host":
                     record.host = value.strip().rsplit(":", 1)[0]
                 if name.casefold() == "range":
                     first, _, last = value.split("=", 1)[1].strip().partition("-")
-                    start, end = int(first), (int(last) + 1 if last else len(BODY))
+                    start, end = int(first), (int(last) + 1 if last else len(body))
                     record.ranged = True
             record.start, record.end = start, end
             requests.append(record)
@@ -77,15 +82,15 @@ async def start_origin(*, rate=1 * MIB):
                              "Connection: close\r\n\r\n".encode())
                 await writer.drain()
                 return
-            partial = (start, end) != (0, len(BODY))
+            partial = (start, end) != (0, len(body))
             head = b"HTTP/1.1 206 Partial Content\r\n" if partial else b"HTTP/1.1 200 OK\r\n"
             head += f"Content-Length: {end - start}\r\nAccept-Ranges: bytes\r\n".encode()
             if partial:
-                head += f"Content-Range: bytes {start}-{end - 1}/{len(BODY)}\r\n".encode()
+                head += f"Content-Range: bytes {start}-{end - 1}/{len(body)}\r\n".encode()
             writer.write(head + b"Connection: close\r\n\r\n")
             chunk = 64 * 1024
             for offset in range(start, end, chunk):
-                block = BODY[offset:min(end, offset + chunk)]
+                block = body[offset:min(end, offset + chunk)]
                 writer.write(block)
                 await writer.drain()
                 record.sent += len(block)

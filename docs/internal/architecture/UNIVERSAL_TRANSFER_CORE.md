@@ -107,10 +107,12 @@ completed material owners whose transfer is not deleted or cancelled and has no
 other material owner, recorded at exactly the incoming object's size (reported,
 or learned from ONE bounded sample of a durable route, only when any completed
 object is in scope; a provider-issued transient route is never probed), within
-the incoming transfer's principal scope -- every demand the completed transfer
-ever served belongs to a principal whose outstanding demand the incoming
-transfer carries, so no cross-account reuse and no new destroy/redirect
-authority arises -- and whose material is present now. At most four, oldest
+ONE account: the incoming transfer's outstanding demand belongs to exactly one
+principal (a request another account has joined is never settled this way)
+and every demand the completed transfer ever served is that principal's, so
+no cross-account reuse, path, notice or new destroy/redirect authority arises
+(checked at discovery and again inside the attaching transaction) -- and
+whose material is present now. At most four, oldest
 first, from one SQL statement that walks the completed file rows
 (`idx_dlfiles_queue` status prefix; there is no size index) and runs the
 ownership and scope checks only for rows of exactly that size; nothing is
@@ -121,14 +123,18 @@ through the delivery-time gate (`filesystem.open_payload`: under the download
 root, no symlink, regular file of its recorded size, unchanged while read) and
 fingerprinted with the one shared geometry (`artifact_sampling.offset_fingerprint`,
 first + last 64 KiB windows and the total length -- bounded sampling, not a
-whole-file hash), equal to the incoming route's sample at FULL_CONTENT_SAMPLE
+whole-file hash), which composition hands the engine as `material_sampler`:
+core compares fingerprints and imports no transport reader, equal to the incoming route's sample at FULL_CONTENT_SAMPLE
 (`mirrors.material_evidence`). A comparable strong digest the completed
 artifact's acquiring candidate carries (`mirrors.material_reference`; an
 algorithm on which the artifact's own candidates disagree is dropped as stale)
-that differs from the incoming route's is a contradiction no matching sample
--- and no other, matching, algorithm -- overrides (the same veto applies to
-pairs admitted only past their names; established pairs keep their
-precedence); incomparable or weak digests decide nothing, and a matching digest
+that differs from ANY incoming source's is a contradiction no matching sample,
+no other matching algorithm and no other matching source overrides: every
+alternative source of the one requested object is checked before any source
+may prove (`mirrors.integrity_veto`; the same pass guards owners compared past
+their names, whose own candidates' disagreeing algorithms are likewise
+dropped -- skipped only when every owner/source pair agrees in name, which
+keeps established same-name precedence); incomparable or weak digests decide nothing, and a matching digest
 does not replace the sample. A prefix, an unavailable or unsupported proof,
 or a size/name coincidence is never enough; a mismatch is recorded as a
 contradiction. The material is sampled again before landing, and `attach(...,
@@ -155,8 +161,9 @@ completion through their own notification settings (never the instance-wide
 delivery or an extraction notice again), and the default Downloads order
 places the completed transfer by the latest submission it satisfied
 (`completed_at` is unchanged). Standalone objects of differing names also pair
-with at most four live standalone owners of other transfers in the same
-principal scope when a reliable narrowing fact admits them (a shared strong
+with at most four live standalone owners of other transfers held by the same
+single account (the same one-account rule, checked at discovery and again
+inside `attach`, `past_name`) when a reliable narrowing fact admits them (a shared strong
 digest, which decides without reading any route; otherwise only durable
 routes, with equal known sizes or a size unknown on either side settled by
 the bounded sample -- a provider-issued transient route is never sampled for
