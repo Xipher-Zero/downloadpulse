@@ -21,7 +21,7 @@ from transfers._repository_base import (
     _retire_transfer_auxiliary_state_in_db, bound_candidate_origin, terminal_unverified_association,
 )
 from transfers.cohorts import (
-    _FAILED_CONTRIBUTION_DISPOSITION, _PROVEN_DISTINCT_DISPOSITIONS, _UNVERIFIED_DISPOSITION, target_gone_sql,
+    COMPLETED_REUSE_LIMIT, _FAILED_CONTRIBUTION_DISPOSITION, _PROVEN_DISTINCT_DISPOSITIONS, _UNVERIFIED_DISPOSITION, target_gone_sql,
 )
 from transfers.models import Artifact, ArtifactFingerprint, FingerprintKind, RequestRecord, SizeKnowledge, TransferCandidate
 from transfers.policy import SIDE_STATE_RETIRING_TRANSFER_STATES, dead_source
@@ -39,6 +39,67 @@ _LIVE_OWNER = """f.status NOT IN ('completed','cancelled','error','duplicate')
     AND t.status NOT IN ('completed','consolidated','deleted','cancelled','error')"""
 # A completed owner whose material ownership is frozen but still valid.
 _FROZEN_OWNER = "f.status='completed' AND t.status NOT IN ('deleted','cancelled')"
+
+# The ``consolidated`` application event detail of a transfer whose every
+# consolidation landed on already-completed material.
+COMPLETED_MATERIAL_SETTLEMENT = "completed_material"
+
+
+def _sole_material_owner_sql(owner: str) -> str:
+    """The transfer owning ``owner`` (a download_files alias) has exactly one
+    material owner: a standalone single object, never one member of a
+    collection whose slot correspondence stays name-bound."""
+    other = _MATERIAL_OWNER.replace("f.", "o.")
+    return (f"(SELECT COUNT(*) FROM download_files o WHERE o.torrent_id={owner}.torrent_id AND {other})=1")
+
+
+def _principal_scope_sql(owner: str, incoming: str) -> str:
+    """Completed-material reuse adds no cross-account reuse: every demand the
+    owning transfer EVER served -- its own and every demand consolidated onto
+    its files, withdrawn or not -- belongs to one of the principals whose
+    outstanding demand the incoming transfer carries (unattributed demand is
+    its own principal), and both sets are non-empty. A principal therefore
+    gains neither another account's material nor any destroy or redirect
+    authority over it (``auth.permissions.destruction_precondition`` asks for
+    ALL affected demand). ``incoming`` is the SQL expression of the incoming
+    transfer id."""
+    history = f"""SELECT COALESCE(hd.account_id,'') AS principal FROM transfer_demands hd
+                WHERE hd.transfer_id={owner}.torrent_id
+            UNION SELECT COALESCE(hd.account_id,'') FROM artifact_consolidations hac
+                JOIN download_files hc ON hc.id=hac.canonical_artifact_id
+                JOIN transfer_demands hd ON hd.transfer_id=hac.source_transfer_id
+                WHERE hc.torrent_id={owner}.torrent_id"""
+    present = f"""SELECT COALESCE(pd.account_id,'') FROM transfer_demands pd
+                WHERE pd.transfer_id={incoming} AND pd.withdrawn_at IS NULL"""
+    return (f"(EXISTS({present}) AND EXISTS({history}) "
+            f"AND NOT EXISTS(SELECT 1 FROM ({history}) h WHERE h.principal NOT IN ({present})))")
+
+
+@dataclass(frozen=True)
+class LocalMaterial:
+    """The material owner's bounded sample of a completed artifact's current
+    local file (``TransferEngine.material_fingerprint``) and the filesystem
+    identity (device, inode, size, mtime) of the very file it was read from."""
+    fingerprint: ArtifactFingerprint
+    identity: tuple
+
+
+@dataclass(frozen=True)
+class CompletedMaterial:
+    """One completed, standalone canonical object an incoming request may be
+    satisfied by, with the durable generation it was discovered at and -- once
+    proven -- the filesystem identity of the file the final proof read
+    (``identity``). Landing is refused unless every field still holds inside
+    the attach transaction: three distinct fences, the durable acquisition
+    generation (``execution_attempt_id``, ``material_generation``, size,
+    path), the transactional canonical ownership (completed sole owner in
+    scope), and the file itself (``identity``, re-read in the transaction)."""
+    artifact: Artifact
+    execution_attempt_id: str
+    material_generation: int
+    size_bytes: int
+    local_path: str
+    identity: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -68,7 +129,8 @@ class CandidateOrigin:
 class CanonicalOwnership:
     """Canonical ownership, P1 migration, candidate provenance and consolidation."""
 
-    def __init__(self, repository, *, on_attached=None, material_present=None, on_claimed=None):
+    def __init__(self, repository, *, on_attached=None, material_present=None, on_claimed=None,
+                 material_identity=None):
         self.repository = repository
         # Injected by the composition root: awaited with the source transfer id
         # only after ``attach`` has durably committed (never on a refusal or a
@@ -83,6 +145,10 @@ class CanonicalOwnership:
         # the delivery-time re-verification). A completed row is history; only
         # material that is present now may satisfy anything.
         self.material_present = material_present
+        # Injected by the engine: the filesystem identity of a completed
+        # artifact's current local material (``_material_identity``), read
+        # inside ``attach``'s transaction for a completed-material reuse.
+        self.material_identity = material_identity
         self._initialize_lock = asyncio.Lock()
         self._initialized = False
 
@@ -369,8 +435,24 @@ class CanonicalOwnership:
                                      (int(transfer_id), "failed_contribution_associated", str(artifact.id)))
         return associated
 
+    @staticmethod
+    async def _settled_by_completed_material(db, transfer_id: int) -> bool:
+        """Every file ``transfer_id`` was consolidated onto is already complete:
+        its demand is satisfied by material that exists, not by work still to
+        come."""
+        row = await db.fetchone(
+            """SELECT COUNT(*) AS total,SUM(CASE WHEN c.status='completed' THEN 1 ELSE 0 END) AS done
+                FROM artifact_consolidations a JOIN download_files c ON c.id=a.canonical_artifact_id
+                WHERE a.source_transfer_id=?""", (int(transfer_id),))
+        return bool(row) and int(row["total"] or 0) > 0 and int(row["done"] or 0) == int(row["total"])
+
     @classmethod
-    async def _finalize_transfer(cls, db, transfer_id: int) -> bool:
+    async def _finalize_transfer(cls, db, transfer_id: int, *, detail: str | None = None) -> bool:
+        """Settle a fully consolidated transfer CONSOLIDATED, once. ``detail``
+        rides on its one ``consolidated`` application event:
+        ``COMPLETED_MATERIAL_SETTLEMENT`` says the demand was satisfied by
+        already-completed material, which the notification owner announces to
+        the submitter as completion (``application.observability``)."""
         await cls._associate_failed_contributions(db, transfer_id)
         if not await cls._full_consolidation(db, transfer_id):
             return False
@@ -392,8 +474,8 @@ class CanonicalOwnership:
         await _retire_transfer_auxiliary_state_in_db(db, transfer_id)
         await journal(db, je.consolidation("consolidated", transfer_id=transfer_id))
         await db.execute(
-            "INSERT INTO application_events(transfer_id,kind,detail) VALUES(?,'consolidated',NULL)",
-            (transfer_id,),
+            "INSERT INTO application_events(transfer_id,kind,detail) VALUES(?,'consolidated',?)",
+            (transfer_id, detail),
         )
         return True
 
@@ -678,6 +760,132 @@ class CanonicalOwnership:
                 continue
             targets.append(artifact)
         return tuple(targets)
+
+    async def completed_reuse_targets(self, record: RequestRecord,
+                                      size: int) -> tuple[tuple[CompletedMaterial, ...], int]:
+        """The completed canonical objects a standalone ``record`` of exactly
+        ``size`` bytes may be proven to be by content, whatever their name,
+        URL, host, lineage or fingerprint: a completed material owner of a
+        transfer other than ``record``'s that is not deleted or cancelled
+        (``_FROZEN_OWNER``), whose transfer has no
+        other material owner and whose own request is a standalone object,
+        recorded at exactly ``size``, within the incoming transfer's principal
+        scope (``_principal_scope_sql``), and whose material is present now
+        (``material_present``). At most ``COMPLETED_REUSE_LIMIT`` candidates,
+        oldest first, are considered; see the Gate 9 cost characterization
+        for the rows examined (no size index exists). Returns ``(targets,
+        excluded)``: ``excluded`` counts the considered owners left out only
+        because their material is not present and valid now -- a distinct
+        trace fact. Eligibility only -- the caller still proves content
+        equality."""
+        size = positive_size(size)
+        if size is None:
+            return (), 0
+        await self.initialize()
+        async with get_db() as db:
+            rows = await db.fetchall(
+                f"""SELECT f.*,e.handle,COALESCE(m.material_generation,0) AS reuse_generation,
+                        r.metadata AS reuse_request_metadata
+                    FROM download_files f
+                    JOIN torrents t ON t.id=f.torrent_id
+                    JOIN transfer_requests r ON r.id=f.request_id
+                    LEFT JOIN execution_attempts e ON e.id=f.execution_attempt_id
+                    LEFT JOIN artifact_material_state m ON m.artifact_id=f.id
+                    WHERE {_FROZEN_OWNER} AND {_MATERIAL_OWNER}
+                    AND f.torrent_id!=? AND f.request_id!=?
+                    -- The correlated ownership and scope checks run only for a
+                    -- row of exactly this size (CASE evaluates lazily): no size
+                    -- index exists, so the completed rows are walked once and
+                    -- filtered on the row itself first.
+                    AND CASE WHEN f.size_bytes=? THEN
+                        {_sole_material_owner_sql("f")} AND {_principal_scope_sql("f", "?")} ELSE 0 END
+                    ORDER BY f.id LIMIT ?""",
+                (int(record.transfer_id), str(record.id), size, int(record.transfer_id), int(record.transfer_id),
+                 COMPLETED_REUSE_LIMIT),
+            )
+        targets = []
+        excluded = 0
+        for row in rows:
+            artifact = self._artifact(row)
+            entry = codec.entry(codec.load(row.get("reuse_request_metadata")))
+            if (artifact.size_knowledge != SizeKnowledge.KNOWN_POSITIVE or not artifact.candidates
+                    or (entry is not None and not entry.whole_resource)
+                    or any(str(item.relative_path or "").strip() for item in artifact.candidates)):
+                continue
+            if self.material_present is None or not await self.material_present(artifact):
+                excluded += 1
+                continue
+            targets.append(CompletedMaterial(
+                artifact, str(row.get("execution_attempt_id") or ""), int(row["reuse_generation"]),
+                int(row["size_bytes"]), str(row.get("local_path") or "")))
+        return tuple(targets), excluded
+
+    async def completed_reuse_possible(self, record: RequestRecord) -> bool:
+        """Whether ANY completed standalone object lies within ``record``'s
+        principal scope -- the one indexed existence check that must hold
+        before a request of unknown size spends a bounded probe of its own
+        route to learn its size. Says nothing about which object, or whether
+        any is equal."""
+        await self.initialize()
+        async with get_db() as db:
+            row = await db.fetchone(
+                f"""SELECT 1 FROM download_files f JOIN torrents t ON t.id=f.torrent_id
+                    WHERE {_FROZEN_OWNER} AND {_MATERIAL_OWNER}
+                    AND f.size_bytes>0 AND f.torrent_id!=?
+                    AND {_sole_material_owner_sql("f")} AND {_principal_scope_sql("f", "?")} LIMIT 1""",
+                (int(record.transfer_id), int(record.transfer_id), int(record.transfer_id)),
+            )
+        return row is not None
+
+    async def name_independent_owner(self, record: RequestRecord, artifact: Artifact) -> bool:
+        """Whether ``artifact`` -- a live or completed material owner -- is a
+        standalone object of a transfer other than ``record``'s (its transfer's
+        only material owner, no member path), within ``record``'s principal
+        scope (``_principal_scope_sql``): the owners a standalone request may
+        be proven equal to whatever the names. Names are never identity, but
+        this is how far proving past them reaches."""
+        if int(artifact.transfer_id) == int(record.transfer_id) or any(
+                str(item.relative_path or "").strip() for item in artifact.candidates):
+            return False
+        await self.initialize()
+        async with get_db() as db:
+            row = await db.fetchone(
+                f"""SELECT r.metadata FROM download_files f JOIN transfer_requests r ON r.id=f.request_id
+                    WHERE f.id=? AND {_MATERIAL_OWNER} AND {_sole_material_owner_sql("f")}
+                    AND {_principal_scope_sql("f", "?")}""",
+                (int(artifact.id), int(record.transfer_id), int(record.transfer_id)))
+        if row is None:
+            return False
+        entry = codec.entry(codec.load(row.get("metadata")))
+        return entry is None or entry.whole_resource
+
+    async def _same_file(self, material: CompletedMaterial) -> bool:
+        """The file the final proof read is still the artifact's material now:
+        same device, inode, size and modification time. Read inside the
+        attach transaction, after the durable fences, so a removal or
+        replacement before the landing commits refuses it; later external
+        mutation is the delivery-time re-verification's to find."""
+        if not material.identity or self.material_identity is None:
+            return False
+        return await self.material_identity(material.artifact) == tuple(material.identity)
+
+    @staticmethod
+    async def _completed_material_holds(db, material: CompletedMaterial, record: RequestRecord) -> bool:
+        """``material`` is still exactly the completed object it was proven to be,
+        still eligible for ``record`` -- read inside the attach transaction, so
+        a delete, a reopened or replaced writer, a new material generation or a
+        principal change since the proof refuses the landing."""
+        row = await db.fetchone(
+            f"""SELECT 1 FROM download_files f JOIN torrents t ON t.id=f.torrent_id
+                LEFT JOIN artifact_material_state m ON m.artifact_id=f.id
+                WHERE f.id=? AND {_FROZEN_OWNER} AND {_MATERIAL_OWNER}
+                AND COALESCE(f.execution_attempt_id,'')=? AND COALESCE(m.material_generation,0)=?
+                AND f.size_bytes=? AND COALESCE(f.local_path,'')=?
+                AND {_sole_material_owner_sql("f")} AND {_principal_scope_sql("f", "?")}""",
+            (int(material.artifact.id), material.execution_attempt_id, int(material.material_generation),
+             int(material.size_bytes), material.local_path, int(record.transfer_id), int(record.transfer_id)),
+        )
+        return row is not None
 
     async def retain_evidence(self, candidate_id: str, evidence: ArtifactFingerprint) -> int:
         """Durably keep the neutral content evidence that proved one canonical
@@ -987,14 +1195,19 @@ class CanonicalOwnership:
                     result.append((self._record(row), candidates, order))
         return tuple(result)
 
-    async def attach(self, primary: Artifact, record: RequestRecord, candidates, size: int) -> bool:
+    async def attach(self, primary: Artifact, record: RequestRecord, candidates, size: int, *,
+                     reuse: CompletedMaterial | None = None) -> bool:
         """Atomically revalidate an established owner and attach one source.
 
-        The owner is ordinarily a live canonical artifact. The one bounded
+        The owner is ordinarily a live canonical artifact. The bounded
         exception is a COMPLETED canonical artifact that is still a valid
-        equivalence target for ``record`` (``equivalence_targets``): one of a
-        transfer ``_frozen_satisfiable`` relates to ``record``'s, whose
-        material the caller's target selection found present. Completed material is
+        target for ``record``: one of a transfer ``_frozen_satisfiable``
+        relates to ``record``'s (``equivalence_targets``), or -- given as
+        ``reuse`` -- an unrelated completed standalone object ``record`` was
+        proven by content to be (``completed_reuse_targets``), still exactly
+        the generation that was proven and still within the principal scope
+        (``_completed_material_holds``, read in this transaction). Either way
+        the caller's selection found its material present. Completed material is
         ownership-frozen -- its row, candidates, status and transfer are not
         touched -- and the incoming source only becomes its contributing
         standby with provenance (binding, origin, and consolidation across
@@ -1018,7 +1231,10 @@ class CanonicalOwnership:
                 (current["status"] not in {"completed", "cancelled", "error", "duplicate"}
                  and current["transfer_status"] not in {"completed", "consolidated", "deleted", "cancelled", "error"})
                 or (frozen and current["transfer_status"] not in {"deleted", "cancelled"}
-                    and int(current["torrent_id"]) in await self._frozen_satisfiable(db, int(record.transfer_id)))):
+                    and (int(current["torrent_id"]) in await self._frozen_satisfiable(db, int(record.transfer_id))
+                         or (reuse is not None and int(reuse.artifact.id) == int(primary.id)
+                             and await self._completed_material_holds(db, reuse, record)
+                             and await self._same_file(reuse))))):
                 current = None
             # The incoming request is still deciding in a live transfer -- or
             # it is a settled contributor's UNVERIFIED association to exactly
@@ -1121,7 +1337,10 @@ class CanonicalOwnership:
                         canonical_artifact_id=excluded.canonical_artifact_id,updated_at=CURRENT_TIMESTAMP""",
                     (standby_id, record.transfer_id, record.id, primary.id),
                 )
-                await self._finalize_transfer(db, int(record.transfer_id))
+                await self._finalize_transfer(
+                    db, int(record.transfer_id),
+                    detail=COMPLETED_MATERIAL_SETTLEMENT if frozen and await self._settled_by_completed_material(
+                        db, int(record.transfer_id)) else None)
             else:
                 # A same-transfer member proved the cohort's object: its dead
                 # siblings may now be associated with it.

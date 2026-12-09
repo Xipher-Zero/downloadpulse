@@ -2730,6 +2730,20 @@ class TransferRepository:
                 current = int(row["torrent_id"])
         return current if current != int(transfer_id) else int(transfer_id)
 
+    async def completed_material_owner(self, transfer_id: int) -> int | None:
+        """The one transfer whose completed file(s) ``transfer_id`` was consolidated
+        onto, when every file it was consolidated onto is complete and they all
+        belong to that one transfer; ``None`` otherwise."""
+        async with get_db() as db:
+            rows = await db.fetchall(
+                """SELECT DISTINCT f.torrent_id,f.status FROM artifact_consolidations ac
+                       JOIN download_files f ON f.id=ac.canonical_artifact_id
+                   WHERE ac.source_transfer_id=? AND f.torrent_id<>?""", (int(transfer_id), int(transfer_id)))
+        owners = {int(row["torrent_id"]) for row in rows}
+        if len(owners) != 1 or any(row["status"] != "completed" for row in rows):
+            return None
+        return next(iter(owners))
+
     async def outstanding_demand(self, transfer_id: int) -> list[dict]:
         """Every outstanding demand that the transfer's work serves."""
         async with get_db() as db:

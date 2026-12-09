@@ -152,6 +152,16 @@ async def _offset_windows(total: int, read: Callable[[int, int], Awaitable[bytes
     return sample(total, digest_full(total, first, last), FingerprintKind.FULL_CONTENT_SAMPLE, "", prefix)
 
 
+async def offset_fingerprint(total: int, read: Callable[[int, int], Awaitable[bytes | None]]) -> Sample:
+    """The one offset-read proof (``_offset_windows``) at the shared window
+    size, for a caller that already holds an authorized reader of the object's
+    bytes -- the canonical material owner reading DownloadPulse's own verified
+    local material. The same bytes therefore fingerprint identically whether
+    they were read over a transport or from local material. Bounded sampling,
+    never a whole-file hash."""
+    return await _offset_windows(int(total), read, sample_size())
+
+
 # ── HTTP(S) ────────────────────────────────────────────────────────────────
 
 def _content_range(value: str) -> tuple[int, int, int] | None:

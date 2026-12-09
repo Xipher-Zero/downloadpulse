@@ -434,6 +434,46 @@ async def test_shared_and_consolidated_work_reaches_each_owner_once_and_global_o
     assert {post["url"] for post in wire.posts} == {GLOBAL_HOOK, DAVE_HOOK}
 
 
+async def test_completed_material_reuse_reaches_its_submitter_once_and_never_the_global(core, wire, monkeypatch):
+    """DP 1.0.14: a submission settled by ALREADY-completed material
+    (``consolidated`` with ``completed_material``) is its submitters'
+    completion: through the one dispatcher, claimed once, to the owners of
+    THAT submission's demand only, through their own client -- never the
+    global webhook (no physical completion happened) and never the completed
+    transfer's other owners. An ordinary consolidation announces nothing."""
+    from transfers.canonical import COMPLETED_MATERIAL_SETTLEMENT
+
+    repository, _engine, _application = core
+    monkeypatch.setattr(config, "_settings", _settings(discord_webhook_url=GLOBAL_HOOK))
+    observability = Observability(repository)
+    alice = await _person("alice", ALICE_HOOK)
+    dave = await _person("dave", DAVE_HOOK)
+    carol = await _person("carol", CAROL_HOOK)
+    owner, _a = await _ask(repository, dave.id, "b", "owner.bin")
+    reused, _r = await _ask(repository, alice.id, "c", "reused.bin")
+    plain, _p = await _ask(repository, carol.id, "d", "plain.bin")
+    await _consolidate(reused, owner)
+    await _consolidate(plain, owner)
+    async with database.get_db() as db:
+        await db.execute("UPDATE download_files SET status='completed' WHERE torrent_id=?", (owner,))
+        await db.execute("UPDATE torrents SET status='completed' WHERE id=?", (owner,))
+        await db.execute("UPDATE torrents SET status='consolidated' WHERE id IN (?,?)", (reused, plain))
+        await db.commit()
+    await observability.deliver()
+    wire.posts.clear()
+
+    await _event(reused, "consolidated", COMPLETED_MATERIAL_SETTLEMENT)
+    await _event(plain, "consolidated")
+    await observability.deliver()
+    await observability.deliver()                                        # replay: nothing new
+    assert wire.titles(ALICE_HOOK) == ["✅ Download Complete"]
+    assert wire.to(GLOBAL_HOOK) == []
+    assert wire.to(DAVE_HOOK) == [] and wire.to(CAROL_HOOK) == []
+    assert {post["json"]["username"] for post in wire.to(ALICE_HOOK)} == {"Alice"}
+    for leaked in (alice.id, dave.id, carol.id):
+        assert leaked not in str(wire.to(ALICE_HOOK)[0]["json"])
+
+
 async def test_disabled_removed_or_reroled_users_and_toggles_receive_nothing_while_global_continues(core, wire, monkeypatch):
     repository, _engine, _application = core
     monkeypatch.setattr(config, "_settings", _settings(discord_webhook_url=GLOBAL_HOOK))

@@ -98,6 +98,72 @@ resource, and its outstanding cleanup fences the successor exactly like a
 deleted predecessor's. `retry(..., reacquire=True)` is reached only by the
 operator's Retry of a completed/deleted transfer.
 
+**Completed material satisfies an equal standalone object, whatever its name or source (DP 1.0.14).**
+Lineage is not the only way to reach completed material. A standalone single
+object (no collection member slot; the sole material leaf of its submission)
+that has no live or lineage target, or whose live mapping released it, is
+compared with completed standalone objects (`CanonicalOwnership.completed_reuse_targets`):
+completed material owners whose transfer is not deleted or cancelled and has no
+other material owner, recorded at exactly the incoming object's size (reported,
+or learned from ONE bounded sample of a durable route, only when any completed
+object is in scope; a provider-issued transient route is never probed), within
+the incoming transfer's principal scope -- every demand the completed transfer
+ever served belongs to a principal whose outstanding demand the incoming
+transfer carries, so no cross-account reuse and no new destroy/redirect
+authority arises -- and whose material is present now. At most four, oldest
+first, from one SQL statement that walks the completed file rows
+(`idx_dlfiles_queue` status prefix; there is no size index) and runs the
+ownership and scope checks only for rows of exactly that size; nothing is
+enumerated on disk or hashed. Name, URL,
+host, request fingerprint and lineage are discovery facts only; the proof is
+the existing individual proof: the artifact's CURRENT local material, read
+through the delivery-time gate (`filesystem.open_payload`: under the download
+root, no symlink, regular file of its recorded size, unchanged while read) and
+fingerprinted with the one shared geometry (`artifact_sampling.offset_fingerprint`,
+first + last 64 KiB windows and the total length -- bounded sampling, not a
+whole-file hash), equal to the incoming route's sample at FULL_CONTENT_SAMPLE
+(`mirrors.material_evidence`). A comparable strong digest the completed
+artifact's acquiring candidate carries (`mirrors.material_reference`; an
+algorithm on which the artifact's own candidates disagree is dropped as stale)
+that differs from the incoming route's is a contradiction no matching sample
+-- and no other, matching, algorithm -- overrides (the same veto applies to
+pairs admitted only past their names; established pairs keep their
+precedence); incomparable or weak digests decide nothing, and a matching digest
+does not replace the sample. A prefix, an unavailable or unsupported proof,
+or a size/name coincidence is never enough; a mismatch is recorded as a
+contradiction. The material is sampled again before landing, and `attach(...,
+reuse=...)` re-checks inside its transaction three distinct fences: the
+durable acquisition generation (execution attempt, material generation, size,
+path), the canonical ownership (completed sole owner, principal scope) and the
+file itself (device, inode, size and mtime of the file the final sample read,
+`TransferEngine._material_identity`). Mutation after the landing commits is
+the delivery-time re-verification's to find; the incoming source becomes a standby of the frozen artifact
+with provenance and its transfer settles CONSOLIDATED. Nothing here holds:
+any other outcome is ordinary acquisition at once, with the reason recorded on
+the request (`equivalence_reason`: `no_equivalence_target`,
+`completed_reuse_material_invalid` (a potential target excluded for missing or
+invalid material), `completed_reuse_unavailable:<reason>`,
+`completed_reuse_contradicted:<reason>`, `completed_reuse_invalidated`, or
+`completed_material_reused:<evidence>` beside `recovered`; an attempted,
+undecided name-independent comparison with a live owner is
+`name_independent_unproven`, non-holding). The same step runs when an individually proven live owner
+completes before the attach commits (the completion race), so crossing the
+terminal boundary does not by itself admit a second writer. A submission
+settled entirely by already-completed material carries `completed_material`
+on its `consolidated` application event: its submitters are notified of
+completion through their own notification settings (never the instance-wide
+delivery or an extraction notice again), and the default Downloads order
+places the completed transfer by the latest submission it satisfied
+(`completed_at` is unchanged). Standalone objects of differing names also pair
+with at most four live standalone owners of other transfers in the same
+principal scope when a reliable narrowing fact admits them (a shared strong
+digest, which decides without reading any route; otherwise only durable
+routes, with equal known sizes or a size unknown on either side settled by
+the bounded sample -- a provider-issued transient route is never sampled for
+it, whatever the sizes), and then only individual
+proof or a contradiction decides; collection members, and the members of one
+submission, keep their name-bound slot correspondence.
+
 ### Provider-resource binding generations
 
 `ProviderResource.id` is the **canonical, transfer-independent** DP resource

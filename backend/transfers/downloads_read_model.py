@@ -221,10 +221,22 @@ _QUEUE_MEMBER = _QUEUE_MEMBER_SQL.replace("status", "t.status")
 _QUEUE_RANK_SQL = f"""SELECT id AS transfer_id, ROW_NUMBER() OVER (ORDER BY priority DESC, id) AS queue_position
             FROM torrents WHERE {_QUEUE_MEMBER_SQL}"""
 
+# A settled transfer's place in the history is the latest moment it satisfied
+# a submission: its own completion (else its admission), or a later submission
+# consolidated onto its files -- a new request satisfied by material it had
+# already completed brings it back to the top. ``completed_at`` itself is never
+# rewritten, and only this default order reads the key (``newest`` stays the
+# admission order). Read only for settled rows, one indexed lookup each
+# (``idx_dlfiles_torrent_status``, ``idx_artifact_consolidations_canonical``).
+_SETTLED_AT_SQL = """MAX(COALESCE(t.completed_at, t.created_at), COALESCE((
+                SELECT MAX(ac.created_at) FROM download_files cf
+                JOIN artifact_consolidations ac ON ac.canonical_artifact_id=cf.id
+                WHERE cf.torrent_id=t.id AND ac.source_transfer_id<>t.id), ''))"""
+
 _QUEUE_ORDER_SQL = f"""CASE WHEN {_QUEUE_MEMBER} THEN 0 ELSE 1 END,
             CASE WHEN {_QUEUE_MEMBER} THEN -t.priority END,
             CASE WHEN {_QUEUE_MEMBER} THEN t.id END,
-            COALESCE(t.completed_at, t.created_at) DESC, t.id DESC"""
+            CASE WHEN {_QUEUE_MEMBER} THEN NULL ELSE {_SETTLED_AT_SQL} END DESC, t.id DESC"""
 
 async def _bounded_status_candidates(db, base_where: str, params: list, statuses: tuple, limit: int) -> list:
     """One indexed SEEK per raw status value, via ``idx_torrents_status_created

@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import logging
 import socket
 
@@ -45,9 +45,14 @@ _PROOF_UNAVAILABLE_REASONS = frozenset({"sampler_unsupported", "ambiguous_mappin
 # request's OWN candidate the cohort owner turns it into the one INPUT_REQUIRED
 # lifecycle (``EvidenceContext.requirement_for``); for a peer candidate no
 # challenge can be raised on this request's behalf, so the hold stands.
+# ``name_independent_unproven``: two standalone objects whose names differ were
+# compared by content and the proof did not decide (``shared_evidence``). It
+# is reported as what it is -- a comparison attempted and unresolved -- yet,
+# like a name mismatch, never holds a writer barrier.
+NAME_INDEPENDENT_UNPROVEN = "name_independent_unproven"
 _NONPAIRING_REASONS = frozenset({
     "same_candidate", "non_independent_source", "logical_pairing_mismatch",
-    "size_disagreement", "sample_mismatch", "integrity_mismatch",
+    "size_disagreement", "sample_mismatch", "integrity_mismatch", NAME_INDEPENDENT_UNPROVEN,
 })
 # Unresolved-proof reasons for which the bounded sampler DID reach a material
 # endpoint and received an ordinary response, yet could not establish
@@ -540,12 +545,63 @@ def _sample_size_compatible_with_reports(actual_size, left, right) -> bool:
     return True
 
 
+def _names_agree(left, right) -> bool:
+    """Both candidates name the same known logical path (``logical_key``)."""
+    key = logical_key(left)
+    return bool(key) and key == logical_key(right)
+
+
+def _standalone(candidate) -> bool:
+    """A candidate of a standalone object: it carries no collection-relative
+    member path, so it stands for one whole independently submitted object
+    rather than one slot of a collection, manifest or explicit mapping."""
+    return not str(candidate.relative_path or "").strip()
+
+
+def _transient(candidate) -> bool:
+    """A provider-issued route (``Endpoint.transient``): its issuance may be
+    single-use, expiring or quota-counted, so no optional proof reads it."""
+    return any(endpoint.transient for endpoint in candidate.endpoints)
+
+
+def _name_independent_pair(left, right) -> bool:
+    """Whether two standalone objects whose names differ (or are unknown) may
+    still be compared by content, once the caller has established that their
+    names need not bind (``names_bind=False``: a standalone request against a
+    standalone owner of another transfer within its principal scope --
+    ``cohorts.coordinate_collection``). What admits such a pair is a reliable
+    narrowing fact both sides report -- a shared strong whole-file digest, or
+    an equal known positive size -- or, when either size is unknown, the
+    bounded sample itself: it reports each object's total length, and only
+    equal lengths with equal full samples prove anything
+    (``_compare_samples``). Every narrowing fact except a shared strong
+    digest leads to a sample, so a pair with a provider-issued transient
+    route is admitted only by a shared digest, whatever its sizes. Two KNOWN
+    sizes that differ never pair. Collection members keep their
+    logical-slot correspondence."""
+    if not (_standalone(left) and _standalone(right)):
+        return False
+    if _strong_integrity(left) & _strong_integrity(right):
+        # Decided by the digests themselves (``_presampling_evidence``): no
+        # route is read, transient or not.
+        return True
+    if _transient(left) or _transient(right):
+        # Anything else would need a sample, and no optional proof reads a
+        # provider-issued route -- whatever the sizes say.
+        return False
+    left_size = size_evidence.positive_size(left.expected_bytes)
+    right_size = size_evidence.positive_size(right.expected_bytes)
+    if left_size is not None and right_size is not None:
+        return left_size == right_size
+    return True
+
+
 def _object_coordinate(candidate) -> str:
     evidence = candidate.resolver_identity_evidence
     return str(getattr(evidence, "object_coordinate", "") or "") if evidence is not None else ""
 
 
-def pairing_failure(left, right) -> str:
+def pairing_failure(left, right, *, names_bind: bool = True) -> str:
     """Return the exact cheap pairing rejection reason; empty means pairable.
 
     Two candidates of one source are never independent corroboration of each
@@ -558,14 +614,22 @@ def pairing_failure(left, right) -> str:
     one artifact whichever server reaches them, so they are compared too and
     proven by that digest -- which final verification still enforces on the
     material. Different or missing coordinates without it stay
-    ``non_independent_source``."""
+    ``non_independent_source``.
+
+    Names bind a pair unless the caller says they need not
+    (``names_bind=False``, decided per target by the cohort owner): then two
+    standalone objects whose names differ are still compared when a reliable
+    narrowing fact admits them (``_name_independent_pair``); without one they
+    stay ``logical_pairing_mismatch``, and ``shared_evidence`` lets such a pair
+    decide only by individual proof or contradiction. Collection members (any
+    candidate with a member path) always pair only on their logical slot."""
     if str(left.id) == str(right.id):
         return "same_candidate"
     if (_source_key(left) == _source_key(right)
             and (not _object_coordinate(left) or _object_coordinate(left) != _object_coordinate(right))
             and not _strong_integrity(left) & _strong_integrity(right)):
         return "non_independent_source"
-    if not logical_key(left) or logical_key(left) != logical_key(right):
+    if not _names_agree(left, right) and (names_bind or not _name_independent_pair(left, right)):
         return "logical_pairing_mismatch"
     left_size = size_evidence.positive_size(left.expected_bytes)
     right_size = size_evidence.positive_size(right.expected_bytes)
@@ -643,30 +707,73 @@ def _diagnose(left, right, evidence: EquivalenceEvidence, pair_reason: str = "")
     return evidence
 
 
-def _presampling_evidence(left, right) -> EquivalenceEvidence | None:
-    """The evidence ``shared_evidence`` decides WITHOUT sampling either side
-    (a pairing rejection, strong integrity, an integrity mismatch, resolver
-    attestation), or ``None`` when proof needs sampled content. Pure."""
-    pair_reason = pairing_failure(left, right)
-    if pair_reason:
-        return _diagnose(left, right, _unavailable(pair_reason), pair_reason)
+def _integrity_evidence(left, right, *, veto: bool = False) -> EquivalenceEvidence | None:
+    """What comparable strong whole-file digests decide on their own: a shared
+    one proves the object (STRONG_INTEGRITY, at the established ``left``
+    side's reported size -- a content fingerprint, when sampled, replaces it
+    with the discovered size); one algorithm both report with differing
+    digests is an affirmative contradiction (``integrity_mismatch``).
+    Incomparable or weak digests decide nothing (``None``).
 
-    # Preserve the established canonical side's report when integrity itself is
-    # the proof. A content fingerprint, when available, replaces this with the
-    # discovered payload size below.
-    canonical_reported_size = int(left.expected_bytes)
+    ``veto``: for the newly eligible proofs (completed-material reuse, and
+    pairs admitted only past their names) ANY comparable algorithm that
+    disagrees is a contradiction, even beside another algorithm that matches
+    -- a matching SHA-256 never conceals a contradictory SHA-512. Established
+    pairs keep their unchanged precedence (``veto=False``)."""
     left_integrity = _strong_integrity(left)
     right_integrity = _strong_integrity(right)
+    if veto:
+        for algorithm in {name for name, _ in left_integrity} & {name for name, _ in right_integrity}:
+            if not {digest for name, digest in left_integrity if name == algorithm} & {
+                    digest for name, digest in right_integrity if name == algorithm}:
+                return _diagnose(left, right, _unavailable("integrity_mismatch"))
     if left_integrity & right_integrity:
         return _diagnose(
             left,
             right,
-            EquivalenceEvidence(EvidenceKind.STRONG_INTEGRITY, canonical_reported_size),
+            EquivalenceEvidence(EvidenceKind.STRONG_INTEGRITY, int(left.expected_bytes)),
         )
     left_by_algorithm = {algorithm for algorithm, _ in left_integrity}
     right_by_algorithm = {algorithm for algorithm, _ in right_integrity}
     if left_by_algorithm & right_by_algorithm:
         return _diagnose(left, right, _unavailable("integrity_mismatch"))
+    return None
+
+
+def material_reference(candidates, selected: int, size: int):
+    """The completed artifact's own facts a local-material proof compares
+    against: the candidate that acquired the material (``selected``), at the
+    artifact's recorded size, carrying only the strong digests that are
+    authoritative for it -- a digest algorithm on which the artifact's own
+    candidates disagree is stale or contradictory evidence and is dropped,
+    never used to contradict anyone. ``None`` without candidates."""
+    if not candidates:
+        return None
+    chosen = candidates[selected] if 0 <= int(selected) < len(candidates) else candidates[0]
+    digests = {}
+    for candidate in candidates:
+        for algorithm, digest in _strong_integrity(candidate):
+            digests.setdefault(algorithm, set()).add(digest)
+    conflicting = {algorithm for algorithm, values in digests.items() if len(values) > 1}
+    kept = tuple(item for item in chosen.integrity
+                 if _normalized_algorithm(item.algorithm) in _STRONG_INTEGRITY_ALGORITHMS
+                 and _normalized_algorithm(item.algorithm) not in conflicting)
+    return replace(chosen, integrity=kept, expected_bytes=int(size))
+
+
+def _presampling_evidence(left, right, names_bind: bool = True) -> EquivalenceEvidence | None:
+    """The evidence ``shared_evidence`` decides WITHOUT sampling either side
+    (a pairing rejection, strong integrity, an integrity mismatch, resolver
+    attestation), or ``None`` when proof needs sampled content. Pure."""
+    pair_reason = pairing_failure(left, right, names_bind=names_bind)
+    if pair_reason:
+        return _diagnose(left, right, _unavailable(pair_reason), pair_reason)
+
+    # A pair admitted only past its names is a newly eligible proof: any
+    # comparable digest contradiction vetoes it (``_integrity_evidence``).
+    integrity = _integrity_evidence(left, right, veto=not names_bind and not _names_agree(left, right))
+    if integrity is not None:
+        return integrity
 
     # Resolver attestation is corroboration by two independent resolvers; two
     # routes of one source (pairable only through one stated coordinate) must
@@ -684,12 +791,70 @@ def requires_sampling(left, right) -> bool:
     return _presampling_evidence(left, right) is None
 
 
-async def shared_evidence(left, right, registry, context: EvidenceContext | None = None) -> EquivalenceEvidence:
+def _compare_samples(left, right, a, b) -> EquivalenceEvidence:
+    """Classify two acquired, usable samples -- ``a`` of ``left``'s object and
+    ``b`` of ``right``'s -- by the one comparison every proof uses."""
+    a_kind = _fingerprint_kind(a)
+    b_kind = _fingerprint_kind(b)
+    # Fingerprinting supplies a discovered payload size. It must remain
+    # plausible against both pre-download reports, and two independently
+    # sampled representations must agree on the actual payload length.
+    if (
+        not _sample_size_compatible_with_reports(a.total_bytes, left, right)
+        or not _sample_size_compatible_with_reports(b.total_bytes, left, right)
+        or int(a.total_bytes) != int(b.total_bytes)
+    ):
+        return _diagnose(left, right, _unavailable("size_disagreement"))
+    actual_size = int(a.total_bytes)
+
+    if a_kind == FingerprintKind.FULL_CONTENT_SAMPLE.value and b_kind == FingerprintKind.FULL_CONTENT_SAMPLE.value:
+        if str(a.signature).strip() and a.signature == b.signature:
+            return _diagnose(
+                left,
+                right,
+                EquivalenceEvidence(EvidenceKind.FULL_CONTENT_SAMPLE, actual_size),
+            )
+        return _diagnose(left, right, _unavailable("sample_mismatch"))
+
+    a_prefix = str(getattr(a, "prefix_signature", "") or (
+        a.signature if a_kind == FingerprintKind.PREFIX_CONTENT_SAMPLE.value else ""))
+    b_prefix = str(getattr(b, "prefix_signature", "") or (
+        b.signature if b_kind == FingerprintKind.PREFIX_CONTENT_SAMPLE.value else ""))
+    if a_prefix and a_prefix == b_prefix:
+        reason = str(getattr(a, "reason", "") or getattr(b, "reason", "") or "range_ignored")
+        return _diagnose(
+            left,
+            right,
+            EquivalenceEvidence(EvidenceKind.PREFIX_CONTENT_SAMPLE, actual_size, reason),
+        )
+    return _diagnose(left, right, _unavailable("sample_mismatch"))
+
+
+async def shared_evidence(left, right, registry, context: EvidenceContext | None = None, *,
+                          names_bind: bool = True) -> EquivalenceEvidence:
     """Return structured provider-neutral evidence without speculative merging.
 
     ``context`` only lets one coordination decision reuse a fingerprint it has
-    already acquired; it never alters the evidence returned."""
-    decided = _presampling_evidence(left, right)
+    already acquired; it never alters the evidence returned.
+
+    A pair admitted only through ``_name_independent_pair`` (standalone
+    objects whose names differ) is decided by individual proof or by
+    contradiction alone. Anything weaker -- a prefix match, an unavailable or
+    unresolved proof -- is ``NAME_INDEPENDENT_UNPROVEN``: reported as a
+    comparison attempted and not decided, and non-pairing, so a differing
+    name can never hold a writer barrier or merge on weak evidence. A pair
+    never admitted stays ``logical_pairing_mismatch``."""
+    evidence = await _shared_evidence(left, right, registry, context, names_bind)
+    if (names_bind or _names_agree(left, right) or evidence.proves_individual
+            or evidence.failure_class == EvidenceFailureClass.CONTRADICTORY
+            or evidence.reason == "logical_pairing_mismatch"):
+        return evidence
+    return _diagnose(left, right, _unavailable(NAME_INDEPENDENT_UNPROVEN), NAME_INDEPENDENT_UNPROVEN)
+
+
+async def _shared_evidence(left, right, registry, context: EvidenceContext | None = None,
+                           names_bind: bool = True) -> EquivalenceEvidence:
+    decided = _presampling_evidence(left, right, names_bind)
     if decided is not None:
         return decided
 
@@ -722,45 +887,11 @@ async def shared_evidence(left, right, registry, context: EvidenceContext | None
         if isinstance(a, InputRequirement) or isinstance(b, InputRequirement):
             return _diagnose(left, right, _unavailable("input_required"))
 
-        a_kind = _fingerprint_kind(a)
-        b_kind = _fingerprint_kind(b)
-        if a_kind == FingerprintKind.UNAVAILABLE.value:
+        if _fingerprint_kind(a) == FingerprintKind.UNAVAILABLE.value:
             return _diagnose(left, right, _unavailable(str(getattr(a, "reason", "") or "sampler_unavailable")))
-        if b_kind == FingerprintKind.UNAVAILABLE.value:
+        if _fingerprint_kind(b) == FingerprintKind.UNAVAILABLE.value:
             return _diagnose(left, right, _unavailable(str(getattr(b, "reason", "") or "sampler_unavailable")))
-
-        # Fingerprinting supplies a discovered payload size. It must remain
-        # plausible against both pre-download reports, and two independently
-        # sampled representations must agree on the actual payload length.
-        if (
-            not _sample_size_compatible_with_reports(a.total_bytes, left, right)
-            or not _sample_size_compatible_with_reports(b.total_bytes, left, right)
-            or int(a.total_bytes) != int(b.total_bytes)
-        ):
-            return _diagnose(left, right, _unavailable("size_disagreement"))
-        actual_size = int(a.total_bytes)
-
-        if a_kind == FingerprintKind.FULL_CONTENT_SAMPLE.value and b_kind == FingerprintKind.FULL_CONTENT_SAMPLE.value:
-            if str(a.signature).strip() and a.signature == b.signature:
-                return _diagnose(
-                    left,
-                    right,
-                    EquivalenceEvidence(EvidenceKind.FULL_CONTENT_SAMPLE, actual_size),
-                )
-            return _diagnose(left, right, _unavailable("sample_mismatch"))
-
-        a_prefix = str(getattr(a, "prefix_signature", "") or (
-            a.signature if a_kind == FingerprintKind.PREFIX_CONTENT_SAMPLE.value else ""))
-        b_prefix = str(getattr(b, "prefix_signature", "") or (
-            b.signature if b_kind == FingerprintKind.PREFIX_CONTENT_SAMPLE.value else ""))
-        if a_prefix and a_prefix == b_prefix:
-            reason = str(getattr(a, "reason", "") or getattr(b, "reason", "") or "range_ignored")
-            return _diagnose(
-                left,
-                right,
-                EquivalenceEvidence(EvidenceKind.PREFIX_CONTENT_SAMPLE, actual_size, reason),
-            )
-        return _diagnose(left, right, _unavailable("sample_mismatch"))
+        return _compare_samples(left, right, a, b)
     except TimeoutError:
         return _diagnose(left, right, _unavailable("timeout"))
     except socket.gaierror:
@@ -769,6 +900,54 @@ async def shared_evidence(left, right, registry, context: EvidenceContext | None
         # An exception from a sampling-capable executor may be transient. The
         # bounded cohort policy decides whether another proof opportunity exists.
         return _diagnose(left, right, _unavailable("sampler_unavailable"))
+
+
+async def material_evidence(material, reference, candidate, registry,
+                            context: EvidenceContext | None = None) -> EquivalenceEvidence:
+    """Compare ``material`` -- the neutral bounded fingerprint of a completed
+    artifact's CURRENT local material, taken by the material owner
+    (``TransferEngine.material_fingerprint``) -- with ``candidate``'s remote
+    object. ``reference`` is that artifact's own authoritative facts
+    (``material_reference``): a comparable strong digest it carries that
+    differs from ``candidate``'s is an affirmative contradiction which no
+    matching sample can override (``_integrity_evidence``), decided before
+    any probe. Otherwise the proof is the same sampler, the same
+    decision-scoped acquisition (``EvidenceContext``: a route this decision
+    already sampled is not asked again) and the same comparison
+    (``_compare_samples``) every pairwise proof uses: only a FULL first+last
+    sample equal on both sides at one total length proves the object; a
+    prefix-only match is reported but proves nothing individually. A matching
+    digest does not replace the sample -- the local bytes must still be the
+    object now. A provider-issued transient route is never probed for this
+    optional proof (``transient_route``): its issuance may be single-use,
+    expiring or quota-counted, and ordinary acquisition keeps it."""
+    if reference is None:
+        return _unavailable("sampler_unsupported")
+    integrity = _integrity_evidence(reference, candidate, veto=True)
+    if integrity is not None and integrity.failure_class == EvidenceFailureClass.CONTRADICTORY:
+        return integrity
+    if _transient(candidate):
+        return _unavailable("transient_route")
+    if material is None or _fingerprint_kind(material) != FingerprintKind.FULL_CONTENT_SAMPLE.value:
+        return _unavailable("sampler_unsupported")
+    try:
+        executor = _sampler(candidate, registry)
+        if executor is None:
+            return _unavailable("sampler_unsupported")
+        sample = await _fingerprint(executor, candidate, context)
+        if sample is None:
+            return _unavailable("sampler_unsupported")
+        if isinstance(sample, InputRequirement):
+            return _unavailable("input_required")
+        if _fingerprint_kind(sample) == FingerprintKind.UNAVAILABLE.value:
+            return _unavailable(str(getattr(sample, "reason", "") or "sampler_unavailable"))
+        return _compare_samples(reference, candidate, material, sample)
+    except TimeoutError:
+        return _unavailable("timeout")
+    except socket.gaierror:
+        return _unavailable("dns_failure")
+    except Exception:
+        return _unavailable("sampler_unavailable")
 
 
 async def self_evidence(candidate, registry, context: EvidenceContext | None = None) -> EquivalenceEvidence:

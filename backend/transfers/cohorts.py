@@ -18,7 +18,8 @@ from transfers.errors import TransferError
 from transfers.models import ExecutionSubject
 from transfers.mirrors import (
     REMOTE_CAPACITY_REASON, EvidenceContext, EvidenceFailureClass, EvidenceKind, EquivalenceEvidence, logical_key,
-    requires_sampling, self_evidence, shared_evidence,
+    NAME_INDEPENDENT_UNPROVEN, material_evidence, material_reference, requires_sampling, self_evidence,
+    shared_evidence,
 )
 
 
@@ -220,7 +221,8 @@ def _evidence_score(evidence: EquivalenceEvidence):
         EvidenceFailureClass.STRUCTURAL: 2,
         EvidenceFailureClass.NONE: 0,
     }.get(evidence.failure_class, 0)
-    specificity = int(evidence.reason not in {"", "pairing_mismatch", "no_unique_mapping"})
+    specificity = (2 if evidence.reason == NAME_INDEPENDENT_UNPROVEN
+                   else int(evidence.reason not in {"", "pairing_mismatch", "no_unique_mapping"}))
     return kind_rank, failure_rank, specificity
 
 
@@ -263,8 +265,10 @@ _CANONICAL_OUTCOME_PRECEDENCE = (
 )
 
 
-async def _proof_against_primary(primary, incoming, registry, context=None) -> CanonicalOutcome:
-    """The proof outcome against one canonical artifact.
+async def _proof_against_primary(primary, incoming, registry, context=None, *, names_bind=True) -> CanonicalOutcome:
+    """The proof outcome against one canonical artifact. ``names_bind=False``
+    only for an owner the request's name need not match
+    (``_name_independent_targets``).
 
     Traversal stops at the first evidence that already ``proves_individual``:
     that is the strongest requirement any consumer of a match has, so sampling
@@ -273,7 +277,7 @@ async def _proof_against_primary(primary, incoming, registry, context=None) -> C
     for left in primary.candidates:
         left = _with_known_size(left, primary.expected_bytes)
         for right in incoming:
-            evidence = await shared_evidence(left, right, registry, context)
+            evidence = await shared_evidence(left, right, registry, context, names_bind=names_bind)
             if evidence.proves_individual:
                 return CanonicalOutcome(primary, MappingOutcome.MATCH, evidence)
             by_outcome.setdefault(_pair_outcome(evidence), []).append(evidence)
@@ -332,11 +336,33 @@ def _mapping_decision(outcomes) -> MappingResult:
     return MappingResult(None, fallback, 0, _pair_outcome(fallback))
 
 
-async def _mapping(canonicals, incoming, registry, context=None) -> MappingResult:
-    """Require one and only one canonical target; never guess around unproven peers."""
+async def _mapping(canonicals, incoming, registry, context=None, unbound=frozenset()) -> MappingResult:
+    """Require one and only one canonical target; never guess around unproven peers.
+    ``unbound``: the ids of the owners whose names need not match."""
     return _mapping_decision([
-        await _proof_against_primary(primary, incoming, registry, context) for primary in canonicals
+        await _proof_against_primary(primary, incoming, registry, context, names_bind=primary.id not in unbound)
+        for primary in canonicals
     ])
+
+
+async def _name_independent_targets(engine, record, incoming, canonicals) -> frozenset:
+    """The owners a standalone request may be proven equal to whatever the
+    names: a standalone sole material owner of ANOTHER transfer within the
+    request's principal scope (``CanonicalOwnership.name_independent_owner``).
+    Within one transfer, and for every collection member, names stay bound --
+    each named deliverable the submission asked for is its own."""
+    if not canonicals or not await _standalone_request(engine, record, incoming):
+        return frozenset()
+    eligible = []
+    for primary in sorted(canonicals, key=lambda item: item.id):
+        if len(eligible) >= COMPLETED_REUSE_LIMIT:
+            # Bounded: at most this many owners are compared past their
+            # names in one decision (oldest first); the rest stay name-bound.
+            break
+        if (int(primary.transfer_id) != int(record.transfer_id)
+                and await engine.canonical.name_independent_owner(record, primary)):
+            eligible.append(primary.id)
+    return frozenset(eligible)
 
 
 async def _durable_mapping(engine, request_id: str) -> int | None:
@@ -1111,6 +1137,140 @@ async def converge_collection_ownership(engine, transfer_id: int) -> int:
     return converged
 
 
+# Completed-material reuse (DP 1.0.14): how many completed or live owners one
+# decision may compare past their names -- bounded work, never a scan.
+COMPLETED_REUSE_LIMIT = 4
+
+# Completed-material reuse (DP 1.0.14) trace reasons, written to the request's
+# ``equivalence_reason`` by the one disposition writer. Stable machine codes;
+# never shown as copy.
+NO_EQUIVALENCE_TARGET = "no_equivalence_target"
+COMPLETED_MATERIAL_REUSED = "completed_material_reused"
+COMPLETED_REUSE_UNAVAILABLE = "completed_reuse_unavailable"
+COMPLETED_REUSE_CONTRADICTED = "completed_reuse_contradicted"
+COMPLETED_REUSE_INVALIDATED = "completed_reuse_invalidated"
+# A potential target (eligible by scope, size and shape) whose local material
+# is missing, unsafe or not the recorded file: excluded before any comparison.
+COMPLETED_REUSE_MATERIAL_INVALID = "completed_reuse_material_invalid"
+
+
+async def _standalone_request(engine, record, incoming) -> bool:
+    """``record`` asks for one whole standalone object -- no collection member
+    slot -- and is the only material leaf of its submission."""
+    if record.entry is not None and not record.entry.whole_resource:
+        return False
+    if any(str(candidate.relative_path or "").strip() for candidate in incoming):
+        return False
+    return len(_same_transfer_material_cohort(await engine.repository.requests(record.transfer_id), record)) == 1
+
+
+async def _incoming_size(engine, record, incoming, context) -> tuple[int | None, str]:
+    """The exact size ``record``'s object reports, or learns from ONE bounded
+    sample of a durable route through this decision's evidence context (the
+    later comparison reuses that very acquisition). A provider-issued
+    transient route is never probed for it, and no probe is spent at all
+    unless some completed object lies within the request's principal scope."""
+    sizes = {int(candidate.expected_bytes) for candidate in incoming if int(candidate.expected_bytes or 0) > 0}
+    if len(sizes) == 1:
+        return next(iter(sizes)), ""
+    if sizes:
+        return None, f"{COMPLETED_REUSE_UNAVAILABLE}:size_disagreement"
+    if not await engine.canonical.completed_reuse_possible(record):
+        return None, NO_EQUIVALENCE_TARGET
+    reason = "transient_route"
+    for candidate in incoming:
+        if any(endpoint.transient for endpoint in candidate.endpoints):
+            continue
+        evidence = await self_evidence(candidate, engine.registry, context)
+        if evidence.total_bytes > 0:
+            return int(evidence.total_bytes), ""
+        reason = evidence.reason or "sampler_unavailable"
+    return None, f"{COMPLETED_REUSE_UNAVAILABLE}:{reason}"
+
+
+async def _reuse_completed_material(engine, record, incoming, context) -> tuple[bool, str]:
+    """Satisfy a standalone request from already-completed canonical material
+    it is PROVEN by content to be -- whatever its name, host, URL or lineage.
+
+    Returns ``(landed, reason)``. ``reason`` is the trace code of what happened
+    (empty when the step does not apply: a collection member, or not the sole
+    material leaf). Nothing here holds: every outcome but a landing returns
+    to the caller's ordinary admission at once. The proof is the existing
+    individual proof alone -- the artifact's current local material and the
+    incoming route sampled with one geometry, equal at full first+last
+    windows and total length (``mirrors.material_evidence``); a name, size,
+    prefix, resolver attestation or unavailable proof never satisfies it, and
+    a comparable strong digest of the completed artifact that contradicts
+    the incoming route's decides against it whatever the samples say.
+    Before landing the material is sampled again (an externally replaced file
+    is not the object that was proven) and ``attach`` re-checks, inside its
+    transaction, the completed generation, ownership and principal scope and
+    the identity of the very file that final sample read.
+
+    Trace, by precedence: landed (``completed_material_reused:<evidence>``),
+    invalidated before attachment, proof attempted and unavailable,
+    contradicted, every potential target's material invalid, no eligible
+    target."""
+    if not await _standalone_request(engine, record, incoming):
+        return False, ""
+    size, reason = await _incoming_size(engine, record, incoming, context)
+    if size is None:
+        return False, reason
+    targets, excluded = await engine.canonical.completed_reuse_targets(record, size)
+    if not targets:
+        return False, COMPLETED_REUSE_MATERIAL_INVALID if excluded else NO_EQUIVALENCE_TARGET
+    unavailable = contradicted = ""
+    material_invalid = False
+    for target in targets:
+        sampled = await engine.material_fingerprint(target.artifact)
+        if sampled is None:
+            material_invalid = True
+            continue
+        local = sampled.fingerprint
+        reference = material_reference(target.artifact.candidates, target.artifact.selected, target.size_bytes)
+        evidence = None
+        for candidate in incoming:
+            evidence = await material_evidence(local, reference, candidate, engine.registry, context)
+            if evidence.proves_individual or evidence.failure_class == EvidenceFailureClass.CONTRADICTORY:
+                break
+        if evidence is None or not evidence.proves_individual:
+            if evidence is not None and evidence.failure_class == EvidenceFailureClass.CONTRADICTORY:
+                contradicted = contradicted or evidence.reason
+            elif evidence is not None:
+                # A prefix-only match is not individual proof.
+                unavailable = unavailable or (evidence.reason if evidence.kind == EvidenceKind.UNAVAILABLE
+                                              and evidence.reason else "prefix_only")
+            continue
+        current = await engine.material_fingerprint(target.artifact)
+        if (current is None or current.fingerprint.signature != local.signature
+                or current.fingerprint.total_bytes != local.total_bytes
+                or not await engine.canonical.attach(target.artifact, record, incoming, size,
+                                                     reuse=replace(target, identity=current.identity))):
+            _decision(record, incoming, "completed_reuse_invalidated", COMPLETED_REUSE_INVALIDATED,
+                      evidence=evidence, mapping_cardinality=len(targets))
+            return False, COMPLETED_REUSE_INVALIDATED
+        await _proof_disposition(record.id, "recovered", f"{COMPLETED_MATERIAL_REUSED}:{evidence.kind}",
+                                 clear_retry=True)
+        _decision(record, incoming, "consolidated_completed", COMPLETED_MATERIAL_REUSED,
+                  evidence=evidence, mapping_cardinality=len(targets))
+        return True, COMPLETED_MATERIAL_REUSED
+    if unavailable:
+        return False, f"{COMPLETED_REUSE_UNAVAILABLE}:{unavailable}"
+    if contradicted:
+        return False, f"{COMPLETED_REUSE_CONTRADICTED}:{contradicted}"
+    return False, COMPLETED_REUSE_MATERIAL_INVALID if material_invalid or excluded else NO_EQUIVALENCE_TARGET
+
+
+async def _completed_material_or_record(engine, record, incoming, context) -> bool:
+    """Try completed-material reuse; when it does not land, record its trace
+    reason (the disposition stays undecided) and let ordinary admission go on."""
+    landed, reason = await _reuse_completed_material(engine, record, incoming, context)
+    if not landed and reason:
+        await _proof_disposition(record.id, "", reason)
+        _decision(record, incoming, "completed_reuse_fallback", reason)
+    return landed
+
+
 async def coordinate_collection(engine, record, candidates, context: EvidenceContext | None = None) -> bool:
     """Coordinate one request before ordinary path allocation.
 
@@ -1184,9 +1344,14 @@ async def coordinate_collection(engine, record, candidates, context: EvidenceCon
     if not canonicals:
         if await _hold_for_collection_owner(engine, record, incoming):
             return True
+        # No live or lineage owner: already-completed material it is proven to
+        # be may still satisfy a standalone request -- never by name or size.
+        if await _completed_material_or_record(engine, record, incoming, context):
+            return True
         return await _bootstrap_admission(engine, record, incoming, disposition, context)
 
-    current_mapping = await _mapping(canonicals, incoming, engine.registry, context)
+    current_mapping = await _mapping(canonicals, incoming, engine.registry, context,
+                                     await _name_independent_targets(engine, record, incoming, canonicals))
     if not current_mapping.matched:
         # A proven distinction needs no further evidence; anything else that
         # this request's own evidence could still decide waits for its input.
@@ -1217,8 +1382,14 @@ async def coordinate_collection(engine, record, candidates, context: EvidenceCon
         # non-pairing (a cheap pairing rejection), or structurally unprovable
         # (the existing degraded fallback). Unresolved evidence from an
         # attempted proof is never one of them.
+        landed, reuse_reason = await _reuse_completed_material(engine, record, incoming, context)
+        if landed:
+            return True
         disposition = _released_disposition(current_mapping)
-        await _proof_disposition(record.id, disposition, evidence.reason, clear_retry=True)
+        await _proof_disposition(
+            record.id, disposition,
+            reuse_reason if reuse_reason and reuse_reason != NO_EQUIVALENCE_TARGET else evidence.reason,
+            clear_retry=True)
         _decision(record, incoming, "independent", evidence.reason or "no_unique_mapping",
                   evidence=evidence, mapping_cardinality=current_mapping.cardinality)
         return False
@@ -1236,6 +1407,12 @@ async def coordinate_collection(engine, record, candidates, context: EvidenceCon
             )
         _decision(record, incoming, "consolidated_individual" if attached else "revalidate_retry",
                   current_evidence.kind, evidence=current_evidence, mapping_cardinality=1)
+        if not attached:
+            # The proven owner may have just completed outside this request's
+            # lineage (the completion-transition race): re-evaluate it as the
+            # completed material it now is, against its current generation,
+            # rather than admit a second writer for the same object.
+            return await _completed_material_or_record(engine, record, incoming, context)
         return attached
 
     if current_evidence.kind != EvidenceKind.PREFIX_CONTENT_SAMPLE:

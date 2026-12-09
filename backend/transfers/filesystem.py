@@ -197,15 +197,72 @@ def size_knowledge(
     return SizeKnowledge.KNOWN_POSITIVE, evidence.verifiable_sizes
 
 
+def _payload_admitted(target: Path, expected_size: int, sidecars, allow_empty: bool) -> bool:
+    """The path-level admission of a recorded payload: a size the caller may
+    expect, the entry itself present, and no native sidecar beside it."""
+    return not (expected_size < 0 or (expected_size == 0 and not allow_empty) or not directory_contains(target)
+                or any(directory_contains(Path(item)) for item in sidecars))
+
+
+def _payload_descriptor_matches(info: os.stat_result, expected_size: int) -> bool:
+    return stat.S_ISREG(info.st_mode) and info.st_size == expected_size
+
+
+def open_payload(path: str, expected_size: int, sidecars=(), *, allow_empty=False):
+    """Open a recorded FILE payload for reading under exactly the gate
+    ``payload_matches`` verifies it with -- present, no sidecar, opened
+    without following a symlink, a regular file of exactly ``expected_size``
+    -- and return ``(descriptor, stat)``; ``None`` when it does not pass. The
+    caller reads through ``read_payload`` and closes the descriptor; a read is
+    trusted only while ``payload_unchanged`` still holds for it."""
+    target = Path(path)
+    if not _payload_admitted(target, expected_size, sidecars, allow_empty):
+        return None
+    descriptor = None
+    try:
+        descriptor = open_no_follow(target, os.O_RDONLY)
+        info = os.fstat(descriptor)
+        if not _payload_descriptor_matches(info, expected_size):
+            os.close(descriptor)
+            return None
+        return descriptor, info
+    except (OSError, ValueError):
+        if descriptor is not None:
+            os.close(descriptor)
+        return None
+
+
+def read_payload(descriptor: int, offset: int, count: int) -> bytes:
+    """One bounded positioned read of a descriptor ``open_payload`` returned."""
+    return _read_at(descriptor, int(count), int(offset))
+
+
+def payload_unchanged(descriptor: int, before: os.stat_result) -> bool:
+    """Whether the payload behind ``descriptor`` is still the file it was when
+    opened (size, modification time, inode) -- the identity check
+    ``payload_matches`` closes with."""
+    try:
+        after = os.fstat(descriptor)
+    except OSError:
+        return False
+    return (before.st_size, before.st_mtime_ns, before.st_ino) == (after.st_size, after.st_mtime_ns, after.st_ino)
+
+
+def payload_identity(info: os.stat_result) -> tuple[int, int, int, int]:
+    """The filesystem identity of an admitted payload (device, inode, size,
+    modification time): equal identities name the same unchanged file."""
+    return int(info.st_dev), int(info.st_ino), int(info.st_size), int(info.st_mtime_ns)
+
+
 def payload_matches(path: str, expected_size: int, sidecars=(), integrity: tuple[IntegrityMetadata, ...] = (), *, allow_empty=False) -> bool:
     target = Path(path)
-    if expected_size < 0 or (expected_size == 0 and not allow_empty) or not directory_contains(target) or any(directory_contains(Path(item)) for item in sidecars):
+    if not _payload_admitted(target, expected_size, sidecars, allow_empty):
         return False
     descriptor = None
     try:
         descriptor = open_no_follow(target, os.O_RDONLY)
         info = os.fstat(descriptor)
-        if not stat.S_ISREG(info.st_mode) or info.st_size != expected_size:
+        if not _payload_descriptor_matches(info, expected_size):
             return False
         if expected_size and (len(_read_at(descriptor, 1, 0)) != 1 or len(_read_at(descriptor, 1, expected_size - 1)) != 1):
             return False
@@ -222,8 +279,7 @@ def payload_matches(path: str, expected_size: int, sidecars=(), integrity: tuple
                 offset += len(block)
             if digest.hexdigest().lower() != checksum.digest.lower():
                 return False
-        after = os.fstat(descriptor)
-        return (info.st_size, info.st_mtime_ns, info.st_ino) == (after.st_size, after.st_mtime_ns, after.st_ino)
+        return payload_unchanged(descriptor, info)
     except (OSError, ValueError):
         return False
     finally:

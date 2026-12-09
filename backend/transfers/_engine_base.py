@@ -125,7 +125,7 @@ class ObservationBatch(dict):
         super().__init__()
         self.writes: dict[str, int] = {}
 
-from transfers.canonical import CanonicalOwnership
+from transfers.canonical import CanonicalOwnership, LocalMaterial
 from transfers.contracts import (
     AccountIdentitySource, CandidateRefresh, Cleanup, DiscoveryResolution, Inventory, ProviderInputContinuation,
     UpstreamSelection,
@@ -143,8 +143,8 @@ from transfers.manual_queue_move import (
 )
 from transfers.filesystem import (
     adoptable_material, destination, flush_payload, material_initially_absent, materialization_plan,
-    PayloadFacts, member_payload, payload_facts, retire_materialization, retire_native_state, safe_name,
-    validate_plan, verified_material_paths,
+    open_payload, PayloadFacts, member_payload, payload_facts, payload_identity, payload_unchanged, read_payload,
+    retire_materialization, retire_native_state, safe_name, validate_plan, verified_material_paths,
     verify_materialization,
 )
 from transfers.input_required import (
@@ -417,6 +417,7 @@ class TransferEngine:
         self.staged_input = staged_input
         self.registry = registry
         self.canonical = CanonicalOwnership(repository, material_present=self._material_present,
+                                            material_identity=self._material_identity,
                                             on_claimed=self._resume_for_new_claim)
         self.challenges = InputChallengeStore(clock=clock, on_retired=self._question_retired)
         self.inputs = EphemeralInputBroker(clock=clock)
@@ -790,7 +791,10 @@ class TransferEngine:
         candidates, resources or executions, and reaches the earlier material
         only as ordinary canonical equivalence -- which satisfies it from that
         material only while the material is currently present
-        (``CanonicalOwnership.equivalence_targets``). ``independent=False`` is
+        (``CanonicalOwnership.equivalence_targets``). Unrelated completed
+        material satisfies a standalone object only when it is proven by
+        content to be that object (``cohorts._reuse_completed_material``).
+        ``independent=False`` is
         an observation of an existing resource (inventory), never a request
         for new work."""
         if not requests or len(requests) > 100 or any(not isinstance(item, TransferRequest) or not item.kind or not item.payload for item in requests):
@@ -4537,6 +4541,73 @@ class TransferEngine:
             return await self._delivered_paths(artifact, work, footprint)
         except (TransferError, OSError, ValueError):
             return None
+
+    async def _open_material(self, artifact: Artifact):
+        """One descriptor on a completed FILE artifact's CURRENT local material,
+        admitted under exactly the delivery-time re-verification gate
+        (``filesystem.open_payload``: the artifact's own planned target beneath
+        the download root, no native sidecar, no symlink, a regular file of its
+        durable size): ``(descriptor, stat)``, or ``None``. The caller closes it.
+        A collection artifact has no single payload and is ``None``."""
+        if artifact.state != "completed" or artifact.size_knowledge != SizeKnowledge.KNOWN_POSITIVE:
+            return None
+        executor, work, footprint = self._artifact_work(artifact)
+        if executor is None or work is None or work.materialization.kind != MaterializationKind.FILE:
+            return None
+        # Download storage only: the planned target and every native sidecar
+        # must lie inside it, exactly as for any execution.
+        validate_plan(self.root, work.materialization, footprint)
+        return await asyncio.to_thread(
+            open_payload, work.materialization.target, artifact.expected_bytes,
+            (*footprint.transient_paths, *footprint.transient_trees))
+
+    async def material_fingerprint(self, artifact: Artifact) -> LocalMaterial | None:
+        """Neutral bounded content evidence of a completed FILE artifact's
+        CURRENT local material, with the filesystem identity of the very file
+        the windows were read from (``LocalMaterial``); ``None`` when that
+        material cannot be verified now. Sampled through the one shared
+        window/digest definition (``services.artifact_sampling
+        .offset_fingerprint``: first and last window, never a whole-file hash)
+        from one descriptor ``_open_material`` admitted, and trusted only if it
+        is still the same file afterwards. Reads at most two windows; writes
+        nothing; never contacts a provider or reads the artifact's old route."""
+        from services.artifact_sampling import offset_fingerprint
+
+        try:
+            opened = await self._open_material(artifact)
+            if opened is None:
+                return None
+            descriptor, before = opened
+            try:
+                sample = await offset_fingerprint(
+                    before.st_size,
+                    lambda offset, count: asyncio.to_thread(read_payload, descriptor, offset, count))
+                if not await asyncio.to_thread(payload_unchanged, descriptor, before):
+                    return None
+            finally:
+                os.close(descriptor)
+        except (TransferError, OSError, ValueError):
+            return None
+        fingerprint = ArtifactFingerprint(*sample)
+        if fingerprint.kind == FingerprintKind.UNAVAILABLE:
+            return None
+        return LocalMaterial(fingerprint, payload_identity(before))
+
+    async def _material_identity(self, artifact: Artifact) -> tuple | None:
+        """The filesystem identity of a completed FILE artifact's current local
+        material, admitted under the same gate as its sample (no read): what
+        ``CanonicalOwnership.attach`` compares, inside its transaction, with
+        the identity the final proof sampled -- a file removed or replaced
+        since that proof is not the object that was proven."""
+        try:
+            opened = await self._open_material(artifact)
+        except (TransferError, OSError, ValueError):
+            return None
+        if opened is None:
+            return None
+        descriptor, info = opened
+        os.close(descriptor)
+        return payload_identity(info)
 
     async def _delivered(self, transfer_id):
         if await self.repository.state(transfer_id, TransferState.COMPLETED, progress=100, verified=True):

@@ -11,6 +11,7 @@ from services import account_notifications
 from services.event_bus import publish
 from services.notification_service import NotificationService
 from services.notifications import COLOR_PARTIAL
+from transfers.canonical import COMPLETED_MATERIAL_SETTLEMENT
 
 logger = logging.getLogger("downloadpulse.notify")
 
@@ -114,6 +115,19 @@ class Observability:
             rows = [demand]
         elif kind in ("completed", "error"):
             rows = await self.repository.outstanding_demand(event["transfer_id"])
+        elif kind == "consolidated" and event.get("detail") == COMPLETED_MATERIAL_SETTLEMENT:
+            # This submission was satisfied by material that had ALREADY
+            # completed: for its submitters that is their transfer completing.
+            # Said only to them, once (this claimed event), with the file the
+            # completed transfer delivered -- never the instance-wide delivery,
+            # never that transfer's own completion again, never an extraction
+            # notice (nothing was extracted for this submission).
+            owner = await self.repository.completed_material_owner(event["transfer_id"])
+            delivered = await self.repository.presentation(owner, details=True) if owner is not None else None
+            if delivered is None:
+                return
+            rows = await self.repository.outstanding_demand(event["transfer_id"])
+            kind, item = "completed", {**delivered, "extraction_status": None}
         else:
             return
         recipients = await account_notifications.recipients(rows)
