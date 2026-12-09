@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { settingsAtRest } = require('./settings-at-rest');
 
 /* DP 1.0.13 Sierra batch 2, Settings -> Services: the API rate ceiling a
  * refused value is told in plain words, the Maximum Active Torrents hint,
@@ -228,6 +229,9 @@ test('a refused provider option and a refused transfer-policy value name their f
   // Provider Poll Interval applies to every service: Downloads -> Download
   // Behavior & Limits -> Advanced Settings.
   await page.locator('#view-settings [data-tab="downloads"]:not(.dp-motion-still *)').click();
+  // The disclosure is pressed only once the Downloads slide has ended: a press
+  // while the deck is still a motion surface opened nothing (run 48399939297).
+  await settingsAtRest(page);
   const chip = page.locator('#view-settings .dp-settings-disclosure[aria-controls="dp-settings-section-body-download-behavior-advanced"]');
   if ((await chip.getAttribute('aria-expanded')) !== 'true') await chip.click();
   const advanced = page.locator('#dp-settings-section-body-download-behavior-advanced');

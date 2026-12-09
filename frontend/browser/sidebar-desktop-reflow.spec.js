@@ -380,6 +380,14 @@ test('an abrupt change while the sidebar is moving settles at once in either dir
       });
       await page.evaluate(() => new Promise(requestAnimationFrame));
       await page.setViewportSize({width: then, height: 1000});
+      // Four frames drawn at the new width, each sampled: "settled" is shown
+      // over frames that were drawn, not over however many a runner managed
+      // between the settle and the end of sampling.
+      await page.evaluate(() => new Promise(done => {
+        let drawn = 0;
+        const frame = () => (++drawn === 4 ? done() : requestAnimationFrame(frame));
+        requestAnimationFrame(frame);
+      }));
     });
     const moving = frames.filter(frame => frame.vw === cross && frame.sidebar > RAIL + 1 && frame.sidebar < FULL - 1);
     expect(moving.length, label).toBeGreaterThan(0);

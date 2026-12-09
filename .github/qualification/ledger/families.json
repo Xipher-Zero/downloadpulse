@@ -672,7 +672,7 @@
     {
       "id": "br-operator-queue-u3-playwright-165",
       "title": "U3 footer justify-content computes 'flow-end' under Playwright 1.65",
-      "status": "established-test-defect",
+      "status": "corrected",
       "kind": "compatibility",
       "domain": "browser",
       "members": [
@@ -694,10 +694,16 @@
         "local proof: Playwright 1.65.2 (Chromium 159.0.8154.6) against image sha-27a4f138cacb00e4c34d292608e70a1838eadb0c, Gate 9 packet dp-1015-qualification-stabilization: footer probe (both Chromium versions), U3 passes on 1.65.2; negative control (footer forced start-aligned) fails the geometry assertion"
       ],
       "correction": {
-        "commit": null,
-        "description": "U3 asserts the footer actions' end alignment by geometry (the 1.0.15 qualification-stabilization candidate (correction commit recorded on closure, after its CI))"
+        "commit": "4df6f7ee1476d5b9cf8c60736765a50ad5f1a4d5",
+        "description": "U3 asserts the footer actions' end alignment by geometry (1.0.15 stabilization, 4df6f7ee)"
       },
-      "closure": null,
+      "closure": {
+        "qualification_runs": [
+          "browser-runtime 48399939297 (4df6f7e, Playwright 1.65.2; this case passed)"
+        ],
+        "rationale": "Established mechanism; the correction waits on or measures the exact condition; passed in the first full-suite execution on the corrected commit.",
+        "closed_at": "2026-12-09T21:05:35Z"
+      },
       "residual": "Other 1.65 observations are dispositioned in their own families (see related).",
       "related": [
         "br-settings-identity-downloads-chip-overflow",
@@ -716,6 +722,11 @@
           "date": "2026-12-09",
           "status": "established-test-defect",
           "note": "mechanism established by probe; oracle corrected in the 1.0.15 stabilization candidate"
+        },
+        {
+          "date": "2026-12-09",
+          "status": "corrected",
+          "note": "correction 4df6f7e; passed in 48399939297"
         }
       ]
     },
@@ -772,7 +783,7 @@
       "design": "defective oracle: one-shot read of a fact recorded asynchronously (the PATCH reaching the test's route)",
       "cause": {
         "classification": "test oracle race exposed by b271d0d's earlier fade capture",
-        "confidence": "established"
+        "confidence": "high"
       },
       "materiality": "fails a required case on a correct product; blocks the Playwright 1.65 baseline",
       "rationale": "b271d0d resolves nextFade in the switch's own change task (before any frame); `expect(writes.at(-1))` then ran before the PATCH was necessarily delivered to page.route. The case now polls for the write (bounded by the expect timeout).",
@@ -781,10 +792,16 @@
         "local proof: Playwright 1.65.2 (Chromium 159.0.8154.6) against image sha-27a4f138cacb00e4c34d292608e70a1838eadb0c, Gate 9 packet dp-1015-qualification-stabilization: passes; negative control (route records no write) fails the poll"
       ],
       "correction": {
-        "commit": null,
-        "description": "await expect.poll(() => writes.at(-1)) (the 1.0.15 qualification-stabilization candidate (correction commit recorded on closure, after its CI))"
+        "commit": "4df6f7ee1476d5b9cf8c60736765a50ad5f1a4d5",
+        "description": "await expect.poll(() => writes.at(-1)) (1.0.15 stabilization, 4df6f7ee)"
       },
-      "closure": null,
+      "closure": {
+        "qualification_runs": [
+          "browser-runtime 48399939297 (4df6f7e, Playwright 1.65.2; this case passed)"
+        ],
+        "rationale": "Established mechanism; the correction waits on or measures the exact condition; passed in the first full-suite execution on the corrected commit.",
+        "closed_at": "2026-12-09T21:05:35Z"
+      },
       "residual": "Single observation; mechanism from source, not timed in a trace.",
       "related": [
         "br-ui-motion-874-shortened-reversal"
@@ -794,11 +811,16 @@
           "date": "2026-12-09",
           "status": "established-test-defect",
           "note": "1.0.15 stabilization: new mechanism in the corrected 874 case"
+        },
+        {
+          "date": "2026-12-09",
+          "status": "corrected",
+          "note": "correction 4df6f7e; passed in 48399939297; confidence corrected established -> high (mechanism from source, not traced)"
         }
       ],
       "id": "br-ui-motion-874-write-read-race",
       "title": "874: immediate transfer-policy write read once, racing its route",
-      "status": "established-test-defect",
+      "status": "corrected",
       "kind": "intermittent",
       "domain": "browser",
       "members": [
@@ -822,10 +844,16 @@
         "local proof: Playwright 1.65.2 (Chromium 159.0.8154.6) against image sha-27a4f138cacb00e4c34d292608e70a1838eadb0c, Gate 9 packet dp-1015-qualification-stabilization: 3 drag cases pass; negative control (#sidebar transition:none) fails 'the crossing started a width transition'"
       ],
       "correction": {
-        "commit": null,
-        "description": "drag(..., {hold: true}) at both continuous-drag oracles (the 1.0.15 qualification-stabilization candidate (correction commit recorded on closure, after its CI))"
+        "commit": "4df6f7ee1476d5b9cf8c60736765a50ad5f1a4d5",
+        "description": "drag(..., {hold: true}) at both continuous-drag oracles (1.0.15 stabilization, 4df6f7ee)"
       },
-      "closure": null,
+      "closure": {
+        "qualification_runs": [
+          "browser-runtime 48399939297 (4df6f7e, Playwright 1.65.2; this case passed)"
+        ],
+        "rationale": "Established mechanism; the correction waits on or measures the exact condition; passed in the first full-suite execution on the corrected commit.",
+        "closed_at": "2026-12-09T21:05:35Z"
+      },
       "residual": "Frame spacing on the failing runner was not observed directly (trace not retrieved).",
       "related": [
         "br-sidebar-labels-fade-sampled-frame",
@@ -836,11 +864,16 @@
           "date": "2026-12-09",
           "status": "established-test-defect",
           "note": "1.0.15 stabilization"
+        },
+        {
+          "date": "2026-12-09",
+          "status": "corrected",
+          "note": "correction 4df6f7e; passed in 48399939297"
         }
       ],
       "id": "br-sidebar-continuous-drag-sampled-frame",
       "title": "Sidebar continuous drags: intermediate width required in a sampled frame",
-      "status": "established-test-defect",
+      "status": "corrected",
       "kind": "intermittent",
       "domain": "browser",
       "members": [
@@ -908,19 +941,24 @@
       ]
     },
     {
-      "design": "`settled.length > 3` counts frames drawn before the case ends -- plausibly frame-rate dependent",
+      "design": "frame-count oracle: `settled.length > 3` counted the frames a runner happened to draw between the settle (an abrupt change settles at once, so framesDuring's settle wait returns at once) and the end of sampling two frames later; every settled frame's width is asserted separately",
       "cause": {
-        "classification": "hypothesis: frame-count dependence (same family of mechanism)",
-        "confidence": "low"
+        "classification": "test design defect (frame-rate dependence)",
+        "confidence": "established"
       },
-      "materiality": "single observation on a pre-1.0.14 base (c67a31ea) under 1.65.2; not observed on current code",
-      "rationale": "No correction without evidence; record and watch.",
+      "materiality": "recurred on current code (48399939297, 4df6f7e): the recorded trigger fired",
+      "rationale": "The case now has four frames drawn and sampled at the new width before sampling ends; the count and every per-frame assertion are unchanged.",
       "evidence": [
-        "ledger: 47716354716/1"
+        "ledger: 47716354716/1",
+        "ledger: 48399939297/1 'Expected: > 3 Received: 3'",
+        "local proof: Playwright 1.65.2 against image sha-27a4f138 (application unchanged since), Gate 9 packet dp-1015-qualification-stabilization round 2: passes; negative control (sidebar held at a wrong width after the change) fails 'Expected: 72 Received: 102.71875'"
       ],
-      "correction": null,
+      "correction": {
+        "commit": null,
+        "description": "four sampled frames at the new width (the 1.0.15 stabilization round-2 candidate (correction commit recorded on closure, after its CI))"
+      },
       "closure": null,
-      "residual": "Next action: on a recurrence on current code, replace the count with an event-level 'no width transition running' check.",
+      "residual": null,
       "related": [
         "br-sidebar-continuous-drag-sampled-frame"
       ],
@@ -929,11 +967,16 @@
           "date": "2026-12-09",
           "status": "unresolved",
           "note": "1.0.15 stabilization: recorded, not corrected"
+        },
+        {
+          "date": "2026-12-09",
+          "status": "established-test-defect",
+          "note": "trigger fired on current code; frame-count oracle corrected in round 2"
         }
       ],
       "id": "br-sidebar-abrupt-change-settled-count",
       "title": "Sidebar abrupt change: more than three settled frames required",
-      "status": "unresolved",
+      "status": "established-test-defect",
       "kind": "intermittent",
       "domain": "browser",
       "members": [
@@ -956,10 +999,16 @@
         "local proof: Playwright 1.65.2 (Chromium 159.0.8154.6) against image sha-27a4f138cacb00e4c34d292608e70a1838eadb0c, Gate 9 packet dp-1015-qualification-stabilization: 13/13 pass; discriminator (boot /api/stats held, released as the case starts): old bootstrap fails 'Expected 1 Received 2', new passes"
       ],
       "correction": {
-        "commit": null,
-        "description": "bootstrap waits for interface-ready (the 1.0.15 qualification-stabilization candidate (correction commit recorded on closure, after its CI))"
+        "commit": "4df6f7ee1476d5b9cf8c60736765a50ad5f1a4d5",
+        "description": "bootstrap waits for interface-ready (1.0.15 stabilization, 4df6f7ee)"
       },
-      "closure": null,
+      "closure": {
+        "qualification_runs": [
+          "browser-runtime 48399939297 (4df6f7e, Playwright 1.65.2; this case passed)"
+        ],
+        "rationale": "Established mechanism; the correction waits on or measures the exact condition; passed in the first full-suite execution on the corrected commit.",
+        "closed_at": "2026-12-09T21:05:35Z"
+      },
       "residual": "Other specs named by §10.1 are not covered.",
       "related": [
         "br-load-sensitivity-carried-10-1"
@@ -969,11 +1018,16 @@
           "date": "2026-12-09",
           "status": "established-test-defect",
           "note": "1.0.15 stabilization"
+        },
+        {
+          "date": "2026-12-09",
+          "status": "corrected",
+          "note": "correction 4df6f7e; passed in 48399939297"
         }
       ],
       "id": "br-provider-status-boot-refresh-race",
       "title": "Provider Status generation cases: page boot refresh lands inside a case",
-      "status": "established-test-defect",
+      "status": "corrected",
       "kind": "intermittent",
       "domain": "browser",
       "members": [
@@ -997,10 +1051,16 @@
         "local proof: Playwright 1.65.2 (Chromium 159.0.8154.6) against image sha-27a4f138cacb00e4c34d292608e70a1838eadb0c, Gate 9 packet dp-1015-qualification-stabilization: basic 16.0s, rich 20.5s, both pass"
       ],
       "correction": {
-        "commit": null,
-        "description": "one case per data set (the 1.0.15 qualification-stabilization candidate (correction commit recorded on closure, after its CI))"
+        "commit": "4df6f7ee1476d5b9cf8c60736765a50ad5f1a4d5",
+        "description": "one case per data set (1.0.15 stabilization, 4df6f7ee)"
       },
-      "closure": null,
+      "closure": {
+        "qualification_runs": [
+          "browser-runtime 48399939297 (4df6f7e, Playwright 1.65.2; this case passed)"
+        ],
+        "rationale": "Established mechanism; the correction waits on or measures the exact condition; passed in the first full-suite execution on the corrected commit.",
+        "closed_at": "2026-12-09T21:05:35Z"
+      },
       "residual": "The separate 'narrowing and widening' observation (48028577383, pre-1.0.14 base, 1.65.2) is unrelated and stays unassigned.",
       "related": [],
       "history": [
@@ -1008,11 +1068,16 @@
           "date": "2026-12-09",
           "status": "established-test-defect",
           "note": "1.0.15 stabilization"
+        },
+        {
+          "date": "2026-12-09",
+          "status": "corrected",
+          "note": "correction 4df6f7e; passed in 48399939297"
         }
       ],
       "id": "br-accounts-mobile-token-tables-budget",
       "title": "Token tables case: two data sets exceeded one 90s budget",
-      "status": "established-test-defect",
+      "status": "corrected",
       "kind": "intermittent",
       "domain": "browser",
       "members": [
@@ -1036,10 +1101,16 @@
         "local proof: Playwright 1.65.2 (Chromium 159.0.8154.6) against image sha-27a4f138cacb00e4c34d292608e70a1838eadb0c, Gate 9 packet dp-1015-qualification-stabilization: both surfaces pass; discriminator (handle, loadRecent, read) yields '|||'; negative control (Stop repainted) fails"
       ],
       "correction": {
-        "commit": null,
-        "description": "materials() single-render read (the 1.0.15 qualification-stabilization candidate (correction commit recorded on closure, after its CI))"
+        "commit": "4df6f7ee1476d5b9cf8c60736765a50ad5f1a4d5",
+        "description": "materials() single-render read (1.0.15 stabilization, 4df6f7ee)"
       },
-      "closure": null,
+      "closure": {
+        "qualification_runs": [
+          "browser-runtime 48399939297 (4df6f7e, Playwright 1.65.2; this case passed)"
+        ],
+        "rationale": "Established mechanism; the correction waits on or measures the exact condition; passed in the first full-suite execution on the corrected commit.",
+        "closed_at": "2026-12-09T21:05:35Z"
+      },
       "residual": "Side note: four /api/torrents reads within ~150ms after a theme toggle (record only).",
       "related": [],
       "history": [
@@ -1047,11 +1118,16 @@
           "date": "2026-12-09",
           "status": "established-test-defect",
           "note": "1.0.15 stabilization"
+        },
+        {
+          "date": "2026-12-09",
+          "status": "corrected",
+          "note": "correction 4df6f7e; passed in 48399939297"
         }
       ],
       "id": "br-downloads-stop-detached-read",
       "title": "Stop vs Pause material read from a repainted (detached) button",
-      "status": "established-test-defect",
+      "status": "corrected",
       "kind": "intermittent",
       "domain": "browser",
       "members": [
@@ -1074,10 +1150,16 @@
         "local proof: Playwright 1.65.2 (Chromium 159.0.8154.6) against image sha-27a4f138cacb00e4c34d292608e70a1838eadb0c, Gate 9 packet dp-1015-qualification-stabilization: whole spec 19/19 pass"
       ],
       "correction": {
-        "commit": null,
-        "description": "openSettings waits for settingsAtRest (the 1.0.15 qualification-stabilization candidate (correction commit recorded on closure, after its CI))"
+        "commit": "4df6f7ee1476d5b9cf8c60736765a50ad5f1a4d5",
+        "description": "openSettings waits for settingsAtRest (1.0.15 stabilization, 4df6f7ee)"
       },
-      "closure": null,
+      "closure": {
+        "qualification_runs": [
+          "browser-runtime 48399939297 (4df6f7e, Playwright 1.65.2; this case passed)"
+        ],
+        "rationale": "Established mechanism; the correction waits on or measures the exact condition; passed in the first full-suite execution on the corrected commit.",
+        "closed_at": "2026-12-09T21:05:35Z"
+      },
       "residual": "No deterministic discriminator was run for this case.",
       "related": [
         "br-settings-identity-downloads-chip-overflow"
@@ -1087,11 +1169,16 @@
           "date": "2026-12-09",
           "status": "established-test-defect",
           "note": "1.0.15 stabilization"
+        },
+        {
+          "date": "2026-12-09",
+          "status": "corrected",
+          "note": "correction 4df6f7e; passed in 48399939297"
         }
       ],
       "id": "br-notifications-grammar-mid-slide",
       "title": "Notifications grammar case: disclosure clicked while the Settings slide was in flight",
-      "status": "established-test-defect",
+      "status": "corrected",
       "kind": "intermittent",
       "domain": "browser",
       "members": [
@@ -1190,6 +1277,121 @@
         {
           "case_id": "tests/test_release_promotion_contract.py::test_browser_dependency_graph_is_lockfile_reproducible",
           "signature_id": "sha256:bcdfa701a83f23d8b706b33163ab17017a8afc17085f55320d8f090b93ec6cfa"
+        }
+      ]
+    },
+    {
+      "design": "scenario defect: part02..part05 of the later transfer resolve in one pass (resolution_concurrency=32) and reach the transfer's cohort lock in arrival order; part03/part05 are held only if part02/part04 consolidated first; one deciding earlier materializes and later converges, writing a second, legitimate convergence record",
+      "cause": {
+        "classification": "test scenario ordering defect (product converges correctly in every order)",
+        "confidence": "established"
+      },
+      "materiality": "required Tests failure on 4df6f7e (INCONCLUSIVE: 0/8 candidate, 0/8 anchor isolated)",
+      "rationale": "The case orders part03/part05 after their siblings (last_late, as 8.A does); every assertion unchanged.",
+      "evidence": [
+        "ledger: 48399939251/1 (two identical records, end state asserted correct before the count)",
+        "local discriminator: part03 forced to decide before collection evidence -> two identical records, convergence correct",
+        "local: the ordered case and the whole file pass (4/4)"
+      ],
+      "correction": {
+        "commit": null,
+        "description": "last_late=(part03, part05) (the 1.0.15 stabilization round-2 candidate (correction commit recorded on closure, after its CI))"
+      },
+      "closure": null,
+      "residual": "First observation of this case in the ledger; no source change in transfers/ since 1.0.0 for this path.",
+      "related": [],
+      "history": [
+        {
+          "date": "2026-12-09",
+          "status": "established-test-defect",
+          "note": "1.0.15 stabilization round 2"
+        }
+      ],
+      "id": "py-collection-convergence-8b-unordered-siblings",
+      "title": "8.B: sibling members decided in one pass make the convergence count order-dependent",
+      "status": "established-test-defect",
+      "kind": "intermittent",
+      "domain": "pytest",
+      "members": [
+        {
+          "case_id": "tests/test_collection_ownership_convergence.py::test_multiple_member_inversions_converge_including_one_before_collection_evidence",
+          "signature_id": "sha256:aad9d5cf202f8b34139ba86e91c1240af36ea6444c73ea344ba52942e23cede3"
+        }
+      ]
+    },
+    {
+      "design": "synchronization defect: the Downloads tab click was followed at once by the Advanced disclosure press, no rest condition",
+      "cause": {
+        "classification": "test synchronization defect (trace: .dp-motion-surface present in the press's action snapshot; why a mid-slide press opens nothing is a hypothesis)",
+        "confidence": "high"
+      },
+      "materiality": "required Browser Runtime failure on 4df6f7e (INCONCLUSIVE)",
+      "rationale": "The case waits for settingsAtRest (the be6a4cd condition, shared helper) after the tab click; no assertion changed.",
+      "evidence": [
+        "ledger: 48399939297/1; trace: tab click done 643.362, press 643.707 with the deck still a motion surface, body hidden for 8 s",
+        "local proof: Playwright 1.65.2 against image sha-27a4f138 (application unchanged since), Gate 9 packet dp-1015-qualification-stabilization round 2: passes"
+      ],
+      "correction": {
+        "commit": null,
+        "description": "settingsAtRest after the Downloads tab click (the 1.0.15 stabilization round-2 candidate (correction commit recorded on closure, after its CI))"
+      },
+      "closure": null,
+      "residual": "Same mechanism family as br-notifications-grammar-mid-slide; the no-op mid-slide press itself is not explained.",
+      "related": [
+        "br-notifications-grammar-mid-slide",
+        "br-settings-identity-downloads-chip-overflow"
+      ],
+      "history": [
+        {
+          "date": "2026-12-09",
+          "status": "established-test-defect",
+          "note": "1.0.15 stabilization round 2"
+        }
+      ],
+      "id": "br-services-batch2-pressed-mid-slide",
+      "title": "Refused-value case: Advanced disclosure pressed while the Downloads slide was in flight",
+      "status": "established-test-defect",
+      "kind": "intermittent",
+      "domain": "browser",
+      "members": [
+        {
+          "case_id": "settings-services-batch2.spec.js › a refused provider option and a refused transfer-policy value name their field and its bound",
+          "signature_id": "sha256:3f31120f87e3f59718062f287ff623dbb6a9e3ca9d9f7a9ae25a8bf83289d5f3"
+        }
+      ]
+    },
+    {
+      "design": "not established",
+      "cause": {
+        "classification": "unknown: the press is performed on the live connect-torbox button ~140ms after the card's disclosure press, no Settings slide in flight, and no /api/integrations/torbox request follows; the island holding the button changed at the press (trace action snapshot). Hypothesis: a Help lend into the island shifts the button between press and release",
+        "confidence": "low"
+      },
+      "materiality": "recurring rare (3 executions: 1.0.8, 1.0.13, 1.0.15); required case",
+      "rationale": "No correction without an established mechanism. Local probe at 390px (local fonts) showed no lend and no button movement after expansion, so the hypothesis could not be tested locally.",
+      "evidence": [
+        "ledger: 46090806611, 48141583188, 48399939297/1 (same signature)",
+        "trace 48399939297 shard-1 qualification artifact"
+      ],
+      "correction": null,
+      "closure": null,
+      "residual": "Next action: on recurrence, capture the island's mutations and the button's box from press to release in CI (diagnostic only), or reproduce with the CI font set.",
+      "related": [],
+      "history": [
+        {
+          "date": "2026-12-09",
+          "status": "unresolved",
+          "note": "1.0.15 stabilization round 2: recorded, not corrected"
+        }
+      ],
+      "id": "br-premium-help-torbox-connect-no-request",
+      "title": "Lent Help (connected): TorBox connect press sends no authorization request",
+      "status": "unresolved",
+      "kind": "intermittent",
+      "domain": "browser",
+      "members": [
+        {
+          "case_id": "settings-premium-header-help.spec.js › a lent Help covers nothing in the expanded body and its box keeps its geometry (keyed, connected, authorizing)",
+          "signature_id": "sha256:12f3b7efe3f731ba06bbec652e238ceedc3e40b9e62139f27ed5b4955767a485"
         }
       ]
     }

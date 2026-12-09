@@ -222,8 +222,14 @@ async def _convergence_events(transfer_id):
 async def test_multiple_member_inversions_converge_including_one_before_collection_evidence(collection):
     """Section 8.B: several inverted members, one of which materializes before
     any cross-transfer collection evidence exists and must still converge."""
+    # part03 and part05 resolve only after part02 and part04 have consolidated
+    # (as 8.A orders its member): resolved in the same pass, which of them
+    # reaches the transfer's decision first is unordered, and one deciding
+    # before any collection evidence converges too -- a second, legitimate
+    # convergence record this case does not describe.
     first, second = await _run_inversion(
         collection, slow={"part01.rar", "part03.rar", "part05.rar"}, first_late=("part01.rar",),
+        last_late=("part03.rar", "part05.rar"),
     )
     await _assert_converged_on(collection, first, second)
     # part01 really did become canonical under the later transfer first; the
