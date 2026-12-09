@@ -1,0 +1,736 @@
+{
+  "schema_version": 1,
+  "families": [
+    {
+      "id": "br-contract-app-harness-1014",
+      "title": "Browser contract app lagged the 1.0.14 owner: transfers stuck in processing",
+      "status": "corrected",
+      "kind": "deterministic",
+      "domain": "browser",
+      "members": [
+        {
+          "case_id": "evidence-auth-latency-contract.spec.js › a refused login returns the modal to the question with the failure at once",
+          "signature_id": "sha256:b97a9f96bf117350cf3c42296622f8bf0a8467b716e3d3f7f3f8a0d30b9faba6"
+        },
+        {
+          "case_id": "evidence-auth-latency-contract.spec.js › an accepted login closes the modal while the materialization decision is still held",
+          "signature_id": "sha256:52911c49c4dbe292eab922c6e9af37ef2989a23b016901ea8050d242addd181a"
+        },
+        {
+          "case_id": "multisource-convergence-contract.spec.js › a contributor with an unverified source settles into the canonical transfer and stays in its history",
+          "signature_id": "sha256:030e4197625f4ab6e4f40699bd4075c3507485ab029c737cc9f94f8b6a03e328"
+        },
+        {
+          "case_id": "multisource-convergence-contract.spec.js › a writer that keeps vanishing fails over to its verified alternate instead of waiting for retry",
+          "signature_id": "sha256:8a8f4eb00ade81e1302e82b6d796351ae3b21eded620443767ae1e8c5db50843"
+        },
+        {
+          "case_id": "multisource-convergence-contract.spec.js › each source of one transfer is asked promptly, one question at a time",
+          "signature_id": "sha256:2f00d66689fb11454ebb03548619325d935f14b3831638abf6c7a15f6f75a52f"
+        },
+        {
+          "case_id": "remote-collection-selection-contract.spec.js › a single FTP file never offers the selector",
+          "signature_id": "sha256:d7e62bf94ab1b1440829355dc487174a7c357d6095447ca5c4aefefaea39dbd0"
+        },
+        {
+          "case_id": "remote-collection-selection-contract.spec.js › a single HTTPS file never offers the selector",
+          "signature_id": "sha256:d7e62bf94ab1b1440829355dc487174a7c357d6095447ca5c4aefefaea39dbd0"
+        },
+        {
+          "case_id": "remote-collection-selection-contract.spec.js › a single SCP file never offers the selector",
+          "signature_id": "sha256:d7e62bf94ab1b1440829355dc487174a7c357d6095447ca5c4aefefaea39dbd0"
+        },
+        {
+          "case_id": "remote-collection-selection-contract.spec.js › a single SFTP file never offers the selector",
+          "signature_id": "sha256:d7e62bf94ab1b1440829355dc487174a7c357d6095447ca5c4aefefaea39dbd0"
+        }
+      ],
+      "design": "harness/fixture defect: backend/tests/browser_contract_app.py HeldCanonicalOwnership.attach lacked the reuse/past_name keywords 1.0.14 passes (canonical.py attach); fixture content was not distinct per object; the replacement owner dropped engine callbacks",
+      "cause": {
+        "classification": "test-harness defect",
+        "confidence": "established"
+      },
+      "materiality": "blocking for 1.0.14 (9 required browser cases); no product defect found",
+      "rationale": "Established from source: the TypeError recorded an internal error and a 5-minute retry, leaving the transfer 'processing'. Corrected at the harness owner with distinct fixture content and the full owner injections; the nine cases passed on the corrected candidate.",
+      "evidence": [
+        "operator-records:~/Projects/DownloadPulse/release-1.0.14/STATE.md (Failure families A; Investigation results A)",
+        "operator-records:~/Projects/DownloadPulse/release-1.0.14/QUALIFICATION.md §5",
+        "operator-records:~/Projects/DownloadPulse/gate9-packets/dp-1014-release-recovery/candidate-00ab6aed1b3c/PACKET.md (Gate 9 APPROVED, tree 00ab6aed)",
+        "ledger run 48248705355/1 (de976087): the 9 observations"
+      ],
+      "correction": {
+        "commit": "be6a4cd4f279c09ea8cfd21994a24f6082899b67",
+        "description": "browser_contract_app.py: HeldCanonicalOwnership.attach forwards **options; owner rebuilt with all injections; distinct contents per object"
+      },
+      "closure": {
+        "qualification_runs": [
+          "Browser Runtime 48266738691 on be6a4cd: the family's cases ran and passed (only ui-motion-navigation 874 failed; ledger run 48266738691/1 complete, 1 observation)",
+          "Browser Runtime 48274412916 on b271d0d: success, all cases (ledger run 48274412916/1 complete, 0 observations)"
+        ],
+        "rationale": "same cases, same required workflow, exact candidate; nine of nine passed on be6a4cd and on b271d0d",
+        "closed_at": "2026-12-09T10:14:19Z"
+      },
+      "residual": "None material: the cause is established from source, not inferred from the later pass.",
+      "related": [],
+      "history": [
+        {
+          "date": "2026-12-09",
+          "status": "corrected",
+          "note": "initial seed from the 1.0.14 release records and the seeded ledger"
+        }
+      ]
+    },
+    {
+      "id": "br-window-state-a06-releasable",
+      "title": "window-state A06 answered before the state was releasable",
+      "status": "corrected",
+      "kind": "intermittent",
+      "domain": "browser",
+      "members": [
+        {
+          "case_id": "window-state.spec.js › A06: an opened detail stays open when the page is drawn again, and is what the answer carries",
+          "signature_id": "sha256:abb8cc1fee100e8bb53e971a8a5197fec90bb310108d653940fb0dc34890420e"
+        }
+      ],
+      "design": "oracle defect: the test answered before `releasable(page)` held, so the PUT it read had no owners yet",
+      "cause": {
+        "classification": "test-oracle defect",
+        "confidence": "established"
+      },
+      "materiality": "blocking (required browser case)",
+      "rationale": "The TypeError reads an absent owners object; the product projects owners only once releasable. The oracle now waits for the owner's own releasable observable before answering; assertions unchanged.",
+      "evidence": [
+        "operator-records:~/Projects/DownloadPulse/release-1.0.14/STATE.md (Investigation results B)",
+        "operator-records:~/Projects/DownloadPulse/gate9-packets/dp-1014-release-recovery/candidate-00ab6aed1b3c/PACKET.md (Gate 9 APPROVED, tree 00ab6aed)",
+        "ledger run 48248705355/1"
+      ],
+      "correction": {
+        "commit": "be6a4cd4f279c09ea8cfd21994a24f6082899b67",
+        "description": "window-state.spec.js A06: expect.poll(releasable) before answering"
+      },
+      "closure": {
+        "qualification_runs": [
+          "Browser Runtime 48266738691 on be6a4cd: the family's cases ran and passed (only ui-motion-navigation 874 failed; ledger run 48266738691/1 complete, 1 observation)",
+          "Browser Runtime 48274412916 on b271d0d: success, all cases (ledger run 48274412916/1 complete, 0 observations)"
+        ],
+        "rationale": "the corrected case passed on both exact candidates",
+        "closed_at": "2026-12-09T10:14:19Z"
+      },
+      "residual": "",
+      "related": [],
+      "history": [
+        {
+          "date": "2026-12-09",
+          "status": "corrected",
+          "note": "initial seed from the 1.0.14 release records and the seeded ledger"
+        }
+      ]
+    },
+    {
+      "id": "br-window-state-a07-socket-hang-up",
+      "title": "window-state A07: socket hang up while re-seeding after a worker restart",
+      "status": "unresolved",
+      "kind": "unknown",
+      "domain": "browser",
+      "members": [
+        {
+          "case_id": "window-state.spec.js › A07: after a refused Last, the answer carries the page still shown",
+          "signature_id": "sha256:13ccb95fd5df7ed3f433b340a490399a1ba7a34e928eda39e25ad9fffbc1a3e1"
+        }
+      ],
+      "design": "not evaluated as defective: diagnostics were insufficient (container state destroyed by docker rm before capture; corrected as a diagnostics defect in be6a4cd)",
+      "cause": {
+        "classification": "unresolved",
+        "confidence": "unknown"
+      },
+      "materiality": "possible server crash; not reproduced since; not established either way",
+      "rationale": "One observation on de976087. Container capture before removal now exists (be6a4cd), so a recurrence will carry the server-side evidence. Neither an application nor a test defect is established.",
+      "evidence": [
+        "operator-records:~/Projects/DownloadPulse/release-1.0.14/STATE.md (Investigation results B; Operator continuation: confidence correction)",
+        "ledger run 48248705355/1"
+      ],
+      "correction": null,
+      "closure": null,
+      "residual": "Open assurance question: a possible server-side failure under re-seed. Absence of a product defect is not demonstrated.",
+      "related": [],
+      "history": [
+        {
+          "date": "2026-12-09",
+          "status": "unresolved",
+          "note": "initial seed from the 1.0.14 release records and the seeded ledger"
+        }
+      ]
+    },
+    {
+      "id": "br-recent-activity-retry-stale-toast",
+      "title": "Retry on Download Activity: a stale identical toast satisfied the wait",
+      "status": "corrected",
+      "kind": "intermittent",
+      "domain": "browser",
+      "members": [
+        {
+          "case_id": "recent-activity-compact-controls.spec.js › Retry on Download Activity: the same rows, button and single action as Downloads, and the server decides",
+          "signature_id": "sha256:04101fdea0171af31460408bf35983cced3ade6ba132181f7ca45c9b8884df41"
+        }
+      ],
+      "design": "oracle defect: the wait matched an earlier identical toast, so the POST count was read at 2 of 3",
+      "cause": {
+        "classification": "test-oracle defect",
+        "confidence": "established"
+      },
+      "materiality": "blocking (required browser case)",
+      "rationale": "Existing toasts are tagged before the action; the oracle polls the exact three POSTs and then the new refusal toast only. Assertions unchanged.",
+      "evidence": [
+        "operator-records:~/Projects/DownloadPulse/release-1.0.14/STATE.md (Investigation results C)",
+        "operator-records:~/Projects/DownloadPulse/gate9-packets/dp-1014-release-recovery/candidate-00ab6aed1b3c/PACKET.md (Gate 9 APPROVED, tree 00ab6aed)",
+        "ledger run 48248705355/1"
+      ],
+      "correction": {
+        "commit": "be6a4cd4f279c09ea8cfd21994a24f6082899b67",
+        "description": "recent-activity-compact-controls.spec.js: tag prior toasts, poll the 3 POSTs, expect the untagged refusal toast"
+      },
+      "closure": {
+        "qualification_runs": [
+          "Browser Runtime 48266738691 on be6a4cd: the family's cases ran and passed (only ui-motion-navigation 874 failed; ledger run 48266738691/1 complete, 1 observation)",
+          "Browser Runtime 48274412916 on b271d0d: success, all cases (ledger run 48274412916/1 complete, 0 observations)"
+        ],
+        "rationale": "the corrected case passed on both exact candidates",
+        "closed_at": "2026-12-09T10:14:19Z"
+      },
+      "residual": "",
+      "related": [],
+      "history": [
+        {
+          "date": "2026-12-09",
+          "status": "corrected",
+          "note": "initial seed from the 1.0.14 release records and the seeded ledger"
+        }
+      ]
+    },
+    {
+      "id": "br-settings-identity-header-chip-mid-slide",
+      "title": "Settings header-chip glow measured mid tab-slide",
+      "status": "corrected",
+      "kind": "intermittent",
+      "domain": "browser",
+      "members": [
+        {
+          "case_id": "settings-visual-identity.spec.js › all seventeen Settings subsection headers wear the one header chip with inner and outer glow (dark, 1440px)",
+          "signature_id": "sha256:ed50e6bf4dd451a75871cb39311b62ec5967c948a920765a8664cd28aa83bb66"
+        },
+        {
+          "case_id": "settings-visual-identity.spec.js › all seventeen Settings subsection headers wear the one header chip with inner and outer glow (light, 1440px)",
+          "signature_id": "sha256:5a62477f3b8f8af9c9521989fd359c2ad82a1d4bc1883a73815d1c4538faa572"
+        },
+        {
+          "case_id": "settings-visual-identity.spec.js › all seventeen Settings subsection headers wear the one header chip with inner and outer glow (light, 1440px)",
+          "signature_id": "sha256:ed50e6bf4dd451a75871cb39311b62ec5967c948a920765a8664cd28aa83bb66"
+        }
+      ],
+      "design": "oracle defect: the chip box was read while the tab slide was still moving it (x 1361 vs 111), giving a clip outside the screenshot or a glow measured on the wrong place",
+      "cause": {
+        "classification": "test-oracle defect",
+        "confidence": "established"
+      },
+      "materiality": "blocking (chronic since 1.0.13 on release, main and dependency branches)",
+      "rationale": "Established in the 1.0.14 recovery from the clip geometry. The two signatures are that mechanism's two outcomes: a clip outside the image (the release record cites runs 48020652005, 48028577383, 48128864402 for it) and a glow read on a moving box (48248705355). Corrected by settingsAtRest (no motion surface, no running animation) and the chip inside the deck's client box; thresholds unchanged.",
+      "evidence": [
+        "operator-records:~/Projects/DownloadPulse/release-1.0.14/STATE.md (Failure families D; Investigation results D)",
+        "operator-records:~/Projects/DownloadPulse/release-1.0.14/QUALIFICATION.md §5 row D",
+        "operator-records:~/Projects/DownloadPulse/gate9-packets/dp-1014-release-recovery/candidate-00ab6aed1b3c/PACKET.md (Gate 9 APPROVED, tree 00ab6aed)",
+        "ledger runs with these signatures (12 executions, 11-30..12-09)"
+      ],
+      "correction": {
+        "commit": "be6a4cd4f279c09ea8cfd21994a24f6082899b67",
+        "description": "settings-visual-identity.spec.js: settingsAtRest helper before measuring; chip inside the deck's client box"
+      },
+      "closure": {
+        "qualification_runs": [
+          "Browser Runtime 48266738691 on be6a4cd: the family's cases ran and passed (only ui-motion-navigation 874 failed; ledger run 48266738691/1 complete, 1 observation)",
+          "Browser Runtime 48274412916 on b271d0d: success, all cases (ledger run 48274412916/1 complete, 0 observations)"
+        ],
+        "rationale": "the corrected cases passed on both exact candidates; no observation of these signatures after be6a4cd",
+        "closed_at": "2026-12-09T10:14:19Z"
+      },
+      "residual": "The similar 'visible outer glow' signature sha256:ec067e49… (run 47758665819, 12-07) is plausibly the same mechanism but was not individually examined; it is left unassigned.",
+      "related": [],
+      "history": [
+        {
+          "date": "2026-12-09",
+          "status": "corrected",
+          "note": "initial seed from the 1.0.14 release records and the seeded ledger"
+        }
+      ]
+    },
+    {
+      "id": "br-settings-identity-downloads-chip-overflow",
+      "title": "Downloads subsection header chip reports overflow (dark/light, 1440/390)",
+      "status": "unresolved",
+      "kind": "unknown",
+      "domain": "browser",
+      "members": [
+        {
+          "case_id": "settings-visual-identity.spec.js › Downloads subsection headers share the family chip (dark, 1440px)",
+          "signature_id": "sha256:62486e0c0b29b6649b6a35c93f005fa94a1fa5ec467c015bf4d4b45cbeb79601"
+        },
+        {
+          "case_id": "settings-visual-identity.spec.js › Downloads subsection headers share the family chip (dark, 390px)",
+          "signature_id": "sha256:3444cd740cc3e436442603f11101732aae2f476a972a82a91ac6df9f41b21ec7"
+        },
+        {
+          "case_id": "settings-visual-identity.spec.js › Downloads subsection headers share the family chip (light, 1440px)",
+          "signature_id": "sha256:62486e0c0b29b6649b6a35c93f005fa94a1fa5ec467c015bf4d4b45cbeb79601"
+        },
+        {
+          "case_id": "settings-visual-identity.spec.js › Downloads subsection headers share the family chip (light, 390px)",
+          "signature_id": "sha256:3444cd740cc3e436442603f11101732aae2f476a972a82a91ac6df9f41b21ec7"
+        }
+      ],
+      "design": "not individually evaluated: be6a4cd applied the same settingsAtRest wait to this test, but its overflow mechanism was never established",
+      "cause": {
+        "classification": "unresolved",
+        "confidence": "unknown"
+      },
+      "materiality": "recurs on the Playwright 1.65 dependency branch and once on main (ba87ad80); no observation on a release branch after be6a4cd",
+      "rationale": "The 1.0.14 release record listed run 48158321157 under the header-chip family, but that run's failure is this test's overflow assertion (ledger). The be6a4cd change is a plausible but unproven correction; recorded so the attempt is not mistaken for a proof.",
+      "evidence": [
+        "operator-records:~/Projects/DownloadPulse/release-1.0.14/STATE.md (Failure families D lists run 48158321157)",
+        "ledger: 48158321157/1 (main), 48028577383/1, 46362087818/1, 47716354716/1, 48159104527/1"
+      ],
+      "correction": {
+        "commit": "be6a4cd4f279c09ea8cfd21994a24f6082899b67",
+        "description": "settingsAtRest added to this test too (unproven for this mechanism)"
+      },
+      "closure": null,
+      "residual": "Mechanism unestablished; evaluate with the Playwright 1.65 update, where it recurs.",
+      "related": [
+        "br-operator-queue-u3-playwright-165"
+      ],
+      "history": [
+        {
+          "date": "2026-12-09",
+          "status": "unresolved",
+          "note": "initial seed from the 1.0.14 release records and the seeded ledger"
+        }
+      ]
+    },
+    {
+      "id": "br-ui-motion-874-shortened-reversal",
+      "title": "Rapid reversal: the helper hung when a shortened reversal ended before transitionrun",
+      "status": "corrected",
+      "kind": "intermittent",
+      "domain": "browser",
+      "members": [
+        {
+          "case_id": "ui-motion-navigation.spec.js › Skip Local Connection Confirmation fades with Local Network Connections, both ways, as its state changes",
+          "signature_id": "sha256:b71d410c649ea1b0359b3b3b680a77e8d1fb463fcb89dd77277a1e388cd2348c"
+        }
+      ],
+      "design": "oracle defect: nextFade waited for transitionrun; a legitimately shortened reversal (~82 ms, CSS Transitions §3) could end first, the helper threw on an absent animation and its promise never resolved (45 s timeout)",
+      "cause": {
+        "classification": "test-oracle defect",
+        "confidence": "established"
+      },
+      "materiality": "blocking (failed the be6a4cd candidate; once on 1.0.13)",
+      "rationale": "Established from the be6a4cd trace: TypeError reading .pause of undefined inside the helper, product state correct. The fade is now taken in the switch's own change task; an absent fade is an explicit failure; the reversal must be shorter than the held fade.",
+      "evidence": [
+        "operator-records:~/Projects/DownloadPulse/release-1.0.14/STATE.md (CI on be6a4cd)",
+        "operator-records:~/Projects/DownloadPulse/release-1.0.14/evidence/browser-48266738691/",
+        "operator-records:~/Projects/DownloadPulse/gate9-packets/dp-1014-release-recovery/candidate-c2b4cbac08fd/PACKET.md (Gate 9 APPROVED, tree c2b4cbac)",
+        "ledger runs 48141583188/1 (1.0.13), 48266738691/1 (be6a4cd)"
+      ],
+      "correction": {
+        "commit": "b271d0da13d4b65a3a70bd55d9f30036782c12d2",
+        "description": "ui-motion-navigation.spec.js: nextFade captured in the change task; explicit missing; reversed.duration < held.duration"
+      },
+      "closure": {
+        "qualification_runs": [
+          "Browser Runtime 48274412916 on b271d0d: success, all cases (ledger run 48274412916/1 complete, 0 observations)"
+        ],
+        "rationale": "the corrected case passed on b271d0d",
+        "closed_at": "2026-12-09T10:14:19Z"
+      },
+      "residual": "Only the generic timeout signature of this case is a member. On the Playwright 1.65 branch rebased onto b271d0d (1cb3c3d8, run 48281063136) this case failed with a different assertion (writes.at(-1) undefined); that observation is unassigned and needs evaluation with the update. Earlier signatures of this case (11-26..12-06) predate later spec changes and are unassigned.",
+      "related": [],
+      "history": [
+        {
+          "date": "2026-12-09",
+          "status": "corrected",
+          "note": "initial seed from the 1.0.14 release records and the seeded ledger"
+        }
+      ]
+    },
+    {
+      "id": "br-decorative-pulse-804-frame-grid-and-lost-emit",
+      "title": "Global Pause All decorative pulse: first frame on the fake rAF grid; emit lost before reconnect",
+      "status": "corrected",
+      "kind": "intermittent",
+      "domain": "browser",
+      "members": [
+        {
+          "case_id": "dashboard-decorative-pulse.spec.js › Global Pause All from another session settles the signal flat where it stands in about 700 ms, then all six lines breathe one red; resuming starts a heartbeat at once",
+          "signature_id": "sha256:2551347f0e238039830a08315d20ce63b6622dbf23010e15afc5d12bf85f8b9d"
+        },
+        {
+          "case_id": "dashboard-decorative-pulse.spec.js › Global Pause All from another session settles the signal flat where it stands in about 700 ms, then all six lines breathe one red; resuming starts a heartbeat at once",
+          "signature_id": "sha256:28fa31a80f362d9355e717a1fce881a517b7a930bd6d73accedecfc97e6e5173"
+        },
+        {
+          "case_id": "dashboard-decorative-pulse.spec.js › Global Pause All from another session settles the signal flat where it stands in about 700 ms, then all six lines breathe one red; resuming starts a heartbeat at once",
+          "signature_id": "sha256:5e28e837ac364c2ce4a1f582fea90989fc5e0550a5307eb1623e032b73b425f9"
+        },
+        {
+          "case_id": "dashboard-decorative-pulse.spec.js › Global Pause All from another session settles the signal flat where it stands in about 700 ms, then all six lines breathe one red; resuming starts a heartbeat at once",
+          "signature_id": "sha256:c7cac314724fdde5214dc5dc8348811c7430a0962859fb6301bf189681bee34a"
+        }
+      ],
+      "design": "two oracle defects: (a) the first frame after the hold fell 1–3 ms into Playwright's 16 ms fake rAF grid, a drop under 1% (received 17.39/17.44/17.49 against 17.3646 = k 1,2,3 ms); (b) events.emit() fired before the reconnect's route handler stored its release, so the event was lost",
+      "cause": {
+        "classification": "test-oracle defect",
+        "confidence": "established"
+      },
+      "materiality": "recurring on release and dependency branches (7 executions)",
+      "rationale": "(a) explained exactly by the observed values; (b) confirmed in the 48159104527 trace (reconnect reached the route after runFor returned). The pause now lands on a frame (bounded 16 x 1 ms steps, asserted) and emit awaits the open stream; thresholds unchanged.",
+      "evidence": [
+        "operator-records:~/Projects/DownloadPulse/release-1.0.14/STATE.md (Batch flake approach)",
+        "operator-records:~/Projects/DownloadPulse/gate9-packets/dp-1014-release-recovery/candidate-c2b4cbac08fd/PACKET.md (Gate 9 APPROVED, tree c2b4cbac)",
+        "operator-records:~/Projects/DownloadPulse/gate9-packets/dp-1014-release-recovery/candidate-c2b4cbac08fd/flake1-proposed.diff (mechanism analysis summarized in PACKET.md)",
+        "ledger: 7 executions 11-27..12-08"
+      ],
+      "correction": {
+        "commit": "b271d0da13d4b65a3a70bd55d9f30036782c12d2",
+        "description": "dashboard-decorative-pulse.spec.js: frame-aligned pause; events.emit awaits the open stream"
+      },
+      "closure": {
+        "qualification_runs": [
+          "Browser Runtime 48274412916 on b271d0d: success, all cases (ledger run 48274412916/1 complete, 0 observations)"
+        ],
+        "rationale": "the corrected case passed on b271d0d",
+        "closed_at": "2026-12-09T10:14:19Z"
+      },
+      "residual": "The four signatures differ only by the received height (normalization keeps numbers) or by mechanism (b); all four are members by exact id.",
+      "related": [],
+      "history": [
+        {
+          "date": "2026-12-09",
+          "status": "corrected",
+          "note": "initial seed from the 1.0.14 release records and the seeded ledger"
+        }
+      ]
+    },
+    {
+      "id": "br-executor-work-333-spacing-budget",
+      "title": "executor-work trailing re-read: poll budget shorter than the owner's spacing",
+      "status": "corrected",
+      "kind": "intermittent",
+      "domain": "browser",
+      "members": [
+        {
+          "case_id": "executor-work.spec.js › a burst during a re-read is ONE trailing re-read, spaced, and ends at the latest answer",
+          "signature_id": "sha256:ba998f83e7157877824d6b90ec7860c6511c1627fe420909d5a365efe2e8aa3b"
+        }
+      ],
+      "design": "oracle defect: the owner spaces re-reads by max(2 s, 5 x the last answer's time); the test's own hold (1577.7 ms in the trace) made spacing 7.9 s, beyond the 6 s poll",
+      "cause": {
+        "classification": "test-oracle defect",
+        "confidence": "established"
+      },
+      "materiality": "recurring on dependency branches (3 executions)",
+      "rationale": "Confirmed in the 48028577383 trace; isolated reruns failed 8/24 on the same mechanism. The test now waits for the trailing request's start (started(n)); every assertion unchanged.",
+      "evidence": [
+        "operator-records:~/Projects/DownloadPulse/gate9-packets/dp-1014-release-recovery/candidate-c2b4cbac08fd/PACKET.md (Gate 9 APPROVED, tree c2b4cbac)",
+        "ledger: 47712492305/1, 47715051192/1, 48028577383/1"
+      ],
+      "correction": {
+        "commit": "b271d0da13d4b65a3a70bd55d9f30036782c12d2",
+        "description": "executor-work.spec.js: started(n) waits on the owner's admission; assertions unchanged"
+      },
+      "closure": {
+        "qualification_runs": [
+          "Browser Runtime 48274412916 on b271d0d: success, all cases (ledger run 48274412916/1 complete, 0 observations)"
+        ],
+        "rationale": "the corrected case passed on b271d0d",
+        "closed_at": "2026-12-09T10:14:19Z"
+      },
+      "residual": "Gate 9 non-blocking note: no explicit upper bound on the trailing start (owner cap 10 s); the 45 s test timeout bounds it.",
+      "related": [],
+      "history": [
+        {
+          "date": "2026-12-09",
+          "status": "corrected",
+          "note": "initial seed from the 1.0.14 release records and the seeded ledger"
+        }
+      ]
+    },
+    {
+      "id": "br-shell-inset-142-live-stats-overwrite",
+      "title": "Glyph-only Resume Paused: injected count overwritten by live /stats",
+      "status": "corrected",
+      "kind": "intermittent",
+      "domain": "browser",
+      "members": [
+        {
+          "case_id": "shell-inset-artwork.spec.js › a glyph-only control keeps its full name, count, tooltip, keyboard reach and pending glyph",
+          "signature_id": "sha256:3e30c7eabcff3f16a82f1a452835cece4ad755fcfed94cb6bfe0c36b156f93f7"
+        },
+        {
+          "case_id": "shell-inset-artwork.spec.js › a glyph-only control keeps its full name, count, tooltip, keyboard reach and pending glyph",
+          "signature_id": "sha256:b71d410c649ea1b0359b3b3b680a77e8d1fb463fcb89dd77277a1e388cd2348c"
+        }
+      ],
+      "design": "fixture-truth defect: the test set pausedTransferCount=12 but the live owner loadStats() rewrites it from the server (0) on every /stats read",
+      "cause": {
+        "classification": "test-fixture defect",
+        "confidence": "established"
+      },
+      "materiality": "recurring (2 evaluated executions)",
+      "rationale": "Both evaluated occurrences (46051438957 button absent; 47758665819 hover on a hidden button until timeout) follow from the overwrite. The case now owns /api/stats; the 0-count reading is set, read and restored in one task.",
+      "evidence": [
+        "operator-records:~/Projects/DownloadPulse/gate9-packets/dp-1014-release-recovery/candidate-c2b4cbac08fd/PACKET.md (Gate 9 APPROVED, tree c2b4cbac)",
+        "ledger: 46051438957/1, 47758665819/1"
+      ],
+      "correction": {
+        "commit": "b271d0da13d4b65a3a70bd55d9f30036782c12d2",
+        "description": "shell-inset-artwork.spec.js: route /api/stats to the case's state; single-task 0-count reading"
+      },
+      "closure": {
+        "qualification_runs": [
+          "Browser Runtime 48274412916 on b271d0d: success, all cases (ledger run 48274412916/1 complete, 0 observations)"
+        ],
+        "rationale": "the corrected case passed on b271d0d",
+        "closed_at": "2026-12-09T10:14:19Z"
+      },
+      "residual": "The member pair with the generic timeout signature also covers 45935218364/1 (1.0.6), which was not individually examined.",
+      "related": [],
+      "history": [
+        {
+          "date": "2026-12-09",
+          "status": "corrected",
+          "note": "initial seed from the 1.0.14 release records and the seeded ledger"
+        }
+      ]
+    },
+    {
+      "id": "br-notifications-864-resize-observer",
+      "title": "Notifications cadence island read before its ResizeObserver fit",
+      "status": "corrected",
+      "kind": "intermittent",
+      "domain": "browser",
+      "members": [
+        {
+          "case_id": "settings-notifications-persistence.spec.js › narrow: two bordered Discord islands with one control width, a cadence island that hugs its stack; wide again restores both",
+          "signature_id": "sha256:f7a86d8db38a471ab47fe881678c0ea7c7a922b8df462dc5c43a6a0ac79ec9a8"
+        }
+      ],
+      "design": "determinism defect: after widening, the test polled a media-query value and measured before the island's ResizeObserver fit ran",
+      "cause": {
+        "classification": "test-oracle defect",
+        "confidence": "established"
+      },
+      "materiality": "recurring (2 executions)",
+      "rationale": "Both occurrences show the island still stacked at 1440 px. The measurement now follows two animation frames (the first painted frame). Assertions unchanged.",
+      "evidence": [
+        "operator-records:~/Projects/DownloadPulse/gate9-packets/dp-1014-release-recovery/candidate-c2b4cbac08fd/PACKET.md (Gate 9 APPROVED, tree c2b4cbac)",
+        "ledger: 46061002814/1, 46362972929/1"
+      ],
+      "correction": {
+        "commit": "b271d0da13d4b65a3a70bd55d9f30036782c12d2",
+        "description": "settings-notifications-persistence.spec.js: two rAF before the widened measurement"
+      },
+      "closure": {
+        "qualification_runs": [
+          "Browser Runtime 48274412916 on b271d0d: success, all cases (ledger run 48274412916/1 complete, 0 observations)"
+        ],
+        "rationale": "the corrected case passed on b271d0d",
+        "closed_at": "2026-12-09T10:14:19Z"
+      },
+      "residual": "",
+      "related": [],
+      "history": [
+        {
+          "date": "2026-12-09",
+          "status": "corrected",
+          "note": "initial seed from the 1.0.14 release records and the seeded ledger"
+        }
+      ]
+    },
+    {
+      "id": "py-rsync-ssh-switch-remote-reset",
+      "title": "rsync-over-SSH switch: REMOTE_RESET retries counted as a challenge loop",
+      "status": "corrected",
+      "kind": "intermittent",
+      "domain": "pytest",
+      "members": [
+        {
+          "case_id": "tests/test_v113_rsync_destination_aware_runtime.py::test_switching_to_an_rsync_over_ssh_source_reconstructs_without_a_challenge_loop",
+          "signature_id": "sha256:5a192e77b56f2b1a5842afc2a26a5201bc7c9e757d070c2dbca5a7c5c1ba3680"
+        },
+        {
+          "case_id": "tests/test_v113_rsync_destination_aware_runtime.py::test_switching_to_an_rsync_over_ssh_source_reconstructs_without_a_challenge_loop",
+          "signature_id": "sha256:8d06d77d72babf440aed54ff1f78658c56b7a024c4e1f4b9da7aed741e5d00d4"
+        }
+      ],
+      "design": "qualification-design defects: an attempt-count oracle counted transient retries; the SSH fixture could drop output before exit (asyncssh redirect forwards through an unawaited task); the no-loop rule was proven only through real tools; no actionable diagnostics",
+      "cause": {
+        "classification": "test design + fixture defects",
+        "confidence": "high"
+      },
+      "materiality": "blocked 1.0.14 publication (de976087)",
+      "rationale": "Corrected at the right layers: fixture pumps stdout/stderr to EOF before exit (with byte records), a shared loop oracle, a deterministic core contract test with negative control, a strict switched-attempt bound and a stall guard. The design defects are established; the runtime cause of the REMOTE_RESET itself is source-established only (asyncssh 2.24.1 _StreamReader._feed), never witnessed in a failing run.",
+      "evidence": [
+        "operator-records:~/Projects/DownloadPulse/release-1.0.14/STATE.md (BLOCKER; Investigation results T1; T1 materiality decision)",
+        "operator-records:~/Projects/DownloadPulse/release-1.0.14/t1-redesign.md",
+        "operator-records:~/Projects/DownloadPulse/gate9-packets/dp-1014-release-recovery/candidate-00ab6aed1b3c/PACKET.md (Gate 9 APPROVED, tree 00ab6aed)",
+        "operator-records:~/Projects/DownloadPulse/gate9-packets/dp-1014-release-recovery/candidate-c2b4cbac08fd/PACKET.md (Gate 9 APPROVED, tree c2b4cbac)",
+        "ledger: 46066708548/1 (1.0.8), 46361991821/1 (dependabot), 48248705229/1 (de976087)"
+      ],
+      "correction": {
+        "commit": "b271d0da13d4b65a3a70bd55d9f30036782c12d2",
+        "description": "rsync_origins.py pump-to-EOF; challenge_loop_oracle.py; test_v1014_switch_challenge_continuation.py; strict bound + stall guard"
+      },
+      "closure": {
+        "qualification_runs": [
+          "Tests 48266738830 on be6a4cd: success (ledger run 48266738830/1)",
+          "Tests 48274412548 on b271d0d: success (ledger run 48274412548/1)"
+        ],
+        "rationale": "the redesigned proofs passed on the exact candidate; closure rests on the corrected design, not on a pass",
+        "closed_at": "2026-12-09T10:04:59Z"
+      },
+      "residual": "Runtime cause not witnessed (the pump's byte/EOF records will witness or exclude it). The ledger contradicts the release record's 'never failed in 28 prior runs': the same failure occurred on 1.0.8 (2a17eb83, 2026-11-27) and on a dependency branch (5a8e03cb, 2026-11-30), which also weakens the single-host correlation noted there.",
+      "related": [],
+      "history": [
+        {
+          "date": "2026-12-09",
+          "status": "corrected",
+          "note": "initial seed from the 1.0.14 release records and the seeded ledger"
+        }
+      ]
+    },
+    {
+      "id": "ci-classifier-deadline",
+      "title": "Classifier ran past the job limit: runtime failures could never be classified",
+      "status": "corrected",
+      "kind": "infrastructure",
+      "domain": "infrastructure",
+      "members": [
+        {
+          "case_id": "infrastructure:classifier-deadline",
+          "signature_id": "*",
+          "note": "evidence-only key; no observation carries it"
+        }
+      ],
+      "design": "CI-infrastructure defect: the classifier's deadline came from its own step start, not the job limit; 900 s infeasible for slow cases; candidate runs starved the anchor; logs lost on cancellation",
+      "cause": {
+        "classification": "classifier/workflow defect",
+        "confidence": "established"
+      },
+      "materiality": "blocking (left the de976087 Tests run cancelled without a verdict; same pattern on 1.0.13 run 48128864156)",
+      "rationale": "Corrected within existing limits: deadline-aware projection, immediate INCONCLUSIVE when infeasible, per-ref split, evidence kept on cancellation. Observed working on be6a4cd (Browser Runtime 48266738691 classified INCONCLUSIVE at once).",
+      "evidence": [
+        "operator-records:~/Projects/DownloadPulse/release-1.0.14/STATE.md (Failure families I; Investigation results I)",
+        "operator-records:~/Projects/DownloadPulse/gate9-packets/dp-1014-release-recovery/candidate-00ab6aed1b3c/PACKET.md (Gate 9 APPROVED, tree 00ab6aed)",
+        "ledger: 48248705229/1 (cancelled), 48128864156/1"
+      ],
+      "correction": {
+        "commit": "be6a4cd4f279c09ea8cfd21994a24f6082899b67",
+        "description": "failure_classifier.py JOB_DEADLINE_EPOCH, plan feasibility, per-ref windows; workflows capture evidence on cancellation"
+      },
+      "closure": {
+        "qualification_runs": [
+          "Browser Runtime 48266738691 on be6a4cd: the family's cases ran and passed (only ui-motion-navigation 874 failed; ledger run 48266738691/1 complete, 1 observation); classified INCONCLUSIVE at once (projected 911 s > 187 s)",
+          "Tests 48266738830 on be6a4cd: success (ledger run 48266738830/1)"
+        ],
+        "rationale": "the corrected behaviour was observed on the exact candidate",
+        "closed_at": "2026-12-09T09:33:33Z"
+      },
+      "residual": "",
+      "related": [],
+      "history": [
+        {
+          "date": "2026-12-09",
+          "status": "corrected",
+          "note": "initial seed from the 1.0.14 release records and the seeded ledger"
+        }
+      ]
+    },
+    {
+      "id": "br-operator-queue-u3-playwright-165",
+      "title": "U3 footer justify-content computes 'flow-end' under Playwright 1.65",
+      "status": "unresolved",
+      "kind": "compatibility",
+      "domain": "browser",
+      "members": [
+        {
+          "case_id": "downloads-operator-queue.spec.js › U3 a reorder that would restart active work asks first; Cancel changes nothing",
+          "signature_id": "sha256:937bf836512b845a62fae63472991e2944be9b152fbb37396cdf558b39c4313b"
+        }
+      ],
+      "design": "not yet evaluated: deterministic on the Playwright 1.65 dependency branch only (every run of it), never under the 1.0.14 toolchain (1.62.1)",
+      "cause": {
+        "classification": "toolchain compatibility",
+        "confidence": "high"
+      },
+      "materiality": "blocks merging the Playwright update, not a release on the current toolchain",
+      "rationale": "Owner CSS is unchanged and declares justify-content:flex-end; only the bundled Chromium changed. Whether only the serialized value or the layout changed is undecided. Smallest discriminator: a geometry check of the accept button against the footer's content edge under 1.65.",
+      "evidence": [
+        "operator-records: 1.0.14 batch flake evaluation (Gate 9 packet candidate-c2b4cbac08fd, flake2-proposed.diff)",
+        "ledger: 5 executions on dependabot/npm_and_yarn/frontend/browser/playwright-2cf87e1a3d incl. 48281063136/1 on 1cb3c3d8 (rebased onto b271d0d)"
+      ],
+      "correction": null,
+      "closure": null,
+      "residual": "The same branch also shows other unassigned observations (settings-visual-identity Downloads chip, the 874 case with a different assertion, downloads-stop-and-pending-name, settings-notifications 'every control', the lockfile-reproducibility contract); triage them with the update.",
+      "related": [
+        "br-settings-identity-downloads-chip-overflow"
+      ],
+      "history": [
+        {
+          "date": "2026-12-09",
+          "status": "unresolved",
+          "note": "initial seed from the 1.0.14 release records and the seeded ledger"
+        }
+      ]
+    },
+    {
+      "id": "br-load-sensitivity-carried-10-1",
+      "title": "Browser Runtime load sensitivity (carried from QUALIFICATION_DETERMINISM §10.1)",
+      "status": "unresolved",
+      "kind": "intermittent",
+      "domain": "browser",
+      "members": [
+        {
+          "spec": "provider-status-generation.spec.js"
+        },
+        {
+          "spec": "stage10-provenance.spec.js"
+        },
+        {
+          "spec": "details-candidates.spec.js"
+        },
+        {
+          "spec": "ui-fix-ws2-p1.spec.js"
+        }
+      ],
+      "design": "not fixed at its oracle; reproduces on untouched anchors; sensitive to runner load and to re-used containers",
+      "cause": {
+        "classification": "unresolved (load-sensitive)",
+        "confidence": "medium"
+      },
+      "materiality": "open finding; never waived, registered or retried",
+      "rationale": "Carried unchanged from the existing policy record so it has one home. The record names spec files, not exact cases: spec members never claim an observation; a failure in these files is reported in its own exact bucket with this family as a candidate association for review. No observation of these specs in the seed window.",
+      "evidence": [
+        "docs/internal/QUALIFICATION_DETERMINISM.md §10.1"
+      ],
+      "correction": null,
+      "closure": null,
+      "residual": "Exact cases and signatures to be recorded when next observed.",
+      "related": [],
+      "history": [
+        {
+          "date": "2026-12-09",
+          "status": "unresolved",
+          "note": "initial seed from the 1.0.14 release records and the seeded ledger"
+        }
+      ]
+    }
+  ]
+}
