@@ -11,6 +11,7 @@ on:
     branches:
       - main
       - '1.0.14'
+      - '1.0.15'
       - 'staging/**'
     paths:
       - 'packaging/ffmpeg/**'

@@ -8,12 +8,14 @@ on:
     # publish that same, already-qualified SHA, and start only Release Promotion.
     branches:
       - '1.0.14'
+      - '1.0.15'
       - 'staging/**'
       - 'audit/**'
   pull_request:
     branches:
       - main
       - '1.0.14'
+      - '1.0.15'
       - 'staging/**'
   workflow_dispatch:
     inputs:

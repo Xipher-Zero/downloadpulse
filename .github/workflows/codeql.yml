@@ -10,11 +10,13 @@ on:
     # publish that same, already-qualified SHA, and start only Release Promotion.
     branches:
       - '1.0.14'
+      - '1.0.15'
       - 'audit/**'
   pull_request:
     branches:
       - main
       - '1.0.14'
+      - '1.0.15'
       - 'staging/**'
   schedule:
     - cron: '17 20 * * 4'   # Thursday 20:17 UTC

@@ -10,6 +10,7 @@ on:
     # publish that same, already-qualified SHA, and start only Release Promotion.
     branches:
       - '1.0.14'
+      - '1.0.15'
       - 'staging/**'
   # The reduced hotfix lane (docs/RELEASE_PROCESS.md, "Reduced hotfix lane"): only this explicit
   # dispatch, from a 1.0.<n> release branch, qualifies the amd64-only hotfix

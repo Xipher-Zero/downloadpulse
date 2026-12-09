@@ -7,11 +7,13 @@ on:
     # publish that same, already-qualified SHA, and start only Release Promotion.
     branches:
       - '1.0.14'
+      - '1.0.15'
       - 'staging/**'
   pull_request:
     branches:
       - main
       - '1.0.14'
+      - '1.0.15'
       - 'staging/**'
   workflow_dispatch:
     inputs:
@@ -827,13 +829,13 @@ jobs:
           echo "- build provenance: verified (image.yml, source ${GITHUB_SHA})" >> "$GITHUB_STEP_SUMMARY"
 
   # This commit's immutable image is published (a re-run included): move the
-  # rolling development alias 1.0.14-testing to it, if it is still the 1.0.14
-  # tip, one evaluation at a time. Its outcome is the "1.0.14-testing" commit
+  # rolling development alias 1.0.15-testing to it, if it is still the 1.0.15
+  # tip, one evaluation at a time. Its outcome is the "1.0.15-testing" commit
   # status, never this workflow's verdict.
   testing-alias:
     name: Testing alias
     needs: provenance
-    if: github.event_name == 'push' && github.ref == 'refs/heads/1.0.14'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/1.0.15'
     permissions:
       contents: read
       packages: write

@@ -186,7 +186,7 @@ def test_the_testing_alias_follows_the_one_publishing_job():
     # Publication, then its signed provenance, then its verification; only then the alias.
     assert jobs["attest"]["needs"] == "publish" and jobs["provenance"]["needs"] == ["publish", "attest"]
     assert alias["needs"] == "provenance"
-    assert alias["if"] == "github.event_name == 'push' && github.ref == 'refs/heads/1.0.14'"
+    assert alias["if"] == "github.event_name == 'push' && github.ref == 'refs/heads/1.0.15'"
 
 
 def test_the_hotfix_path_runs_the_same_smoke_qualification_then_publishes_amd64_only():
