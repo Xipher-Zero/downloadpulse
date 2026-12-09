@@ -265,7 +265,7 @@
     {
       "id": "br-settings-identity-downloads-chip-overflow",
       "title": "Downloads subsection header chip reports overflow (dark/light, 1440/390)",
-      "status": "unresolved",
+      "status": "corrected",
       "kind": "unknown",
       "domain": "browser",
       "members": [
@@ -286,23 +286,32 @@
           "signature_id": "sha256:3444cd740cc3e436442603f11101732aae2f476a972a82a91ac6df9f41b21ec7"
         }
       ],
-      "design": "not individually evaluated: be6a4cd applied the same settingsAtRest wait to this test, but its overflow mechanism was never established",
+      "design": "valid invariant; the measurement ran while the Settings deck slide (a kept surface without an inert copy) was still in flight",
       "cause": {
-        "classification": "unresolved",
-        "confidence": "unknown"
+        "classification": "test synchronization defect (measured mid-slide)",
+        "confidence": "high"
       },
       "materiality": "recurs on the Playwright 1.65 dependency branch and once on main (ba87ad80); no observation on a release branch after be6a4cd",
-      "rationale": "The 1.0.14 release record listed run 48158321157 under the header-chip family, but that run's failure is this test's overflow assertion (ledger). The be6a4cd change is a plausible but unproven correction; recorded so the attempt is not mistaken for a proof.",
+      "rationale": "Run 48159104527 (46b6b737, 1.65.2): all four Downloads headers reported overflow and the screenshot at measurement still shows the Services panel; the pre-be6a4cd wait (no .dp-motion-still) cannot see a kept surface. be6a4cd added settingsAtRest (no motion surface/copy, slide animations finished); no frontend/static (interface) file changed between ba87ad80 and b271d0d (backend transfer files did; none affects Settings layout). Since be6a4cd the case passed on 1.62.1 (48266738691, 48274412916) and on 1.65.2 in CI (48281063136, 1cb3c3d8) and locally.",
       "evidence": [
         "operator-records:~/Projects/DownloadPulse/release-1.0.14/STATE.md (Failure families D lists run 48158321157)",
-        "ledger: 48158321157/1 (main), 48028577383/1, 46362087818/1, 47716354716/1, 48159104527/1"
+        "ledger: 48158321157/1 (main), 48028577383/1, 46362087818/1, 47716354716/1, 48159104527/1",
+        "ledger: 48159104527 trace/screenshot (shard-10 qualification artifact)",
+        "local proof: Playwright 1.65.2 (Chromium 159.0.8154.6) against image sha-27a4f138cacb00e4c34d292608e70a1838eadb0c, Gate 9 packet dp-1015-qualification-stabilization: 4/4 Downloads-chip cases pass"
       ],
       "correction": {
         "commit": "be6a4cd4f279c09ea8cfd21994a24f6082899b67",
-        "description": "settingsAtRest added to this test too (unproven for this mechanism)"
+        "description": "settingsAtRest before measuring (settings-visual-identity.spec.js); hoisted to settings-at-rest.js in the 1.0.15 stabilization candidate, unchanged"
       },
-      "closure": null,
-      "residual": "Mechanism unestablished; evaluate with the Playwright 1.65 update, where it recurs.",
+      "closure": {
+        "qualification_runs": [
+          "browser-runtime 48274412916 (b271d0d, 1.62.1, success)",
+          "browser-runtime 48281063136 (1cb3c3d8 = b271d0d + 1.65.2; this case passed)"
+        ],
+        "rationale": "Mechanism established from the failing trace; the correction waits on the exact observable condition; passes on both toolchains on corrected code.",
+        "closed_at": "2026-12-09T10:48:08Z"
+      },
+      "residual": "Why Chromium 159 keeps the outgoing Settings panel on screen longer is not established (affects how often an unsynchronized wait loses, not correctness).",
       "related": [
         "br-operator-queue-u3-playwright-165"
       ],
@@ -311,6 +320,11 @@
           "date": "2026-12-09",
           "status": "unresolved",
           "note": "initial seed from the 1.0.14 release records and the seeded ledger"
+        },
+        {
+          "date": "2026-12-09",
+          "status": "corrected",
+          "note": "mechanism established (1.0.15 stabilization); be6a4cd correction qualified on 1.62.1 and 1.65.2"
         }
       ]
     },
@@ -351,7 +365,9 @@
         "closed_at": "2026-12-09T10:14:19Z"
       },
       "residual": "Only the generic timeout signature of this case is a member. On the Playwright 1.65 branch rebased onto b271d0d (1cb3c3d8, run 48281063136) this case failed with a different assertion (writes.at(-1) undefined); that observation is unassigned and needs evaluation with the update. Earlier signatures of this case (11-26..12-06) predate later spec changes and are unassigned.",
-      "related": [],
+      "related": [
+        "br-ui-motion-874-write-read-race"
+      ],
       "history": [
         {
           "date": "2026-12-09",
@@ -656,7 +672,7 @@
     {
       "id": "br-operator-queue-u3-playwright-165",
       "title": "U3 footer justify-content computes 'flow-end' under Playwright 1.65",
-      "status": "unresolved",
+      "status": "established-test-defect",
       "kind": "compatibility",
       "domain": "browser",
       "members": [
@@ -665,28 +681,41 @@
           "signature_id": "sha256:937bf836512b845a62fae63472991e2944be9b152fbb37396cdf558b39c4313b"
         }
       ],
-      "design": "not yet evaluated: deterministic on the Playwright 1.65 dependency branch only (every run of it), never under the 1.0.14 toolchain (1.62.1)",
+      "design": "defective oracle: asserted the computed justify-content keyword ('flex-end') instead of the contractual end alignment of the dialog's actions",
       "cause": {
-        "classification": "toolchain compatibility",
-        "confidence": "high"
+        "classification": "test oracle defect exposed by toolchain compatibility (Chromium 159 serializes computed flex-end as flow-end)",
+        "confidence": "established"
       },
       "materiality": "blocks merging the Playwright update, not a release on the current toolchain",
-      "rationale": "Owner CSS is unchanged and declares justify-content:flex-end; only the bundled Chromium changed. Whether only the serialized value or the layout changed is undecided. Smallest discriminator: a geometry check of the accept button against the footer's content edge under 1.65.",
+      "rationale": "Static probe of the real ui-modal-contract.css footer: Chromium 151 (Playwright 1.62.1) reports flex-end, Chromium 159 (1.65.2) flow-end; geometry identical in both (last action flush with the content edge, 255.48px leading space; same in RTL). The case now measures the actions' trailing/leading geometry in the dialog itself.",
       "evidence": [
         "operator-records: 1.0.14 batch flake evaluation (Gate 9 packet candidate-c2b4cbac08fd, flake2-proposed.diff)",
-        "ledger: 5 executions on dependabot/npm_and_yarn/frontend/browser/playwright-2cf87e1a3d incl. 48281063136/1 on 1cb3c3d8 (rebased onto b271d0d)"
+        "ledger: 5 executions on dependabot/npm_and_yarn/frontend/browser/playwright-2cf87e1a3d incl. 48281063136/1 on 1cb3c3d8 (rebased onto b271d0d)",
+        "local proof: Playwright 1.65.2 (Chromium 159.0.8154.6) against image sha-27a4f138cacb00e4c34d292608e70a1838eadb0c, Gate 9 packet dp-1015-qualification-stabilization: footer probe (both Chromium versions), U3 passes on 1.65.2; negative control (footer forced start-aligned) fails the geometry assertion"
       ],
-      "correction": null,
+      "correction": {
+        "commit": null,
+        "description": "U3 asserts the footer actions' end alignment by geometry (the 1.0.15 qualification-stabilization candidate (correction commit recorded on closure, after its CI))"
+      },
       "closure": null,
-      "residual": "The same branch also shows other unassigned observations (settings-visual-identity Downloads chip, the 874 case with a different assertion, downloads-stop-and-pending-name, settings-notifications 'every control', the lockfile-reproducibility contract); triage them with the update.",
+      "residual": "Other 1.65 observations are dispositioned in their own families (see related).",
       "related": [
-        "br-settings-identity-downloads-chip-overflow"
+        "br-settings-identity-downloads-chip-overflow",
+        "br-ui-motion-874-write-read-race",
+        "br-downloads-stop-detached-read",
+        "br-notifications-grammar-mid-slide",
+        "py-browser-lockfile-pin-playwright-165"
       ],
       "history": [
         {
           "date": "2026-12-09",
           "status": "unresolved",
           "note": "initial seed from the 1.0.14 release records and the seeded ledger"
+        },
+        {
+          "date": "2026-12-09",
+          "status": "established-test-defect",
+          "note": "mechanism established by probe; oracle corrected in the 1.0.15 stabilization candidate"
         }
       ]
     },
@@ -722,13 +751,445 @@
       ],
       "correction": null,
       "closure": null,
-      "residual": "Exact cases and signatures to be recorded when next observed.",
-      "related": [],
+      "residual": "provider-status-generation.spec.js: one exact observation (UISTATE-002-C, 48377113867) has an established, non-load mechanism -- see br-provider-status-boot-refresh-race. stage10-provenance, details-candidates and ui-fix-ws2-p1: still no exact observation; record when next observed.",
+      "related": [
+        "br-provider-status-boot-refresh-race"
+      ],
       "history": [
         {
           "date": "2026-12-09",
           "status": "unresolved",
           "note": "initial seed from the 1.0.14 release records and the seeded ledger"
+        },
+        {
+          "date": "2026-12-09",
+          "status": "unresolved",
+          "note": "provider-status-generation member's observed failure attributed to the fixture boot race; family otherwise unchanged"
+        }
+      ]
+    },
+    {
+      "design": "defective oracle: one-shot read of a fact recorded asynchronously (the PATCH reaching the test's route)",
+      "cause": {
+        "classification": "test oracle race exposed by b271d0d's earlier fade capture",
+        "confidence": "established"
+      },
+      "materiality": "fails a required case on a correct product; blocks the Playwright 1.65 baseline",
+      "rationale": "b271d0d resolves nextFade in the switch's own change task (before any frame); `expect(writes.at(-1))` then ran before the PATCH was necessarily delivered to page.route. The case now polls for the write (bounded by the expect timeout).",
+      "evidence": [
+        "ledger: 48281063136/1 (1cb3c3d8, 1.65.2) 'Received: undefined'",
+        "local proof: Playwright 1.65.2 (Chromium 159.0.8154.6) against image sha-27a4f138cacb00e4c34d292608e70a1838eadb0c, Gate 9 packet dp-1015-qualification-stabilization: passes; negative control (route records no write) fails the poll"
+      ],
+      "correction": {
+        "commit": null,
+        "description": "await expect.poll(() => writes.at(-1)) (the 1.0.15 qualification-stabilization candidate (correction commit recorded on closure, after its CI))"
+      },
+      "closure": null,
+      "residual": "Single observation; mechanism from source, not timed in a trace.",
+      "related": [
+        "br-ui-motion-874-shortened-reversal"
+      ],
+      "history": [
+        {
+          "date": "2026-12-09",
+          "status": "established-test-defect",
+          "note": "1.0.15 stabilization: new mechanism in the corrected 874 case"
+        }
+      ],
+      "id": "br-ui-motion-874-write-read-race",
+      "title": "874: immediate transfer-policy write read once, racing its route",
+      "status": "established-test-defect",
+      "kind": "intermittent",
+      "domain": "browser",
+      "members": [
+        {
+          "case_id": "ui-motion-navigation.spec.js › Skip Local Connection Confirmation fades with Local Network Connections, both ways, as its state changes",
+          "signature_id": "sha256:6b997029fba2bbe63d5b373509a3b350207b59c7a22f233e732f5ae8a8a7a096"
+        }
+      ]
+    },
+    {
+      "design": "invalid oracle dependency: `frames.some(RAIL < width < FULL)` needs a drawn frame inside a 200-250ms transition; frames are requestAnimationFrame samples on the wall-clock timeline and a loaded runner can draw none there (the spec itself says so at the abrupt-change case)",
+      "cause": {
+        "classification": "test design defect (frame-scheduling dependence; design established from source, runner frame spacing inferred from step timing, not traced)",
+        "confidence": "high"
+      },
+      "materiality": "recurring cross-branch required-check failure (8 executions, 1.0.5-1.0.15, both toolchains); 1.0.15 blocker",
+      "rationale": "The drag now holds the sidebar's own change 160ms in for two drawn frames at the crossing (as the abrupt-change case does), asserts that it was held, and keeps every per-frame geometry/header/immediate-mark assertion; the motion is observed part-way whatever the frame rate. Sidebar motion source unchanged since 1.0.0.",
+      "evidence": [
+        "ledger: 8 executions incl. 48377113867 (27a4f13)",
+        "48377113867 shard-8 results.json: ~300ms per drag step",
+        "local proof: Playwright 1.65.2 (Chromium 159.0.8154.6) against image sha-27a4f138cacb00e4c34d292608e70a1838eadb0c, Gate 9 packet dp-1015-qualification-stabilization: 3 drag cases pass; negative control (#sidebar transition:none) fails 'the crossing started a width transition'"
+      ],
+      "correction": {
+        "commit": null,
+        "description": "drag(..., {hold: true}) at both continuous-drag oracles (the 1.0.15 qualification-stabilization candidate (correction commit recorded on closure, after its CI))"
+      },
+      "closure": null,
+      "residual": "Frame spacing on the failing runner was not observed directly (trace not retrieved).",
+      "related": [
+        "br-sidebar-labels-fade-sampled-frame",
+        "br-sidebar-abrupt-change-settled-count"
+      ],
+      "history": [
+        {
+          "date": "2026-12-09",
+          "status": "established-test-defect",
+          "note": "1.0.15 stabilization"
+        }
+      ],
+      "id": "br-sidebar-continuous-drag-sampled-frame",
+      "title": "Sidebar continuous drags: intermediate width required in a sampled frame",
+      "status": "established-test-defect",
+      "kind": "intermittent",
+      "domain": "browser",
+      "members": [
+        {
+          "case_id": "sidebar-desktop-reflow.spec.js › continuous drags across 1560px keep the help header's row and the accepted motion",
+          "signature_id": "sha256:7953ad2e738e02f6463b807ed422f101278fe81751c6bef62178698000eae7e6"
+        },
+        {
+          "case_id": "sidebar-desktop-reflow.spec.js › continuous drags across 1560px keep the help header's row and the accepted motion",
+          "signature_id": "sha256:a6f18c72b2378838e440a28cba3c7c00b010330d288de887bfc6a9fccfe9181c"
+        },
+        {
+          "case_id": "sidebar-desktop-reflow.spec.js › continuous drags across 1560px keep the help header's row and the accepted motion",
+          "signature_id": "sha256:c5fe1360cb6b2ffd360c11af71fd8549f38f9d9000400e10312804459224334f"
+        },
+        {
+          "case_id": "sidebar-desktop-reflow.spec.js › continuous drags across 1560px keep the settings header's row and the accepted motion",
+          "signature_id": "sha256:0c7bcdfd21b5b578846a6c79aa7ffe2d1baa510293cfe1c27729c509c15a5a04"
+        }
+      ]
+    },
+    {
+      "design": "sampled-frame opacity oracle (same frame-scheduling dependence)",
+      "cause": {
+        "classification": "test design defect",
+        "confidence": "high"
+      },
+      "materiality": "recurring (4 executions, v1.0.5-1.0.11) before correction",
+      "rationale": "724943e proves the fade by its transition events instead of a sampled frame; every observation precedes it; no observation since.",
+      "evidence": [
+        "git: 724943e is in b271d0d; the last failure (47704520554, 933e7992) does not contain it"
+      ],
+      "correction": {
+        "commit": "724943ec0331815b23324b4e16ac2a8cd275f73c",
+        "description": "label fade proven by transition events"
+      },
+      "closure": {
+        "qualification_runs": [
+          "browser-runtime 48274412916 (b271d0d, success)"
+        ],
+        "rationale": "Oracle no longer depends on frame scheduling; passes on the corrected code.",
+        "closed_at": "2026-12-09T10:14:19Z"
+      },
+      "residual": null,
+      "related": [
+        "br-sidebar-continuous-drag-sampled-frame"
+      ],
+      "history": [
+        {
+          "date": "2026-12-09",
+          "status": "corrected",
+          "note": "1.0.15 stabilization: recorded an earlier correction"
+        }
+      ],
+      "id": "br-sidebar-labels-fade-sampled-frame",
+      "title": "Sidebar labels fade: sampled-frame opacity oracle",
+      "status": "corrected",
+      "kind": "intermittent",
+      "domain": "browser",
+      "members": [
+        {
+          "case_id": "sidebar-desktop-reflow.spec.js › the labels fade with a dragged change and follow an abrupt one at once",
+          "signature_id": "sha256:8dcd80644a866b84ff38f944dca9b7f6cd4ab85c23b621f30605e4f9589cc0d1"
+        }
+      ]
+    },
+    {
+      "design": "`settled.length > 3` counts frames drawn before the case ends -- plausibly frame-rate dependent",
+      "cause": {
+        "classification": "hypothesis: frame-count dependence (same family of mechanism)",
+        "confidence": "low"
+      },
+      "materiality": "single observation on a pre-1.0.14 base (c67a31ea) under 1.65.2; not observed on current code",
+      "rationale": "No correction without evidence; record and watch.",
+      "evidence": [
+        "ledger: 47716354716/1"
+      ],
+      "correction": null,
+      "closure": null,
+      "residual": "Next action: on a recurrence on current code, replace the count with an event-level 'no width transition running' check.",
+      "related": [
+        "br-sidebar-continuous-drag-sampled-frame"
+      ],
+      "history": [
+        {
+          "date": "2026-12-09",
+          "status": "unresolved",
+          "note": "1.0.15 stabilization: recorded, not corrected"
+        }
+      ],
+      "id": "br-sidebar-abrupt-change-settled-count",
+      "title": "Sidebar abrupt change: more than three settled frames required",
+      "status": "unresolved",
+      "kind": "intermittent",
+      "domain": "browser",
+      "members": [
+        {
+          "case_id": "sidebar-desktop-reflow.spec.js › an abrupt change while the sidebar is moving settles at once in either direction and leaves nothing behind",
+          "signature_id": "sha256:162ce4377cb49254f984a4513b822993924bf179f51de285869f91fe56ff1aaa"
+        }
+      ]
+    },
+    {
+      "design": "fixture readiness defect: bootstrap waited for the settings document, not for the page's own boot observation (checkConnections -> Provider Status), so a slow /api/stats let the boot refresh probe AllDebrid inside a case that counts its own probes",
+      "cause": {
+        "classification": "test fixture synchronization defect",
+        "confidence": "established"
+      },
+      "materiality": "affects every bootstrap case of the spec; product generation guard intact",
+      "rationale": "Trace (48377113867 shard 5): case refresh at 25.090, boot pair at 25.188 after a 162ms /api/stats. bootstrap now waits for downloadpulse:interface-ready, dispatched only after checkConnections (which awaits refreshProviderStatus) settled. No assertion or count changed.",
+      "evidence": [
+        "ledger: 48377113867/1",
+        "local proof: Playwright 1.65.2 (Chromium 159.0.8154.6) against image sha-27a4f138cacb00e4c34d292608e70a1838eadb0c, Gate 9 packet dp-1015-qualification-stabilization: 13/13 pass; discriminator (boot /api/stats held, released as the case starts): old bootstrap fails 'Expected 1 Received 2', new passes"
+      ],
+      "correction": {
+        "commit": null,
+        "description": "bootstrap waits for interface-ready (the 1.0.15 qualification-stabilization candidate (correction commit recorded on closure, after its CI))"
+      },
+      "closure": null,
+      "residual": "Other specs named by §10.1 are not covered.",
+      "related": [
+        "br-load-sensitivity-carried-10-1"
+      ],
+      "history": [
+        {
+          "date": "2026-12-09",
+          "status": "established-test-defect",
+          "note": "1.0.15 stabilization"
+        }
+      ],
+      "id": "br-provider-status-boot-refresh-race",
+      "title": "Provider Status generation cases: page boot refresh lands inside a case",
+      "status": "established-test-defect",
+      "kind": "intermittent",
+      "domain": "browser",
+      "members": [
+        {
+          "case_id": "provider-status-generation.spec.js › UISTATE-002-C an obsolete answer finishing last never becomes the last-known-good",
+          "signature_id": "sha256:7e970cbc9894aad1cd8b7228c6d35fc17d92b737d6d11c4fca0a5994a926d82e"
+        }
+      ]
+    },
+    {
+      "design": "cost defect: one case laid out 2 x 153 widths; its comment's 40s estimate was wrong for a hosted runner",
+      "cause": {
+        "classification": "test cost/budget defect (no hang, no assertion failure)",
+        "confidence": "established"
+      },
+      "materiality": "1.0.15 blocker",
+      "rationale": "Trace (48377113867 shard 9): BASIC 154 widths in 39.3s, RICH 155 in 49.8s, every step completed, timeout at the end. Split into one case per data set, same assertions, same 90s budget each (half the work per budget).",
+      "evidence": [
+        "ledger: 48377113867/1",
+        "shard-9 classification artifact trace",
+        "local proof: Playwright 1.65.2 (Chromium 159.0.8154.6) against image sha-27a4f138cacb00e4c34d292608e70a1838eadb0c, Gate 9 packet dp-1015-qualification-stabilization: basic 16.0s, rich 20.5s, both pass"
+      ],
+      "correction": {
+        "commit": null,
+        "description": "one case per data set (the 1.0.15 qualification-stabilization candidate (correction commit recorded on closure, after its CI))"
+      },
+      "closure": null,
+      "residual": "The separate 'narrowing and widening' observation (48028577383, pre-1.0.14 base, 1.65.2) is unrelated and stays unassigned.",
+      "related": [],
+      "history": [
+        {
+          "date": "2026-12-09",
+          "status": "established-test-defect",
+          "note": "1.0.15 stabilization"
+        }
+      ],
+      "id": "br-accounts-mobile-token-tables-budget",
+      "title": "Token tables case: two data sets exceeded one 90s budget",
+      "status": "established-test-defect",
+      "kind": "intermittent",
+      "domain": "browser",
+      "members": [
+        {
+          "case_id": "settings-integration-accounts-mobile.spec.js › every token table shares its columns, keeps the four-column row height, and fits Token, Status and Actions at 320px",
+          "signature_id": "sha256:02e47126cf15649ead4412dcf43057ddc8f4940811b2bf412c6cf00acfbebdf5"
+        }
+      ]
+    },
+    {
+      "design": "defective read: two separate element reads across list repaints (each /api/torrents answer rebuilds the body); a removed element has empty computed style ('|||')",
+      "cause": {
+        "classification": "test race (not toolchain-specific)",
+        "confidence": "established"
+      },
+      "materiality": "intermittent required-case failure on a correct product",
+      "rationale": "The four materials are read in one page task from one render, each button required to be in the document, Pause/Resume required to be painted.",
+      "evidence": [
+        "ledger: 48281063136/1",
+        "trace: two /api/torrents answers between handle and read",
+        "local proof: Playwright 1.65.2 (Chromium 159.0.8154.6) against image sha-27a4f138cacb00e4c34d292608e70a1838eadb0c, Gate 9 packet dp-1015-qualification-stabilization: both surfaces pass; discriminator (handle, loadRecent, read) yields '|||'; negative control (Stop repainted) fails"
+      ],
+      "correction": {
+        "commit": null,
+        "description": "materials() single-render read (the 1.0.15 qualification-stabilization candidate (correction commit recorded on closure, after its CI))"
+      },
+      "closure": null,
+      "residual": "Side note: four /api/torrents reads within ~150ms after a theme toggle (record only).",
+      "related": [],
+      "history": [
+        {
+          "date": "2026-12-09",
+          "status": "established-test-defect",
+          "note": "1.0.15 stabilization"
+        }
+      ],
+      "id": "br-downloads-stop-detached-read",
+      "title": "Stop vs Pause material read from a repainted (detached) button",
+      "status": "established-test-defect",
+      "kind": "intermittent",
+      "domain": "browser",
+      "members": [
+        {
+          "case_id": "downloads-stop-and-pending-name.spec.js › Download Activity: Stop is yellow like Pause; after a discarding Stop, Resume says Restart and starts at once",
+          "signature_id": "sha256:aa2880be0f84b036deebd2aa2e0e91d388878ac14ba9837075bafac37d70dd4a"
+        }
+      ]
+    },
+    {
+      "design": "synchronization defect: openSettings had no rest condition; the click landed ~160ms after the tab click on a still-sliding surface",
+      "cause": {
+        "classification": "test synchronization defect (trace: click-time screenshot shows the outgoing panel; why the click was a no-op is a hypothesis)",
+        "confidence": "high"
+      },
+      "materiality": "intermittent required-case failure",
+      "rationale": "openSettings now waits for settingsAtRest (shared helper settings-at-rest.js, the be6a4cd condition) before any control is used.",
+      "evidence": [
+        "ledger: 48281063136/1",
+        "local proof: Playwright 1.65.2 (Chromium 159.0.8154.6) against image sha-27a4f138cacb00e4c34d292608e70a1838eadb0c, Gate 9 packet dp-1015-qualification-stabilization: whole spec 19/19 pass"
+      ],
+      "correction": {
+        "commit": null,
+        "description": "openSettings waits for settingsAtRest (the 1.0.15 qualification-stabilization candidate (correction commit recorded on closure, after its CI))"
+      },
+      "closure": null,
+      "residual": "No deterministic discriminator was run for this case.",
+      "related": [
+        "br-settings-identity-downloads-chip-overflow"
+      ],
+      "history": [
+        {
+          "date": "2026-12-09",
+          "status": "established-test-defect",
+          "note": "1.0.15 stabilization"
+        }
+      ],
+      "id": "br-notifications-grammar-mid-slide",
+      "title": "Notifications grammar case: disclosure clicked while the Settings slide was in flight",
+      "status": "established-test-defect",
+      "kind": "intermittent",
+      "domain": "browser",
+      "members": [
+        {
+          "case_id": "settings-notifications-persistence.spec.js › every control renders the shared horizontal title/hint + control grammar",
+          "signature_id": "sha256:06903508eba721988e9537c03afde1d4c6ada199be54d3bcee8ba514aee814f2"
+        }
+      ]
+    },
+    {
+      "design": "frame-count oracle (`between >= 3`) depends on frame rate; 9ed65aa slows the observed motion to 0.25 from its first sampled frame",
+      "cause": {
+        "classification": "test design defect (frame-rate dependence)",
+        "confidence": "established"
+      },
+      "materiality": "11 executions (1.0.8-1.0.13, dependency branches, both toolchains), none since 9ed65aa",
+      "rationale": "9ed65aa (in b271d0d) materially reduced the dependence; every observation precedes it. Residual: the rate applies only from the first sampled frame, so a first frame later than the 250ms motion would still fail.",
+      "evidence": [
+        "git: 9ed65aa is in b271d0d; last failure 48134185151 (3ea2d291) does not contain it"
+      ],
+      "correction": {
+        "commit": "9ed65aaf1f86be4b8c55fd1eb411c58c642801c4",
+        "description": "count frames of the motion at 0.25 playback rate"
+      },
+      "closure": {
+        "qualification_runs": [
+          "browser-runtime 48274412916 (b271d0d, success)"
+        ],
+        "rationale": "Deferred, not closed: no recurrence since the correction; the residual late-first-frame dependence is a design debt. Next action on any recurrence: hold/seek the disclosure animation in its click task (house pattern) instead of counting frames."
+      },
+      "residual": "Late-first-frame dependence remains.",
+      "related": [],
+      "history": [
+        {
+          "date": "2026-12-09",
+          "status": "deferred-nonblocking",
+          "note": "1.0.15 stabilization: recorded, correction 9ed65aa, residual deferred"
+        }
+      ],
+      "id": "br-ui-motion-disclosure-frame-count",
+      "title": "Settings disclosures: at least three sampled intermediate frames required",
+      "status": "deferred-nonblocking",
+      "kind": "intermittent",
+      "domain": "browser",
+      "members": [
+        {
+          "case_id": "ui-motion-navigation.spec.js › Settings disclosures: every mechanism rolls its real height, and what follows moves with it",
+          "signature_id": "sha256:030cab84d9b4f15615cdacf6e1ed4a5e87f9bf925f9407013623153ec34fdc4c"
+        },
+        {
+          "case_id": "ui-motion-navigation.spec.js › Settings disclosures: every mechanism rolls its real height, and what follows moves with it",
+          "signature_id": "sha256:54c68931d6ac2c9e7c895e5a104f934f9f4368ee2ae615b477e65347b12e9728"
+        },
+        {
+          "case_id": "ui-motion-navigation.spec.js › Settings disclosures: every mechanism rolls its real height, and what follows moves with it",
+          "signature_id": "sha256:7a3d6cf70e0242a032109e0ea0a5b8637b3313d230276069430b47a326deb5ab"
+        }
+      ]
+    },
+    {
+      "design": "valid: the contract pins package.json, the lock root and the three locked packages to one version, so a dependency update must move it deliberately",
+      "cause": {
+        "classification": "expected contract failure on the unreconciled dependency branch",
+        "confidence": "established"
+      },
+      "materiality": "blocks the update until reconciled",
+      "rationale": "Reconciled with the upgrade: pins moved to 1.65.2 together with package.json/package-lock.json (byte-identical to 1cb3c3d8db7034aa91bd073abc8425f6f65a8416).",
+      "evidence": [
+        "ledger: 5 executions on the Playwright branch"
+      ],
+      "correction": null,
+      "closure": {
+        "rationale": "The test is correct; the update reconciles its pins (the 1.0.15 qualification-stabilization candidate (correction commit recorded on closure, after its CI))."
+      },
+      "residual": null,
+      "related": [
+        "br-operator-queue-u3-playwright-165"
+      ],
+      "history": [
+        {
+          "date": "2026-12-09",
+          "status": "valid-test",
+          "note": "1.0.15 stabilization"
+        }
+      ],
+      "id": "py-browser-lockfile-pin-playwright-165",
+      "title": "Lockfile-reproducibility contract pins 1.62.1 against the 1.65 update",
+      "status": "valid-test",
+      "kind": "compatibility",
+      "domain": "pytest",
+      "members": [
+        {
+          "case_id": "tests/test_release_promotion_contract.py::test_browser_dependency_graph_is_lockfile_reproducible",
+          "signature_id": "sha256:2d0d2eb0f1a668c88ed483688d0c8c26d9fe54d24f4f93a5aca3bbb984568dbe"
+        },
+        {
+          "case_id": "tests/test_release_promotion_contract.py::test_browser_dependency_graph_is_lockfile_reproducible",
+          "signature_id": "sha256:bcdfa701a83f23d8b706b33163ab17017a8afc17085f55320d8f090b93ec6cfa"
         }
       ]
     }

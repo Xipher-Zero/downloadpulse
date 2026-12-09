@@ -13,7 +13,13 @@ async function bootstrap(page) {
   // the shared backend announces an integration status change -- which other
   // spec files cause), so this page is kept off the pulse.
   await page.route('**/api/events/stream', route => route.abort());
+  // The page's own boot observation (checkConnections -> Provider Status) must have settled
+  // before a case counts probes or takes a generation: interface-ready is dispatched only after
+  // it. Waiting for the settings document alone let that boot refresh land inside a case.
+  await page.addInitScript(() => document.addEventListener('downloadpulse:interface-ready',
+    () => { window.__dpInterfaceReady = true; }, {once: true}));
   await page.goto('/');
+  await page.waitForFunction(() => window.__dpInterfaceReady === true);
   await expect.poll(() => page.evaluate(() => !!window.DPProviderStatus)).toBeTruthy();
   await expect(page.locator('#provider-status-list')).toBeVisible();
   // These cases observe AllDebrid's probe, and only an enabled integration is

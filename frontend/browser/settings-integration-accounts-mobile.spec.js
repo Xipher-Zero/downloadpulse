@@ -227,11 +227,12 @@ test('Manage holds exactly the account\'s own actions, by their full names, and 
   await context.close();
 });
 
-test('every token table shares its columns, keeps the four-column row height, and fits Token, Status and Actions at 320px', async ({browser}) => {
-  // Two data sets, each laid out every 3px from 779 to 320: about 40s even on a
-  // fast host, so it has twice the default budget.
-  test.setTimeout(90_000);
-  for (const data of [BASIC, RICH]) {
+// One case per data set: each lays its tables out every 3px from 779 to 320 (153 widths, measured
+// at 39 s and 50 s on a hosted runner, run 48377113867), so each has twice the default budget. As one
+// case the two together needed ~89 s of a 90 s budget and timed out with every assertion passing.
+for (const [name, data] of [['basic', BASIC], ['rich', RICH]]) {
+  test(`every token table shares its columns, keeps the four-column row height, and fits Token, Status and Actions at 320px (${name})`, async ({browser}) => {
+    test.setTimeout(90_000);
     const {context, page} = await open(browser, data);
     const seen = new Set();
     let reference = null;
@@ -270,8 +271,8 @@ test('every token table shares its columns, keeps the four-column row height, an
     }
     expect(page.__writes).toEqual([]);
     await context.close();
-  }
-});
+  });
+}
 
 test('the four-to-three-column change keeps each row\'s height, and centres the name and its day, Status and Revoke', async ({browser}) => {
   const {context, page} = await open(browser);

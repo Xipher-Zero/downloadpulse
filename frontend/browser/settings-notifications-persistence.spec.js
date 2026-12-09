@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { settingsAtRest } = require('./settings-at-rest');
 
 /* DP 1.0.13 Notifications normalization -- proven against the RENDERED page and
  * the REAL backend rather than against selectors.
@@ -31,6 +32,9 @@ async function openSettings(page, tab) {
   await expect(page.locator('#view-settings')).toHaveClass(/\bactive\b/);
   await page.locator(`#view-settings [data-tab="${tab}"]:not(.dp-motion-still *)`).click();
   await expect(page.locator(`.dp-settings-panel[data-panel="${tab}"]`)).toBeVisible();
+  // The tab's slide has ended: a control is used on the panel at rest, never on a surface
+  // still sliding in (a click there can land on the outgoing panel and change nothing).
+  await settingsAtRest(page);
 }
 
 const field = (page, key) => page.locator(`#dp-settings-field-${key.replaceAll('_', '-')}`);

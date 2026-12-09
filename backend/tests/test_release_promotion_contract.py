@@ -19,12 +19,12 @@ def test_browser_dependency_graph_is_lockfile_reproducible() -> None:
     package = json.loads((BROWSER / "package.json").read_text(encoding="utf-8"))
     lock = json.loads((BROWSER / "package-lock.json").read_text(encoding="utf-8"))
 
-    assert package["devDependencies"]["@playwright/test"] == "1.62.1"
+    assert package["devDependencies"]["@playwright/test"] == "1.65.2"
     assert lock["lockfileVersion"] == 3
     assert lock["packages"][""]["devDependencies"] == package["devDependencies"]
-    assert lock["packages"]["node_modules/@playwright/test"]["version"] == "1.62.1"
-    assert lock["packages"]["node_modules/playwright"]["version"] == "1.62.1"
-    assert lock["packages"]["node_modules/playwright-core"]["version"] == "1.62.1"
+    assert lock["packages"]["node_modules/@playwright/test"]["version"] == "1.65.2"
+    assert lock["packages"]["node_modules/playwright"]["version"] == "1.65.2"
+    assert lock["packages"]["node_modules/playwright-core"]["version"] == "1.65.2"
 
     workflow = _workflow("browser-runtime.yml")
     assert "npm ci --ignore-scripts" in workflow

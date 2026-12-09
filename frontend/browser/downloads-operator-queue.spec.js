@@ -363,8 +363,16 @@ test('U3 a reorder that would restart active work asks first; Cancel changes not
   for (const node of [dialog.locator('.dp-modal-title'), entry]) {
     expect(['left', 'start']).toContain(await node.evaluate(n => getComputedStyle(n).textAlign));
   }
-  const footer = await dialog.locator('.dp-modal-footer').evaluate(n => getComputedStyle(n).justifyContent);
-  expect(footer).toBe('flex-end');
+  // The actions sit at the footer's trailing edge: measured, not read back as a keyword (Chromium
+  // 159 serializes the same computed `flex-end` as `flow-end`; the geometry is what is contractual).
+  const footer = await dialog.locator('.dp-modal-footer').evaluate(n => {
+    const box = n.getBoundingClientRect(), style = getComputedStyle(n);
+    const [first, last] = [n.firstElementChild, n.lastElementChild].map(b => b.getBoundingClientRect());
+    return {trailing: box.right - parseFloat(style.paddingRight) - last.right,
+            leading: first.left - box.left - parseFloat(style.paddingLeft)};
+  });
+  expect(Math.abs(footer.trailing), 'the last action ends at the footer edge').toBeLessThan(0.5);
+  expect(footer.leading, 'the actions are not start-aligned').toBeGreaterThan(1);
   await expect(dialog.locator('[data-modal-accept]')).toHaveText('Confirm Reorder');
   await expect(dialog.locator('[data-modal-accept]')).toHaveClass(/\bbtn-warn\b/);
 

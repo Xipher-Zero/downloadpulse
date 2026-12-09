@@ -258,12 +258,30 @@ const paintedProblems = page => page.evaluate(headerProblems => {
 const changes = values => values.reduce((count, value, i) => count + (i && value !== values[i - 1] ? 1 : 0), 0);
 
 // The window moving a frame's width at a time, as a dragged window edge does.
-async function drag(page, from, to, step) {
+// With `hold`, the step that starts the sidebar's change holds that change 160ms on (as the
+// abrupt-change case does) for two drawn frames, then lets it run on: the motion is observed
+// part-way whatever the runner's frame rate -- a loaded runner can draw no frame inside a
+// 200-250ms transition. Returns whether a moving sidebar was held (a change taken at once,
+// or none, is not).
+async function drag(page, from, to, step, {hold = false} = {}) {
   const sign = Math.sign(to - from);
+  let held = false;
   for (let width = from; sign * (to - width) >= 0; width += sign * step) {
     await page.setViewportSize({width, height: 1000});
+    if (hold && !held) {
+      held = await page.evaluate(async () => {
+        const animations = document.getElementById('sidebar').getAnimations();
+        if (!animations.some(animation => animation.transitionProperty === 'width')) return false;
+        for (const animation of animations) { animation.pause(); animation.currentTime = 160; }
+        await new Promise(requestAnimationFrame);
+        await new Promise(requestAnimationFrame);
+        for (const animation of animations) animation.play();
+        return true;
+      });
+    }
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)));
   }
+  return held;
 }
 
 test('a window dragged across 1560px animates the persistent change, the page keeping its room, and reduced motion makes it immediate', async ({page}) => {
@@ -271,9 +289,11 @@ test('a window dragged across 1560px animates the persistent change, the page ke
   const transition = await page.evaluate(() => getComputedStyle(document.getElementById('sidebar')).transitionProperty);
   expect(transition).toContain('width');
   for (const [from, to] of [[1600, 1500], [1500, 1600]]) {
-    const frames = await framesDuring(page, null, () => drag(page, from, to, 8));
+    let held = false;
+    const frames = await framesDuring(page, null, async () => { held = await drag(page, from, to, 8, {hold: true}); });
     // Animated: the sidebar passes through the widths between, and the change
     // is the persistent one throughout (never taken at once).
+    expect(held, 'the crossing started a width transition').toBe(true);
     expect(frames.some(frame => frame.sidebar > RAIL + 1 && frame.sidebar < FULL - 1)).toBe(true);
     expect(frames.filter(frame => frame.mark === 'immediate')).toEqual([]);
     for (const frame of frames) {
@@ -396,8 +416,10 @@ for (const view of ['settings', 'help']) {
       for (const [from, to] of [[1640, 1480], [1480, 1640]]) {
         await resize(page, from);
         const label = `${view} ${from}->${to} at ${step}px a frame`;
-        const frames = await framesDuring(page, view, () => drag(page, from, to, step));
+        let held = false;
+        const frames = await framesDuring(page, view, async () => { held = await drag(page, from, to, step, {hold: true}); });
         expect(frames.filter(frame => frame.mark === 'immediate'), label).toEqual([]);
+        expect(held, `${label}: the crossing started a width transition`).toBe(true);
         expect(frames.some(frame => frame.sidebar > RAIL + 1 && frame.sidebar < FULL - 1), label).toBe(true);
         expect(await paintedProblems(page), label).toEqual([]);
         for (const frame of frames) {

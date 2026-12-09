@@ -901,7 +901,9 @@ test('Skip Local Connection Confirmation fades with Local Network Connections, b
   expect(held.to).toBeCloseTo(1, 2);
   expect(held.unavailable).toBe(false);
   await expect(lan).toBeChecked();
-  expect(writes.at(-1)).toEqual({private_lan_connections: true});
+  // The immediate write is recorded when its request reaches this test's route, which is not
+  // ordered with the change task the fade was taken in: wait for it, never read it once.
+  await expect.poll(() => writes.at(-1)).toEqual({private_lan_connections: true});
   await expect(skip).toBeEnabled();
   await page.clock.resume();
   const midway = await heldAt(page, held.duration / 2);

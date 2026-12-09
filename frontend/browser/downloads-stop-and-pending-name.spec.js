@@ -109,6 +109,16 @@ function refusal(attempts) {
  * once a Stop has discarded the progress (``resume_restarts``) the paused
  * row's Resume says Restart -- green, the same Resume, at once, no dialog. */
 const material = el => { const s = getComputedStyle(el); return [s.backgroundImage, s.backgroundColor, s.borderColor, s.color].join('|'); };
+/* Two rows' first actions read in one page task, from the same render: a list repaint (each
+ * /api/torrents answer rebuilds the body) between two separate reads could leave one read on a
+ * removed button, whose computed style is empty. Both must be in the document when read. */
+const materials = (page, body, ids) => page.evaluate(([body, ids, material]) => {
+  const read = eval(material);
+  return ids.map(id => {
+    const button = document.querySelector(`#${body} tr[data-torrent-id="${id}"] .actions button`);
+    return button?.isConnected ? read(button) : `row ${id}: no action in the document`;
+  });
+}, [body, ids, `(${material.toString()})`]);
 for (const [surface, body, open] of [['Downloads', 't-tbody', openDownloads], ['Download Activity', 'dash-tbody', async () => {}]]) {
   test(`${surface}: Stop is yellow like Pause; after a discarding Stop, Resume says Restart and starts at once`, async ({ page }) => {
     await isolateExternalFonts(page);
@@ -131,9 +141,11 @@ for (const [surface, body, open] of [['Downloads', 't-tbody', openDownloads], ['
       const stop = action(page, body, 9911), pause = action(page, body, 9912);
       await expect(stop).toHaveAttribute('data-dp-click', 'stopT');
       await expect(pause).toHaveAttribute('data-dp-click', 'pauseT');
-      expect(await stop.evaluate(material), `${theme} Stop`).toBe(await pause.evaluate(material));
-      const restart = action(page, body, 9913), resume = action(page, body, 9914);
-      expect(await restart.evaluate(material), `${theme} Restart`).toBe(await resume.evaluate(material));
+      const [stopMaterial, pauseMaterial, restartMaterial, resumeMaterial] = await materials(page, body, [9911, 9912, 9913, 9914]);
+      expect(pauseMaterial, `${theme} Pause is painted`).toMatch(/gradient|rgb/);
+      expect(stopMaterial, `${theme} Stop`).toBe(pauseMaterial);
+      expect(resumeMaterial, `${theme} Resume is painted`).toMatch(/gradient|rgb/);
+      expect(restartMaterial, `${theme} Restart`).toBe(resumeMaterial);
     }
     // Restart: its own word and tooltip; the plain paused row keeps Resume.
     const restart = action(page, body, 9913);
