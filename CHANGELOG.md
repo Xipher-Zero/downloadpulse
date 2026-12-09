@@ -1,5 +1,31 @@
 # Changelog
 
+## [1.0.14] — A file you already have is not downloaded again
+
+### Added
+
+- **A file DownloadPulse already has, or is already downloading, is not fetched a second time
+  when it is sent again under another name or from another host.** For example, an application
+  might send the same file from a different mirror after the first copy has finished. DownloadPulse
+  compares the new source with the file it already holds and, when they are the same, settles the
+  new download with that file instead of downloading it again. The new download shows as
+  Consolidated. When the file had already finished, you get one completion notice through your
+  own notification settings, and the existing download moves to the top of the Downloads list
+  (its completion time is unchanged).
+  - It decides by content, not by name. The copies must be the same size and match in samples
+    from the beginning and the end; for a download that is still in progress, the same SHA-256 (or
+    stronger) checksum also proves it. If any of the new download's sources publishes a SHA-256
+    (or stronger) checksum that differs from the existing file's, they are treated as different.
+    A name, address or size match alone is never enough.
+  - This matching works within one account only. A download another account has asked for, or has
+    joined, is never settled this way, and nobody gains access to another account's file through
+    it.
+  - It covers single files only. Torrents and other downloads with several files keep matching
+    by name, as before. A temporary link issued by a debrid service is not read just to compare
+    it.
+  - If the existing file has been moved, changed or deleted, the new download goes ahead as
+    usual.
+
 ## [1.0.13] — Download speed in the browser extension
 
 ### Added

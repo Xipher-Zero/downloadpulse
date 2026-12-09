@@ -149,7 +149,14 @@ def test_mutable_promotion_requires_exact_sha_workflows_and_signed_digest_eviden
     assert "docker/build-push-action" not in workflow
 
 
-def test_release_tag_pushes_run_every_independent_qualifier() -> None:
+def test_qualifiers_run_once_on_the_release_branch_never_again_on_its_promotion() -> None:
+    # The candidate is qualified by its release-branch push. The fast-forward of
+    # main and the v*/internal-v* tag push publish that same SHA: they start only
+    # Release Promotion, which accepts the branch push runs (exact SHA, push
+    # event, qualifying branch) -- never a second qualification of the SHA.
+    import yaml
+
+    version = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
     for name in (
         "tests.yml",
         "browser-runtime.yml",
@@ -158,9 +165,15 @@ def test_release_tag_pushes_run_every_independent_qualifier() -> None:
         "candidate-runtime-qualification.yml",
         "image.yml",
     ):
-        workflow = _workflow(name)
-        assert "- 'v*'" in workflow, name
-        assert "- 'internal-v*'" in workflow, name
+        document = yaml.safe_load(_workflow(name))
+        push = document.get("on", document.get(True))["push"]
+        assert version in push["branches"], name
+        assert "main" not in push["branches"], name
+        assert "tags" not in push and "tags-ignore" not in push, name
+    promotion = yaml.safe_load(_workflow("release-promotion.yml"))
+    push = promotion.get("on", promotion.get(True))["push"]
+    assert push["branches"] == ["main"] and push["tags"] == ["v*", "internal-v*"]
+    assert '.event == "push"' in _workflow("release-promotion.yml")
 
 
 def test_release_promotion_is_the_only_release_tag_owner() -> None:

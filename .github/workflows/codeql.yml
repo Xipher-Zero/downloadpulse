@@ -5,17 +5,16 @@ name: CodeQL
 on:
   workflow_dispatch:
   push:
+    # Qualification runs once, on the candidate's push to its release branch
+    # (docs/RELEASE_PROCESS.md): the fast-forward of main and the v* tag push
+    # publish that same, already-qualified SHA, and start only Release Promotion.
     branches:
-      - main
-      - '1.0.13'
+      - '1.0.14'
       - 'audit/**'
-    tags:
-      - 'v*'
-      - 'internal-v*'
   pull_request:
     branches:
       - main
-      - '1.0.13'
+      - '1.0.14'
       - 'staging/**'
   schedule:
     - cron: '17 20 * * 4'   # Thursday 20:17 UTC

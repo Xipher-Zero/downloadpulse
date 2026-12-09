@@ -204,8 +204,9 @@ one grouped pull request; it is reviewed like any other base refresh.
    (`python:3.12.14-slim-trixie`, or a newer patch/minor tag when
    deliberately upgrading Python).
 2. Update the `FROM` line's digest.
-3. Push to a branch the `Image` workflow publishes (`main`, the current
-   release branch such as `1.0.8`, or a `staging/*` branch).
+3. Push to a branch the `Image` workflow publishes (the current release
+   branch such as `1.0.14`, or a `staging/*` branch; `main` only receives
+   already-qualified SHAs by fast-forward).
    This produces a new source SHA and therefore a new
    candidate, which must clear every required qualification gate (§1) before
    any promotion.

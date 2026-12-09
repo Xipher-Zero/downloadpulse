@@ -341,9 +341,11 @@ require the adversarial preflight in that document *before* production edits.
 
 ## 7. GitHub Actions workflows (`.github/workflows/`)
 
-The qualification workflows gate on `main`, `1.0.0`, mostly
-`staging/**` (CodeQL's push trigger omits it), some `audit/**`, plus `v*` / `internal-v*` tags (Release Promotion: `main` and tags only;
-the two package workflows: `main`, `1.0.0`, `staging/**`, path-filtered). All `uses:` are
+The qualification workflows run on pushes to the current release branch (`1.0.<n>`, renamed in
+each release-identity commit), mostly `staging/**` (CodeQL's push trigger omits it), some
+`audit/**`, and pull requests to `main`/the release branch — never on a `main` or `v*`/`internal-v*`
+push, which publish an already-qualified SHA (since 1.0.14; Release Promotion: `main` and tags only;
+the two package workflows: `main`, the release branch, `staging/**`, path-filtered). All `uses:` are
 SHA-pinned. `FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true`.
 
 | Workflow | What it does |

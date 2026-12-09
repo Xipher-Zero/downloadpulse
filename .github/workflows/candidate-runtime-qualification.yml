@@ -5,13 +5,12 @@ name: Candidate Runtime Qualification
 
 on:
   push:
+    # Qualification runs once, on the candidate's push to its release branch
+    # (docs/RELEASE_PROCESS.md): the fast-forward of main and the v* tag push
+    # publish that same, already-qualified SHA, and start only Release Promotion.
     branches:
-      - main
-      - '1.0.13'
+      - '1.0.14'
       - 'staging/**'
-    tags:
-      - 'v*'
-      - 'internal-v*'
   # The reduced hotfix lane (docs/RELEASE_PROCESS.md, "Reduced hotfix lane"): only this explicit
   # dispatch, from a 1.0.<n> release branch, qualifies the amd64-only hotfix
   # candidate sha-<sha>-amd64 (amd64 alone; the predicate says so).

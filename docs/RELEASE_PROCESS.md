@@ -25,6 +25,12 @@ the tree, the tag and the published image all name the same artifact.
    CodeQL, Image, Container Security, Candidate Runtime Qualification (and
    WS3 Adversarial on branches that run it). Do not rerun until green; classify a failure
    with the candidate-vs-anchor policy in `docs/internal/QUALIFICATION_DETERMINISM.md`.
+   These workflows run on that release-branch push (and on `staging/**`, `audit/**` and pull
+   requests), never on `main` or a `v*`/`internal-v*` tag: the fast-forward of `main` and the
+   tag push publish the same, already-qualified SHA and start only Release Promotion, which
+   accepts each required workflow's successful push run for that exact SHA on any qualifying
+   branch. A new release line updates the branch named in every workflow's triggers (and the
+   testing alias) in its release-identity commit.
 6. Prefer the immutable candidate image (`sha-<full-git-sha>`) for local runtime validation,
    and verify the OCI label `org.opencontainers.image.revision` exactly equals the expected
    full candidate SHA before replacing a deployed image.
