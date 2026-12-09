@@ -132,6 +132,15 @@ class RsyncDaemon:
                 self.process.wait(timeout=5)
 
 
+# Started, not yet closed SSH origins: read only by test diagnostics
+# (``live_ssh_origins``), never by a fixture's behaviour.
+_LIVE_SSH_ORIGINS: list["RsyncSshOrigin"] = []
+
+
+def live_ssh_origins() -> tuple["RsyncSshOrigin", ...]:
+    return tuple(_LIVE_SSH_ORIGINS)
+
+
 class _RsyncServer(asyncssh.SSHServer):
     def __init__(self, origin: "RsyncSshOrigin"):
         self.origin = origin
@@ -168,6 +177,10 @@ class RsyncSshOrigin:
         self.remote_rsync = remote_rsync
         self.auth_attempts: list[tuple[str, str]] = []
         self.commands: list[str] = []
+        # Diagnostics only (never read by an assertion): one record per exec,
+        # wall-clock times of the handler's own steps. Stream handling is
+        # untouched -- no byte counts, no extra pumping.
+        self.execs: list[dict] = []
         # When set, every exec waits for it AFTER authentication succeeded:
         # the session is accepted, the remote command has not run yet.
         self.exec_gate: asyncio.Event | None = None
@@ -188,33 +201,48 @@ class RsyncSshOrigin:
         async def handle(process: asyncssh.SSHServerProcess):
             command = process.command or ""
             origin.commands.append(command)
-            if origin.exec_gate is not None:
-                await origin.exec_gate.wait()
-            if not origin.remote_rsync:
-                process.stderr.write(b"sh: 1: rsync: not found\n")
-                process.exit(127)
-                return
-            # The fixture plays sshd: the client's command line is run by a
-            # shell in the login directory, exactly as a real server would.
-            child = await asyncio.create_subprocess_exec(
-                "/bin/sh", "-c", command, cwd=str(origin.home), stdin=asyncio.subprocess.PIPE,
-                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
-            await process.redirect(stdin=child.stdin, stdout=child.stdout, stderr=child.stderr)
-            code = await child.wait()
-            await process.stdout.drain()
-            process.exit(code)
+            record = {"command": command, "started": time.time()}
+            origin.execs.append(record)
+            try:
+                if origin.exec_gate is not None:
+                    await origin.exec_gate.wait()
+                if not origin.remote_rsync:
+                    process.stderr.write(b"sh: 1: rsync: not found\n")
+                    process.exit(127)
+                    record.update(code=127, exit_sent=time.time())
+                    return
+                # The fixture plays sshd: the client's command line is run by a
+                # shell in the login directory, exactly as a real server would.
+                child = await asyncio.create_subprocess_exec(
+                    "/bin/sh", "-c", command, cwd=str(origin.home), stdin=asyncio.subprocess.PIPE,
+                    stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+                record.update(pid=child.pid, spawned=time.time())
+                await process.redirect(stdin=child.stdin, stdout=child.stdout, stderr=child.stderr)
+                record["redirected"] = time.time()
+                code = await child.wait()
+                record.update(code=code, child_exited=time.time())
+                await process.stdout.drain()
+                record["drained"] = time.time()
+                process.exit(code)
+                record["exit_sent"] = time.time()
+            except BaseException as exc:  # recorded, then raised unchanged
+                record.update(raised=type(exc).__name__, raised_at=time.time())
+                raise
 
         self.server = await asyncssh.listen(
             "127.0.0.1", port, server_host_keys=[self.keys[alg] for alg in algorithms],
             server_factory=lambda: _RsyncServer(origin), process_factory=handle, encoding=None,
             allow_scp=False, sftp_factory=None)
         self.port = self.server.sockets[0].getsockname()[1]
+        _LIVE_SSH_ORIGINS.append(self)
         return self
 
     def url(self, path: str, host: str = "rsync-ssh-origin.test") -> str:
         return f"rsync+ssh://{host}:{self.port}{path}"
 
     async def close(self) -> None:
+        if self in _LIVE_SSH_ORIGINS:
+            _LIVE_SSH_ORIGINS.remove(self)
         self.server.close()
         await self.server.wait_closed()
 

@@ -35,6 +35,22 @@ async function openSettings(page, tab) {
   await expect(page.locator(`.dp-settings-panel[data-panel="${tab}"]`)).toBeVisible();
 }
 
+/* The Settings page at rest: a tab (or sidebar) choice slides its surface
+ * (DPMotion.slide on #content and on the Settings deck, .dp-settings-scroll,
+ * both kept surfaces with no inert copy), and that surface is marked
+ * .dp-motion-surface from the commit until the slide's end() releases it.
+ * At rest: no surface marked, no copy left, and no script animation (the
+ * slide's own, Element.animate) still pending, paused or running in the deck. */
+async function settingsAtRest(page) {
+  await expect.poll(() => page.evaluate(() => {
+    const scroller = document.querySelector('#view-settings .dp-settings-scroll:not(.dp-motion-still)');
+    if (!scroller || document.querySelector('.dp-motion-surface, .dp-motion-still')) return false;
+    return scroller.getAnimations({subtree: true})
+      .filter(motion => !(motion instanceof CSSAnimation) && !(motion instanceof CSSTransition))
+      .every(motion => motion.playState === 'finished' || motion.playState === 'idle');
+  }), 'the Settings slide has ended').toBe(true);
+}
+
 const prop = (locator, name) => locator.evaluate((node, name) => getComputedStyle(node).getPropertyValue(name).trim(), name);
 
 for (const theme of ['dark', 'light']) {
@@ -97,6 +113,7 @@ for (const [theme, width] of [['dark', 1440], ['light', 1440], ['dark', 390], ['
     // rendering frame; a read before it sees the unfitted header.
     // The page's own motion is over (its inert snapshot gone), so the headers read are the live ones.
     await page.waitForFunction(() => !document.querySelector('.dp-motion-still'));
+    await settingsAtRest(page);
     await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
     const facts = await page.evaluate(headers => headers.map(([card, title]) => {
       const px = value => Math.round(value * 100) / 100;
@@ -199,6 +216,8 @@ for (const theme of ['dark', 'light']) {
       const heading = page.locator(`.dp-settings-panel[data-panel="${tab}"] ${card} > .card-header .card-title`).first();
       const chip = heading.locator(':scope > .dp-settings-protocol-chip');
       await expect(chip, title).toHaveCount(1);
+      // The panel slides in from the one on screen: read nothing of it until that slide has ended.
+      await settingsAtRest(page);
       // The pixel clip below is the chip's box plus 14px: centre it, and wait until that box is
       // still and wholly inside the viewport (a panel still settling, or a chip flush with the
       // viewport's edge, gave "Clipped area is either empty or outside the resulting image").
@@ -206,11 +225,16 @@ for (const theme of ['dark', 'light']) {
       let last = '';
       await expect.poll(() => chip.evaluate(node => {
         const r = node.getBoundingClientRect();
-        const inside = r.width > 0 && r.left >= 14 && r.top >= 14
+        // ...and inside what the Settings deck shows (its client box, never under its own clip).
+        const deck = node.closest('.dp-settings-scroll');
+        const d = deck.getBoundingClientRect();
+        const left = d.left + deck.clientLeft, top = d.top + deck.clientTop;
+        const shown = r.left >= left && r.top >= top && r.right <= left + deck.clientWidth && r.bottom <= top + deck.clientHeight;
+        const inside = r.width > 0 && shown && r.left >= 14 && r.top >= 14
           && r.right + 14 <= innerWidth && r.bottom + 14 <= innerHeight;
         return inside ? [r.x, r.y, r.width, r.height].join(',') : 'outside';
       }).then(now => { const still = now !== 'outside' && now === last; last = now; return still; }),
-      `${title}: the chip at rest inside the viewport`).toBe(true);
+      `${title}: the chip at rest inside the viewport and the Settings deck`).toBe(true);
       await expect(heading.locator('img'), `${title}: one glyph`).toHaveCount(1);
       await expect(heading.locator('.dp-settings-card-title-text')).toHaveText(title);
       await expect(chip).toHaveClass(/\bdp-settings-header-chip\b/);

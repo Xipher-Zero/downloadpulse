@@ -69,7 +69,7 @@ code. Only `PASS` and `KNOWN_FLAKE` may be treated as success.
 | `KNOWN_FLAKE` | 10 | Every failing case exactly matches an **active, unexpired** registry entry **and** the same normalized failure reproduced on the current anchor. | pass, with an explicit warning |
 | `CANDIDATE_REGRESSION` | 20 | The candidate failure reproduces in bounded isolated runs, the same normalized failure does not reproduce on an anchor that completed all its bounded runs, **and the samples discriminate candidate from anchor** (see below). | fail |
 | `ANCHOR_REPRODUCED_FLAKE` | 21 | The same normalized failure reproduces on candidate **and** anchor and is not an active registry entry. Candidate source is not blamed. Report once; the gate fails pending a determinism decision/fix. It never silently passes. | fail |
-| `INCONCLUSIVE` | 22 | More failing cases than the budget; the candidate failure disappeared in isolation; the candidate reproduced but the evidence cannot discriminate it from the anchor; signatures differ or cannot be compared; required logs are missing; too few anchor runs; the wall-time budget ran out. | fail |
+| `INCONCLUSIVE` | 22 | More failing cases than the budget; the candidate failure disappeared in isolation; the candidate reproduced but the evidence cannot discriminate it from the anchor; signatures differ or cannot be compared; required logs are missing; too few anchor runs; the wall-time budget ran out, or the first stage was projected not to fit before the effective deadline. | fail |
 | `INFRASTRUCTURE_FAILURE` | 23 | The anchor is unresolved, missing or equals the candidate; anchor or candidate checkout/build/install/start failed; results are unusable; the runner failed without a failing case. Never called a regression or a flake. | fail |
 
 ### What `CANDIDATE_REGRESSION` requires
@@ -89,7 +89,8 @@ proves nothing.
 
 If the first stage does not discriminate, the classifier asks (`discriminate`, exit 14) for the
 **single bounded second stage**: `DISCRIMINATOR_RUNS_PER_REF` (16) additional isolated runs per
-ref of only the affected case(s), inside the same 900 s budget, executed once and never looped.
+ref of only the affected case(s), inside the same effective deadline (section 4), executed once and
+never looped; it is not started when it is projected not to fit before that deadline (`INCONCLUSIVE`).
 Its results are pooled with the first stage's. Then:
 
 * the candidate's difference from the anchor is now established: `CANDIDATE_REGRESSION`
@@ -138,14 +139,49 @@ DISCRIMINATOR_RUNS_PER_REF           = 16  (one bounded second stage, only when 
 SPECIFICITY_ALPHA                    = 0.01
 MAX_CLASSIFICATION_WALL_TIME_SECONDS = 900   (15 minutes)
 FULL_SUITE_AUTOMATIC_RERUNS          = 0
+EVIDENCE_RESERVE_SECONDS             = 120   (of the job's own limit, kept for evidence)
 ```
+
+**The deadline is bound to the job.** Each job records its start (`JOB_STARTED_EPOCH`, its first
+step) and its own `timeout-minutes` (`JOB_TIMEOUT_MINUTES`, the same YAML node); `budget` turns
+them into `JOB_DEADLINE_EPOCH` = start + limit - `EVIDENCE_RESERVE_SECONDS`. The classify step's
+effective deadline is the earlier of its start + `MAX_CLASSIFICATION_WALL_TIME_SECONDS` and
+`JOB_DEADLINE_EPOCH`, so the classifier never plans work the job's own limit would cut off, and the
+evidence capture and uploads keep their reserve.
+
+**Feasibility first.** `plan` projects the first stage from each failing case's measured full-run
+duration (plus a per-run start-up overhead) x `ISOLATED_RUNS_PER_REF` x 2 refs, plus each ref's
+setup allowance (`SETUP_ALLOWANCE_SECONDS`, classifier-owned). If that cannot fit before the
+effective deadline, it ends at once: no isolated run and no anchor work is started, and `classify`
+reports `INCONCLUSIVE` with the reason ("projected N s ... exceeds the available M s before the job
+deadline"). `discriminate` applies the same projection to the second stage. The allowances are
+calibrated from measured classification runs (about twice the measured cost; see the constants), so
+the projection refuses only work that genuinely cannot fit. Measured on 1.0.14 candidate de976087,
+the full suite leaves only about 5-9 minutes of a shard's 23-minute effective window for
+classification: enough for 8 + 8 runs of a short case, not for slow or hanging cases. That is a
+structural limit; raising a job limit needs a named, bounded operator exception that establishes
+the unresolved assurance requirement it serves, never a silent increase or a pessimistic projection.
 
 The full suite runs **once**. On failure only the failing case(s) are run in isolation, at
 most `ISOLATED_RUNS_PER_REF` times per ref, first on the candidate and then on the anchor,
 plus the one bounded discriminator stage described above when the classifier asks for it.
 More than `MAX_CASES_TO_CLASSIFY` distinct failures is `INCONCLUSIVE` without any extra run.
-Runs that would exceed the wall-time budget are skipped and the ref is marked exhausted
-(`INCONCLUSIVE`).
+The window is split so the anchor is never starved: the candidate's runs end at its share
+(its setup plus half of what remains after both refs' setup allowances) and the anchor keeps
+everything after; the discriminator stage is split in half the same way. Each isolated run is
+bounded by its case's measured duration x `RUN_TIMEOUT_FACTOR` + `RUN_TIMEOUT_MARGIN_SECONDS`,
+never past its ref's deadline, so one hang cannot consume the other ref's time. Runs that would
+pass a ref's deadline are not started and the ref is marked exhausted (`INCONCLUSIVE`).
+
+**Evidence on interruption.** The classify step rewrites an interim record
+(`<domain>-classification.json`/`.md`, `state: interrupted`, the phase reached and the runs
+recorded so far) at each phase; `classify` replaces it with the verdict (`state: complete`). A
+classifier killed or cancelled before its verdict therefore leaves that record: it is unresolved
+(Release and Publishing 4.5 step 4), never a pass, and never permission to rerun. Browser Runtime
+captures each runtime's container state (`OOMKilled`, `RestartCount`, `ExitCode`,
+`StartedAt`/`FinishedAt`, health) and logs before removing it (the full run's pair before the
+fresh pair replaces it, the anchor's as soon as its runs end), and again on failure **or
+cancellation**; the `always()` uploads carry all of it.
 
 The anchor is never mixed with the candidate:
 
@@ -417,7 +453,9 @@ is the input of the separate, non-required `WS3 Adversarial` workflow.)
 
 **Budget.** The normal blocking path completes within **20 minutes** wall-clock. The workflow's
 job timeout sits slightly above it to stop a severe regression; it is never raised to hide
-slowness. Inside it, the full pytest run ends at its own deadline (SIGABRT, so faulthandler
+slowness, and is changed only through a named, bounded operator exception (Release and
+Publishing 4.4). The failure classification runs inside that same limit (section 4): a
+failing run whose classification cannot fit is `INCONCLUSIVE` with the projection as its reason. Inside it, the full pytest run ends at its own deadline (SIGABRT, so faulthandler
 dumps every thread's stack) before its step times out, so a run that hangs still uploads its
 log; such a run has no result file and is INCONCLUSIVE, never a pass. Any single test past 300 s
 has every thread's stack and pending task written to the log by the suite's `--stall-dump` and

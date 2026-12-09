@@ -525,6 +525,7 @@ test('A06: an opened detail stays open when the page is drawn again, and is what
   await page.locator('#ev-refresh, [data-dp-click="loadActivityLog"]').first().click();
   await expect.poll(() => page.evaluate(id => [...document.querySelectorAll('#event-list .dp-activity-row')]
     .find(row => row._dpEvent?.id === id)?.querySelector('.dp-activity-detail')?.open, withDetail.id)).toBe(true);
+  await expect.poll(() => releasable(page)).toBe(true);
   await page.evaluate(() => window.DPWindowState.answer('nonce-o'));
   await expect.poll(() => seen.puts.length).toBe(1);
   expect(seen.puts[0].state.owners.activity.open).toEqual([withDetail.id]);

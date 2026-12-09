@@ -441,8 +441,8 @@ def test_the_browser_suite_runs_once_split_by_spec_file_across_runners() -> None
     assert shards == [f"{index}/{len(shards)}" for index in range(1, len(shards) + 1)]
     # One worker each (QUAL-002); eleven shards keep every planned shard under fifteen
     # minutes (9033 s measured to 2026-12-06 across 184 spec files; each shard also spends
-    # about five minutes starting its candidate containers), so even a failing shard's
-    # bounded classification stays inside the job.
+    # about five minutes starting its candidate containers). A failing shard's classification
+    # is bound to the job's own deadline (test_the_classification_deadline_is_bound_to_the_job_limit).
     assert len(shards) == 11
     assert job["env"]["PW_SHARD"] == "${{ matrix.shard }}"
     text = _runs(BROWSER_WORKFLOW)
@@ -591,6 +591,157 @@ def test_first_failure_evidence_is_preserved_before_any_isolated_run() -> None:
     assert "anchor-venv" in backend and 'anchor_src/backend/requirements-dev.txt' in backend
 
 
+# The classification window is bound to the job's own limit, the anchor always gets its share,
+# and evidence survives a cancelled or killed job (Release and Publishing 4.4, 4.5 step 4).
+def _job(path: Path) -> dict:
+    return next(iter(_workflow(path)["jobs"].values()))
+
+
+def _step(path: Path, step_id: str) -> dict:
+    return next(step for step in _steps(path) if step.get("id") == step_id)
+
+
+def test_the_classification_deadline_is_bound_to_the_job_limit() -> None:
+    for path, step_id, domain in ((TESTS_WORKFLOW, "classify_pytest", "pytest"), (BROWSER_WORKFLOW, "classify_browser", "browser")):
+        job, raw = _job(path), path.read_text(encoding="utf-8")
+        # One value: the job's limit and the classifier's view of it are the same YAML node.
+        assert "timeout-minutes: &job-timeout-minutes " in raw and "JOB_TIMEOUT_MINUTES: *job-timeout-minutes" in raw
+        assert job["env"]["JOB_TIMEOUT_MINUTES"] == job["timeout-minutes"]
+        first = _steps(path)[0]["run"]
+        assert 'echo "JOB_STARTED_EPOCH=$(date +%s)" >> "$GITHUB_ENV"' in first, path.name
+        resolve = next(s for s in _steps(path) if s["name"] == "Resolve qualification anchor and publish identity")["run"]
+        assert re.search(r'budget --job-started-epoch "\$JOB_STARTED_EPOCH" \\\s+--job-timeout-minutes "\$JOB_TIMEOUT_MINUTES" >> "\$GITHUB_ENV"', resolve)
+        run = _step(path, step_id)["run"]
+        # deadline = min(step start + MAX_CLASSIFICATION_WALL_TIME_SECONDS, JOB_DEADLINE_EPOCH), before any planning.
+        start = run.index("deadline=$(( $(date +%s) + MAX_CLASSIFICATION_WALL_TIME_SECONDS ))")
+        bound = run.index('if [ "$deadline" -gt "$JOB_DEADLINE_EPOCH" ]; then deadline="$JOB_DEADLINE_EPOCH"; fi')
+        assert start < bound < run.index(f"plan --domain {domain}")
+        assert f'plan --domain {domain} --candidate-results "$cand" --deadline-epoch "$deadline"' in run
+        assert f'discriminate --domain {domain} --deadline-epoch "$deadline"' in run
+        # No isolated run is bounded by the whole remaining window: each by its case's own limit
+        # from the plan, capped by its ref's deadline; the candidate's first stage by its share.
+        assert 'timeout "$remaining"' not in run and 'remaining=$(( deadline - ' not in run
+        assert run.count('remaining=$(( ref_deadline - $(date +%s) ))') == 1
+        assert 'if [ "$run_timeout" -gt "$remaining" ]; then run_timeout="$remaining"; fi' in run
+        assert "jq -r .projection.candidate_deadline_epoch" in run and '"$cand_deadline"' in run
+    # The suite's own step cap plus the evidence reserve fits inside the job, and the hung suite's
+    # own deadline ends it before that cap.
+    job, full = _job(TESTS_WORKFLOW), _step(TESTS_WORKFLOW, "full_pytest")
+    assert full["timeout-minutes"] * 60 + fc.EVIDENCE_RESERVE_SECONDS < job["timeout-minutes"] * 60
+    assert fc.job_deadline_epoch(0, job["timeout-minutes"]) == job["timeout-minutes"] * 60 - fc.EVIDENCE_RESERVE_SECONDS
+
+
+def test_evidence_survives_cancellation_and_is_captured_before_containers_are_removed() -> None:
+    for path, step_id, domain in ((TESTS_WORKFLOW, "classify_pytest", "pytest"), (BROWSER_WORKFLOW, "classify_browser", "browser")):
+        run = _step(path, step_id)["run"]
+        # The interim record (state interrupted) exists before planning and is rewritten per phase.
+        assert run.index("progress planning") < run.index(f"plan --domain {domain}") < run.index('progress "classify"')
+        assert run.index('progress "classify"') < run.index(f"classify --domain {domain}")
+        assert f'--output-json "$q/{domain}-classification.json"' in run.split("progress planning")[0]
+    steps = _steps(BROWSER_WORKFLOW)
+    names = [step["name"] for step in steps]
+    capture = names.index("Capture container state and logs on failure or cancellation")
+    assert steps[capture]["if"] == "failure() || cancelled()"
+    assert "capture_runtime" in steps[capture]["run"] and "containers-final" in steps[capture]["run"]
+    uploads = [i for i, step in enumerate(steps) if str(step.get("uses", "")).startswith("actions/upload-artifact")
+               and "classification" in step["with"]["name"]]
+    assert uploads and capture < min(uploads) and "qualification/containers-final" in steps[uploads[0]]["with"]["path"]
+    assert all(step.get("if") in ("always()", "failure() || cancelled()") for step in steps[capture:])
+    runtime = next(s for s in steps if s["name"] == "Start open and password-authenticated candidates")["run"]
+    for field in ("RestartCount", "json .State", "docker logs --timestamps"):
+        assert field in runtime.split("capture_runtime()")[1], field
+    run = _step(BROWSER_WORKFLOW, "classify_browser")["run"]
+    # The full run's containers are captured before the fresh pair replaces them ...
+    assert run.index('capture_runtime "$cand/containers-full" dp-browser-open dp-browser-auth dp-browser-contract') \
+        < run.index("docker rm -f dp-browser-open dp-browser-auth")
+    # ... and the anchor's as soon as its first-stage runs end, before any later stage.
+    assert run.index('capture_runtime "$anch/containers" dp-anchor-open dp-anchor-auth') < run.index('progress "discriminator decision"')
+    assert run.index('capture_runtime "$anch/containers"') < run.index("docker rm -f dp-anchor-open dp-anchor-auth")
+
+
+def _timed_browser_case(directory: Path, seconds: float) -> Path:
+    """A failed full run whose failing case measured ``seconds`` (Playwright result duration)."""
+    document = pw_doc(failing() + [(CASE_FILE, "other", None)])
+    document["suites"][0]["specs"][0]["tests"][0]["results"][0]["duration"] = int(seconds * 1000)
+    candidate = directory / "candidate"
+    (candidate / "full").mkdir(parents=True)
+    (candidate / "full" / "results.json").write_text(json.dumps(document), encoding="utf-8")
+    (candidate / "full" / "exit_code.txt").write_text("1", encoding="utf-8")
+    (directory / "anchor" / "isolated").mkdir(parents=True)
+    return candidate
+
+
+def _plan(candidate: Path, deadline_epoch: int) -> tuple[int, dict, str]:
+    out_json, out_tsv = candidate.parent / "plan.json", candidate.parent / "plan.tsv"
+    code = fc.main(["plan", "--domain", "browser", "--candidate-results", str(candidate), "--deadline-epoch", str(deadline_epoch),
+                    "--output-json", str(out_json), "--output-tsv", str(out_tsv)])
+    return code, json.loads(out_json.read_text()), out_tsv.read_text()
+
+
+def test_a_first_stage_projected_past_the_deadline_is_inconclusive_at_once(tmp_path) -> None:
+    import time
+
+    started = time.monotonic()
+    # 45 s per run x 8 runs x 2 refs alone is 720 s; 300 s remain before the job deadline.
+    candidate = _timed_browser_case(tmp_path / "over", 45)
+    code, plan, tsv = _plan(candidate, int(time.time()) + 300)
+    assert code == fc.PLAN_OVER_BUDGET and tsv == "" and plan["projection"]["fits"] is False
+    assert plan["projection"]["projected_seconds"] > plan["projection"]["available_seconds"]
+    result = classify(tmp_path / "over", "browser", candidate, tmp_path / "over" / "anchor")
+    assert result["classification"] == "INCONCLUSIVE" and result["exit_code"] == 22
+    assert "projected" in result["reason"] and "exceeds the available" in result["reason"] and "before the job deadline" in result["reason"]
+    assert result["anchor_runs"] == 0 and result["candidate_runs"] == 0
+    assert time.monotonic() - started < 5
+    # The same case with enough time is planned, its runs bounded by its own measured duration and
+    # never past its ref's share; the candidate's share ends before the deadline, leaving the anchor its own.
+    candidate = _timed_browser_case(tmp_path / "fits", 45)
+    deadline = int(time.time()) + 3000
+    code, plan, tsv = _plan(candidate, deadline)
+    projection = plan["projection"]
+    assert code == fc.PLAN_WITHIN_BUDGET and projection["fits"] is True
+    run_timeout = int(tsv.rstrip("\n").split("\t")[3])
+    assert run_timeout == fc.run_timeout_seconds("browser", 45, projection["ref_share_seconds"]) <= projection["ref_share_seconds"]
+    assert run_timeout < projection["ref_share_seconds"]  # bounded by the case, not by the window
+    anchor_window = deadline - projection["candidate_deadline_epoch"]
+    assert anchor_window >= projection["ref_share_seconds"] + fc.SETUP_ALLOWANCE_SECONDS["browser"]["anchor"]
+    # A hung case can never take more than its ref's share.
+    assert fc.run_timeout_seconds("pytest", 10_000, 120) == 120
+
+
+def test_a_measured_classification_that_fitted_is_still_planned(tmp_path) -> None:
+    import time
+
+    # The projection refuses only what cannot fit: shapes measured on 1.0.14 candidate de976087
+    # that classified within their window (Browser Runtime 48248705355 shard 3: one 2.2 s case,
+    # about 540 s left before the job deadline, done in 109 s; shard 11: one 17.5 s case,
+    # about 480 s left, done in 327 s) are planned, not turned away as INCONCLUSIVE.
+    for name, seconds, available in (("s3", 2.2, 540), ("s11", 17.5, 480)):
+        projection = fc.project_stage("browser", [seconds], available, runs_per_ref=fc.ISOLATED_RUNS_PER_REF,
+                                      include_setup=True)
+        assert projection["fits"] is True, (name, projection)
+    candidate = _timed_browser_case(tmp_path / "s3", 2.2)
+    code, plan, tsv = _plan(candidate, int(time.time()) + 540)
+    assert code == fc.PLAN_WITHIN_BUDGET and plan["projection"]["fits"] is True and tsv
+    # The Tests runtime shape (a 10 s case passing in isolation) fits the window measured on the
+    # killed rt 3/3 shard (847 s left); its 189 s hangs are bounded per run by the ref's share.
+    assert fc.project_stage("pytest", [10.0], 847, runs_per_ref=fc.ISOLATED_RUNS_PER_REF, include_setup=True)["fits"]
+
+
+def test_an_interrupted_classifier_leaves_an_unresolved_record_never_a_pass(tmp_path) -> None:
+    candidate, anchor = layout(tmp_path, "browser", full=failing(), candidate_runs=[failing()] * 2, anchor_runs=[])
+    out_json, out_md = tmp_path / "c.json", tmp_path / "c.md"
+    assert fc.main(["record", "--domain", "browser", "--phase", "anchor setup", "--candidate-sha", CANDIDATE,
+                    "--anchor-sha", ANCHOR, "--candidate-results", str(candidate), "--anchor-results", str(anchor),
+                    "--output-json", str(out_json), "--output-summary", str(out_md)]) == 0
+    record = json.loads(out_json.read_text())
+    assert record["state"] == "interrupted" and record["phase"] == "anchor setup"
+    assert record["classification"] == "INCONCLUSIVE" and record["exit_code"] not in (0, 10)
+    assert record["candidate_runs"] == 2 and record["anchor_runs"] == 0 and "never a pass" in record["reason"]
+    assert "interrupted" in out_md.read_text()
+    done, document, _summary = _classify_cli(tmp_path, candidate, anchor, registry_file(tmp_path, []))
+    assert document["state"] == "complete"
+
+
 # --------------------------------------------------------------------------------------
 # Classifier structure: bounded budget, exact vocabulary, no network, git-only subprocess.
 # --------------------------------------------------------------------------------------
@@ -615,11 +766,19 @@ def test_classifier_budget_is_bounded_and_single_owner() -> None:
     assert 0 < fc.SPECIFICITY_ALPHA <= 0.05 and constants["SPECIFICITY_ALPHA"] == fc.SPECIFICITY_ALPHA
     assert 0 < fc.MAX_CLASSIFICATION_WALL_TIME_SECONDS <= 15 * 60
     assert 0 < fc.MAX_REGISTRY_ENTRIES <= 10 and 0 < fc.MAX_REGISTRY_EXPIRY_DAYS <= 180
+    assert 0 < fc.EVIDENCE_RESERVE_SECONDS < fc.MAX_CLASSIFICATION_WALL_TIME_SECONDS
     printed = subprocess.run([sys.executable, str(CLASSIFIER_PATH), "budget"], capture_output=True, text=True, check=True).stdout
-    assert dict(line.split("=") for line in printed.split()) == {
+    expected = {
         "MAX_CASES_TO_CLASSIFY": "3", "ISOLATED_RUNS_PER_REF": "8", "DISCRIMINATOR_RUNS_PER_REF": "16",
-        "MAX_CLASSIFICATION_WALL_TIME_SECONDS": "900", "FULL_SUITE_AUTOMATIC_RERUNS": "0",
+        "MAX_CLASSIFICATION_WALL_TIME_SECONDS": str(fc.MAX_CLASSIFICATION_WALL_TIME_SECONDS), "FULL_SUITE_AUTOMATIC_RERUNS": "0",
+        "EVIDENCE_RESERVE_SECONDS": str(fc.EVIDENCE_RESERVE_SECONDS),
     }
+    assert dict(line.split("=") for line in printed.split()) == expected
+    # Given the job's start and limit, the same budget also names the job's classification deadline.
+    bound = subprocess.run([sys.executable, str(CLASSIFIER_PATH), "budget", "--job-started-epoch", "1000",
+                            "--job-timeout-minutes", "25"], capture_output=True, text=True, check=True).stdout
+    assert dict(line.split("=") for line in bound.split()) == {
+        **expected, "JOB_DEADLINE_EPOCH": str(1000 + 25 * 60 - fc.EVIDENCE_RESERVE_SECONDS)}
 
 
 def test_classification_set_and_exit_codes_are_exact() -> None:
@@ -1204,8 +1363,9 @@ def test_plan_cli_exit_codes_and_execution_selectors(tmp_path) -> None:
     assert code == fc.PLAN_NO_FAILURES and tsv == "" and document["failed"] == 0
     code, document, tsv = run(tmp_path / "one", full=[(CASE_FILE, "it's [odd] (title)", BAD)] + passing(), exit_code=1)
     assert code == fc.PLAN_WITHIN_BUDGET and document["distinct_failures"] == 1 and document["passed"] == 1
-    slug, file, pattern = tsv.rstrip("\n").split("\t")
+    slug, file, pattern, run_timeout = tsv.rstrip("\n").split("\t")
     assert file == CASE_FILE and re.fullmatch(pattern, "it's [odd] (title)") and slug == document["failing_cases"][0]["slug"]
+    assert int(run_timeout) == document["failing_cases"][0]["run_timeout_seconds"] > 0
     code, _, _ = run(tmp_path / "crash", full=passing(), exit_code=137)
     assert code == fc.PLAN_UNUSABLE
     plan_missing = _cli("plan", "--domain", "pytest", "--candidate-results", str(tmp_path / "nothing"), "--output-json", str(tmp_path / "m.json"))
@@ -1311,7 +1471,7 @@ def test_discriminate_lists_only_the_affected_case_and_cannot_loop(tmp_path) -> 
     # sparse case: 1/8 vs 0/8 needs the second stage
     sparse_cand, sparse_anchor = layout(tmp_path / "s2", "browser", full=failing(), candidate_runs=sample(1, 8), anchor_runs=sample(0, 8))
     code, tsv = _discriminate_cli(tmp_path / "s2", sparse_cand, sparse_anchor)
-    slug, file, pattern = tsv.rstrip("\n").split("\t")
+    slug, file, pattern, _run_timeout = tsv.rstrip("\n").split("\t")
     assert code == 14 and file == CASE_FILE and re.fullmatch(pattern, CASE_TITLE) and slug == fc.slugify(f"{CASE_FILE}{SEP}{CASE_TITLE}")
     # the second stage is spent once: pooled evidence never asks for another
     spent_cand, spent_anchor = layout(tmp_path / "s3", "browser", full=failing(), candidate_runs=sample(2, STAGE2), anchor_runs=sample(0, STAGE2))
@@ -1601,7 +1761,7 @@ def test_the_inventory_jobs_judge_every_shard_and_security_runs_on_its_own() -> 
     executed = steps["Upload the tests this shard ran"]
     assert executed["if"] == "always()" and "attempt-${{ github.run_attempt }}" in executed["with"]["name"]
     # An explicitly named node id is never shard-filtered, in the candidate tree or the anchor's.
-    assert 'timeout "$remaining" env -u DP_TEST_SHARD "$py" -m pytest "$nodeid"' in _runs(TESTS_WORKFLOW)
+    assert 'timeout "$run_timeout" env -u DP_TEST_SHARD "$py" -m pytest "$nodeid"' in _runs(TESTS_WORKFLOW)
     browser = _workflow(BROWSER_WORKFLOW)["jobs"]["inventory"]
     assert "shard_inventory.py browser-verify" in "\n".join(step.get("run", "") for step in browser["steps"])
 

@@ -15,11 +15,14 @@ never runs a test.
 
 Subcommands (see docs/internal/QUALIFICATION_DETERMINISM.md for the full policy)::
 
-    budget            print the bounded diagnostic budget as KEY=VALUE lines
+    budget            print the bounded diagnostic budget as KEY=VALUE lines (and, given the job's
+                      start and limit, the JOB_DEADLINE_EPOCH every classify step is bound by)
     resolve-anchor    derive QUALIFICATION_ANCHOR_SHA from the event (git only)
     metadata          publish CANDIDATE_SHA / ANCHOR / EVENT / RUN_ID identity
-    plan              extract the failing cases of a full run and check the budget
+    plan              extract the failing cases of a full run and check the budget, including
+                      whether the first stage can fit before the effective deadline
     discriminate      list the cases that need the single bounded second-stage runs
+    record            write the interim (state "interrupted") classification record
     classify          classify a failed full run against candidate + anchor runs
     validate-registry validate the known-flake registry
 
@@ -31,7 +34,9 @@ Result directory layout consumed by ``classify`` (one directory per ref)::
     <anchor-results>/isolated/*.json|*.xml               the same cases on the anchor
     <ref>/isolated/infrastructure_failure.txt            written by the workflow when the ref's
                                                          own checkout/build/install/start failed
-    <ref>/isolated/budget_exhausted.txt                  written when the wall-time budget ran out
+    <ref>/isolated/budget_exhausted.txt                  written when the wall-time budget ran out, or
+                                                         by plan/discriminate when the projected runs
+                                                         cannot fit before the effective deadline
 
 Exit codes (``classify``)::
 
@@ -44,7 +49,7 @@ Exit codes (``classify``)::
 
 Only 0 and 10 may be treated as success. Usage errors exit 2 (argparse).
 ``plan`` exits 0 (no failures), 11 (failures within budget), 12 (failures over
-budget), 13 (results unusable). ``discriminate`` exits 0 (no second stage needed)
+budget: too many cases, or the first stage projected past the effective deadline), 13 (results unusable). ``discriminate`` exits 0 (no second stage needed)
 or 14 (the listed cases need the second stage). ``validate-registry`` exits 0 or 3.
 ``resolve-anchor`` exits 0 (resolved) or 1 (unresolved, fail closed).
 """
@@ -58,6 +63,7 @@ import math
 import re
 import subprocess
 import sys
+import time
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -77,6 +83,27 @@ DISCRIMINATOR_RUNS_PER_REF = 16
 SPECIFICITY_ALPHA = 0.01
 MAX_CLASSIFICATION_WALL_TIME_SECONDS = 15 * 60
 FULL_SUITE_AUTOMATIC_RERUNS = 0
+
+# The classification window is also bound by the job's own limit: the effective deadline is
+# min(classify start + MAX_CLASSIFICATION_WALL_TIME_SECONDS, JOB_DEADLINE_EPOCH), where
+# JOB_DEADLINE_EPOCH = job start + timeout-minutes * 60 - EVIDENCE_RESERVE_SECONDS, so the
+# evidence capture and uploads always keep this much of the job.
+EVIDENCE_RESERVE_SECONDS = 120
+# Projection of the first stage (plan): per failing case, its measured full-run duration plus the
+# per-run start-up overhead, ISOLATED_RUNS_PER_REF times on each ref, plus the setup each ref needs
+# before its runs (browser: the fresh candidate pair; the anchor's image, pair and locked browser;
+# pytest: the anchor's own virtual environment). Calibrated at about twice what was measured on
+# 1.0.14 candidate de976087 (Browser Runtime 48248705355, Tests 48248705229): browser shard 3
+# classified 8 + 8 runs of a 2.2 s case with the anchor's 49 s setup in 109 s in all, shard 11
+# 8 + 8 runs of a 17.5 s case with a 37 s anchor setup in 327 s (so the fresh candidate pair and
+# per-run start-up cost about 1-2 s per run and under 25 s once); the pytest anchor's environment
+# took 12 s. A projection must refuse only what genuinely cannot fit.
+ISOLATED_RUN_OVERHEAD_SECONDS = {"browser": 3, "pytest": 3}
+SETUP_ALLOWANCE_SECONDS = {"browser": {"candidate": 30, "anchor": 100}, "pytest": {"candidate": 0, "anchor": 30}}
+# One isolated run may take its measured duration times this factor plus this margin, never more
+# than its ref's share of the window: one hang cannot consume the other ref's time.
+RUN_TIMEOUT_FACTOR = 2
+RUN_TIMEOUT_MARGIN_SECONDS = 60
 
 # Registry bounds ("no unlimited entries", "expiry required").
 MAX_REGISTRY_ENTRIES = 10
@@ -206,6 +233,7 @@ class Outcome:
     signature: str = ""
     location: str = ""
     selector: tuple[tuple[str, str], ...] = ()
+    seconds: float = 0.0  # the measured duration of this run of the case
 
 
 @dataclass
@@ -247,6 +275,16 @@ def _browser_signature(error: dict) -> str:
     return normalize_text(header + ("\n" + code_line if code_line else ""))
 
 
+def _result_seconds(results: list) -> float:
+    total = 0.0
+    for item in results:
+        try:
+            total += max(0.0, float(item.get("duration") or 0)) / 1000.0
+        except (TypeError, ValueError, AttributeError):
+            continue
+    return total
+
+
 def _walk_playwright(suite: dict, titles: list[str], out: list[Outcome], file_hint: str) -> None:
     here = titles + ([suite["title"]] if suite.get("title") else [])
     for spec in suite.get("specs", []):
@@ -266,10 +304,10 @@ def _walk_playwright(suite: dict, titles: list[str], out: list[Outcome], file_hi
                 signature = _browser_signature(error) if isinstance(error, dict) else normalize_text(str(error))
                 location = f"{spec.get('file', file_path)}:{spec.get('line', '')}"
                 selector = (("file", file_path), ("title", str(spec.get("title", ""))))
-                out.append(Outcome(case_id, "failed", signature, location, selector))
+                out.append(Outcome(case_id, "failed", signature, location, selector, _result_seconds(results)))
             else:
                 selector = (("file", file_path), ("title", str(spec.get("title", ""))))
-                out.append(Outcome(case_id, "passed", "", "", selector))
+                out.append(Outcome(case_id, "passed", "", "", selector, _result_seconds(results)))
     for child in suite.get("suites", []):
         _walk_playwright(child, here, out, file_hint or str(suite.get("file") or ""))
 
@@ -308,6 +346,10 @@ def parse_junit_xml(path: Path) -> ParsedResults:
             node = f"{file_path}::{name}"
         else:
             node = "::".join(part for part in (classname.replace(".", "/") + ".py" if classname else "", name) if part)
+        try:
+            seconds = max(0.0, float(case.get("time") or 0))
+        except ValueError:
+            seconds = 0.0
         failure = case.find("failure")
         error = case.find("error")
         skipped = case.find("skipped")
@@ -317,11 +359,11 @@ def parse_junit_xml(path: Path) -> ParsedResults:
             message = element.get("message") or (element.text or "")
             signature = normalize_text(f"{kind}|{message}")
             parsed.outcomes.append(Outcome(node, "failed", signature, f"{file_path}:{case.get('line', '')}",
-                                           (("nodeid", node),)))
+                                           (("nodeid", node),), seconds))
         elif skipped is not None:
             parsed.outcomes.append(Outcome(node, "skipped"))
         else:
-            parsed.outcomes.append(Outcome(node, "passed", "", "", (("nodeid", node),)))
+            parsed.outcomes.append(Outcome(node, "passed", "", "", (("nodeid", node),), seconds))
     return parsed
 
 
@@ -341,6 +383,7 @@ class RunSet:
     present: bool = False
     infra_reason: str = ""
     budget_exhausted: bool = False
+    budget_reason: str = ""
     unusable: str = ""
     files: int = 0
     by_case: dict[str, list[Outcome]] = field(default_factory=dict)
@@ -358,6 +401,7 @@ def load_run_set(domain: str, directory: Path | None) -> RunSet:
             runs.infra_reason = sentinel.read_text(encoding="utf-8", errors="replace").strip() or "infrastructure failure"
         if (root / BUDGET_SENTINEL).is_file():
             runs.budget_exhausted = True
+            runs.budget_reason = (root / BUDGET_SENTINEL).read_text(encoding="utf-8", errors="replace").strip()
     if not isolated.is_dir():
         return runs
     for path in sorted(isolated.rglob(f"*{_EXTENSION[domain]}")):
@@ -642,7 +686,9 @@ def classify_cases(
     if not candidate.present:
         return done(INCONCLUSIVE, "required case logs are missing: no candidate isolated-run results")
     if candidate.budget_exhausted or anchor.budget_exhausted:
-        return done(INCONCLUSIVE, "the classification wall-time budget was exhausted before evidence was complete")
+        detail = "; ".join(dict.fromkeys(r for r in (candidate.budget_reason, anchor.budget_reason) if r))
+        return done(INCONCLUSIVE, "the classification wall-time budget was exhausted before evidence was complete"
+                    + (f" ({detail})" if detail else ""))
 
     # 4. Per-case comparison of normalized failures.
     verdicts: list[str] = []
@@ -728,6 +774,38 @@ def budget_document() -> dict:
         "discriminator_runs_per_ref": DISCRIMINATOR_RUNS_PER_REF,
         "max_classification_wall_time_seconds": MAX_CLASSIFICATION_WALL_TIME_SECONDS,
         "full_suite_automatic_reruns": FULL_SUITE_AUTOMATIC_RERUNS,
+        "evidence_reserve_seconds": EVIDENCE_RESERVE_SECONDS,
+    }
+
+
+def run_timeout_seconds(domain: str, case_seconds: float, ref_share_seconds: int | None = None) -> int:
+    """One isolated run's timeout: the case's measured duration with a bounded margin, capped by
+    its ref's share of the window when that share is known."""
+    timeout = (math.ceil(max(1.0, case_seconds) * RUN_TIMEOUT_FACTOR) + RUN_TIMEOUT_MARGIN_SECONDS
+               + ISOLATED_RUN_OVERHEAD_SECONDS[domain])
+    if ref_share_seconds is not None:
+        timeout = min(timeout, max(1, ref_share_seconds))
+    return timeout
+
+
+def project_stage(domain: str, case_seconds: list[float], available_seconds: int, *, runs_per_ref: int,
+                  include_setup: bool) -> dict:
+    """Project the wall time of ``runs_per_ref`` isolated runs of each case on both refs (plus each
+    ref's setup when ``include_setup``) against the seconds left before the effective deadline,
+    and split what is left into one share per ref so the anchor is never starved."""
+    setup = SETUP_ALLOWANCE_SECONDS[domain] if include_setup else {"candidate": 0, "anchor": 0}
+    per_ref_runs = sum(max(1.0, seconds) + ISOLATED_RUN_OVERHEAD_SECONDS[domain] for seconds in case_seconds) * runs_per_ref
+    projected = math.ceil(2 * per_ref_runs) + setup["candidate"] + setup["anchor"]
+    share = max(0, (available_seconds - setup["candidate"] - setup["anchor"]) // 2)
+    return {
+        "available_seconds": int(available_seconds),
+        "projected_seconds": int(projected),
+        "fits": projected <= available_seconds,
+        "runs_per_ref": runs_per_ref,
+        "setup_allowance_seconds": setup,
+        "ref_share_seconds": int(share),
+        # the candidate's runs end here; the anchor keeps everything after it
+        "candidate_window_seconds": int(setup["candidate"] + share),
     }
 
 
@@ -740,6 +818,7 @@ def render_summary(result: dict) -> str:
         f"- CANDIDATE_SHA={result['candidate_sha']}",
         f"- QUALIFICATION_ANCHOR_SHA={result['anchor_sha']}",
         f"- Reason: {result['reason']}",
+        *([f"- State: {result['state']}"] if result.get("state") else []),
         f"- Isolated runs: candidate={result['candidate_runs']} anchor={result['anchor_runs']}",
         f"- Budget: {result['budget']['max_cases_to_classify']} cases, "
         f"{result['budget']['isolated_runs_per_ref']} runs per ref (+{result['budget']['discriminator_runs_per_ref']} once, "
@@ -861,12 +940,23 @@ def _write(path: str | None, text: str) -> None:
         Path(path).write_text(text, encoding="utf-8")
 
 
-def cmd_budget(_args: argparse.Namespace) -> int:
+def job_deadline_epoch(job_started_epoch: int, job_timeout_minutes: int) -> int:
+    """The latest moment classification may run: the job's own limit less the evidence reserve."""
+    return job_started_epoch + job_timeout_minutes * 60 - EVIDENCE_RESERVE_SECONDS
+
+
+def cmd_budget(args: argparse.Namespace) -> int:
     print(f"MAX_CASES_TO_CLASSIFY={MAX_CASES_TO_CLASSIFY}")
     print(f"ISOLATED_RUNS_PER_REF={ISOLATED_RUNS_PER_REF}")
     print(f"DISCRIMINATOR_RUNS_PER_REF={DISCRIMINATOR_RUNS_PER_REF}")
     print(f"MAX_CLASSIFICATION_WALL_TIME_SECONDS={MAX_CLASSIFICATION_WALL_TIME_SECONDS}")
     print(f"FULL_SUITE_AUTOMATIC_RERUNS={FULL_SUITE_AUTOMATIC_RERUNS}")
+    print(f"EVIDENCE_RESERVE_SECONDS={EVIDENCE_RESERVE_SECONDS}")
+    if (args.job_started_epoch is None) != (args.job_timeout_minutes is None):
+        print("budget: --job-started-epoch and --job-timeout-minutes go together", file=sys.stderr)
+        return 2
+    if args.job_started_epoch is not None:
+        print(f"JOB_DEADLINE_EPOCH={job_deadline_epoch(args.job_started_epoch, args.job_timeout_minutes)}")
     return 0
 
 
@@ -926,6 +1016,8 @@ def cmd_plan(args: argparse.Namespace) -> int:
         "within_budget": True,
         "budget": budget_document(),
     }
+    now = int(time.time())
+    available = None if args.deadline_epoch is None else args.deadline_epoch - now
     code = PLAN_UNUSABLE
     if parsed is None or (parsed.unusable and not parsed.outcomes):
         plan["unusable"] = (parsed.unusable if parsed else "") or "no original full-run result file"
@@ -940,20 +1032,42 @@ def cmd_plan(args: argparse.Namespace) -> int:
                 seen.setdefault(item.case_id, item)
         plan["distinct_failures"] = len(seen)
         plan["within_budget"] = len(seen) <= MAX_CASES_TO_CLASSIFY
+        projection = None
+        if available is not None and seen and plan["within_budget"]:
+            projection = project_stage(args.domain, [item.seconds for item in seen.values()], available,
+                                       runs_per_ref=ISOLATED_RUNS_PER_REF, include_setup=True)
+            projection["candidate_deadline_epoch"] = now + projection["candidate_window_seconds"]
+            projection["deadline_epoch"] = args.deadline_epoch
+            plan["projection"] = projection
+        share = projection["ref_share_seconds"] if projection else None
         rows: list[list[str]] = []
         for case_id, item in sorted(seen.items()):
             selector = dict(item.selector)
             entry = {"id": case_id, "slug": slugify(case_id), "signature": item.signature,
-                     "signature_id": signature_id(item.signature), "location": item.location, **selector}
+                     "signature_id": signature_id(item.signature), "location": item.location,
+                     "full_run_seconds": round(item.seconds, 3),
+                     "run_timeout_seconds": run_timeout_seconds(args.domain, item.seconds, share), **selector}
             if args.domain == "browser":
                 entry["grep"] = re.escape(selector.get("title", ""))
                 fields = [entry["slug"], selector.get("file", ""), entry["grep"]]
             else:
                 fields = [entry["slug"], selector.get("nodeid", case_id)]
             plan["failing_cases"].append(entry)
-            rows.append(fields)
+            rows.append(fields + [str(entry["run_timeout_seconds"])])
         if any("\t" in field or "\n" in field for row in rows for field in row):
             plan["unusable"] = "a failing case identity contains control characters"
+        elif seen and projection is not None and not projection["fits"]:
+            # The first stage cannot finish before the effective deadline: end now, honestly,
+            # instead of starting runs (and anchor work) that a timeout would cut off unrecorded.
+            plan["within_budget"] = False
+            reason = (f"projected {projection['projected_seconds']} s of first-stage isolated runs and setup "
+                      f"exceeds the available {projection['available_seconds']} s before the job deadline; "
+                      "no isolated run or anchor work was started")
+            plan["over_budget_reason"] = reason
+            isolated = Path(args.candidate_results) / "isolated"
+            isolated.mkdir(parents=True, exist_ok=True)
+            (isolated / BUDGET_SENTINEL).write_text(reason + "\n", encoding="utf-8")
+            code = PLAN_OVER_BUDGET
         elif seen:
             code = PLAN_WITHIN_BUDGET if plan["within_budget"] else PLAN_OVER_BUDGET
         elif parsed.runner_errors or parsed.exit_code != 0 or parsed.executed == 0:
@@ -987,12 +1101,25 @@ def cmd_discriminate(args: argparse.Namespace) -> int:
         for item in full.outcomes:
             if item.status == "failed" and item.case_id in needed:
                 seen.setdefault(item.case_id, item)
+        share = None
+        if args.deadline_epoch is not None and seen:
+            projection = project_stage(domain, [item.seconds for item in seen.values()], args.deadline_epoch - int(time.time()),
+                                       runs_per_ref=DISCRIMINATOR_RUNS_PER_REF, include_setup=False)
+            if not projection["fits"]:
+                reason = (f"projected {projection['projected_seconds']} s of discriminator-stage isolated runs exceeds the "
+                          f"available {projection['available_seconds']} s before the job deadline; the second stage was not started")
+                (candidate_dir / "isolated").mkdir(parents=True, exist_ok=True)
+                (candidate_dir / "isolated" / BUDGET_SENTINEL).write_text(reason + "\n", encoding="utf-8")
+                print(f"discriminate: {reason}")
+                seen = {}
+            share = projection["ref_share_seconds"]
         for case_id, item in sorted(seen.items()):
             selector = dict(item.selector)
+            limit = str(run_timeout_seconds(domain, item.seconds, share))
             if domain == "browser":
-                rows.append("\t".join([slugify(case_id), selector.get("file", ""), re.escape(selector.get("title", ""))]))
+                rows.append("\t".join([slugify(case_id), selector.get("file", ""), re.escape(selector.get("title", "")), limit]))
             else:
-                rows.append("\t".join([slugify(case_id), selector.get("nodeid", case_id)]))
+                rows.append("\t".join([slugify(case_id), selector.get("nodeid", case_id), limit]))
     _write(args.output_tsv, "".join(row + "\n" for row in rows))
     print(f"discriminate: {len(rows)} case(s) need {DISCRIMINATOR_RUNS_PER_REF} additional isolated runs per ref")
     return DISCRIMINATOR_NEEDED if rows else 0
@@ -1006,6 +1133,47 @@ def cmd_validate_registry(args: argparse.Namespace) -> int:
         print(f"registry: {problem}", file=sys.stderr)
     print(f"registry: {len(state.active)} active entries, {len(state.rejected)} rejected")
     return REGISTRY_INVALID if problems else 0
+
+
+def cmd_record(args: argparse.Namespace) -> int:
+    """The interim record, rewritten at each phase and replaced by ``classify``. If the job is killed
+    first, this is what remains: an unresolved classification (never a pass) and what ran."""
+    domain = args.domain
+    candidate = load_run_set(domain, Path(args.candidate_results))
+    anchor = load_run_set(domain, Path(args.anchor_results))
+    reason = (f"the classifier did not finish: interrupted during '{args.phase}' before a verdict; an interrupted "
+              "classification is unresolved (Release and Publishing 4.5 step 4) and never a pass")
+    document = {
+        "schema_version": SCHEMA_VERSION,
+        "state": "interrupted",
+        "phase": args.phase,
+        "classification": INCONCLUSIVE,
+        "exit_code": EXIT_CODES[INCONCLUSIVE],
+        "domain": domain,
+        "candidate_sha": args.candidate_sha,
+        "anchor_sha": args.anchor_sha,
+        "reason": reason,
+        "candidate_result_files": candidate.files,
+        "anchor_result_files": anchor.files,
+        "candidate_runs": sum(len(v) for v in candidate.by_case.values()),
+        "anchor_runs": sum(len(v) for v in anchor.by_case.values()),
+        "deadline_epoch": args.deadline_epoch,
+        "recorded_epoch": int(time.time()),
+        "budget": budget_document(),
+    }
+    _write(args.output_json, json.dumps(document, indent=2, sort_keys=True) + "\n")
+    _write(args.output_summary, "\n".join([
+        "### Qualification failure classification",
+        "",
+        f"**{INCONCLUSIVE}** ({domain}), state: interrupted",
+        "",
+        f"- CANDIDATE_SHA={args.candidate_sha}",
+        f"- QUALIFICATION_ANCHOR_SHA={args.anchor_sha}",
+        f"- Reason: {reason}",
+        f"- Isolated runs recorded so far: candidate={document['candidate_runs']} anchor={document['anchor_runs']}",
+    ]) + "\n")
+    print(f"record: {args.phase} (candidate={document['candidate_runs']} anchor={document['anchor_runs']})")
+    return 0
 
 
 def cmd_classify(args: argparse.Namespace) -> int:
@@ -1025,6 +1193,7 @@ def cmd_classify(args: argparse.Namespace) -> int:
         registry,
     )
     result["candidate_runs_required_per_ref"] = ISOLATED_RUNS_PER_REF
+    result["state"] = "complete"
     _write(args.output_json, json.dumps(result, indent=2, sort_keys=True) + "\n")
     summary = render_summary(result)
     _write(args.output_summary, summary)
@@ -1036,7 +1205,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="failure_classifier.py", description=__doc__.split("\n\n")[0])
     sub = parser.add_subparsers(dest="command", required=True)
 
-    sub.add_parser("budget", help="print the bounded diagnostic budget").set_defaults(func=cmd_budget)
+    p = sub.add_parser("budget", help="print the bounded diagnostic budget")
+    p.add_argument("--job-started-epoch", type=int, default=None)
+    p.add_argument("--job-timeout-minutes", type=int, default=None)
+    p.set_defaults(func=cmd_budget)
 
     p = sub.add_parser("resolve-anchor", help="derive QUALIFICATION_ANCHOR_SHA from the workflow event")
     p.add_argument("--event", required=True)
@@ -1063,6 +1235,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--candidate-results", required=True)
     p.add_argument("--output-json", required=True)
     p.add_argument("--output-tsv", default="")
+    p.add_argument("--deadline-epoch", type=int, default=None,
+                   help="the effective classification deadline; the first stage must be projected to fit before it")
     p.set_defaults(func=cmd_plan)
 
     p = sub.add_parser("discriminate", help="list cases that need the single bounded second-stage runs")
@@ -1075,7 +1249,20 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--output-tsv", required=True)
     p.add_argument("--today", default="")
     p.add_argument("--current-version", default="")
+    p.add_argument("--deadline-epoch", type=int, default=None)
     p.set_defaults(func=cmd_discriminate)
+
+    p = sub.add_parser("record", help="write the interim (interrupted) classification record")
+    p.add_argument("--domain", choices=DOMAINS, required=True)
+    p.add_argument("--phase", required=True)
+    p.add_argument("--candidate-sha", required=True)
+    p.add_argument("--anchor-sha", required=True)
+    p.add_argument("--candidate-results", required=True)
+    p.add_argument("--anchor-results", required=True)
+    p.add_argument("--output-json", required=True)
+    p.add_argument("--output-summary", required=True)
+    p.add_argument("--deadline-epoch", type=int, default=None)
+    p.set_defaults(func=cmd_record)
 
     p = sub.add_parser("classify", help="classify a failed full run")
     p.add_argument("--domain", choices=DOMAINS, required=True)

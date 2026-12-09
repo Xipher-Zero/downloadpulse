@@ -27,12 +27,19 @@ from rsync_origins import RsyncDaemon, write_tree
 from test_v113_continuation_runtime import BODY, start_origin
 from test_v113_rsync_runtime import _runtime
 from transfers import material as mat
+from transfers.errors import Category
 from transfers.filesystem import flush_payload
 from transfers.manual_failover import manual_candidate_failover, preview_candidate_switch
 from transfers.models import ContinuationStrategy, TransferRequest
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.real_runtime]
 MIB = 1 << 20
+# The categories by which a writer asks for (or is refused) a sign-in or a
+# server identity: a failure in one of these is a question, not transport.
+INPUT_CATEGORIES = frozenset({
+    Category.AUTHENTICATION_FAILED, Category.AUTHORIZATION_FAILED, Category.CREDENTIAL_MISSING,
+    Category.CREDENTIAL_EXPIRED, Category.CREDENTIAL_INVALID, Category.HOST_KEY_FAILURE,
+})
 
 
 def _digest(target: Path, ranges) -> list[str]:
@@ -253,6 +260,7 @@ async def test_switching_to_an_rsync_over_ssh_source_reconstructs_without_a_chal
         artifact = await runtime.until(sparse, label="aria2's sparse material")
         paused_valid = (await runtime.repository.material_state(artifact.id)).valid
         before_switch = len(asked)
+        existing = {item.handle.attempt_id for item in await runtime.repository.executions(transfer.id)}
         ssh = next(item for item in artifact.candidates if item.endpoints[0].scheme == "rsync+ssh")
         result = await manual_candidate_failover(runtime.engine, transfer.id, artifact.id, str(ssh.id))
         assert not result.get("confirmation_required"), result
@@ -262,19 +270,37 @@ async def test_switching_to_an_rsync_over_ssh_source_reconstructs_without_a_chal
             return await runtime.completed(transfer.id)
 
         await runtime.until(completed, label="rsync+ssh reconstruction", timeout=180)
-        assert Path(artifact.target).read_bytes() == BODY
-        attempts = [item for item in await runtime.attempts(transfer.id) if item[0] == "rsync"]
-        # One writer (at most one more after a refused, retried start), never a churn.
-        assert len(attempts) <= 2 and all(state != "absent" for _executor, state, _plan in attempts), attempts
-        assert len(asked) - before_switch <= 1
-        plan = attempts[-1][2]
-        assert plan["strategy"] == ContinuationStrategy.DESTINATION_AWARE.value
-        # paused_valid was read while aria2 was still writing: the switch retains what was
-        # valid when it stopped aria2, which holds everything read before and may hold more
-        # -- never less, and never the whole file (the rest is reconstructed over rsync).
-        retained = [tuple(item) for item in plan["retained"]]
-        assert all(any(start <= a and b <= end for start, end in retained) for a, b in paused_valid), \
-            (retained, paused_valid)
-        assert mat.total(retained) < len(BODY)
+        try:
+            assert Path(artifact.target).read_bytes() == BODY
+            attempts = [item for item in await runtime.attempts(transfer.id) if item[0] == "rsync"]
+            # One writer (at most one more after a refused, retried start), never a churn.
+            # The bound stays while the REMOTE_RESET seen on 1.0.14 candidate de976087 is
+            # unexplained: a reset on loopback is not an expected transient, and this is the
+            # only check that catches its recovered form. Alongside it, the loop itself: no
+            # attempt ends ABSENT, at most one new question follows the switch, each
+            # switched-to attempt that failed on a question is matched by that one question,
+            # and every other failure is a transport fact, never a disguised sign-in request.
+            assert len(attempts) <= 2, attempts
+            assert all(state != "absent" for _executor, state, _plan in attempts), attempts
+            new_questions = len(asked) - before_switch
+            assert new_questions <= 1, asked
+            switched = [item for item in await runtime.repository.executions(transfer.id)
+                        if item.handle.executor_id == "rsync" and item.handle.attempt_id not in existing]
+            assert switched, "the switch started no rsync writer"
+            failed = [item for item in switched if item.state == "failed"]
+            assert all(item.error is not None for item in failed), failed
+            questions = [item for item in failed if item.error.category in INPUT_CATEGORIES]
+            assert len(questions) <= new_questions, [(item.handle.attempt_id, item.error) for item in questions]
+            plan = attempts[-1][2]
+            assert plan["strategy"] == ContinuationStrategy.DESTINATION_AWARE.value
+            # paused_valid was read while aria2 was still writing: the switch retains what was
+            # valid when it stopped aria2, which holds everything read before and may hold more
+            # -- never less, and never the whole file (the rest is reconstructed over rsync).
+            retained = [tuple(item) for item in plan["retained"]]
+            assert all(any(start <= a and b <= end for start, end in retained) for a, b in paused_valid), \
+                (retained, paused_valid)
+            assert mat.total(retained) < len(BODY)
+        except AssertionError as failure:
+            raise AssertionError(f"{failure}\n{await runtime.evidence()}") from failure
     finally:
         await runtime.close()

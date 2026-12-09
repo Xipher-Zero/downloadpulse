@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import shutil
 import socket
 import time
@@ -35,14 +36,14 @@ from executors.aria2.executor import Aria2Configuration, Aria2Executor
 from executors.rsync.executor import RsyncConfiguration, RsyncExecutor
 from providers.general_http.provider import GeneralHttpProvider
 from providers.general_rsync.provider import GeneralRsyncProvider
-from rsync_origins import RsyncDaemon, RsyncSshOrigin, write_tree
+from rsync_origins import RsyncDaemon, RsyncSshOrigin, live_ssh_origins, write_tree
 from services import transfer_trace
 from test_v113_continuation_runtime import BODY, start_origin, writer_starts
 from test_v113_ftp_sftp_convergence_runtime import _free_port
 from test_v113_transport_evidence_sampling import guard_for
 from transfers import material as mat
 from transfers.convergence_engine import TransferEngine
-from transfers.errors import Category
+from transfers.errors import Category, safe_diagnostic
 from transfers.manual_failover import manual_candidate_failover
 from transfers.models import ContinuationStrategy, TransferRequest, TransferState
 from transfers.policy import TransferPolicy
@@ -55,19 +56,160 @@ USER, PASSWORD = "rsync-runtime-user", "rsync-runtime-password"
 HANG_GUARD_SECONDS = 120.0
 
 
+# Diagnostics only (QUAL: §12A diagnosability). The timeline is streamed as it
+# is observed, so it survives a hang or a job-level cancellation: to stdout (the
+# failure report) and, in CI, appended to a file under the qualification
+# directory the always() evidence upload already carries.
+TIMELINE_POLL_SECONDS = 0.25
+
+
+def _stamp(at: float | None = None) -> str:
+    at = time.time() if at is None else at
+    return time.strftime("%H:%M:%S", time.gmtime(at)) + f".{int(at * 1000) % 1000:03d}Z"
+
+
+def _timeline_file() -> Path | None:
+    root = os.environ.get("RUNNER_TEMP")
+    if not root:
+        return None
+    return Path(root) / "qualification" / "candidate" / "diagnostics" / "rsync-runtime-timeline.log"
+
+
+def emit_timeline(line: str) -> None:
+    node = os.environ.get("PYTEST_CURRENT_TEST", "").split(" ")[0]
+    text = f"[{_stamp()}] [{os.getpid()}] [{node}] {line}"
+    print(text, flush=True)
+    path = _timeline_file()
+    if path is not None:
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with open(path, "a", encoding="utf-8") as handle:
+                handle.write(text + "\n")
+                handle.flush()
+        except OSError:
+            pass
+
+
+def _error_facts(error) -> str:
+    if error is None:
+        return "error=None"
+    category = getattr(error.category, "value", error.category)
+    return (f"category={category} native_code={error.native_code!r} "
+            f"diagnostic={safe_diagnostic(error.diagnostic, limit=300)!r}")
+
+
+def _fmt_exec(record: dict) -> str:
+    started = record.get("started")
+    parts = [f"command={safe_diagnostic(record.get('command', ''), limit=200)!r}"]
+    for key in ("started", "spawned", "redirected", "child_exited", "drained", "exit_sent", "raised_at"):
+        if record.get(key) is not None:
+            delta = f"+{record[key] - started:.3f}s" if started and key != "started" else _stamp(record[key])
+            parts.append(f"{key}={delta}")
+    for key in ("pid", "code", "raised"):
+        if key in record:
+            parts.append(f"{key}={record[key]}")
+    return " ".join(parts)
+
+
 class Runtime(SimpleNamespace):
     async def until(self, predicate, *, label, timeout=HANG_GUARD_SECONDS):
         deadline = time.monotonic() + timeout
+        observed = 0.0
         while True:
             await self.engine.tick()
             value = await predicate()
             if value:
                 return value
+            if time.monotonic() - observed >= TIMELINE_POLL_SECONDS:
+                observed = time.monotonic()
+                await self._observe_timeline(label)
             if time.monotonic() > deadline:
                 attempts = [(item.handle.executor_id, item.state, item.error and item.error.category)
                             for item in await self.repository.executions()]
-                raise AssertionError(f"rsync runtime did not reach {label}: attempts={attempts}")
+                raise AssertionError(f"rsync runtime did not reach {label}: attempts={attempts}\n"
+                                     + await self.evidence())
             await asyncio.sleep(0.05)
+
+    async def _observe_timeline(self, label) -> None:
+        """Stream each attempt state, SSH exec step and recovery quiescence the
+        first time it is observed. Diagnostics only: never fails the wait."""
+        seen = self.__dict__.setdefault("_timeline_seen", set())
+        try:
+            for item in await self.repository.executions():
+                key = ("attempt", item.handle.attempt_id, item.state)
+                if key not in seen:
+                    seen.add(key)
+                    emit_timeline(f"while waiting for {label!r}: attempt {item.handle.executor_id} "
+                                  f"{item.handle.attempt_id} transfer={item.transfer_id} -> {item.state} "
+                                  + _error_facts(item.error))
+            for origin in live_ssh_origins():
+                for index, record in enumerate(origin.execs):
+                    key = ("exec", id(origin), index, tuple(sorted(k for k in record if k != "command")))
+                    if key not in seen:
+                        seen.add(key)
+                        emit_timeline(f"ssh exec #{index} port={origin.port}: " + _fmt_exec(record))
+            for row in await self._recovery_rows():
+                key = ("recovery", row.get("artifact_id"), row.get("decision_reason"),
+                       row.get("quiescence_reason"), row.get("wake_condition"))
+                if key not in seen:
+                    seen.add(key)
+                    emit_timeline("recovery " + " ".join(f"{k}={v}" for k, v in row.items()))
+        except Exception as exc:  # pragma: no cover - diagnostics must not mask the wait
+            emit_timeline(f"timeline observation failed: {type(exc).__name__}: {exc}")
+
+    async def _recovery_rows(self) -> list[dict]:
+        wanted = ("artifact_id", "transfer_id", "decision_action", "decision_reason", "quiescence_reason",
+                  "wake_condition", "failure_signature", "same_signature_failures",
+                  "consecutive_no_progress_failures", "failures_since_meaningful_progress", "candidate_switches")
+        async with database.get_db() as db:
+            rows = await db.fetchall("SELECT * FROM artifact_recovery_state ORDER BY artifact_id")
+        return [{key: dict(row).get(key) for key in wanted if key in dict(row)} for row in rows]
+
+    async def evidence(self) -> str:
+        """A bounded, sanitized dump of every execution attempt, its rsync run,
+        the recovery state and the SSH origin's execs. Diagnostics only."""
+        lines = [f"--- rsync runtime evidence at {_stamp()} ---"]
+        try:
+            async with database.get_db() as db:
+                times = {row["id"]: (row["created_at"], row["updated_at"]) for row in await db.fetchall(
+                    "SELECT id,created_at,updated_at FROM execution_attempts")}
+                transfers = [dict(row) for row in await db.fetchall("SELECT id,status FROM torrents ORDER BY id")]
+            lines.append(f"transfers={transfers}")
+            runs = getattr(getattr(self, "rsync", None), "_runs", {}) or {}
+            for item in await self.repository.executions():
+                attempt = item.handle.attempt_id
+                created, ended = times.get(attempt, (None, None))
+                lines.append(f"attempt {item.handle.executor_id} {attempt} transfer={item.transfer_id} "
+                             f"artifact={item.artifact_id} state={item.state} created={created} "
+                             f"updated(ended)={ended} " + _error_facts(item.error))
+                run = runs.get(attempt)
+                if run is not None:
+                    process = getattr(getattr(run, "owned", None), "process", None)
+                    # The same redaction the product applies to its stored diagnostic.
+                    stderr = bytes(getattr(run, "stderr", b"") or b"")[-400:].decode("utf-8", "replace")
+                    stderr = safe_diagnostic(stderr, secrets=tuple(getattr(run, "redactions", ()) or ()), limit=400)
+                    lines.append(
+                        f"  rsync run mode={getattr(run, 'mode', None)} begun={getattr(run, 'begun', None)} "
+                        f"cancelled={getattr(run, 'cancelled', None)} timed_out={getattr(run, 'timed_out', None)} "
+                        f"returncode={getattr(process, 'returncode', None)} "
+                        f"records={list(getattr(run, 'records', []) or [])[-20:]} stderr_tail={stderr!r}")
+            for row in await self._recovery_rows():
+                lines.append("recovery " + " ".join(f"{k}={v}" for k, v in row.items()))
+            challenges = getattr(getattr(self, "engine", None), "challenges", None)
+            for transfer in transfers:
+                current = await challenges.current(transfer["id"]) if challenges is not None else None
+                if current is not None:
+                    lines.append(f"challenge transfer={transfer['id']} id={current.id} "
+                                 f"reason={getattr(getattr(current, 'reason', None), 'value', None)}")
+            for origin in live_ssh_origins():
+                shown = origin.execs[-20:]
+                for index, record in enumerate(shown, start=len(origin.execs) - len(shown)):
+                    lines.append(f"ssh exec #{index} port={origin.port}: " + _fmt_exec(record))
+        except Exception as exc:  # diagnostics must never mask the original failure
+            lines.append(f"(evidence collection failed: {type(exc).__name__}: {exc})")
+        text = "\n".join(lines)
+        emit_timeline(text)
+        return text
 
     async def completed(self, transfer_id):
         transfer = await self.repository.get(transfer_id)

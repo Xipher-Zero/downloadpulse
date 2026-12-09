@@ -399,9 +399,12 @@ test('Retry on Download Activity: the same rows, button and single action as Dow
   await expect(page.locator('#t-tbody tr[data-torrent-id="9811"]')).toBeVisible();
   const downloads = await retryButtons(page, '#t-tbody');
   expect(downloads).toEqual(dashboard);
+  // The Dashboard's refusal may still be shown: mark every toast already on
+  // screen, so only a toast this press raised can answer for it.
+  await page.locator('.toast').evaluateAll(toasts => toasts.forEach(toast => { toast.dataset.testBefore = 'downloads-press'; }));
   await page.locator('#t-tbody tr[data-torrent-id="9811"] button[data-dp-click="retryT"]').click();
-  await expect(page.locator('.toast.error').last()).toHaveText(refusal);
-  expect(posts).toEqual(['/api/torrents/9811/retry', '/api/torrents/9811/retry', '/api/torrents/9811/retry']);
+  await expect.poll(() => posts).toEqual(['/api/torrents/9811/retry', '/api/torrents/9811/retry', '/api/torrents/9811/retry']);
+  await expect(page.locator('.toast.error:not([data-test-before])')).toHaveText(refusal);
 });
 
 /* G9-R-1 B1: a failed transfer that is also paused offers Resume and Retry

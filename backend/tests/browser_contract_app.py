@@ -72,6 +72,13 @@ PROOF_TIMEOUT_HOST = "slow.contract.test"
 VANISH_HOST = "vanish.contract.test"
 ALIVE_HOST = "alive.contract.test"
 RETRY_PATH = "/retry.bin"
+# Fixture truth: identical bytes only where equivalence IS the scenario (one
+# logical file reachable on several hosts); every other object is its own
+# content, since identical content is provably one object whatever its name.
+# Four bytes each, as discovery and progress report.
+EVIDENCE_CONTENT = b"evid"  # seed + locked evidence.bin, plain and refused
+MULTI_CONTENT = b"mult"  # seed + both locked sources + proof good/timeout
+RETRY_CONTENT = b"rtry"  # the vanishing writer and its verified alternate
 
 
 class LockedHttpTransport(VaultExecutor):
@@ -92,6 +99,16 @@ class LockedHttpTransport(VaultExecutor):
     def _object(candidate):
         parts = urlsplit(candidate.endpoints[0].address)
         return f"{parts.hostname}{unquote(parts.path)}"
+
+    def prepare(self, request):
+        # The bytes written for an object are the bytes its advertised digest
+        # was taken over (``MemoryExecutor.bodies``), never the b"done" default.
+        handle = super().prepare(request)
+        candidate = request.work.subject.candidate
+        key = self._object(candidate)
+        if key in self.objects:
+            self.bodies[candidate.endpoints[0].address] = self.objects[key]
+        return handle
 
     async def discover(self, subject, submitted=None):
         path = unquote(urlsplit(subject.candidate.endpoints[0].address).path)
@@ -133,10 +150,13 @@ class HeldCanonicalOwnership(CanonicalOwnership):
     """The one canonical owner, with the evidence scenario's attach -- work
     unrelated to authentication -- deliberately slow."""
 
-    async def attach(self, primary, record, candidates, size):
+    async def attach(self, primary, record, candidates, size, **options):
+        candidates = tuple(candidates)
         if any(urlsplit(item.endpoints[0].address).hostname in {EVIDENCE_HOST, *MULTI_HOSTS} for item in candidates):
             await asyncio.sleep(EVIDENCE_HOLD_SECONDS)
-        return await super().attach(primary, record, candidates, size)
+        # Every keyword the engine passes (``reuse``, ``past_name``) reaches
+        # the real owner unchanged.
+        return await super().attach(primary, record, candidates, size, **options)
 
 
 registry = IntegrationRegistry()
@@ -144,20 +164,29 @@ for provider in (GeneralHttpProvider(), GeneralFtpProvider(), ScpProvider()):
     registry.register_provider(provider)
 registry.register_executor(LockedHttpTransport(
     application.repository.authorize_execution,
-    objects={f"{CONTRACT_HOST}{CONTRACT_PATH}": b"four", f"{REMOTE_HOST}{REMOTE_FILE}": b"four",
-             f"{EVIDENCE_SEED_HOST}{EVIDENCE_PATH}": b"four", f"{EVIDENCE_HOST}{EVIDENCE_PATH}": b"four",
-             f"{EVIDENCE_SEED_HOST}/refused{EVIDENCE_PATH}": b"four", f"{EVIDENCE_HOST}/refused{EVIDENCE_PATH}": b"four",
-             f"{EVIDENCE_SEED_HOST}{MULTI_PATH}": b"four",
-             f"{PROOF_GOOD_HOST}{MULTI_PATH}": b"four", f"{PROOF_TIMEOUT_HOST}{MULTI_PATH}": b"four",
-             f"{VANISH_HOST}{RETRY_PATH}": b"four", f"{ALIVE_HOST}{RETRY_PATH}": b"four"}
-    | {f"{REMOTE_HOST}/dir/{name}": b"four" for name in REMOTE_MEMBERS}
-    | {f"{host}{MULTI_PATH}": b"four" for host in MULTI_HOSTS},
+    objects={f"{CONTRACT_HOST}{CONTRACT_PATH}": b"lock", f"{REMOTE_HOST}{REMOTE_FILE}": b"file",
+             f"{EVIDENCE_SEED_HOST}{EVIDENCE_PATH}": EVIDENCE_CONTENT, f"{EVIDENCE_HOST}{EVIDENCE_PATH}": EVIDENCE_CONTENT,
+             f"{EVIDENCE_SEED_HOST}/refused{EVIDENCE_PATH}": EVIDENCE_CONTENT,
+             f"{EVIDENCE_HOST}/refused{EVIDENCE_PATH}": EVIDENCE_CONTENT,
+             f"{EVIDENCE_SEED_HOST}{MULTI_PATH}": MULTI_CONTENT,
+             f"{PROOF_GOOD_HOST}{MULTI_PATH}": MULTI_CONTENT, f"{PROOF_TIMEOUT_HOST}{MULTI_PATH}": MULTI_CONTENT,
+             f"{VANISH_HOST}{RETRY_PATH}": RETRY_CONTENT, f"{ALIVE_HOST}{RETRY_PATH}": RETRY_CONTENT}
+    | {f"{REMOTE_HOST}/dir/{name}": name[:4].encode() for name in REMOTE_MEMBERS}
+    | {f"{host}{MULTI_PATH}": MULTI_CONTENT for host in MULTI_HOSTS},
     locks={CONTRACT_HOST: (USERNAME, PASSWORD), EVIDENCE_HOST: (USERNAME, PASSWORD)}
     | {host: (USERNAME, PASSWORD) for host in MULTI_HOSTS},
 ))
 application.engine.registry = registry
+# The same owner the engine composed -- every injection it holds (material
+# verification and identity, the claim and attach callbacks) -- with only the
+# hold added; the check fails loudly should an injection ever be dropped.
+_owner = application.engine.canonical
 application.engine.canonical = HeldCanonicalOwnership(
-    application.repository, material_present=application.engine.canonical.material_present)
+    _owner.repository, on_attached=_owner.on_attached, material_present=_owner.material_present,
+    on_claimed=_owner.on_claimed, material_identity=_owner.material_identity)
+assert ({name: value for name, value in vars(application.engine.canonical).items() if not name.startswith("_")}
+        == {name: value for name, value in vars(_owner).items() if not name.startswith("_")}), \
+    "the contract owner must carry every injection of the composed owner"
 # Execution retries back off seconds, not a minute, so a bounded failover is
 # observable within one browser test (never changed through the settings API:
 # a settings change recomposes the real registry).

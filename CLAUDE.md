@@ -321,8 +321,8 @@ candidate-vs-anchor by the single classifier, `.github/qualification/failure_cla
 (`PASS` / `KNOWN_FLAKE` pass; `CANDIDATE_REGRESSION`, `ANCHOR_REPRODUCED_FLAKE`,
 `INCONCLUSIVE`, `INFRASTRUCTURE_FAILURE` fail). Every run names `CANDIDATE_SHA` and
 `QUALIFICATION_ANCHOR_SHA`; an anchor that cannot be resolved unambiguously fails closed (never
-`main`). The diagnostic budget (3 cases, 8 isolated runs per ref + one bounded 16-run discriminator stage, 15 min, 0 automatic full-suite
-reruns) has one owner, the classifier. `.github/qualification/known_flakes.json` has zero active
+`main`). The diagnostic budget (3 cases, 8 isolated runs per ref + one bounded 16-run discriminator stage, 15 min but never past the job's own
+limit less a 2-min evidence reserve, 0 automatic full-suite reruns) has one owner, the classifier. `.github/qualification/known_flakes.json` has zero active
 entries and is not a skip list. Enforced by `backend/tests/test_qualification_infrastructure_contract.py`.
 
 CANDIDATE_REGRESSION is an evidence-backed discrimination,

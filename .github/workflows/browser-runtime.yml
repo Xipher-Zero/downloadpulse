@@ -35,7 +35,8 @@ jobs:
     name: browser-runtime ${{ matrix.shard }}
     runs-on: ubuntu-latest
     # The blocking budget is 20 minutes; this only stops a severe regression.
-    timeout-minutes: 25
+    # One value: JOB_TIMEOUT_MINUTES below is this same YAML node (the classifier's deadline).
+    timeout-minutes: &job-timeout-minutes 25
     strategy:
       fail-fast: false
       matrix:
@@ -44,6 +45,8 @@ jobs:
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
       PW_SHARD: ${{ matrix.shard }}
       SHARD_ID: shard-${{ strategy.job-index }}
+      # The job's own limit, which bounds the classification deadline (JOB_DEADLINE_EPOCH).
+      JOB_TIMEOUT_MINUTES: *job-timeout-minutes
       IMAGE: downloadpulse-browser:${{ github.sha }}
       DP_BASE_URL: http://127.0.0.1:8080
       DP_AUTH_BASE_URL: http://127.0.0.1:8081
@@ -63,6 +66,8 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/qualification/candidate/full"
           printf '%s\n' "$PW_SHARD" > "$RUNNER_TEMP/qualification/candidate/full/shard.txt"
+          # The job's start, from which the classifier derives JOB_DEADLINE_EPOCH.
+          echo "JOB_STARTED_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
 
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -84,7 +89,8 @@ jobs:
           set -euo pipefail
           classifier=.github/qualification/failure_classifier.py
           mkdir -p "$RUNNER_TEMP/qualification"
-          python "$classifier" budget >> "$GITHUB_ENV"
+          python "$classifier" budget --job-started-epoch "$JOB_STARTED_EPOCH" \
+            --job-timeout-minutes "$JOB_TIMEOUT_MINUTES" >> "$GITHUB_ENV"
           set +e
           resolved="$(python "$classifier" resolve-anchor \
             --event "$QUALIFICATION_EVENT" \
@@ -210,6 +216,18 @@ jobs:
                 docker logs "$auth_name" || true
                 return 1
               fi
+            done
+          }
+          # Evidence of a runtime's containers, taken before they are removed: each one's state
+          # (OOMKilled, RestartCount, ExitCode, StartedAt/FinishedAt, Health) and its whole log.
+          capture_runtime() {
+            local dir="$1" name
+            shift
+            mkdir -p "$dir"
+            for name in "$@"; do
+              docker inspect --format '{"name":{{json .Name}},"restart_count":{{.RestartCount}},"state":{{json .State}}}' \
+                "$name" > "$dir/$name.state.json" 2>&1 || true
+              docker logs --timestamps "$name" > "$dir/$name.log" 2>&1 || true
             done
           }
           RUNTIME
@@ -377,30 +395,48 @@ jobs:
           anch="$q/anchor"
           anchor_src="$q/anchor-src"
           mkdir -p "$cand/isolated" "$anch/isolated" "$anchor_src"
+          # The effective deadline: the classifier's wall-time budget, never past the job's own
+          # limit less its evidence reserve (JOB_DEADLINE_EPOCH, from the classifier's budget).
           deadline=$(( $(date +%s) + MAX_CLASSIFICATION_WALL_TIME_SECONDS ))
+          if [ "$deadline" -gt "$JOB_DEADLINE_EPOCH" ]; then deadline="$JOB_DEADLINE_EPOCH"; fi
 
-          python "$classifier" plan --domain browser --candidate-results "$cand" \
+          # The interim record (state interrupted), rewritten at each phase: a killed step still
+          # leaves an unresolved classification and what ran, never a pass.
+          progress() {
+            python "$classifier" record --domain browser --phase "$1" --deadline-epoch "$deadline" \
+              --candidate-sha "$CANDIDATE_SHA" --anchor-sha "$QUALIFICATION_ANCHOR_SHA" \
+              --candidate-results "$cand" --anchor-results "$anch" \
+              --output-json "$q/browser-classification.json" --output-summary "$q/browser-classification.md"
+          }
+          progress planning
+
+          # plan also projects the first stage from each failing case's measured duration: if it
+          # cannot fit before the deadline it ends here (exit 12), starting no run and no anchor work.
+          python "$classifier" plan --domain browser --candidate-results "$cand" --deadline-epoch "$deadline" \
             --output-json "$cand/plan.json" --output-tsv "$cand/plan.tsv"
           plan_rc=$?
 
-          # run_cases <browser-dir> <results-dir> <base-url> <auth-url> <playwright-output-root> <plan.tsv> <stage>
+          # run_cases <browser-dir> <results-dir> <base-url> <auth-url> <playwright-output-root> <plan.tsv> <stage> <ref-deadline>
           # Runs ONLY the failing case(s) from the plan: stage 1 is ISOLATED_RUNS_PER_REF runs each;
           # stage d is the single bounded discriminator stage of DISCRIMINATOR_RUNS_PER_REF runs each.
+          # Each run is bounded by the case's own timeout from the plan, never past this ref's share.
           run_cases() {
-            local dir="$1" out="$2" base="$3" auth="$4" pwout="$5" plan="$6" stage="$7" slug file pattern i count tag remaining
+            local dir="$1" out="$2" base="$3" auth="$4" pwout="$5" plan="$6" stage="$7" ref_deadline="$8" slug file pattern limit i count tag remaining run_timeout
             if [ "$stage" = d ]; then count="$DISCRIMINATOR_RUNS_PER_REF"; tag=d; else count="$ISOLATED_RUNS_PER_REF"; tag=; fi
-            while IFS=$'\t' read -r slug file pattern; do
+            while IFS=$'\t' read -r slug file pattern limit; do
               for i in $(seq 1 "$count"); do
-                remaining=$(( deadline - $(date +%s) ))
+                remaining=$(( ref_deadline - $(date +%s) ))
                 if [ "$remaining" -le 0 ]; then
-                  echo "wall-time budget exhausted" > "$out/budget_exhausted.txt"
+                  echo "wall-time budget exhausted ($stage stage, $out)" > "$out/budget_exhausted.txt"
                   return 0
                 fi
+                run_timeout="$limit"
+                if [ "$run_timeout" -gt "$remaining" ]; then run_timeout="$remaining"; fi
                 (
                   cd "$dir" || exit 1
                   DP_BASE_URL="$base" DP_AUTH_BASE_URL="$auth" NO_COLOR=1 \
                     PLAYWRIGHT_JSON_OUTPUT_NAME="$out/$slug.$tag$i.json" \
-                    timeout "$remaining" npx playwright test --config=playwright.config.js --workers=1 \
+                    timeout "$run_timeout" npx playwright test --config=playwright.config.js --workers=1 \
                       --reporter=json --output="$pwout/$slug.$tag$i" "$file" -g "$pattern" \
                       < /dev/null > "$out/$slug.$tag$i.log" 2>&1
                 )
@@ -411,15 +447,22 @@ jobs:
           if [ "$plan_rc" -eq 11 ]; then
             . "$q/runtime.sh"
 
-            # Candidate: fresh runtime pair, the candidate's own frontend, bounded runs. The
-            # container entrypoint re-owns its mounted config, so each pair gets its own config dir.
+            # Candidate: fresh runtime pair, the candidate's own frontend, bounded runs inside its
+            # share (the anchor keeps the rest of the window). The full run's containers are captured
+            # first: their state and logs are the full run's server-side evidence. The container
+            # entrypoint re-owns its mounted config, so each pair gets its own config dir.
+            progress "candidate isolated runs"
+            cand_deadline="$(jq -r .projection.candidate_deadline_epoch "$cand/plan.json")"
+            capture_runtime "$cand/containers-full" dp-browser-open dp-browser-auth dp-browser-contract
             docker rm -f dp-browser-open dp-browser-auth >/dev/null 2>&1
             if start_runtime "$IMAGE" dp-browser-open dp-browser-auth 8080 8081 "$RUNNER_TEMP/dp-browser-auth-config-bounded"; then
               run_cases "$GITHUB_WORKSPACE/frontend/browser" "$cand/isolated" \
-                http://127.0.0.1:8080 http://127.0.0.1:8081 "$cand/pw-output" "$cand/plan.tsv" 1
+                http://127.0.0.1:8080 http://127.0.0.1:8081 "$cand/pw-output" "$cand/plan.tsv" 1 "$cand_deadline"
             else
               printf '%s\n' "candidate runtime pair did not become healthy for the bounded runs" > "$cand/isolated/infrastructure_failure.txt"
             fi
+            capture_runtime "$cand/containers-isolated" dp-browser-open dp-browser-auth
+            progress "anchor setup"
 
             # Anchor: its own tree, its own image, its own locked browser dependencies and
             # specs, on separate ports. Nothing from the candidate is mixed in.
@@ -436,30 +479,39 @@ jobs:
               anchor_infra "could not build the anchor image from its own tree (see docker-build.log)"
             elif ! start_runtime "$anchor_image" dp-anchor-open dp-anchor-auth 8082 8083 "$RUNNER_TEMP/dp-anchor-auth-config"; then
               anchor_infra "anchor runtime pair did not become healthy"
-            elif ! ( cd "$anchor_src/frontend/browser" && npm ci --ignore-scripts && npx playwright install chromium ) \
+            elif ! timeout "$(( deadline - $(date +%s) > 1 ? deadline - $(date +%s) : 1 ))" \
+                bash -c 'cd "$1" && npm ci --ignore-scripts && npx playwright install chromium' _ "$anchor_src/frontend/browser" \
                 > "$anch/playwright-install.log" 2>&1; then
               anchor_infra "anchor browser dependencies could not be installed from its own lockfile (see playwright-install.log)"
             else
+              progress "anchor isolated runs"
               run_cases "$anchor_src/frontend/browser" "$anch/isolated" \
-                http://127.0.0.1:8082 http://127.0.0.1:8083 "$anch/pw-output" "$cand/plan.tsv" 1
+                http://127.0.0.1:8082 http://127.0.0.1:8083 "$anch/pw-output" "$cand/plan.tsv" 1 "$deadline"
             fi
+            # The anchor's server-side evidence as soon as its runs end, not at the step's end.
+            capture_runtime "$anch/containers" dp-anchor-open dp-anchor-auth
 
             # Single bounded second stage. Only when the first stage could not discriminate candidate
-            # from anchor, and only for the affected case(s); the classifier owns that decision.
-            python "$classifier" discriminate --domain browser \
+            # from anchor, and only for the affected case(s); the classifier owns that decision
+            # (and does not start it when it is projected past the deadline).
+            progress "discriminator decision"
+            python "$classifier" discriminate --domain browser --deadline-epoch "$deadline" \
               --candidate-sha "$CANDIDATE_SHA" --anchor-sha "$QUALIFICATION_ANCHOR_SHA" \
               --candidate-results "$cand" --anchor-results "$anch" \
               --registry .github/qualification/known_flakes.json --output-tsv "$q/discriminate.tsv"
             if [ "$?" -eq 14 ]; then
+              progress "discriminator stage"
+              half=$(( $(date +%s) + (deadline - $(date +%s)) / 2 ))
               run_cases "$GITHUB_WORKSPACE/frontend/browser" "$cand/isolated" \
-                http://127.0.0.1:8080 http://127.0.0.1:8081 "$cand/pw-output" "$q/discriminate.tsv" d
+                http://127.0.0.1:8080 http://127.0.0.1:8081 "$cand/pw-output" "$q/discriminate.tsv" d "$half"
+              capture_runtime "$cand/containers-isolated" dp-browser-open dp-browser-auth
               run_cases "$anchor_src/frontend/browser" "$anch/isolated" \
-                http://127.0.0.1:8082 http://127.0.0.1:8083 "$anch/pw-output" "$q/discriminate.tsv" d
+                http://127.0.0.1:8082 http://127.0.0.1:8083 "$anch/pw-output" "$q/discriminate.tsv" d "$deadline"
+              capture_runtime "$anch/containers" dp-anchor-open dp-anchor-auth
             fi
-            docker logs dp-anchor-open > "$anch/anchor-open.log" 2>&1
-            docker logs dp-anchor-auth > "$anch/anchor-auth.log" 2>&1
             docker rm -f dp-anchor-open dp-anchor-auth >/dev/null 2>&1
           fi
+          progress "classify"
 
           python "$classifier" classify --domain browser \
             --candidate-sha "$CANDIDATE_SHA" --anchor-sha "$QUALIFICATION_ANCHOR_SHA" \
@@ -503,6 +555,18 @@ jobs:
               ;;
           esac
 
+      # Also on cancellation (a job timeout cancels it): whatever containers still exist are
+      # captured into the evidence the uploads below carry, and their logs shown here.
+      - name: Capture container state and logs on failure or cancellation
+        if: failure() || cancelled()
+        run: |
+          out="$RUNNER_TEMP/qualification/containers-final"
+          if [ -f "$RUNNER_TEMP/qualification/runtime.sh" ]; then
+            . "$RUNNER_TEMP/qualification/runtime.sh"
+            capture_runtime "$out" dp-browser-open dp-browser-auth dp-browser-contract dp-browser-usenet dp-anchor-open dp-anchor-auth
+            tail -n +1 "$out"/* || true
+          fi
+
       - name: Upload browser qualification diagnostics
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -537,6 +601,7 @@ jobs:
           path: |
             ${{ runner.temp }}/qualification/candidate
             ${{ runner.temp }}/qualification/anchor
+            ${{ runner.temp }}/qualification/containers-final
             ${{ runner.temp }}/qualification/browser-classification.json
             ${{ runner.temp }}/qualification/browser-classification.md
           if-no-files-found: warn
@@ -550,14 +615,6 @@ jobs:
           path: frontend/browser/test-results/checkpoint-*.png
           if-no-files-found: warn
           retention-days: 14
-
-      - name: Show candidate logs on failure
-        if: failure()
-        run: |
-          docker logs dp-browser-open || true
-          docker logs dp-browser-auth || true
-          docker logs dp-browser-contract || true
-          docker logs dp-browser-usenet || true
 
       - name: Stop candidate and anchor containers
         if: always()
