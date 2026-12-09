@@ -101,20 +101,27 @@ def _error_facts(error) -> str:
 def _fmt_exec(record: dict) -> str:
     started = record.get("started")
     parts = [f"command={safe_diagnostic(record.get('command', ''), limit=200)!r}"]
-    for key in ("started", "spawned", "redirected", "child_exited", "drained", "exit_sent", "raised_at"):
+    for key in ("started", "spawned", "redirected", "out_bytes_eof", "err_bytes_eof", "drained", "child_exited",
+                "exit_sent", "raised_at"):
         if record.get(key) is not None:
             delta = f"+{record[key] - started:.3f}s" if started and key != "started" else _stamp(record[key])
             parts.append(f"{key}={delta}")
-    for key in ("pid", "code", "raised"):
+    for key in ("pid", "out_bytes", "err_bytes", "code", "raised"):
         if key in record:
             parts.append(f"{key}={record[key]}")
     return " ".join(parts)
 
 
 class Runtime(SimpleNamespace):
-    async def until(self, predicate, *, label, timeout=HANG_GUARD_SECONDS):
+    async def until(self, predicate, *, label, timeout=HANG_GUARD_SECONDS, stall=None):
+        """Tick until ``predicate`` holds; ``timeout`` is the outer bound.
+        ``stall`` (seconds, optional): fail at once, with the evidence, when
+        nothing observable moved for that long -- attempt states, bytes
+        delivered through the egress budgets, every attempt's reported
+        progress and DP-valid material -- instead of waiting out ``timeout``."""
         deadline = time.monotonic() + timeout
         observed = 0.0
+        last_motion, moved_at = None, time.monotonic()
         while True:
             await self.engine.tick()
             value = await predicate()
@@ -123,12 +130,32 @@ class Runtime(SimpleNamespace):
             if time.monotonic() - observed >= TIMELINE_POLL_SECONDS:
                 observed = time.monotonic()
                 await self._observe_timeline(label)
+            if stall is not None:
+                motion = await self._motion()
+                if motion != last_motion:
+                    last_motion, moved_at = motion, time.monotonic()
+                elif time.monotonic() - moved_at > stall:
+                    raise AssertionError(f"rsync runtime made no observable progress for {stall}s while "
+                                         f"waiting for {label}: {motion!r}\n" + await self.evidence())
             if time.monotonic() > deadline:
                 attempts = [(item.handle.executor_id, item.state, item.error and item.error.category)
                             for item in await self.repository.executions()]
                 raise AssertionError(f"rsync runtime did not reach {label}: attempts={attempts}\n"
                                      + await self.evidence())
             await asyncio.sleep(0.05)
+
+    async def _motion(self) -> tuple:
+        """What ``until(stall=)`` watches: every attempt's state and reported
+        progress, the transfers' durable progress, and the bytes each egress
+        budget delivered (when the guard has any)."""
+        async with database.get_db() as db:
+            attempts = tuple((row["id"], row["state"], row["progress"]) for row in await db.fetchall(
+                "SELECT id,state,progress FROM execution_attempts ORDER BY id"))
+            transfers = tuple((row["id"], row["status"], row["progress"]) for row in await db.fetchall(
+                "SELECT id,status,progress FROM torrents ORDER BY id"))
+        budgets = getattr(getattr(self, "guard", None), "_budgets", None) or {}
+        delivered = tuple(sorted((name, budget.delivered) for name, budget in budgets.items()))
+        return attempts, transfers, delivered
 
     async def _observe_timeline(self, label) -> None:
         """Stream each attempt state, SSH exec step and recovery quiescence the

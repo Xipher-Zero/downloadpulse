@@ -839,24 +839,30 @@ async function openAdvanced(page) {
   return {writes, lan: page.locator('#dp-settings-field-private-lan-connections'), skip: page.locator('#dp-settings-field-skip-private-lan-confirmation')};
 }
 const cell = page => page.locator('#dp-settings-field-skip-private-lan-confirmation').locator('xpath=ancestor::div[contains(@class,"dp-settings-field")][1]');
-/* The cell's next opacity fade, caught the moment it is created
- * (``transitionrun``) and held there: its declared duration, the opacity it
- * starts from, and the control's state at that moment. A held fade waits for
- * the test, never for the runner's frame rate (1.0.8, WS-T: counting sampled
- * frames failed on a loaded runner with the fade right). */
+/* The cell's next opacity fade, taken in the switch's own `change` task -- after the view's
+ * handler toggled `is-disabled`, before any frame can run -- and held there: its declared
+ * duration, the opacity it starts from, and the control's state at that moment. Reading
+ * `getAnimations()` flushes style, so a fade the change created exists and cannot have ended
+ * yet; the asynchronous `transitionrun` gave no such promise (a reversal is legitimately
+ * shortened to ~80 ms and, on a loaded runner, ended before its event was dispatched, so the
+ * helper threw and hung). A held fade waits for the test, never for the runner's frame rate
+ * (1.0.8, WS-T). No fade at the change is answered as `missing`, a failure, never a hang. */
 const nextFade = page => page.evaluate(() => new Promise(resolve => {
+  const lan = document.getElementById('dp-settings-field-private-lan-connections');
   const control = document.getElementById('dp-settings-field-skip-private-lan-confirmation');
   const field = control.closest('.dp-settings-field');
   const caught = event => {
-    if (event.target !== field || event.propertyName !== 'opacity') return;
-    field.removeEventListener('transitionrun', caught);
+    if (event.target !== lan) return;
+    window.removeEventListener('change', caught);
     const fade = field.getAnimations().find(item => item.transitionProperty === 'opacity');
+    if (!fade) return resolve({missing: true});
     fade.pause();
     const [first, last] = fade.effect.getKeyframes();
     resolve({duration: fade.effect.getTiming().duration, from: Number(first.opacity), to: Number(last.opacity),
              disabled: control.disabled, unavailable: field.classList.contains('is-disabled')});
   };
-  field.addEventListener('transitionrun', caught);
+  // On window, bubbling: it runs after the view's own `change` handler has projected the state.
+  window.addEventListener('change', caught);
 }));
 /* The held fade: its drawn opacity at ``ms`` into it, and then let it run on. */
 const heldAt = (page, ms) => page.evaluate(at => {
@@ -888,6 +894,7 @@ test('Skip Local Connection Confirmation fades with Local Network Connections, b
   await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
   await lanSwitch(page).click();
   let held = await fade;
+  expect(held.missing, 'the change drew no fade').toBeUndefined();
   expect(held.duration).toBeGreaterThanOrEqual(150);
   expect(held.duration).toBeLessThanOrEqual(220);
   expect(held.from).toBeCloseTo(0.45, 2);
@@ -908,6 +915,7 @@ test('Skip Local Connection Confirmation fades with Local Network Connections, b
   fade = nextFade(page);
   await lanSwitch(page).click();
   held = await fade;
+  expect(held.missing, 'the change drew no fade').toBeUndefined();
   expect(held.duration).toBeGreaterThanOrEqual(150);
   expect(held.duration).toBeLessThanOrEqual(220);
   expect(held.from).toBeCloseTo(1, 2);
@@ -923,12 +931,15 @@ test('Skip Local Connection Confirmation fades with Local Network Connections, b
   fade = nextFade(page);
   await lanSwitch(page).click();
   held = await fade;
+  expect(held.missing, 'the change drew no fade').toBeUndefined();
   const drawn = await heldAt(page, 60);
   expect(drawn).toBeGreaterThan(0.46);
   const back = nextFade(page);
   await lanSwitch(page).click();
   const reversed = await back;
+  expect(reversed.missing, 'the reversal drew no fade').toBeUndefined();
   expect(Math.abs(reversed.from - drawn)).toBeLessThan(0.02);
+  expect(reversed.duration).toBeLessThan(held.duration);         // turned back, so shortened (CSS Transitions §3)
   expect(reversed.to).toBeCloseTo(0.45, 2);
   await release(page);
   await expect(lan).not.toBeChecked();

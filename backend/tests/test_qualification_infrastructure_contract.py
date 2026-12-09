@@ -711,10 +711,13 @@ def test_a_first_stage_projected_past_the_deadline_is_inconclusive_at_once(tmp_p
 def test_a_measured_classification_that_fitted_is_still_planned(tmp_path) -> None:
     import time
 
-    # The projection refuses only what cannot fit: shapes measured on 1.0.14 candidate de976087
-    # that classified within their window (Browser Runtime 48248705355 shard 3: one 2.2 s case,
-    # about 540 s left before the job deadline, done in 109 s; shard 11: one 17.5 s case,
-    # about 480 s left, done in 327 s) are planned, not turned away as INCONCLUSIVE.
+    # The projection refuses only what cannot fit. The shapes below are the ISOLATED-run
+    # durations measured on 1.0.14 candidate de976087 (Browser Runtime 48248705355 shard 3: one
+    # 2.2 s case, about 540 s left before the job deadline, classified in 109 s; shard 11: one
+    # 17.5 s case, about 480 s left, classified in 327 s): with those durations project_stage
+    # plans them. The classifier's own plan projects from the FULL-run durations instead
+    # (``_plan`` below reads the case's full-run time), and there the outcome differs: s11's
+    # full-run 24.4 s is refused at about 483 s left, and rt 3/3's full-run hang is refused.
     for name, seconds, available in (("s3", 2.2, 540), ("s11", 17.5, 480)):
         projection = fc.project_stage("browser", [seconds], available, runs_per_ref=fc.ISOLATED_RUNS_PER_REF,
                                       include_setup=True)
@@ -722,8 +725,10 @@ def test_a_measured_classification_that_fitted_is_still_planned(tmp_path) -> Non
     candidate = _timed_browser_case(tmp_path / "s3", 2.2)
     code, plan, tsv = _plan(candidate, int(time.time()) + 540)
     assert code == fc.PLAN_WITHIN_BUDGET and plan["projection"]["fits"] is True and tsv
-    # The Tests runtime shape (a 10 s case passing in isolation) fits the window measured on the
-    # killed rt 3/3 shard (847 s left); its 189 s hangs are bounded per run by the ref's share.
+    # The Tests runtime shape as an isolated run (a 10 s case passing in isolation) fits the
+    # window measured on the killed rt 3/3 shard (847 s left). This is a statement about
+    # project_stage with that isolated duration only: the plan projects from the full-run
+    # duration, where rt 3/3's ~189 s hang is refused.
     assert fc.project_stage("pytest", [10.0], 847, runs_per_ref=fc.ISOLATED_RUNS_PER_REF, include_setup=True)["fits"]
 
 

@@ -178,8 +178,8 @@ class RsyncSshOrigin:
         self.auth_attempts: list[tuple[str, str]] = []
         self.commands: list[str] = []
         # Diagnostics only (never read by an assertion): one record per exec,
-        # wall-clock times of the handler's own steps. Stream handling is
-        # untouched -- no byte counts, no extra pumping.
+        # wall-clock times of the handler's own steps and the bytes relayed
+        # per stream (``out_bytes``/``err_bytes``, ``*_eof`` when relayed to EOF).
         self.execs: list[dict] = []
         # When set, every exec waits for it AFTER authentication succeeded:
         # the session is accepted, the remote command has not run yet.
@@ -216,13 +216,34 @@ class RsyncSshOrigin:
                 child = await asyncio.create_subprocess_exec(
                     "/bin/sh", "-c", command, cwd=str(origin.home), stdin=asyncio.subprocess.PIPE,
                     stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
-                record.update(pid=child.pid, spawned=time.time())
-                await process.redirect(stdin=child.stdin, stdout=child.stdout, stderr=child.stderr)
+                record.update(pid=child.pid, spawned=time.time(), out_bytes=0, err_bytes=0)
+                # Only stdin is redirected (channel EOF -> child stdin EOF). The
+                # child's output is relayed explicitly: AsyncSSH's own stdout /
+                # stderr redirect forwards through a background feed task that
+                # can still hold the tail when the child has exited, and
+                # ``exit()`` would then drop it (the client sees a truncated
+                # stream, rsync exit 12). The exit status is sent only after
+                # both streams were relayed to EOF.
+                await process.redirect(stdin=child.stdin)
                 record["redirected"] = time.time()
-                code = await child.wait()
-                record.update(code=code, child_exited=time.time())
-                await process.stdout.drain()
-                record["drained"] = time.time()
+
+                async def pump(reader, writer, key):
+                    while data := await reader.read(65536):
+                        writer.write(data)
+                        record[key] += len(data)
+                        await writer.drain()
+                    record[key + "_eof"] = time.time()
+
+                try:
+                    await asyncio.gather(pump(child.stdout, process.stdout, "out_bytes"),
+                                         pump(child.stderr, process.stderr, "err_bytes"))
+                    record["drained"] = time.time()
+                    code = await child.wait()
+                    record.update(code=code, child_exited=time.time())
+                except (BrokenPipeError, ConnectionError, asyncssh.Error):
+                    if child.returncode is None:
+                        child.kill()
+                    raise
                 process.exit(code)
                 record["exit_sent"] = time.time()
             except BaseException as exc:  # recorded, then raised unchanged

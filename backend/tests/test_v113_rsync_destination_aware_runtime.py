@@ -23,23 +23,19 @@ import pytest
 
 import api.operational_downloads as downloads
 import executors.process_ownership as ownership
+from challenge_loop_oracle import INPUT_CATEGORIES, loop_violations, switched_attempts
 from rsync_origins import RsyncDaemon, write_tree
 from test_v113_continuation_runtime import BODY, start_origin
 from test_v113_rsync_runtime import _runtime
 from transfers import material as mat
-from transfers.errors import Category
 from transfers.filesystem import flush_payload
 from transfers.manual_failover import manual_candidate_failover, preview_candidate_switch
 from transfers.models import ContinuationStrategy, TransferRequest
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.real_runtime]
 MIB = 1 << 20
-# The categories by which a writer asks for (or is refused) a sign-in or a
-# server identity: a failure in one of these is a question, not transport.
-INPUT_CATEGORIES = frozenset({
-    Category.AUTHENTICATION_FAILED, Category.AUTHORIZATION_FAILED, Category.CREDENTIAL_MISSING,
-    Category.CREDENTIAL_EXPIRED, Category.CREDENTIAL_INVALID, Category.HOST_KEY_FAILURE,
-})
+# ``INPUT_CATEGORIES`` (the categories by which a writer asks for a sign-in or a
+# server identity) moved to the shared oracle, ``challenge_loop_oracle``.
 
 
 def _digest(target: Path, ranges) -> list[str]:
@@ -265,32 +261,55 @@ async def test_switching_to_an_rsync_over_ssh_source_reconstructs_without_a_chal
         result = await manual_candidate_failover(runtime.engine, transfer.id, artifact.id, str(ssh.id))
         assert not result.get("confirmation_required"), result
 
+        async def switched_state():
+            """Loop violations and switched-to transport failures, as text."""
+            questions = len(asked) - before_switch
+            problems = await loop_violations(runtime.repository, transfer.id, executor_id="rsync",
+                                             existing=existing, questions_after_switch=questions)
+            switched = await switched_attempts(runtime.repository, transfer.id, executor_id="rsync",
+                                               existing=existing)
+            # On loopback with pinned rsync and a correct fixture any transport
+            # failure of a switched-to writer (e.g. REMOTE_RESET) is a defect to
+            # classify, never a retry to absorb: that a transport retry after an
+            # answered challenge is not a loop is proven deterministically in
+            # test_v1014_switch_challenge_continuation.
+            problems += [f"{item.handle.attempt_id} failed on transport: "
+                         f"{getattr(item.error.category, 'value', item.error.category)}"
+                         for item in switched if item.state == "failed" and item.error is not None
+                         and item.error.category not in INPUT_CATEGORIES]
+            if len(switched) > 1 + questions:
+                problems.append(f"{len(switched)} switched attempts for {questions} new question(s)")
+            return problems
+
         async def completed():
             await answer()
+            problems = await switched_state()
+            if problems:
+                # Fail fast with the evidence, never after the outer bound.
+                raise AssertionError(f"challenge loop after the switch: {problems}\n{await runtime.evidence()}")
             return await runtime.completed(transfer.id)
 
-        await runtime.until(completed, label="rsync+ssh reconstruction", timeout=180)
+        await runtime.until(completed, label="rsync+ssh reconstruction", timeout=180, stall=30)
         try:
             assert Path(artifact.target).read_bytes() == BODY
             attempts = [item for item in await runtime.attempts(transfer.id) if item[0] == "rsync"]
-            # One writer (at most one more after a refused, retried start), never a churn.
-            # The bound stays while the REMOTE_RESET seen on 1.0.14 candidate de976087 is
-            # unexplained: a reset on loopback is not an expected transient, and this is the
-            # only check that catches its recovered form. Alongside it, the loop itself: no
-            # attempt ends ABSENT, at most one new question follows the switch, each
-            # switched-to attempt that failed on a question is matched by that one question,
-            # and every other failure is a transport fact, never a disguised sign-in request.
-            assert len(attempts) <= 2, attempts
+            # The loop invariants (shared oracle, same meaning as the contract proof): no
+            # switched-to attempt ends ABSENT, at most one new question follows the switch,
+            # every failed attempt carries its error and each input-category failure is
+            # matched by a question.
+            assert await switched_state() == []
+            # Attempt expectation (Gate 9 R1), over the switched-to attempts only: one
+            # writer, plus at most one per new question, and no transport failure tolerated
+            # (``switched_state``). This replaces the former ``len(attempts) <= 2`` over every
+            # rsync attempt of the transfer. Over the switched-to writers -- the only ones
+            # the obligation is about -- it is strictly stronger: with at most one new
+            # question it admits at most two of them, and none ending in a transport failure,
+            # so a recovered unexplained REMOTE_RESET (the case the old count existed to
+            # catch) can no longer pass silently. An rsync writer before the switch (one the
+            # test itself retires to reach aria2) is not part of this obligation and is no
+            # longer counted.
+            # No rsync attempt of the transfer, switched-to or not, ends ABSENT.
             assert all(state != "absent" for _executor, state, _plan in attempts), attempts
-            new_questions = len(asked) - before_switch
-            assert new_questions <= 1, asked
-            switched = [item for item in await runtime.repository.executions(transfer.id)
-                        if item.handle.executor_id == "rsync" and item.handle.attempt_id not in existing]
-            assert switched, "the switch started no rsync writer"
-            failed = [item for item in switched if item.state == "failed"]
-            assert all(item.error is not None for item in failed), failed
-            questions = [item for item in failed if item.error.category in INPUT_CATEGORIES]
-            assert len(questions) <= new_questions, [(item.handle.attempt_id, item.error) for item in questions]
             plan = attempts[-1][2]
             assert plan["strategy"] == ContinuationStrategy.DESTINATION_AWARE.value
             # paused_valid was read while aria2 was still writing: the switch retains what was

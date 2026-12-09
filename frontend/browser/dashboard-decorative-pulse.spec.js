@@ -46,12 +46,20 @@ async function boot(page, {width = 1600, height = 900, reducedMotion = 'no-prefe
       by_status: {...stats.by_status, paused: pause.transfersPaused ?? stats.by_status?.paused ?? 0}}});
   });
   // The application event stream, when the case owns it: each events.emit()
-  // delivers one stats_changed, as a change made in another session would.
+  // delivers one stats_changed, as a change made in another session would, to
+  // the stream the page has open -- awaited until the page has opened it (a
+  // reconnect the page's timer starts reaches this handler in real time, after
+  // the clock call that fired the timer has returned).
   if (events) {
-    let release = () => {};
-    events.emit = () => release();
+    let release = () => {}, opened = () => {};
+    let open = new Promise(resolve => { opened = resolve; });
+    events.emit = async () => {
+      await open;
+      open = new Promise(resolve => { opened = resolve; });
+      release();
+    };
     await page.route('**/api/events/stream', async route => {
-      await new Promise(resolve => { release = resolve; });
+      await new Promise(resolve => { release = resolve; opened(); });
       route.fulfill({status: 200, contentType: 'text/event-stream',
         body: 'event: connected\ndata: {}\n\nevent: stats_changed\ndata: {}\n\n'});
     });
@@ -809,9 +817,14 @@ test('Global Pause All from another session settles the signal flat where it sta
   const accents = await page.evaluate(() => [...document.querySelectorAll('#view-dashboard .dp-card-spark')].map(svg => getComputedStyle(svg).color));
   const edges = await page.evaluate(() => [...document.querySelectorAll('#view-dashboard .dash-hero-stat')].map(card => getComputedStyle(card, '::before').backgroundColor));
   const flatline = () => page.evaluate(() => document.getElementById('dash-hero').classList.contains('dash-hero--flatline'));
+  // The pause lands on a frame: the first frame after it is then one whole frame
+  // (16 ms) of settling, wherever the page's frame grid happens to fall.
+  await page.evaluate(() => { window.__dpFrame = false; requestAnimationFrame(() => { window.__dpFrame = true; }); });
+  for (let t = 0; t < 16 && !(await page.evaluate(() => window.__dpFrame)); t += 1) await page.clock.runFor(1);
+  expect(await page.evaluate(() => window.__dpFrame)).toBe(true);
 
   pause.paused = true;
-  events.emit();                                                    // stats_changed: loadStats reads the pause
+  await events.emit();                                              // stats_changed: loadStats reads the pause
   await expect.poll(() => page.evaluate(() => processingPaused)).toBe(true);
   const confirmed = await signal(page);
   const inFlight = heartbeats([await observe(page)]);
@@ -867,7 +880,7 @@ test('Global Pause All from another session settles the signal flat where it sta
   // back, and a heartbeat at once, then the cadence.
   await page.clock.runFor(10000);
   pause.paused = false;
-  events.emit();
+  await events.emit();
   await expect.poll(() => page.evaluate(() => processingPaused)).toBe(false);
   const resumed = await page.evaluate(() => Date.now());
   expect(await flatline()).toBe(false);
@@ -1334,7 +1347,7 @@ test('Global Pause All while another view is shown: the first frame back is alre
   await leaveDashboard(page);
   // Paused in another session; the event stream brings it to this page whatever view it shows.
   pause.paused = true;
-  events.emit();
+  await events.emit();
   await expect.poll(() => page.evaluate(() => processingPaused)).toBe(true);
   await page.clock.runFor(20000);                                     // every heartbeat has left the strip
   const refreshed = page.waitForResponse('**/api/stats');            // the Dashboard's own refresh on entry

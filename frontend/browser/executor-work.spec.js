@@ -277,10 +277,11 @@ test('the execution state badge is the DP 6px rounded rectangle, and pill contro
  * request answers with what was true when it was asked. Nothing here is live
  * executor truth. */
 async function liveExecutorWork(page, payload = PAYLOAD) {
-  const state = {payload, starts: [], inflight: 0, maxInflight: 0, held: [], hold: false};
+  const state = {payload, starts: [], inflight: 0, maxInflight: 0, held: [], hold: false, waiting: []};
   await page.route('**/api/executor-work', async route => {
     const body = JSON.stringify(state.payload);
     state.starts.push(Date.now());
+    state.waiting.splice(0).forEach(check => check());
     state.inflight += 1;
     state.maxInflight = Math.max(state.maxInflight, state.inflight);
     if (state.hold) await new Promise(resolve => state.held.push(resolve));
@@ -288,6 +289,12 @@ async function liveExecutorWork(page, payload = PAYLOAD) {
     await route.fulfill({status: 200, contentType: 'application/json', body});
   });
   state.release = () => state.held.splice(0).forEach(resolve => resolve());
+  // Resolves once the nth request has started: when the owner's spacing admits
+  // it, however long that spacing is.
+  state.started = n => new Promise(resolve => {
+    const check = () => (state.starts.length >= n ? resolve() : state.waiting.push(check));
+    check();
+  });
   return state;
 }
 
@@ -337,7 +344,8 @@ test('a burst during a re-read is ONE trailing re-read, spaced, and ends at the 
 
   state.hold = true;
   await signal(page);
-  await expect.poll(() => state.starts.length, {timeout: SPACING_MS + 4000}).toBe(2);   // in flight, held
+  await state.started(2);                                            // in flight, held
+  expect(state.starts.length).toBe(2);
   // Twenty signals and two newer commits while that request is held.
   state.payload = withItems([{...DIRECT, name: 'intermediate.bin'}]);
   for (let index = 0; index < 20; index += 1) await signal(page);
@@ -347,6 +355,10 @@ test('a burst during a re-read is ONE trailing re-read, spaced, and ends at the 
   state.hold = false;
   state.release();
 
+  // The trailing re-read starts when the owner's spacing admits it: 2 s after the
+  // held one started, or five times that held answer's own time when longer
+  // (ui-settings-executor-work.js) -- a time this case's hold sets, not a constant.
+  await state.started(3);
   await expect.poll(() => names(page), {timeout: SPACING_MS + 4000}).toEqual(['latest.bin', 'Some.Collection.S01']);
   expect(state.starts.length, 'the burst was not one trailing re-read').toBe(3);
   expect(state.starts[2] - state.starts[1], 'the trailing re-read was not spaced').toBeGreaterThanOrEqual(SPACING_MS - 50);

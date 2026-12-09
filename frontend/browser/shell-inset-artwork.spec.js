@@ -140,6 +140,15 @@ test('at and below 1023px the operational controls are glyph-only; above it they
 });
 
 test('a glyph-only control keeps its full name, count, tooltip, keyboard reach and pending glyph', async ({page}) => {
+  // The case owns the authoritative pause state: every GET /stats the page makes
+  // (the Dashboard navigation's own read, an event, the refresh) answers 12
+  // paused transfers and no global pause, so no live read can take Resume
+  // Paused (12) off the rail mid-case.
+  await page.route('**/api/stats', async route => {
+    const response = await route.fetch();
+    const stats = await response.json();
+    return route.fulfill({response, json: {...stats, paused: false, by_status: {...stats.by_status, paused: 12}}});
+  });
   await open(page, 900);
   await show(page, 'dashboard');
   await page.evaluate(() => { processingPaused = false; pausedTransferCount = 12; renderTopbarActions(); });
@@ -166,9 +175,17 @@ test('a glyph-only control keeps its full name, count, tooltip, keyboard reach a
   const art = () => page.evaluate(() => parseFloat(getComputedStyle(document.getElementById('page-title'), '::after').width));
   await page.evaluate(() => { processingPaused = false; pausedTransferCount = 12; renderTopbarActions(); });
   expect(await art()).toBe(95);
-  await page.evaluate(() => { pausedTransferCount = 0; renderTopbarActions(); });
-  expect(await art()).toBe(105);
-  await page.evaluate(() => { pausedTransferCount = 12; renderTopbarActions(); });
+  // Resume Paused off the rail is read in the task that takes it off, and put
+  // back in the same task: the owner's state (12, above) is never contradicted
+  // across a task boundary a /stats answer could land in.
+  expect(await page.evaluate(() => {
+    pausedTransferCount = 0;
+    renderTopbarActions();
+    const width = parseFloat(getComputedStyle(document.getElementById('page-title'), '::after').width);
+    pausedTransferCount = 12;
+    renderTopbarActions();
+    return width;
+  })).toBe(105);
   await resize(page, 788);
   expect(await art()).toBe(105);
   // Labelled (above 1023px) the tooltip would only repeat the label, so none is shown.

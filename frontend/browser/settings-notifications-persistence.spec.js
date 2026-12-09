@@ -895,6 +895,11 @@ test('narrow: two bordered Discord islands with one control width, a cadence isl
     // Wider again: both layouts come back, with no border left on the Discord rows.
     await page.setViewportSize({width: 1440, height: 1000});
     await expect.poll(async () => (await responsiveGeometry(page)).groups[0].display).toBe('grid');
+    // The Discord rows follow a media query (current at any forced layout); the
+    // cadence island's mark is its ResizeObserver fit (ui-settings-page.js
+    // fitIslands), delivered in the rendering step before paint. Measure the
+    // first frame drawn at the new room, never a forced layout ahead of it.
+    await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
     const restored = await responsiveGeometry(page);
     expect(restored.groups.map(group => [group.display, group.border])).toEqual([['grid', 'none'], ['grid', 'none']]);
     expect(restored.cadence).toMatchObject({stacked: false, direction: 'row'});
