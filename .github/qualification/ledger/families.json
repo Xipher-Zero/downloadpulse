@@ -2209,7 +2209,7 @@
       ],
       "correction": {
         "commit": "1d49860a60bac7ecda1cb75f28c2d9b7faeb9447",
-        "description": "settings-network-sources-header / settings-users-mobile-headers: hold auth, mark first drawing, release, wait for the redraw (1.0.15 residual sweep, 1d49860)"
+        "description": "settings-network-sources-header / settings-users-mobile-headers: hold auth, mark first drawing, release, wait for the redraw (1.0.15 residual sweep, 1d49860) Product side, next commit: a late /api/auth/config answer redrew the whole Settings view, closing open menus and listboxes, dropping focus and unsaved drafts and cancelling motion; and an older GET answer could overwrite a newer auth write. Only the Authentication panel (its sole reader) is now redrawn, carrying drafts, open sections and scroll, deferred while a press or focus is inside it, and never over a newer write. New case in settings-users-mobile-headers.spec.js (open Manage menu survives the answer) and settings-late-auth-redraw.spec.js asserts other panels are never redrawn; both fail on the old runtime and pass with the fix. The specs' redraw holds are removed (their group is no longer replaced)."
       },
       "closure": {
         "qualification_runs": [
@@ -2230,6 +2230,11 @@
           "date": "2026-12-10",
           "status": "corrected",
           "note": "correction 1d49860; passed in its first full execution"
+        },
+        {
+          "date": "2026-12-10",
+          "status": "corrected",
+          "note": "product defect (whole-view redraw on the late auth answer) corrected with dedicated tests"
         }
       ]
     },
@@ -2371,7 +2376,7 @@
       ],
       "correction": {
         "commit": "1d49860a60bac7ecda1cb75f28c2d9b7faeb9447",
-        "description": "details-live-refresh.spec.js: park the Downloads list read before the press (1.0.15 residual sweep, 1d49860)"
+        "description": "details-live-refresh.spec.js: park the Downloads list read before the press (1.0.15 residual sweep, 1d49860) Product side, next commit: Downloads (ui-downloads.js) and Dashboard Recent (ui-dashboard-transfer-presentation.js) replaced every row on each refresh, so a press that straddled a refresh lost its click (Details, row actions, checkbox) for real users; a refresh answered under a press is now held (newest only) and drawn on release, after the click. details-live-refresh.spec.js gains one case per list; both fail on the old runtime (pressed row detached) and pass with the fix."
       },
       "closure": {
         "qualification_runs": [
@@ -2392,6 +2397,11 @@
           "date": "2026-12-10",
           "status": "corrected",
           "note": "correction 1d49860; passed in its first full execution"
+        },
+        {
+          "date": "2026-12-10",
+          "status": "corrected",
+          "note": "product defect (row click lost to a re-render) corrected on Downloads and Dashboard Recent with dedicated tests"
         }
       ]
     },
@@ -2896,7 +2906,7 @@
       ],
       "correction": {
         "commit": "c348f952b6d65efc901eecae05697f5fb206db8d",
-        "description": "test_canonical_same_source_and_late_completed_equivalence.py fixture and oracle (c348f95)"
+        "description": "test_canonical_same_source_and_late_completed_equivalence.py fixture and oracle (c348f95) Product side, next commit: the race-guard attach sites in transfers/_engine_base.py _materialize recorded no proof disposition for a route bound by equivalence, so the record read empty (and _release_cohort could later overwrite it with 'released'); they now write _proof_disposition(...,'recovered',proof.kind) when the attach succeeds. The test's strict oracle is restored (== {'full_content_sample'} plus the alternate's proof record); a forced guard interleaving fails it on the old code and passes with the fix."
       },
       "closure": {
         "qualification_runs": [
@@ -2917,6 +2927,11 @@
           "date": "2026-12-10",
           "status": "corrected",
           "note": "correction c348f95; Tests green"
+        },
+        {
+          "date": "2026-12-10",
+          "status": "corrected",
+          "note": "product defect (missing proof record on the race-guard attach path) corrected with the strict oracle restored"
         }
       ]
     },
@@ -2967,6 +2982,77 @@
           "date": "2026-12-10",
           "status": "corrected",
           "note": "test side green on a75b056 (all 8 workflows); product defect corrected with a dedicated test in the next commit"
+        }
+      ]
+    },
+    {
+      "id": "br-sidebar-drag-hold-before-yield",
+      "title": "Dragged-change hold seeks the sidebar width before the page has heard of the change; the yield starts a frame later and the page dips under the rail",
+      "status": "established-test-defect",
+      "kind": "intermittent",
+      "domain": "browser",
+      "members": [
+        {
+          "case_id": "sidebar-desktop-reflow.spec.js › a window dragged across 1560px animates the persistent change, the page keeping its room, and reduced motion makes it immediate",
+          "signature_id": "sha256:bcc9bee8029864353f3cf13b445a2a65675f64f0d1bbc5c6769933bb87f1aa3f"
+        }
+      ],
+      "design": "defective oracle (hold split the change)",
+      "cause": {
+        "classification": "drag()'s hold runs straight after setViewportSize: getAnimations() creates the width transition, which is paused and put to 160ms, but the media-query change (where app.js markSidebarReflow starts the dp-sidebar-yield animation) is only delivered in the next rendering update; the yield then runs ~160ms behind the width, so #main's left dips to 64-67px. In a real drag both start in the same frame (no user-visible defect).",
+        "confidence": "established"
+      },
+      "materiality": "required Browser Runtime failure on bf3a850 (INCONCLUSIVE: same assertion, value-bearing signatures differ)",
+      "rationale": "The hold now pauses the width, waits one rendering update for the change to be reported, then seeks every animation the change runs together; the 72px floor is unchanged.",
+      "evidence": [
+        "ledger: 48472258667/1 shard-8",
+        "classifier: candidate 4/8 and anchor 5/8 isolated runs fail the same assertion (64.64/64)",
+        "trace decode of 11 failing runs: overlap 8 at 1552 (the yield unseeked)"
+      ],
+      "correction": null,
+      "closure": null,
+      "residual": null,
+      "related": [],
+      "history": [
+        {
+          "date": "2026-12-10",
+          "status": "established-test-defect",
+          "note": "1.0.15 residual sweep round 4 (bf3a850 Browser Runtime)"
+        }
+      ]
+    },
+    {
+      "id": "br-more-sheet-quick-choice-unheld",
+      "title": "Quick choices in More: the second click is left to the runner pace and can land after More has closed",
+      "status": "established-test-defect",
+      "kind": "intermittent",
+      "domain": "browser",
+      "members": [
+        {
+          "case_id": "mobile-sheet-exit.spec.js › handheld sheets present their whole exit › More: opened again while closing, it returns from where it is drawn and nothing chosen meanwhile opens; quick choices open only the last; a close before it has opened starts where it is",
+          "signature_id": "sha256:d82acb3ecb3e2b462ff0c102ec10a8bca0cbc52135d21115447dcc2b399f4793"
+        }
+      ],
+      "design": "defective oracle (quick path not held)",
+      "cause": {
+        "classification": "The spec clicked a More item and then a dock item as two Playwright actions; on a loaded runner the second click landed ~420ms later (trace), after More's 200ms exit had ended and Help had rightly opened, so Stats was a fresh choice. The app supersedes any choice made while More is drawn (chooseShellEntry / DPShellSheet.close).",
+        "confidence": "established"
+      },
+      "materiality": "required Browser Runtime failure on bf3a850 (INCONCLUSIVE, 0/8 isolated)",
+      "rationale": "More's exit is paused once the first choice starts it; the second choice records that it found More drawn, closing and paused with nothing navigated, then the exit runs on and only the last choice opens.",
+      "evidence": [
+        "ledger: 48472258667/1 shard-10",
+        "trace: Help click 211682ms, Stats click performed 212105ms; exit 200ms"
+      ],
+      "correction": null,
+      "closure": null,
+      "residual": null,
+      "related": [],
+      "history": [
+        {
+          "date": "2026-12-10",
+          "status": "established-test-defect",
+          "note": "1.0.15 residual sweep round 4 (bf3a850 Browser Runtime)"
         }
       ]
     }

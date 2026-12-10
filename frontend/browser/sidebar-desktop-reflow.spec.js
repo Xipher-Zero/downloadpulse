@@ -269,7 +269,12 @@ const changes = values => values.reduce((count, value, i) => count + (i && value
 // abrupt-change case does) for two drawn frames, then lets it run on: the motion is observed
 // part-way whatever the runner's frame rate -- a loaded runner can draw no frame inside a
 // 200-250ms transition. Returns whether a moving sidebar was held (a change taken at once,
-// or none, is not).
+// or none, is not). The whole change is held, as one: the page hears of the window's change
+// (its resize and media-query change, where app.js marks the persistent change and the
+// stylesheet starts the yield of the page's room beside the width) in the next rendering
+// update, before that frame's animation callbacks -- a style read before then already finds
+// the width transition running alone. So the width is held where it is until that frame has
+// reported the change, and then everything the change runs is put 160ms on together.
 async function drag(page, from, to, step, {hold = false} = {}) {
   const sign = Math.sign(to - from);
   let held = false;
@@ -277,8 +282,12 @@ async function drag(page, from, to, step, {hold = false} = {}) {
     await page.setViewportSize({width, height: 1000});
     if (hold && !held) {
       held = await page.evaluate(async () => {
-        const animations = document.getElementById('sidebar').getAnimations();
-        if (!animations.some(animation => animation.transitionProperty === 'width')) return false;
+        const sidebar = document.getElementById('sidebar');
+        const moving = sidebar.getAnimations();
+        if (!moving.some(animation => animation.transitionProperty === 'width')) return false;
+        for (const animation of moving) animation.pause();
+        await new Promise(requestAnimationFrame);
+        const animations = sidebar.getAnimations();
         for (const animation of animations) { animation.pause(); animation.currentTime = 160; }
         await new Promise(requestAnimationFrame);
         await new Promise(requestAnimationFrame);
@@ -774,9 +783,16 @@ test('the handle opens the same sidebar above the page without moving the page, 
   await expect(handle).toBeFocused();
   await settledShell(page);
 
-  // A press outside the sidebar.
+  // A press outside the sidebar: on the top bar beside the page's title, where nothing acts,
+  // so the press's only effect is the dismissal whatever the page shows (the click goes on to
+  // what is beneath, as a light dismissal's does).
   await openIt();
-  await page.mouse.click(900, 600);
+  const bar = await box(page, '#topbar');
+  const outside = {x: 900, y: (bar.top + bar.bottom) / 2};
+  expect(await page.evaluate(({x, y}) => { const node = document.elementFromPoint(x, y);
+    return Boolean(node?.closest('#topbar')) && !node.closest('button, a, input, select, textarea, [data-dp-click], [role="button"], [tabindex]'); }, outside),
+  'the press lands on the top bar, on nothing that acts').toBe(true);
+  await page.mouse.click(outside.x, outside.y);
   await expect(handle).toHaveAttribute('aria-expanded', 'false');
   await settledShell(page);
 

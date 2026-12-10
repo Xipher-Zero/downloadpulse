@@ -247,8 +247,26 @@ test.describe('handheld sheets present their whole exit', () => {
       inert: document.querySelector('#shell-more .dp-shell-sheet-panel').inert, navigations: window.__navigations.slice()})))
       .toEqual({translate: 0, open: true, expanded: 'true', inert: false, navigations: []});
     // Quick choices: one from More, then a dock page before More is down: only the last opens, once.
+    // "Before More is down" is held as a state, not left to the runner's pace: More's exit (200 ms)
+    // is paused once the first choice has started it, so a loaded runner's slower second click
+    // (420 ms later in CI) still lands on a closing More instead of choosing on a closed one; the
+    // second choice records what it found, and only then does the exit run on to its end.
+    await page.evaluate(() => {
+      const sheet = document.getElementById('shell-more');
+      // Bubbling, on window: after the item's own handler has asked More to close.
+      window.addEventListener('click', () => sheet.getAnimations({subtree: true}).forEach(animation => animation.pause()), {once: true});
+      const once = new AbortController();
+      document.addEventListener('click', event => {
+        if (!event.target.closest?.('#shell-dock .dp-shell-dock-item[data-view="stats"]')) return;
+        once.abort();
+        window.__quick = {drawn: sheet.matches(':popover-open'), closing: 'dpSheetExit' in sheet.dataset,
+          paused: sheet.getAnimations({subtree: true}).some(animation => animation.playState === 'paused'), navigations: window.__navigations.slice()};
+      }, {capture: true, signal: once.signal});
+    });
     await page.locator('#shell-more .dp-shell-sheet-item', {hasText: 'Help & License'}).click();
     await page.locator('#shell-dock .dp-shell-dock-item[data-view="stats"]').click();
+    expect(await page.evaluate(() => window.__quick), 'the second choice lands while More is closing').toEqual({drawn: true, closing: true, paused: true, navigations: []});
+    await page.evaluate(() => document.getElementById('shell-more').getAnimations({subtree: true}).forEach(animation => animation.play()));
     await expect.poll(() => drawn(page, 'more')).toBe(false);
     await page.waitForFunction(() => !document.querySelector('.dp-motion-surface'));
     await page.waitForTimeout(300);

@@ -35,7 +35,18 @@ async function renderRecent(){
   return paintRecent(response,recentLimit);
  }catch(error){console.error(error); document.dispatchEvent(new CustomEvent('downloadpulse:dashboard-recent-rendered')); return null;}
 }
+/* A press on Recent keeps the rows it landed on until it is let go: a row redrawn
+   between press and release takes the press's click with it (its Details, its action),
+   so an answer drawn meanwhile waits, the newest only, and is drawn once the press ends,
+   after the click it makes -- as Downloads holds its own rows (ui-downloads.js). */
+let recentPressed=false,heldRecent=null;
+function releaseRecentPress(){if(!recentPressed)return;recentPressed=false;requestAnimationFrame(()=>{if(recentPressed||!heldRecent)return;const held=heldRecent;heldRecent=null;paintRecent(held.response,held.recentLimit);});}
+document.getElementById('dash-tbody')?.addEventListener('pointerdown',()=>{recentPressed=true;},true);
+['pointerup','pointercancel'].forEach(type=>window.addEventListener(type,releaseRecentPress,true));
+window.addEventListener('blur',releaseRecentPress);
 function paintRecent(response,recentLimit){
+  if(recentPressed){heldRecent={response,recentLimit};return response;}
+  heldRecent=null;
   const items=recentLimit===0?[]:Array.isArray(response?.items)?response.items:[],body=document.getElementById('dash-tbody'); if(!body)return response;
   lastRecent={response,recentLimit};
   const T=(key,values)=>DPI18n.t(key,values);

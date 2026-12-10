@@ -286,6 +286,84 @@ test('a press whose release is lost (the window blurs, no pointerup) does not st
   await page.mouse.up();
 });
 
+test('a row pressed while the Downloads list refreshes under it opens its Details on release', async ({page}) => {
+  const state = await boot(page);
+  // At rest: the view's slide in is not this case's subject.
+  await page.waitForFunction(() => !document.querySelector('.dp-motion-surface, .dp-motion-still'));
+  // The list's next read parked at the network boundary: every earlier render
+  // has finished, and the refresh it starts is answered only once the row is
+  // pressed (group-candidates.spec.js parkOwnerRead).
+  let markAsked, answer;
+  const asked = new Promise(resolve => { markAsked = resolve; });
+  const gate = new Promise(resolve => { answer = resolve; });
+  const isListRead = url => url.pathname === '/api/torrents' && url.searchParams.has('offset');
+  const hold = async route => { markAsked(); await gate; await route.fallback().catch(() => {}); };
+  await page.route(isListRead, hold);
+  await page.evaluate(() => { loadTorrents().catch(() => {}); });
+  await asked;
+  // Pressed on its Status cell: the Name cell's press is the queue's drag handle, not a click.
+  const box = await page.locator('#view-torrents tr[data-torrent-id="10"]:visible [data-role="transfer-status"]').first().boundingBox();
+  const point = {x: box.x + box.width / 2, y: box.y + box.height / 2};
+  await page.mouse.move(point.x, point.y);
+  await page.mouse.down();
+  await page.evaluate(({x, y}) => {
+    window.__dpPressedRow = document.elementFromPoint(x, y)?.closest('tr[data-torrent-id]') || null;
+    window.__dpListAnswered = new Promise(resolve => document.addEventListener('downloadpulse:downloads-rendered', resolve, {once: true}));
+  }, point);
+  expect(await page.evaluate(() => window.__dpPressedRow?.dataset.torrentId)).toBe('10');
+  // Another transfer changes while the row is pressed: the parked refresh is
+  // answered with it, and a live event asks for one more.
+  state.rows.set(11, detail(11, {name: 'Renamed release 11'}));
+  await emit(page, {id: 11, status: 'downloading'});
+  answer();
+  await page.evaluate(() => window.__dpListAnswered.then(() => true));
+  // The row the press landed on is still the one on screen...
+  expect(await page.evaluate(() => window.__dpPressedRow.isConnected)).toBe(true);
+  // ...so letting go clicks it: Details opens, for that row.
+  await page.mouse.up();
+  await expect(page.locator('#modal-body .detail-grid')).toBeVisible();
+  await expect(page.locator('#modal-title')).toHaveText('Release 10');
+  // And the refresh answered under the press is drawn once it is let go.
+  await expect(page.locator('#view-torrents tr[data-torrent-id="11"] .t-name')).toHaveText('Renamed release 11');
+  await page.unroute(isListRead, hold);
+});
+
+test('a Dashboard Recent row pressed while Recent refreshes under it opens its Details on release', async ({page}) => {
+  const state = await boot(page);
+  await page.locator('#sidebar .nav-item[data-view="dashboard"]').click();
+  await expect(page.locator('#dash-tbody tr[data-torrent-id="10"]')).toBeVisible();
+  await page.waitForFunction(() => !document.querySelector('.dp-motion-surface, .dp-motion-still'));
+  // Recent's next read (no offset: not the Downloads list's) parked at the network
+  // boundary; the paint it makes is awaited in the page, so "drawn" is a fact, not a time.
+  let markAsked, answer;
+  const asked = new Promise(resolve => { markAsked = resolve; });
+  const gate = new Promise(resolve => { answer = resolve; });
+  const isRecentRead = url => url.pathname === '/api/torrents' && !url.searchParams.has('offset');
+  const hold = async route => { markAsked(); await gate; await route.fallback().catch(() => {}); };
+  await page.route(isRecentRead, hold);
+  await page.evaluate(() => { window.__dpRecentDone = loadRecent(); });
+  await asked;
+  const box = await page.locator('#dash-tbody tr[data-torrent-id="10"] [data-role="transfer-status"]').boundingBox();
+  const point = {x: box.x + box.width / 2, y: box.y + box.height / 2};
+  await page.mouse.move(point.x, point.y);
+  await page.mouse.down();
+  expect(await page.evaluate(({x, y}) => {
+    window.__dpPressedRow = document.elementFromPoint(x, y)?.closest('tr[data-torrent-id]') || null;
+    return window.__dpPressedRow?.dataset.torrentId;
+  }, point)).toBe('10');
+  state.rows.set(11, detail(11, {name: 'Renamed release 11'}));
+  answer();
+  await page.evaluate(() => window.__dpRecentDone.then(() => true));
+  // The answer came in under the press: the row the press landed on is still the one on screen...
+  expect(await page.evaluate(() => window.__dpPressedRow.isConnected)).toBe(true);
+  // ...so letting go clicks it: Details opens, for that row; and the answer is drawn after.
+  await page.mouse.up();
+  await expect(page.locator('#modal-body .detail-grid')).toBeVisible();
+  await expect(page.locator('#modal-title')).toHaveText('Release 10');
+  await expect(page.locator('#dash-tbody tr[data-torrent-id="11"] .t-name')).toHaveText('Renamed release 11');
+  await page.unroute(isRecentRead, hold);
+});
+
 test('an answer held for an earlier opening is never drawn over a reopening', async ({page}) => {
   const state = await boot(page);
   await open(page);

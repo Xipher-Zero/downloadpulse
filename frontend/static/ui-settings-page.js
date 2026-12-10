@@ -939,12 +939,9 @@
     }
   }
 
-  // ``after``: what the new drawing needs before its scroll is put back (a late
-  // authentication redraw reopens the cards opened meanwhile, load()).
-  function renderPreservingViewport(after) {
+  function renderPreservingViewport() {
     const snapshot = captureSettingsViewport();
     render();
-    after?.();
     restoreSettingsViewport(snapshot);
     if (typeof window.requestAnimationFrame === 'function') {
       window.requestAnimationFrame(() => restoreSettingsViewport(snapshot));
@@ -9168,8 +9165,8 @@
   }
 
   // A press under way in Settings (pointerdown to its pointerup or cancel, then
-  // the click it dispatches): a whole-page redraw waits for it, or the press
-  // and its release would land on different controls and click nothing.
+  // the click it dispatches): a late drawing waits for it, or the press and its
+  // release would land on different controls and click nothing.
   let settingsPress = null;
   document.addEventListener('pointerdown', event => {
     const view = root();
@@ -9188,6 +9185,55 @@
   }, true);
   function settingsPressReleased() {
     return settingsPress || Promise.resolve();
+  }
+
+  /* The authentication answer's one region: the Authentication panel, the only
+   * markup render() draws from state.auth. Drawn again there, in place, and
+   * nowhere else -- a menu open on another card, a field focused there, a
+   * motion under way and the scroll are the person's and stay as they are.
+   * Within the panel, what the person did since its last drawing is carried:
+   * unsaved edits (keepDrafts / restoreDrafts, as a presentation change does)
+   * and the cards and Additional Settings opened (reopen). */
+  const authenticationSection = () => root()?.querySelector('[data-panel="authentication"]:not(.dp-motion-still *)');
+  function paintAuthenticationPanel() {
+    const section = authenticationSection();
+    if (!section || !state.auth) return;
+    const snapshot = section.hidden ? null : captureSettingsViewport();
+    keepDrafts(section);
+    const kept = {tab: state.activeTab, ...openSections(section)};
+    section.innerHTML = authenticationPanel(state.auth);
+    window.DPSettingsPersistence.adopt(section);
+    restoreDrafts(section);
+    updateOidcCallbackPreview();
+    reopen(kept);
+    // Every fitter that measures the page's words measures what it now holds.
+    fitPage();
+    if (snapshot) {
+      restoreSettingsViewport(snapshot);
+      if (typeof window.requestAnimationFrame === 'function') window.requestAnimationFrame(() => restoreSettingsViewport(snapshot));
+    }
+  }
+  // The panel is drawn once no press is under way in Settings and focus is not
+  // in it: a person working there keeps the control, its caret and its own
+  // commit boundary (the persistence owner's, as they leave it; this only
+  // waits for focus to go). A whole drawing of the page meanwhile (a
+  // presentation change) has drawn the panel itself.
+  async function authenticationPanelIdle() {
+    for (;;) {
+      await settingsPressReleased();
+      const section = authenticationSection();
+      if (!section || !section.contains(document.activeElement)) return;
+      await new Promise(resolve => {
+        const done = () => {
+          section.removeEventListener('blur', left, true);
+          document.removeEventListener('downloadpulse:settings-rendered', done);
+          setTimeout(resolve, 0);
+        };
+        const left = event => { if (!section.contains(event.relatedTarget)) done(); };
+        section.addEventListener('blur', left, true);
+        document.addEventListener('downloadpulse:settings-rendered', done);
+      });
+    }
   }
 
   // The one Settings entry (app.js navigation): every entry opens on Services
@@ -9244,18 +9290,18 @@
         if (generation === loadGeneration) showRecordedEvents(recorded);
       });
 
-      // The authentication answer draws the page again, whole. Drawn after any
-      // press under way in it is released (its click reaches what was pressed),
-      // with the cards opened meanwhile opened again, then the scroll restored.
+      // The authentication answer draws the Authentication panel again, and
+      // only it (paintAuthenticationPanel), once the person is not pressing in
+      // Settings or working in that panel. An answer a write in this visit has
+      // since been answered past (adoptAuthentication, finishOidc) is older
+      // than the state shown, and is not drawn.
+      const authAt = authGeneration;
       void authPromise.then(async auth => {
         if (generation !== loadGeneration || !settingsActive()) return;
-        await settingsPressReleased();
-        if (generation !== loadGeneration || !settingsActive()) return;
+        await authenticationPanelIdle();
+        if (generation !== loadGeneration || !settingsActive() || authGeneration !== authAt) return;
         const authGen = acceptAuth(auth, {probe: false});
-        state.activeTab = state.activeTab || 'sources';
-        const view = root();
-        const kept = view ? {tab: state.activeTab, ...openSections(view)} : null;
-        renderPreservingViewport(() => { if (kept) reopen(kept); });
+        paintAuthenticationPanel();
         void probeOidcRuntime(auth, authGen);
       }).catch(error => {
         if (generation !== loadGeneration) return;

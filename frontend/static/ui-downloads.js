@@ -102,6 +102,36 @@ function replaceTorrentRows(paint) {
   if (placeholder && window.DPMotion) window.DPMotion.resolve({region: tb, host: torrentTableWrap(), content: () => [tb]}, commit);
   else commit();
 }
+/* A press on the list keeps the rows it landed on until it is let go. A row
+ * redrawn between press and release takes the press's click with it -- the
+ * row's Details, its action, its checkbox -- so a refresh answered meanwhile
+ * (a live event, the polling tick, a capacity check) waits, the newest only,
+ * and is drawn once the press ends, after the click it makes; a capacity
+ * measure due meanwhile is taken then. Details holds its own redraw the same
+ * way (app.js). A held reorder owns the rows itself and is never held here. */
+let listPressed = false;
+let heldListPaint = null;           // {ticket, paint}: the newest answer waiting
+let listMeasureDue = false;
+function paintRowsUnlessPressed(ticket, paint) {
+  if (listPressed && !reorder) { heldListPaint = {ticket, paint}; return; }
+  heldListPaint = null;
+  replaceTorrentRows(paint);
+}
+function releaseListPress() {
+  if (!listPressed) return;
+  listPressed = false;
+  requestAnimationFrame(() => {
+    if (listPressed) return;                         // pressed again: still held
+    const held = heldListPaint, measure = listMeasureDue;
+    heldListPaint = null;
+    listMeasureDue = false;
+    if (held && !reorder && searchControl().current(held.ticket)) {
+      replaceTorrentRows(held.paint);
+      document.dispatchEvent(new CustomEvent('downloadpulse:downloads-rendered'));
+    }
+    if (measure) scheduleCapacityCheck();
+  });
+}
 let _selectedIds = new Set();
 // Each shown row's server-given access (``access.destroy``, ``access.own_requests``), by id.
 const _rowAccess = new Map();
@@ -901,7 +931,7 @@ async function fetchAndRenderTorrents() {
       }
     } else {
       endTorrentTurn(turn);
-      replaceTorrentRows(paint);
+      paintRowsUnlessPressed(ticket, paint);
     }
   } catch (e) {
     if (!searchControl().current(ticket)) return;
@@ -958,6 +988,8 @@ async function loadTorrents() {
   if (reorder) { reorder.refreshPending = true; return; }
   await fetchAndRenderTorrents();
   ensureDateMenus();
+  // A press holds the rows it landed on: the measure waits for its release.
+  if (listPressed) { listMeasureDue = true; return; }
   // A selection holds the page it was made on: the bulk toolbar it shows or
   // reshapes takes room from the table, which scrolls within it, and never
   // repaginates the rows being selected. Clearing it measures again.
@@ -1700,6 +1732,10 @@ function init() {
   const body = document.getElementById('t-tbody');
   delegateActions(body);
   body?.addEventListener('pointerdown', onNamePointerDown);
+  body?.addEventListener('pointerdown', () => { listPressed = true; }, true);
+  // The press ends where it is let go, or where it is lost (the window's own blur).
+  ['pointerup', 'pointercancel'].forEach(type => window.addEventListener(type, releaseListPress, true));
+  window.addEventListener('blur', releaseListPress);
   body?.addEventListener('keydown', onNameKeyDown);
   window.addEventListener('resize', scheduleCapacityCheck, {passive: true});
   document.addEventListener('downloadpulse:navigation', e => {

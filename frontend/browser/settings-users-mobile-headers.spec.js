@@ -24,8 +24,13 @@ const CARDS = {
   integrations: '.dp-settings-users-integrations-card',
   profiles: '.dp-settings-delivery-profiles-card',
 };
+// A held authentication answer's own fact: the Authentication panel's session
+// count reads it only once that answer is drawn (its first drawing says 0).
+const AUTH_SESSIONS = 42;
 
-async function open(browser, viewport = {width: 1280, height: 900}, options = {}) {
+// ``holdAuth``: the Settings entry's /api/auth/config read is held until the
+// case calls the releaseAuth it returns, and answered with AUTH_SESSIONS.
+async function open(browser, viewport = {width: 1280, height: 900}, options = {}, {holdAuth = false} = {}) {
   expect(AUTH, 'DP_AUTH_BASE_URL must be provided by browser CI').toBeTruthy();
   const context = await browser.newContext({baseURL: AUTH, viewport, ...options});
   const page = await context.newPage();
@@ -36,30 +41,24 @@ async function open(browser, viewport = {width: 1280, height: 900}, options = {}
   await expect(page).not.toHaveURL(/\/login/);
   await page.waitForFunction(() => Boolean(window.downloadPulseAuth?.fetch)
     && typeof window.nav === 'function' && typeof window.loadSettings === 'function');
-  // Settings draws again, whole, when /api/auth/config answers, replacing the
-  // cards and any header menu open in them (G34: Merge never found). Held
-  // until the first drawing is in, then released and its drawing awaited,
-  // so nothing below runs across it (settings-premium-header-help.spec.js).
-  let releaseAuth;
-  const authHeld = new Promise(resolve => { releaseAuth = resolve; });
-  await page.route(url => url.pathname.startsWith('/api/'), route => {
+  let releaseAuth = null;
+  const authHeld = holdAuth ? new Promise(resolve => { releaseAuth = resolve; }) : null;
+  await page.route(url => url.pathname.startsWith('/api/'), async route => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
-    if (path === '/api/auth/config' && request.method() === 'GET') return authHeld.then(() => route.continue());
+    if (authHeld && path === '/api/auth/config' && request.method() === 'GET') {
+      await authHeld;
+      return route.fulfill({json: {...await (await route.fetch()).json(), session_count: AUTH_SESSIONS}});
+    }
     if (path === '/api/external/profiles' && request.method() === 'GET') return route.fulfill({json: PROFILES});
     if (request.method() === 'GET' || path === '/api/settings/test-aria2') return route.continue();
     page.__writes.push(`${request.method()} ${path}`);
     return route.abort();
   });
   await page.evaluate(() => window.nav(document.querySelector('#sidebar .nav-item[data-view="settings"]')));
-  const firstDrawing = page.locator('#view-settings [data-panel="sources"]');
-  await expect(firstDrawing).toBeAttached();
-  await firstDrawing.evaluate(panel => { panel.dataset.drawnBeforeAuth = ''; });
-  releaseAuth();
-  await expect(page.locator('#view-settings [data-panel="sources"]:not([data-drawn-before-auth])')).toBeAttached();
   await page.locator('#view-settings .dp-settings-tabs [data-tab="users"]:not(.dp-motion-still *)').first().dispatchEvent('click');
   await expect(page.locator(`#view-settings ${CARDS.profiles}`)).toBeVisible();
-  return {context, page};
+  return {context, page, releaseAuth};
 }
 
 const settle = page => page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
@@ -198,6 +197,39 @@ test('User Accounts: Manage opens a menu of exactly Merge and Add Local Account,
   await resize(page, 780);
   await expect(trigger).toBeHidden();
   await expect(card.locator('.dp-settings-header-action > button')).toHaveText(['Merge', 'Add Local Account']);
+  expect(page.__writes).toEqual([]);
+  await context.close();
+});
+
+test('User Accounts: a Manage menu opened before the authentication answer is still open, focused and usable once it is drawn', async ({browser}) => {
+  const {context, page, releaseAuth} = await open(browser, undefined, {}, {holdAuth: true});
+  await resize(page, 320);
+  const card = page.locator(`#view-settings ${CARDS.users}`);
+  const trigger = card.locator('.dp-settings-header-test-trigger');
+  const menu = card.locator('.dp-settings-header-test-menu');
+  const sessions = page.locator('#view-settings [data-panel="authentication"] [data-auth-session-count]');
+  // Drawn from the settings read alone: the answer is not in.
+  await expect(sessions).toHaveText('0');
+  await trigger.focus();
+  await page.keyboard.press('Enter');
+  await expect(menu).toBeVisible();
+  await expect(menu.getByRole('button', {name: 'Merge'})).toBeFocused();
+  await menu.evaluate(node => { node.dataset.openedBeforeAuth = ''; });
+  releaseAuth();
+  // The answer is drawn where it is read...
+  await expect(sessions).toHaveText(String(AUTH_SESSIONS));
+  // ...and the menu the person opened is that same menu, open, its trigger
+  // saying so, focus still on its first action.
+  await expect(card.locator('.dp-settings-header-test-menu[data-opened-before-auth]:popover-open')).toHaveCount(1);
+  await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+  await expect(menu.getByRole('button', {name: 'Merge'})).toBeFocused();
+  // Usable: Merge from the keyboard opens the existing merge flow.
+  await page.keyboard.press('Enter');
+  await expect(menu).toBeHidden();
+  const merge = page.locator('.dp-modal-overlay .dp-modal-dialog').last();
+  await expect(merge).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(merge).toBeHidden();
   expect(page.__writes).toEqual([]);
   await context.close();
 });

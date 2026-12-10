@@ -176,6 +176,9 @@ for (const name of Object.keys(PAGES)) {
     const before = await header(page, name);
     await page.evaluate(() => nav(document.querySelector('#sidebar .nav-item[data-view="dashboard"]')));
     await page.evaluate(view => nav(document.querySelector(`#sidebar .nav-item[data-view="${view}"]:not([data-title])`)), name);
+    // Settings is read again on entry, its loading line drawn until the answer: the page is
+    // judged once its sections are drawn, as on the first opening (open()).
+    await expect(tabs.first()).toBeVisible();
     await settle(page);
     s = await state();
     expect(s.selected).toBe(p.first);

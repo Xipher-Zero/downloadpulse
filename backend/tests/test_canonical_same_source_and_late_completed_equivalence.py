@@ -166,6 +166,14 @@ async def _proof_reasons(transfer_ids):
             "AND equivalence_disposition='recovered'", tuple(transfer_ids))}
 
 
+async def _proof_record(request_id):
+    """The durable (disposition, reason) of one request."""
+    async with database.get_db() as db:
+        row = await db.fetchone(
+            "SELECT equivalence_disposition,equivalence_reason FROM transfer_requests WHERE id=?", (request_id,))
+    return row["equivalence_disposition"], row["equivalence_reason"]
+
+
 async def _states(repository, transfer_ids):
     return [(await repository.get(transfer_id)).state for transfer_id in transfer_ids]
 
@@ -214,16 +222,18 @@ async def test_an_ftp_directory_member_and_the_same_file_submitted_exactly_share
     member_request = next(record.id for record in await repository.requests(directory.id)
                           if record.request.payload.endswith("/one.iso"))
     assert {exact_request, member_request} <= await _origin_requests(engine, one["id"])
-    # Proven from actual material, never the address: both routes were sampled.
-    # Which attach path binds the later route -- the cohort decision, which
-    # records the proof kind, or the materialization guard against a canonical
-    # that appeared after that decision, which does not -- is decided by
-    # unordered concurrent resolution; whatever was recorded is the full sample.
+    # Proven from actual material, never the address: both routes were sampled,
+    # and the route bound as an alternate records that proof -- whichever owner
+    # bound it (the cohort decision, or the materialization guard against a
+    # canonical that appeared after that decision; unordered concurrent
+    # resolution decides which).
     routes = {str(origin["discovered_candidate_id"]) for binding in await engine.canonical.bindings(one["id"])
               for origin in binding["origins"] if origin["request_id"] in {exact_request, member_request}}
     assert len(routes) == 2
     assert routes <= {candidate_id for candidate_id, _input in executor.samples}
-    assert await _proof_reasons([directory.id, exact.id]) <= {"full_content_sample"}
+    [alternate] = {exact_request, member_request} - {str(one["request_id"])}
+    assert await _proof_record(alternate) == ("recovered", "full_content_sample")
+    assert await _proof_reasons([directory.id, exact.id]) == {"full_content_sample"}
 
 
 async def test_content_replaced_at_the_same_coordinate_and_size_never_consolidates(world):

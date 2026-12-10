@@ -165,8 +165,8 @@ from transfers.models import (
     RequestRecord, ResolutionAttempt, ResolutionResult, ResourceState, SizeKnowledge,
     TransferOutcome, TransferRequest, TransferCandidate, TransferState, new_identity,
 )
-from transfers.cohorts import _HELD_DISPOSITIONS, _disposition, _normalized_candidates
-from transfers.mirrors import EvidenceContext, askable, shared_evidence, shared_size, source_key
+from transfers.cohorts import _HELD_DISPOSITIONS, _disposition, _normalized_candidates, _proof_disposition
+from transfers.mirrors import EvidenceContext, askable, shared_evidence, source_key
 from transfers.policy import (
     TERMINAL_TRANSFER_STATES, TransferPolicy, alternate_interpretation_progresses, interpretation_absent,
     provider_attributable,
@@ -2982,13 +2982,24 @@ class TransferEngine:
             await self.canonical.realign_rebuilt(existing.id)
             return
 
-        async def equivalent_size(other_candidates):
+        async def equivalent_proof(other_candidates):
+            """The first pair proven individually equal (``shared_size``'s
+            rule: only strong/full evidence may merge one artifact)."""
             for left in other_candidates:
                 for right in candidates:
-                    size = await shared_size(left, right, self.registry, evidence)
-                    if size is not None:
-                        return size
+                    found = await shared_evidence(left, right, self.registry, evidence)
+                    if found.proves_individual:
+                        return found
             return None
+
+        async def bound(primary, proof) -> bool:
+            """Attach as a proven alternate, recorded exactly as the cohort
+            owner records one (``recovered`` with the proving evidence kind):
+            the disposition is written only by the attach that succeeded."""
+            if not await self.canonical.attach(primary, record, candidates, proof.total_bytes):
+                return False
+            await _proof_disposition(record.id, "recovered", proof.kind, clear_retry=True, preserve_reason=True)
+            return True
 
         async def plausibly_equivalent(other_candidates):
             """A pair nothing has proven either way yet, although proof was
@@ -3019,15 +3030,15 @@ class TransferEngine:
             # (it records a disposition whenever it decides against one).
             undecided = not await _disposition(record.id)
             for primary in canonicals:
-                size = await equivalent_size(primary.candidates)
-                if size is None:
+                proof = await equivalent_proof(primary.candidates)
+                if proof is None:
                     # A canonical artifact that appeared after the cohort
                     # decision and may be this very object: re-decide against
                     # it through the ordinary cohort semantics, never beside it.
                     if undecided and await plausibly_equivalent(primary.candidates):
                         return
                     continue
-                if await self.canonical.attach(primary, record, candidates, size):
+                if await bound(primary, proof):
                     return
                 if not await self._live(record.transfer_id):
                     return
@@ -3039,8 +3050,8 @@ class TransferEngine:
             contender_keys = {contender_key(item) for item in contenders}
             restart = False
             for contender, contender_candidates, _order in contenders:
-                size = await equivalent_size(contender_candidates)
-                if size is None:
+                proof = await equivalent_proof(contender_candidates)
+                if proof is None:
                     # A lower contender still deciding may be this very
                     # object, and nothing can prove it either way yet (e.g.
                     # neither lineage holds validated input): no second writer
@@ -3057,8 +3068,8 @@ class TransferEngine:
                     winner = next((item for item in await self.canonical.canonical_artifacts()
                                    if item.request_id == contender.id and item.candidates), None)
                     if winner is not None:
-                        winner_size = await equivalent_size(winner.candidates)
-                        if winner_size is not None and await self.canonical.attach(winner, record, candidates, winner_size):
+                        winner_proof = await equivalent_proof(winner.candidates)
+                        if winner_proof is not None and await bound(winner, winner_proof):
                             return
                         if not await self._live(record.transfer_id):
                             return
