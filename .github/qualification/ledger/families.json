@@ -2209,11 +2209,13 @@
       ],
       "correction": {
         "commit": "1d49860a60bac7ecda1cb75f28c2d9b7faeb9447",
-        "description": "settings-network-sources-header / settings-users-mobile-headers: hold auth, mark first drawing, release, wait for the redraw (1.0.15 residual sweep, 1d49860) Product side, next commit: a late /api/auth/config answer redrew the whole Settings view, closing open menus and listboxes, dropping focus and unsaved drafts and cancelling motion; and an older GET answer could overwrite a newer auth write. Only the Authentication panel (its sole reader) is now redrawn, carrying drafts, open sections and scroll, deferred while a press or focus is inside it, and never over a newer write. New case in settings-users-mobile-headers.spec.js (open Manage menu survives the answer) and settings-late-auth-redraw.spec.js asserts other panels are never redrawn; both fail on the old runtime and pass with the fix. The specs' redraw holds are removed (their group is no longer replaced)."
+        "description": "settings-network-sources-header / settings-users-mobile-headers: hold auth, mark first drawing, release, wait for the redraw (1.0.15 residual sweep, 1d49860) Product side, 0f1f10f: a late /api/auth/config answer redrew the whole Settings view, closing open menus and listboxes, dropping focus and unsaved drafts and cancelling motion; and an older GET answer could overwrite a newer auth write. Only the Authentication panel (its sole reader) is now redrawn, carrying drafts, open sections and scroll, deferred while a press or focus is inside it, and never over a newer write. New case in settings-users-mobile-headers.spec.js (open Manage menu survives the answer) and settings-late-auth-redraw.spec.js asserts other panels are never redrawn; both fail on the old runtime and pass with the fix. The specs' redraw holds are removed (their group is no longer replaced)."
       },
       "closure": {
         "qualification_runs": [
-          "browser-runtime 48457988537 (1d49860, success)"
+          "browser-runtime 48457988537 (1d49860, success)",
+          "browser-runtime 48479737725 (0f1f10f, success)",
+          "tests 48479737761 (0f1f10f, success)"
         ],
         "rationale": "Corrected at its mechanism; passed in the first full execution on the corrected commit.",
         "closed_at": "2026-12-10T02:56:43Z"
@@ -2235,6 +2237,11 @@
           "date": "2026-12-10",
           "status": "corrected",
           "note": "product defect (whole-view redraw on the late auth answer) corrected with dedicated tests"
+        },
+        {
+          "date": "2026-12-10",
+          "status": "corrected",
+          "note": "product side green on 0f1f10f (all 8 workflows)"
         }
       ]
     },
@@ -2376,11 +2383,13 @@
       ],
       "correction": {
         "commit": "1d49860a60bac7ecda1cb75f28c2d9b7faeb9447",
-        "description": "details-live-refresh.spec.js: park the Downloads list read before the press (1.0.15 residual sweep, 1d49860) Product side, next commit: Downloads (ui-downloads.js) and Dashboard Recent (ui-dashboard-transfer-presentation.js) replaced every row on each refresh, so a press that straddled a refresh lost its click (Details, row actions, checkbox) for real users; a refresh answered under a press is now held (newest only) and drawn on release, after the click. details-live-refresh.spec.js gains one case per list; both fail on the old runtime (pressed row detached) and pass with the fix."
+        "description": "details-live-refresh.spec.js: park the Downloads list read before the press (1.0.15 residual sweep, 1d49860) Product side, 0f1f10f: Downloads (ui-downloads.js) and Dashboard Recent (ui-dashboard-transfer-presentation.js) replaced every row on each refresh, so a press that straddled a refresh lost its click (Details, row actions, checkbox) for real users; a refresh answered under a press is now held (newest only) and drawn on release, after the click. details-live-refresh.spec.js gains one case per list; both fail on the old runtime (pressed row detached) and pass with the fix."
       },
       "closure": {
         "qualification_runs": [
-          "browser-runtime 48457988537 (1d49860, success)"
+          "browser-runtime 48457988537 (1d49860, success)",
+          "browser-runtime 48479737725 (0f1f10f, success)",
+          "tests 48479737761 (0f1f10f, success)"
         ],
         "rationale": "Corrected at its mechanism; passed in the first full execution on the corrected commit.",
         "closed_at": "2026-12-10T02:56:43Z"
@@ -2402,6 +2411,11 @@
           "date": "2026-12-10",
           "status": "corrected",
           "note": "product defect (row click lost to a re-render) corrected on Downloads and Dashboard Recent with dedicated tests"
+        },
+        {
+          "date": "2026-12-10",
+          "status": "corrected",
+          "note": "product side green on 0f1f10f (all 8 workflows)"
         }
       ]
     },
@@ -2906,11 +2920,13 @@
       ],
       "correction": {
         "commit": "c348f952b6d65efc901eecae05697f5fb206db8d",
-        "description": "test_canonical_same_source_and_late_completed_equivalence.py fixture and oracle (c348f95) Product side, next commit: the race-guard attach sites in transfers/_engine_base.py _materialize recorded no proof disposition for a route bound by equivalence, so the record read empty (and _release_cohort could later overwrite it with 'released'); they now write _proof_disposition(...,'recovered',proof.kind) when the attach succeeds. The test's strict oracle is restored (== {'full_content_sample'} plus the alternate's proof record); a forced guard interleaving fails it on the old code and passes with the fix."
+        "description": "test_canonical_same_source_and_late_completed_equivalence.py fixture and oracle (c348f95) Product side, 0f1f10f: the race-guard attach sites in transfers/_engine_base.py _materialize recorded no proof disposition for a route bound by equivalence, so the record read empty (and _release_cohort could later overwrite it with 'released'); they now write _proof_disposition(...,'recovered',proof.kind) when the attach succeeds. The test's strict oracle is restored (== {'full_content_sample'} plus the alternate's proof record); a forced guard interleaving fails it on the old code and passes with the fix."
       },
       "closure": {
         "qualification_runs": [
-          "tests 48463491530 (c348f95, success)"
+          "tests 48463491530 (c348f95, success)",
+          "browser-runtime 48479737725 (0f1f10f, success)",
+          "tests 48479737761 (0f1f10f, success)"
         ],
         "rationale": "Established mechanism; corrected at the fixture/oracle; passed in the first full execution on the corrected commit.",
         "closed_at": "2026-12-10T03:49:16Z"
@@ -2932,6 +2948,11 @@
           "date": "2026-12-10",
           "status": "corrected",
           "note": "product defect (missing proof record on the race-guard attach path) corrected with the strict oracle restored"
+        },
+        {
+          "date": "2026-12-10",
+          "status": "corrected",
+          "note": "product side green on 0f1f10f (all 8 workflows)"
         }
       ]
     },
@@ -2988,7 +3009,7 @@
     {
       "id": "br-sidebar-drag-hold-before-yield",
       "title": "Dragged-change hold seeks the sidebar width before the page has heard of the change; the yield starts a frame later and the page dips under the rail",
-      "status": "established-test-defect",
+      "status": "corrected",
       "kind": "intermittent",
       "domain": "browser",
       "members": [
@@ -3009,8 +3030,17 @@
         "classifier: candidate 4/8 and anchor 5/8 isolated runs fail the same assertion (64.64/64)",
         "trace decode of 11 failing runs: overlap 8 at 1552 (the yield unseeked)"
       ],
-      "correction": null,
-      "closure": null,
+      "correction": {
+        "commit": "0f1f10f68be2679ebe675ecf8387a3c1946d8284",
+        "description": "test side: The hold now pauses the width, waits one rendering update for the change to be reported, then seeks every animation the change runs together; the 72px floor is unchanged."
+      },
+      "closure": {
+        "qualification_runs": [
+          "browser-runtime 48479737725 (0f1f10f, success)"
+        ],
+        "rationale": "Established mechanism (trace evidence); oracle corrected; locally 10x repeat green; Browser Runtime green on 0f1f10f.",
+        "closed_at": "2026-12-10T06:00:35Z"
+      },
       "residual": null,
       "related": [],
       "history": [
@@ -3018,13 +3048,18 @@
           "date": "2026-12-10",
           "status": "established-test-defect",
           "note": "1.0.15 residual sweep round 4 (bf3a850 Browser Runtime)"
+        },
+        {
+          "date": "2026-12-10",
+          "status": "corrected",
+          "note": "green on 0f1f10f (all 8 workflows)"
         }
       ]
     },
     {
       "id": "br-more-sheet-quick-choice-unheld",
       "title": "Quick choices in More: the second click is left to the runner pace and can land after More has closed",
-      "status": "established-test-defect",
+      "status": "corrected",
       "kind": "intermittent",
       "domain": "browser",
       "members": [
@@ -3044,8 +3079,17 @@
         "ledger: 48472258667/1 shard-10",
         "trace: Help click 211682ms, Stats click performed 212105ms; exit 200ms"
       ],
-      "correction": null,
-      "closure": null,
+      "correction": {
+        "commit": "0f1f10f68be2679ebe675ecf8387a3c1946d8284",
+        "description": "test side: More's exit is paused once the first choice starts it; the second choice records that it found More drawn, closing and paused with nothing navigated, then the exit runs on and only the last choice opens."
+      },
+      "closure": {
+        "qualification_runs": [
+          "browser-runtime 48479737725 (0f1f10f, success)"
+        ],
+        "rationale": "Established mechanism (trace evidence); oracle corrected; locally 10x repeat green; Browser Runtime green on 0f1f10f.",
+        "closed_at": "2026-12-10T06:00:35Z"
+      },
       "residual": null,
       "related": [],
       "history": [
@@ -3053,6 +3097,11 @@
           "date": "2026-12-10",
           "status": "established-test-defect",
           "note": "1.0.15 residual sweep round 4 (bf3a850 Browser Runtime)"
+        },
+        {
+          "date": "2026-12-10",
+          "status": "corrected",
+          "note": "green on 0f1f10f (all 8 workflows)"
         }
       ]
     }
