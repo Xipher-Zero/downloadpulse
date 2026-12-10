@@ -1423,10 +1423,16 @@
         "trace 48399939297 shard-1 qualification artifact"
       ],
       "correction": {
-        "commit": null,
-        "description": "settings-premium-header-help.spec.js: expand(page, ['torbox']) (opened and at rest) before Connect"
+        "commit": "1d49860a60bac7ecda1cb75f28c2d9b7faeb9447",
+        "description": "settings-premium-header-help.spec.js: expand(page, ['torbox']) (opened and at rest) before Connect (1.0.15 residual sweep, 1d49860)"
       },
-      "closure": null,
+      "closure": {
+        "qualification_runs": [
+          "browser-runtime 48457988537 (1d49860, success)"
+        ],
+        "rationale": "Corrected at its mechanism; passed in the first full execution on the corrected commit.",
+        "closed_at": "2026-12-10T02:56:43Z"
+      },
       "residual": "Next action: on recurrence, capture the island's mutations and the button's box from press to release in CI (diagnostic only), or reproduce with the CI font set.",
       "related": [],
       "history": [
@@ -1439,11 +1445,16 @@
           "date": "2026-12-09",
           "status": "established-test-defect",
           "note": "residual sweep: mechanism from trace + screencast; corrected (uncommitted)"
+        },
+        {
+          "date": "2026-12-10",
+          "status": "corrected",
+          "note": "correction 1d49860; passed in its first full execution"
         }
       ],
       "id": "br-premium-help-torbox-connect-no-request",
       "title": "Lent Help (connected): TorBox connect press sends no authorization request",
-      "status": "established-test-defect",
+      "status": "corrected",
       "kind": "intermittent",
       "domain": "browser",
       "members": [
@@ -1467,10 +1478,16 @@
         "local: corrected case passes; negative control (a non-kept read after the refusal) fails"
       ],
       "correction": {
-        "commit": null,
-        "description": "unified-search.spec.js oracle (uncommitted in the 1.0.15 worktree; next reviewed change)"
+        "commit": "1d49860a60bac7ecda1cb75f28c2d9b7faeb9447",
+        "description": "unified-search.spec.js oracle (uncommitted in the 1.0.15 worktree; next reviewed change) (1.0.15 residual sweep, 1d49860)"
       },
-      "closure": null,
+      "closure": {
+        "qualification_runs": [
+          "browser-runtime 48457988537 (1d49860, success)"
+        ],
+        "rationale": "Corrected at its mechanism; passed in the first full execution on the corrected commit.",
+        "closed_at": "2026-12-10T02:56:43Z"
+      },
       "residual": "Whether the catch-up was triggered by a journal event in this run is inferred from source, not traced.",
       "related": [],
       "history": [
@@ -1478,11 +1495,16 @@
           "date": "2026-12-09",
           "status": "established-test-defect",
           "note": "1.0.15 stabilization round 3 (uncommitted)"
+        },
+        {
+          "date": "2026-12-10",
+          "status": "corrected",
+          "note": "correction 1d49860; passed in its first full execution"
         }
       ],
       "id": "br-unified-search-activity-live-reread",
       "title": "Activity Log search lifecycle: last request read by position, live catch-up reads again",
-      "status": "established-test-defect",
+      "status": "corrected",
       "kind": "intermittent",
       "domain": "browser",
       "members": [
@@ -1505,10 +1527,16 @@
         "trace: browser-qualification shard-10 artifact (move/wait timings)"
       ],
       "correction": {
-        "commit": null,
-        "description": "frontend/static/ui-tooltip.js: a transition of colour/opacity alone does not hold a dwell back"
+        "commit": "1d49860a60bac7ecda1cb75f28c2d9b7faeb9447",
+        "description": "frontend/static/ui-tooltip.js: a transition of colour/opacity alone does not hold a dwell back (1.0.15 residual sweep, 1d49860)"
       },
-      "closure": null,
+      "closure": {
+        "qualification_runs": [
+          "browser-runtime 48457988537 (1d49860, success)"
+        ],
+        "rationale": "Corrected at its mechanism; passed in the first full execution on the corrected commit.",
+        "closed_at": "2026-12-10T02:56:43Z"
+      },
       "residual": "Next action: on recurrence, record data-tooltip-busy transitions and running animations inside the navigator during the jitter step (the spec's __ready log already covers busy), then decide between readyAfter for this step and a product defect.",
       "related": [],
       "history": [
@@ -1521,11 +1549,16 @@
           "date": "2026-12-09",
           "status": "established-product-defect",
           "note": "residual sweep: product defect by elimination (high); corrected (uncommitted)"
+        },
+        {
+          "date": "2026-12-10",
+          "status": "corrected",
+          "note": "correction 1d49860; passed in its first full execution"
         }
       ],
       "id": "br-section-index-jitter-late-dwell",
       "title": "Settings index jitter: index appeared a full dwell after the jitter, not the rest",
-      "status": "established-product-defect",
+      "status": "corrected",
       "kind": "intermittent",
       "domain": "browser",
       "members": [
@@ -1538,7 +1571,7 @@
     {
       "id": "py-bandwidth-share-judged-by-plan-facts",
       "title": "Low-demand reservation: share judged by a wall-clock rate, not the allocator's own facts",
-      "status": "established-test-defect",
+      "status": "corrected",
       "kind": "intermittent",
       "domain": "pytest",
       "members": [
@@ -1584,10 +1617,16 @@
         "ledger: 48004678125/1"
       ],
       "correction": {
-        "commit": null,
-        "description": "test_v114_work_conserving_bandwidth_runtime.py: records each _plan with its facts and judges the headroom rule only where its precondition held"
+        "commit": "1d49860a60bac7ecda1cb75f28c2d9b7faeb9447",
+        "description": "test_v114_work_conserving_bandwidth_runtime.py: records each _plan with its facts and judges the headroom rule only where its precondition held (1.0.15 residual sweep, 1d49860)"
       },
-      "closure": null,
+      "closure": {
+        "qualification_runs": [
+          "tests 48457988475 (1d49860; failed only on two unrelated contract-shard cases; this case passed)"
+        ],
+        "rationale": "Corrected at its mechanism; passed in the first full execution on the corrected commit.",
+        "closed_at": "2026-12-10T03:07:12Z"
+      },
       "residual": "A window where aria2 never reads saturated judges no plan by the headroom rule (stranded-half, conservation and delivery invariants still apply); the count of judged plans is printed.",
       "related": [],
       "history": [
@@ -1595,13 +1634,18 @@
           "date": "2026-12-09",
           "status": "established-test-defect",
           "note": "1.0.15 residual sweep (uncommitted; correction commit recorded on closure, after its CI)"
+        },
+        {
+          "date": "2026-12-10",
+          "status": "corrected",
+          "note": "correction 1d49860; passed in its first full execution"
         }
       ]
     },
     {
       "id": "py-rsync-termination-zombie-counted-alive",
       "title": "rsync termination: a killed, unreaped zombie counted as a live group member",
-      "status": "established-test-defect",
+      "status": "corrected",
       "kind": "intermittent",
       "domain": "pytest",
       "members": [
@@ -1622,10 +1666,16 @@
         "ledger: 46361583224/1"
       ],
       "correction": {
-        "commit": null,
-        "description": "test_rsync_invoke_ownership.py _gone: /proc scan ignores Z/X members"
+        "commit": "1d49860a60bac7ecda1cb75f28c2d9b7faeb9447",
+        "description": "test_rsync_invoke_ownership.py _gone: /proc scan ignores Z/X members (1.0.15 residual sweep, 1d49860)"
       },
-      "closure": null,
+      "closure": {
+        "qualification_runs": [
+          "tests 48457988475 (1d49860; failed only on two unrelated contract-shard cases; this case passed)"
+        ],
+        "rationale": "Corrected at its mechanism; passed in the first full execution on the corrected commit.",
+        "closed_at": "2026-12-10T03:07:12Z"
+      },
       "residual": null,
       "related": [],
       "history": [
@@ -1633,13 +1683,18 @@
           "date": "2026-12-09",
           "status": "established-test-defect",
           "note": "1.0.15 residual sweep (uncommitted; correction commit recorded on closure, after its CI)"
+        },
+        {
+          "date": "2026-12-10",
+          "status": "corrected",
+          "note": "correction 1d49860; passed in its first full execution"
         }
       ]
     },
     {
       "id": "py-aria2-eta-absolute-bound",
       "title": "aria2 ETA: estimate judged against a fixed 60 s, not the origin's real pace",
-      "status": "established-test-defect",
+      "status": "corrected",
       "kind": "intermittent",
       "domain": "pytest",
       "members": [
@@ -1665,10 +1720,16 @@
         "ledger: 48022239759/1"
       ],
       "correction": {
-        "commit": null,
-        "description": "test_v114_transfer_eta.py: each estimate within 2x the time remaining at the origin's measured pace"
+        "commit": "1d49860a60bac7ecda1cb75f28c2d9b7faeb9447",
+        "description": "test_v114_transfer_eta.py: each estimate within 2x the time remaining at the origin's measured pace (1.0.15 residual sweep, 1d49860)"
       },
-      "closure": null,
+      "closure": {
+        "qualification_runs": [
+          "tests 48457988475 (1d49860; failed only on two unrelated contract-shard cases; this case passed)"
+        ],
+        "rationale": "Corrected at its mechanism; passed in the first full execution on the corrected commit.",
+        "closed_at": "2026-12-10T03:07:12Z"
+      },
       "residual": "If smoothing carried an early ramp figure past 2x, the new message prints (eta, truth, seen).",
       "related": [],
       "history": [
@@ -1676,6 +1737,11 @@
           "date": "2026-12-09",
           "status": "established-test-defect",
           "note": "1.0.15 residual sweep (uncommitted; correction commit recorded on closure, after its CI)"
+        },
+        {
+          "date": "2026-12-10",
+          "status": "corrected",
+          "note": "correction 1d49860; passed in its first full execution"
         }
       ]
     },
@@ -2008,7 +2074,7 @@
     {
       "id": "br-motion-travel-sampled-max",
       "title": "Sidebar slide: travel judged as the largest sampled frame, which the last frame may not reach",
-      "status": "established-test-defect",
+      "status": "corrected",
       "kind": "intermittent",
       "domain": "browser",
       "members": [
@@ -2034,10 +2100,16 @@
         "ledger: 46053667963/1"
       ],
       "correction": {
-        "commit": null,
-        "description": "ui-motion-navigation.spec.js: travel from the planned end keyframe; drawn travel bounded by it; the leaving travel must finish, not be cut short"
+        "commit": "1d49860a60bac7ecda1cb75f28c2d9b7faeb9447",
+        "description": "ui-motion-navigation.spec.js: travel from the planned end keyframe; drawn travel bounded by it; the leaving travel must finish, not be cut short (1.0.15 residual sweep, 1d49860)"
       },
-      "closure": null,
+      "closure": {
+        "qualification_runs": [
+          "browser-runtime 48457988537 (1d49860, success)"
+        ],
+        "rationale": "Corrected at its mechanism; passed in the first full execution on the corrected commit.",
+        "closed_at": "2026-12-10T02:56:43Z"
+      },
       "residual": null,
       "related": [],
       "history": [
@@ -2045,13 +2117,18 @@
           "date": "2026-12-09",
           "status": "established-test-defect",
           "note": "1.0.15 residual sweep (uncommitted; correction commit recorded on closure, after its CI)"
+        },
+        {
+          "date": "2026-12-10",
+          "status": "corrected",
+          "note": "correction 1d49860; passed in its first full execution"
         }
       ]
     },
     {
       "id": "br-help-compact-hit-unclipped",
       "title": "Help compact window: hit-test at the strip's middle, not the clipped window's",
-      "status": "established-test-defect",
+      "status": "corrected",
       "kind": "intermittent",
       "domain": "browser",
       "members": [
@@ -2077,10 +2154,16 @@
         "ledger: 46077317111/1"
       ],
       "correction": {
-        "commit": null,
-        "description": "help-contextual-navigation.spec.js: hit point inside h.clip, as choose() does"
+        "commit": "1d49860a60bac7ecda1cb75f28c2d9b7faeb9447",
+        "description": "help-contextual-navigation.spec.js: hit point inside h.clip, as choose() does (1.0.15 residual sweep, 1d49860)"
       },
-      "closure": null,
+      "closure": {
+        "qualification_runs": [
+          "browser-runtime 48457988537 (1d49860, success)"
+        ],
+        "rationale": "Corrected at its mechanism; passed in the first full execution on the corrected commit.",
+        "closed_at": "2026-12-10T02:56:43Z"
+      },
       "residual": null,
       "related": [],
       "history": [
@@ -2088,13 +2171,18 @@
           "date": "2026-12-09",
           "status": "established-test-defect",
           "note": "1.0.15 residual sweep (uncommitted; correction commit recorded on closure, after its CI)"
+        },
+        {
+          "date": "2026-12-10",
+          "status": "corrected",
+          "note": "correction 1d49860; passed in its first full execution"
         }
       ]
     },
     {
       "id": "br-settings-auth-redraw-mid-measure",
       "title": "Settings late auth answer redraws the page mid-measure or mid-menu",
-      "status": "established-test-defect",
+      "status": "corrected",
       "kind": "intermittent",
       "domain": "browser",
       "members": [
@@ -2120,10 +2208,16 @@
         "ledger: 46104939417/1"
       ],
       "correction": {
-        "commit": null,
-        "description": "settings-network-sources-header / settings-users-mobile-headers: hold auth, mark first drawing, release, wait for the redraw"
+        "commit": "1d49860a60bac7ecda1cb75f28c2d9b7faeb9447",
+        "description": "settings-network-sources-header / settings-users-mobile-headers: hold auth, mark first drawing, release, wait for the redraw (1.0.15 residual sweep, 1d49860)"
       },
-      "closure": null,
+      "closure": {
+        "qualification_runs": [
+          "browser-runtime 48457988537 (1d49860, success)"
+        ],
+        "rationale": "Corrected at its mechanism; passed in the first full execution on the corrected commit.",
+        "closed_at": "2026-12-10T02:56:43Z"
+      },
       "residual": null,
       "related": [],
       "history": [
@@ -2131,13 +2225,18 @@
           "date": "2026-12-09",
           "status": "established-test-defect",
           "note": "1.0.15 residual sweep (uncommitted; correction commit recorded on closure, after its CI)"
+        },
+        {
+          "date": "2026-12-10",
+          "status": "corrected",
+          "note": "correction 1d49860; passed in its first full execution"
         }
       ]
     },
     {
       "id": "br-cross-engine-dashboard-before-ready",
       "title": "Cross-engine nav: Dashboard height read before interface-ready",
-      "status": "established-test-defect",
+      "status": "corrected",
       "kind": "intermittent",
       "domain": "browser",
       "members": [
@@ -2158,10 +2257,16 @@
         "ledger: 46077317111/1"
       ],
       "correction": {
-        "commit": null,
-        "description": "ui-motion-cross-engine.spec.js: wait for downloadpulse:interface-ready"
+        "commit": "1d49860a60bac7ecda1cb75f28c2d9b7faeb9447",
+        "description": "ui-motion-cross-engine.spec.js: wait for downloadpulse:interface-ready (1.0.15 residual sweep, 1d49860)"
       },
-      "closure": null,
+      "closure": {
+        "qualification_runs": [
+          "browser-runtime 48457988537 (1d49860, success)"
+        ],
+        "rationale": "Corrected at its mechanism; passed in the first full execution on the corrected commit.",
+        "closed_at": "2026-12-10T02:56:43Z"
+      },
       "residual": null,
       "related": [],
       "history": [
@@ -2169,13 +2274,18 @@
           "date": "2026-12-09",
           "status": "established-test-defect",
           "note": "1.0.15 residual sweep (uncommitted; correction commit recorded on closure, after its CI)"
+        },
+        {
+          "date": "2026-12-10",
+          "status": "corrected",
+          "note": "correction 1d49860; passed in its first full execution"
         }
       ]
     },
     {
       "id": "br-settings-pressed-or-measured-mid-slide",
       "title": "Settings panels pressed or measured while the tab slide is in flight (services/media, WebDAV, Integration Accounts mobile)",
-      "status": "established-test-defect",
+      "status": "corrected",
       "kind": "intermittent",
       "domain": "browser",
       "members": [
@@ -2211,10 +2321,16 @@
         "ledger: 48028577383/1"
       ],
       "correction": {
-        "commit": null,
-        "description": "settingsAtRest after the tab; disclosure expanded / group visible asserted before measuring"
+        "commit": "1d49860a60bac7ecda1cb75f28c2d9b7faeb9447",
+        "description": "settingsAtRest after the tab; disclosure expanded / group visible asserted before measuring (1.0.15 residual sweep, 1d49860)"
       },
-      "closure": null,
+      "closure": {
+        "qualification_runs": [
+          "browser-runtime 48457988537 (1d49860, success)"
+        ],
+        "rationale": "Corrected at its mechanism; passed in the first full execution on the corrected commit.",
+        "closed_at": "2026-12-10T02:56:43Z"
+      },
       "residual": null,
       "related": [],
       "history": [
@@ -2222,13 +2338,18 @@
           "date": "2026-12-09",
           "status": "established-test-defect",
           "note": "1.0.15 residual sweep (uncommitted; correction commit recorded on closure, after its CI)"
+        },
+        {
+          "date": "2026-12-10",
+          "status": "corrected",
+          "note": "correction 1d49860; passed in its first full execution"
         }
       ]
     },
     {
       "id": "br-details-row-press-during-rerender",
       "title": "Details live refresh: row press lost to a Downloads re-render",
-      "status": "established-test-defect",
+      "status": "corrected",
       "kind": "intermittent",
       "domain": "browser",
       "members": [
@@ -2249,10 +2370,16 @@
         "ledger: 47715051192/1"
       ],
       "correction": {
-        "commit": null,
-        "description": "details-live-refresh.spec.js: park the Downloads list read before the press"
+        "commit": "1d49860a60bac7ecda1cb75f28c2d9b7faeb9447",
+        "description": "details-live-refresh.spec.js: park the Downloads list read before the press (1.0.15 residual sweep, 1d49860)"
       },
-      "closure": null,
+      "closure": {
+        "qualification_runs": [
+          "browser-runtime 48457988537 (1d49860, success)"
+        ],
+        "rationale": "Corrected at its mechanism; passed in the first full execution on the corrected commit.",
+        "closed_at": "2026-12-10T02:56:43Z"
+      },
       "residual": null,
       "related": [],
       "history": [
@@ -2260,13 +2387,18 @@
           "date": "2026-12-09",
           "status": "established-test-defect",
           "note": "1.0.15 residual sweep (uncommitted; correction commit recorded on closure, after its CI)"
+        },
+        {
+          "date": "2026-12-10",
+          "status": "corrected",
+          "note": "correction 1d49860; passed in its first full execution"
         }
       ]
     },
     {
       "id": "br-activity-log-real-stream-connected",
       "title": "Activity Log owner cases: the real event stream connected (route glob missed /api/events/stream)",
-      "status": "established-test-defect",
+      "status": "corrected",
       "kind": "intermittent",
       "domain": "browser",
       "members": [
@@ -2287,10 +2419,16 @@
         "ledger: 48027678986/1"
       ],
       "correction": {
-        "commit": null,
-        "description": "ui-presentation-owners.spec.js: stream routed to a never-answered handler in the Activity Log cases"
+        "commit": "1d49860a60bac7ecda1cb75f28c2d9b7faeb9447",
+        "description": "ui-presentation-owners.spec.js: stream routed to a never-answered handler in the Activity Log cases (1.0.15 residual sweep, 1d49860)"
       },
-      "closure": null,
+      "closure": {
+        "qualification_runs": [
+          "browser-runtime 48457988537 (1d49860, success)"
+        ],
+        "rationale": "Corrected at its mechanism; passed in the first full execution on the corrected commit.",
+        "closed_at": "2026-12-10T02:56:43Z"
+      },
       "residual": null,
       "related": [],
       "history": [
@@ -2298,13 +2436,18 @@
           "date": "2026-12-09",
           "status": "established-test-defect",
           "note": "1.0.15 residual sweep (uncommitted; correction commit recorded on closure, after its CI)"
+        },
+        {
+          "date": "2026-12-10",
+          "status": "corrected",
+          "note": "correction 1d49860; passed in its first full execution"
         }
       ]
     },
     {
       "id": "br-mobile-sheet-open-frame-window",
       "title": "Handheld sheet opening counted over a 600 ms window from an unawaited sampler",
-      "status": "established-test-defect",
+      "status": "corrected",
       "kind": "intermittent",
       "domain": "browser",
       "members": [
@@ -2325,10 +2468,16 @@
         "ledger: 48159104527/1"
       ],
       "correction": {
-        "commit": null,
-        "description": "mobile-sheet-exit.spec.js: sampler armed before the press; opening slowed (0.25) and sampled to its finish"
+        "commit": "1d49860a60bac7ecda1cb75f28c2d9b7faeb9447",
+        "description": "mobile-sheet-exit.spec.js: sampler armed before the press; opening slowed (0.25) and sampled to its finish (1.0.15 residual sweep, 1d49860)"
       },
-      "closure": null,
+      "closure": {
+        "qualification_runs": [
+          "browser-runtime 48457988537 (1d49860, success)"
+        ],
+        "rationale": "Corrected at its mechanism; passed in the first full execution on the corrected commit.",
+        "closed_at": "2026-12-10T02:56:43Z"
+      },
       "residual": null,
       "related": [],
       "history": [
@@ -2336,13 +2485,18 @@
           "date": "2026-12-09",
           "status": "established-test-defect",
           "note": "1.0.15 residual sweep (uncommitted; correction commit recorded on closure, after its CI)"
+        },
+        {
+          "date": "2026-12-10",
+          "status": "corrected",
+          "note": "correction 1d49860; passed in its first full execution"
         }
       ]
     },
     {
       "id": "br-window-state-check-then-answer",
       "title": "Window state: releasable checked in one task, answered in another",
-      "status": "established-test-defect",
+      "status": "corrected",
       "kind": "intermittent",
       "domain": "browser",
       "members": [
@@ -2363,10 +2517,16 @@
         "ledger: 48159104527/1"
       ],
       "correction": {
-        "commit": null,
-        "description": "window-state.spec.js answerReleasable: check and answer in one task; put read by nonce and asserted releasable"
+        "commit": "1d49860a60bac7ecda1cb75f28c2d9b7faeb9447",
+        "description": "window-state.spec.js answerReleasable: check and answer in one task; put read by nonce and asserted releasable (1.0.15 residual sweep, 1d49860)"
       },
-      "closure": null,
+      "closure": {
+        "qualification_runs": [
+          "browser-runtime 48457988537 (1d49860, success)"
+        ],
+        "rationale": "Corrected at its mechanism; passed in the first full execution on the corrected commit.",
+        "closed_at": "2026-12-10T02:56:43Z"
+      },
       "residual": null,
       "related": [],
       "history": [
@@ -2374,6 +2534,11 @@
           "date": "2026-12-09",
           "status": "established-test-defect",
           "note": "1.0.15 residual sweep (uncommitted; correction commit recorded on closure, after its CI)"
+        },
+        {
+          "date": "2026-12-10",
+          "status": "corrected",
+          "note": "correction 1d49860; passed in its first full execution"
         }
       ]
     },
@@ -2699,6 +2864,48 @@
           "date": "2026-12-09",
           "status": "unresolved",
           "note": "1.0.15 residual sweep (uncommitted; correction commit recorded on closure, after its CI)"
+        }
+      ]
+    },
+    {
+      "id": "py-equivalence-unordered-resolution-fixture",
+      "title": "Same-source equivalence: unordered concurrent resolution meets a globally-ordered replacement fixture and a cohort-only proof record",
+      "status": "established-test-defect",
+      "kind": "intermittent",
+      "domain": "pytest",
+      "members": [
+        {
+          "case_id": "tests/test_canonical_same_source_and_late_completed_equivalence.py::test_an_ftp_directory_member_and_the_same_file_submitted_exactly_share_one_writer",
+          "signature_id": "sha256:2451b3517f93d40a20c1cd5e0c9daa4aca04ab19a80c885150f33c3aa05ac461"
+        },
+        {
+          "case_id": "tests/test_canonical_same_source_and_late_completed_equivalence.py::test_content_replaced_at_the_same_coordinate_and_size_never_consolidates",
+          "signature_id": "sha256:00e31ba14bd7492dac5c12c92fdfe9ab703e1338a784d71df11a1d346a266534"
+        }
+      ],
+      "design": "defective fixture and oracle",
+      "cause": {
+        "classification": "two transfers resolve concurrently under their own cohort locks. (A) when the exact-file transfer coordinates first it finds no target; the directory member becomes the writer and the exact transfer binds through _materialize's race guard, which attaches without writing a proof disposition (only cohorts.py records 'recovered'), so the full_content_sample reason is absent. (B) the fake serves the replacement to every fingerprint after the first ever, so a later decision with a fresh evidence context sees FOUR == FOUR and correctly consolidates. Both interleavings forced locally reproduce the exact CI messages",
+        "confidence": "established"
+      },
+      "materiality": "required Tests failure on 1d49860 (INCONCLUSIVE, 0/16 isolated reproductions)",
+      "rationale": "Fixture serves a replacement per route (stable across decisions); case A asserts both routes were bound and sampled and that any recorded proof is the full sample. Negative controls: no replacement fails case B in both interleavings; an unsampleable route fails case A.",
+      "evidence": [
+        "ledger: 48457988475/1",
+        "local: forced interleavings reproduce both CI messages on the original; corrected file passes unforced and forced"
+      ],
+      "correction": {
+        "commit": null,
+        "description": "test_canonical_same_source_and_late_completed_equivalence.py fixture and oracle (closed after CI)"
+      },
+      "closure": null,
+      "residual": "Product record gap (non-blocking): the materialization race guard attaches a bound alternate without recording a proof disposition ('recovered' per cohorts.py:101); no behaviour reads it outside cohorts.py.",
+      "related": [],
+      "history": [
+        {
+          "date": "2026-12-10",
+          "status": "established-test-defect",
+          "note": "1.0.15 residual sweep round 2"
         }
       ]
     }

@@ -55,8 +55,8 @@ class RemoteServers(VaultExecutor):
         super().__init__(authorize, **kwargs)
         self.unreachable = set()    # hosts whose classification fails transiently
         self.unsampleable = set()   # hosts whose content sampling times out
-        self.replaced = {}          # object -> the bytes the server holds after it was first observed
-        self._observed = set()
+        self.replaced = {}          # object -> the bytes every route but the first to read it reads
+        self._first_reader = {}     # object -> the candidate (route) that first read it
 
     @staticmethod
     def _object(candidate):
@@ -85,11 +85,14 @@ class RemoteServers(VaultExecutor):
         self.samples.append((str(subject.candidate.id), None))
         if key.partition("/")[0] in self.unsampleable:
             return ArtifactFingerprint(0, "", FingerprintKind.UNAVAILABLE, "timeout")
-        if key in self.replaced and key in self._observed:
+        if key in self.replaced and self._first_reader.setdefault(key, str(subject.candidate.id)) != str(
+                subject.candidate.id):
+            # Stable per route, however many proof decisions sample it and in
+            # whatever order: the first route keeps the bytes it read, every
+            # other route reads the replacement.
             import hashlib
             body = self.replaced[key]
             return ArtifactFingerprint(len(body), hashlib.sha256(body).hexdigest())
-        self._observed.add(key)
         return self._evidence(key)
 
     def writers(self):
@@ -211,7 +214,16 @@ async def test_an_ftp_directory_member_and_the_same_file_submitted_exactly_share
     member_request = next(record.id for record in await repository.requests(directory.id)
                           if record.request.payload.endswith("/one.iso"))
     assert {exact_request, member_request} <= await _origin_requests(engine, one["id"])
-    assert await _proof_reasons([directory.id, exact.id]) == {"full_content_sample"}
+    # Proven from actual material, never the address: both routes were sampled.
+    # Which attach path binds the later route -- the cohort decision, which
+    # records the proof kind, or the materialization guard against a canonical
+    # that appeared after that decision, which does not -- is decided by
+    # unordered concurrent resolution; whatever was recorded is the full sample.
+    routes = {str(origin["discovered_candidate_id"]) for binding in await engine.canonical.bindings(one["id"])
+              for origin in binding["origins"] if origin["request_id"] in {exact_request, member_request}}
+    assert len(routes) == 2
+    assert routes <= {candidate_id for candidate_id, _input in executor.samples}
+    assert await _proof_reasons([directory.id, exact.id]) <= {"full_content_sample"}
 
 
 async def test_content_replaced_at_the_same_coordinate_and_size_never_consolidates(world):
