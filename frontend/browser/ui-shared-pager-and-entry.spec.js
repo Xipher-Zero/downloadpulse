@@ -156,6 +156,11 @@ async function activity(page, {hold = false, refuseLast = false} = {}) {
   await page.evaluate(() => { settingsData.activity_log_page_size = 50; });
   await page.locator('#sidebar .nav-item[data-view="events"]').click();
   await expect(activityPager(page).locator('.dp-pager-current')).toHaveText('1');
+  // At rest: the page's slide in (and any crossfade) has ended. A control pressed while the
+  // view still slides moves under the press; the filter popover, placed beside its control
+  // as it opens and again on any scroll, jumps from under a press made mid-slide, which then
+  // lands outside it and dismisses it (run 48463491379: the card title intercepted the press).
+  await page.waitForFunction(() => !document.querySelector('.dp-motion-surface, .dp-motion-still'));
   return {requests, held};
 }
 

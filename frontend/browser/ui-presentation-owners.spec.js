@@ -3,7 +3,7 @@ const { test, expect } = require('@playwright/test');
 const MARKERS=['DPToastContract','DPDownloads','DPProcessingPresentation','DPActivityLog','DPArchivePasswords'];
 async function ready(page){await page.goto('/');await page.waitForFunction(markers=>markers.every(marker=>Boolean(window[marker])),MARKERS);}
 // Activity Log filters: chosen in the Filter Results panel and committed together by Apply, as an operator does.
-async function applyActivityFilters(page,picks){await page.locator('#ev-filter').click();for(const [column,label] of picks)await page.locator(`#ev-filter-panel fieldset[data-filter="${column}"] label`,{hasText:new RegExp(`^${label}$`)}).click();await page.locator('#ev-filter-panel [data-filter-action="apply"]').click();}
+async function applyActivityFilters(page,picks){await page.waitForFunction(() => !document.querySelector('.dp-motion-surface, .dp-motion-still')); /* at rest: a filter panel opened mid-slide jumps from under its presses */ await page.locator('#ev-filter').click();for(const [column,label] of picks)await page.locator(`#ev-filter-panel fieldset[data-filter="${column}"] label`,{hasText:new RegExp(`^${label}$`)}).click();await page.locator('#ev-filter-panel [data-filter-action="apply"]').click();}
 // The Downloads owner replaces its rows after every list read (navigation, its measured-capacity
 // re-checks, SSE/polling refreshes), which detaches any element a probe has already resolved and
 // makes its rect read as zero. Refreshes are coalesced and run one fetch+render at a time, so once

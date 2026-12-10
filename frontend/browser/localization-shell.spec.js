@@ -35,6 +35,8 @@ async function show(page, view) {
     window.nav(entry);
   }, view);
   await expect(page.locator(`#view-${view}`)).toHaveClass(/\bactive\b/);
+  // At rest: nothing pressed in the view while its slide in is still moving it.
+  await page.waitForFunction(() => !document.querySelector('.dp-motion-surface, .dp-motion-still'));
 }
 
 /* The words still in English inside `scopes`: visible text and the visible

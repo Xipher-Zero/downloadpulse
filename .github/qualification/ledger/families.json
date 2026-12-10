@@ -2870,7 +2870,7 @@
     {
       "id": "py-equivalence-unordered-resolution-fixture",
       "title": "Same-source equivalence: unordered concurrent resolution meets a globally-ordered replacement fixture and a cohort-only proof record",
-      "status": "established-test-defect",
+      "status": "corrected",
       "kind": "intermittent",
       "domain": "pytest",
       "members": [
@@ -2895,10 +2895,16 @@
         "local: forced interleavings reproduce both CI messages on the original; corrected file passes unforced and forced"
       ],
       "correction": {
-        "commit": null,
-        "description": "test_canonical_same_source_and_late_completed_equivalence.py fixture and oracle (closed after CI)"
+        "commit": "c348f952b6d65efc901eecae05697f5fb206db8d",
+        "description": "test_canonical_same_source_and_late_completed_equivalence.py fixture and oracle (c348f95)"
       },
-      "closure": null,
+      "closure": {
+        "qualification_runs": [
+          "tests 48463491530 (c348f95, success)"
+        ],
+        "rationale": "Established mechanism; corrected at the fixture/oracle; passed in the first full execution on the corrected commit.",
+        "closed_at": "2026-12-10T03:49:16Z"
+      },
       "residual": "Product record gap (non-blocking): the materialization race guard attaches a bound alternate without recording a proof disposition ('recovered' per cohorts.py:101); no behaviour reads it outside cohorts.py.",
       "related": [],
       "history": [
@@ -2906,6 +2912,50 @@
           "date": "2026-12-10",
           "status": "established-test-defect",
           "note": "1.0.15 residual sweep round 2"
+        },
+        {
+          "date": "2026-12-10",
+          "status": "corrected",
+          "note": "correction c348f95; Tests green"
+        }
+      ]
+    },
+    {
+      "id": "br-activity-filter-opened-mid-slide",
+      "title": "Activity Log filter popover opened mid-slide jumps from under the press on the next scroll",
+      "status": "established-test-defect",
+      "kind": "intermittent",
+      "domain": "browser",
+      "members": [
+        {
+          "case_id": "ui-shared-pager-and-entry.spec.js › Activity Log: a relative time window keeps the first page's cutoff on every page; Refresh measures anew",
+          "signature_id": "sha256:b71d410c649ea1b0359b3b3b680a77e8d1fb463fcb89dd77277a1e388cd2348c"
+        }
+      ],
+      "design": "defective oracle (pressed mid-slide)",
+      "cause": {
+        "classification": "the spec opened #ev-filter while the Activity Log slide was in flight; place() positions the popover from the control's moving box and re-places it on any scroll; Playwright's scroll-into-view of the option re-placed it (probe: y 695 -> 232), so the press landed on the card title and light-dismissed the popover (call log: card title intercepts pointer events, then element not visible)",
+        "confidence": "established"
+      },
+      "materiality": "required Browser Runtime failure on c348f95 (INCONCLUSIVE, classifier budget exhausted)",
+      "rationale": "The pager/filter cases now press only once the view is at rest (no motion surface or still copy); applied to the three specs that open the filter right after navigating.",
+      "evidence": [
+        "ledger: 48463491379/1",
+        "local probe: popover opened mid-slide at y=695 re-placed to y=232 on scroll; opened at rest, stable",
+        "local: corrected specs 30/30"
+      ],
+      "correction": {
+        "commit": null,
+        "description": "ui-shared-pager-and-entry activity(), ui-presentation-owners applyActivityFilters, localization-shell show(): wait for rest (closed after CI)"
+      },
+      "closure": null,
+      "residual": "Product defect recommendation (non-blocking): a filter popover opened during the view's slide stays where it was placed until a scroll or resize; re-placing it when the slide ends would keep it beside its control.",
+      "related": [],
+      "history": [
+        {
+          "date": "2026-12-10",
+          "status": "established-test-defect",
+          "note": "1.0.15 residual sweep round 3"
         }
       ]
     }
