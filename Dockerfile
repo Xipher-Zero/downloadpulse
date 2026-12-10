@@ -14,7 +14,7 @@ FROM ghcr.io/xipher-zero/downloadpulse-aria2@sha256:e9c4020d9e62cd71435684565f85
 # (tag 7.1.6-0-deb13u1-dp1 is only a human alias). This build never compiles it.
 FROM ghcr.io/xipher-zero/downloadpulse-ffmpeg@sha256:d1dac889e1003b3ae0f46ac56cbcb21134151d3ab36659c73ce0c3c034e8acf6 AS ffmpeg-packages
 
-FROM python:3.12.14-slim-trixie@sha256:78387bc3881b8273120a12ebe6c1ab22b018ccc2c9adf565ae1ac9b536e184ea
+FROM python:3.12.16-slim-trixie@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
 
 WORKDIR /app
 

@@ -2,7 +2,7 @@
 # the Linux package (packaging/ffmpeg/Dockerfile) with Debian's mingw-w64
 # cross toolchain. Build context: the repository root.
 #   podman build -f packaging/ffmpeg/Dockerfile.windows -o <out-dir> .
-FROM python:3.12.14-slim-trixie@sha256:78387bc3881b8273120a12ebe6c1ab22b018ccc2c9adf565ae1ac9b536e184ea AS build
+FROM python:3.12.16-slim-trixie@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS build
 ARG FFMPEG_SOURCE_VERSION=7:7.1.6-0+deb13u1
 COPY packaging/ffmpeg/ /dp/ffmpeg/
 RUN set -eux; \
