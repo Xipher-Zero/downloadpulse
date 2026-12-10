@@ -364,6 +364,30 @@ test('narrow (390px): Search and the control stay one row; the panel stacks its 
   expect(await triggerState(page)).toEqual({...DEFAULT_TRIGGER, text: 'Filter'});
 });
 
+test('opened while the Activity Log still slides in, the panel ends beside its control, not where the control was', async ({page}) => {
+  await open(page);
+  await page.evaluate(() => nav(document.querySelector('#sidebar .nav-item[data-view="dashboard"]')));
+  await page.waitForFunction(() => !document.querySelector('.dp-motion-surface, .dp-motion-still'));
+  // A person choosing Activity Log and pressing Filter Results at once: the press lands mid-slide.
+  const midSlide = await page.evaluate(() => {
+    document.querySelector('#sidebar .nav-item[data-view="events"]').click();
+    const sliding = !!document.querySelector('#content.dp-motion-surface');
+    document.getElementById('ev-filter').click();
+    return sliding && document.getElementById('ev-filter-panel').matches(':popover-open');
+  });
+  expect(midSlide, 'the panel was opened while the view was still sliding').toBe(true);
+  await page.waitForFunction(() => !document.querySelector('.dp-motion-surface, .dp-motion-still'));
+  // At rest, judged against where the control now is: the panel meets it (above or below, the
+  // runtime's 6px gap) and shares its right edge, unless the window's 8px edge holds it in.
+  const place = await page.evaluate(() => {
+    const p = document.getElementById('ev-filter-panel').getBoundingClientRect(), b = document.getElementById('ev-filter').getBoundingClientRect();
+    return {open: document.getElementById('ev-filter-panel').matches(':popover-open'),
+      gap: Math.round(Math.min(Math.abs(p.top - b.bottom), Math.abs(b.top - p.bottom))),
+      edge: Math.abs(p.right - b.right) < 1 || Math.abs(p.left - 8) < 1};
+  });
+  expect(place).toEqual({open: true, gap: 6, edge: true});
+});
+
 test('a User without administration has no Activity Log, filter control or panel', async ({page}) => {
   // The server's own authority for this browser, without administration, in the bundle and the session.
   const user = authority => ({...authority, role: 'user', capabilities: authority.capabilities.filter(capability => capability !== 'administer')});

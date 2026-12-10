@@ -159,6 +159,9 @@ p.style.maxHeight='';p.style.left=`${EDGE}px`;p.style.top=`${EDGE}px`;const size
 const below=vh-box.bottom-GAP-EDGE,above=box.top-GAP-EDGE,up=size.height>below&&above>below,room=Math.max(0,up?above:below);
 p.style.maxHeight=`${room}px`;const height=Math.min(size.height,room);
 p.style.left=`${Math.max(EDGE,Math.min(box.right-size.width,vw-EDGE-size.width))}px`;p.style.top=`${up?box.top-GAP-height:box.bottom+GAP}px`;}
+// Opened while its view still slides, the panel follows its control each drawn
+// frame until the slide ends, so it is never left where the control was.
+function follow(c){if(!c.panel.matches(':popover-open'))return;place(c);if(document.getElementById('content')?.classList.contains('dp-motion-surface'))requestAnimationFrame(()=>follow(c));}
 function pageSize(){let value=DEFAULT_PAGE_SIZE;try{value=Number(settingsData?.activity_log_page_size);}catch(_){}return PAGE_SIZES.includes(value)?value:DEFAULT_PAGE_SIZE;}
 // nav: the accepted page -- {page, first, oldest, following, pages, lastUnavailable}.
 // lastUnavailable is why Last cannot be used, as a condition, never as words: null,
@@ -205,7 +208,7 @@ c.filter.addEventListener('click',event=>{if(!restricted())return;event.preventD
 // Every open starts from the applied filters; every close -- Apply, Cancel, Escape, a press outside -- leaves no draft behind.
 c.panel.addEventListener('beforetoggle',event=>{if(event.newState==='open')setDraft(c,applied);});
 c.panel.addEventListener('toggle',event=>{const open=event.newState==='open';if(!restricted())c.filter.setAttribute('aria-expanded',String(open));
-if(open){place(c);(radios(c,FILTERS[0]).find(radio=>radio.checked)||radios(c,FILTERS[0])[0])?.focus();}else setDraft(c,applied);});
+if(open){follow(c);(radios(c,FILTERS[0]).find(radio=>radio.checked)||radios(c,FILTERS[0])[0])?.focus();}else setDraft(c,applied);});
 c.panel.addEventListener('keydown',event=>{if(event.key==='Enter'&&event.target.matches?.('input[type="radio"]')){event.preventDefault();event.target.checked=true;}});
 c.panel.querySelector('[data-filter-action="cancel"]')?.addEventListener('click',()=>c.panel.hidePopover());
 c.panel.querySelector('[data-filter-action="apply"]')?.addEventListener('click',()=>{const next=draft(c);c.panel.hidePopover();applyFilters(c,next);});
