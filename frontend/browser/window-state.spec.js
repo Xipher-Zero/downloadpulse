@@ -43,6 +43,22 @@ async function load(page, path = '/', {height = 900, motion = 'reduce'} = {}) {
 }
 
 const releasable = page => page.evaluate(() => window.DPWindowState.releasable());
+// The page's answer, made in the very task that found it releasable: answer()
+// judges releasable() again and captures synchronously, so an owner turning
+// busy between a separate check and the answer can no longer make it say
+// {releasable: false, state: {}} (G52; run 48248705355). Called once,
+// only in a releasable task; its own put found by its nonce, not by position.
+async function answerReleasable(page, seen, nonce) {
+  await expect.poll(() => page.evaluate(nonce => {
+    if (!window.DPWindowState.releasable()) return false;
+    void window.DPWindowState.answer(nonce);
+    return true;
+  }, nonce), 'the page is releasable and answers').toBe(true);
+  await expect.poll(() => seen.puts.filter(put => put.nonce === nonce).length).toBe(1);
+  const put = seen.puts.find(put => put.nonce === nonce);
+  expect(put.releasable, `${nonce}: answered releasable`).toBe(true);
+  return put;
+}
 
 test('W01: anywhere but the desktop window it asks nothing and answers nothing', async ({page}) => {
   const asked = [];
@@ -354,13 +370,11 @@ test('D04: what the person set on Downloads is what the answer carries', async (
   await expect.poll(() => downloads(page).then(state => state.page)).toBe(2);
   const first = (await rowIds(page))[0];
   await page.locator(`.t-chk[data-id="${first}"]`).check();
-  await expect.poll(() => releasable(page)).toBe(true);
-  await page.evaluate(() => window.DPWindowState.answer('nonce-d'));
-  await expect.poll(() => seen.puts.length).toBe(1);
-  expect(seen.puts[0].releasable).toBe(true);
-  expect(seen.puts[0].state.route).toBe('/downloads');
+  const put = await answerReleasable(page, seen, 'nonce-d');
+  expect(seen.puts.length).toBe(1);
+  expect(put.state.route).toBe('/downloads');
   const size = (await rowIds(page)).length;
-  expect(seen.puts[0].state.owners.downloads).toMatchObject({shown: true, filter: '', order: 'newest', offset: size, selection: [first]});
+  expect(put.state.owners.downloads).toMatchObject({shown: true, filter: '', order: 'newest', offset: size, selection: [first]});
 });
 
 test('Q01: the Quick Add draft and its caret come back, and are what the answer carries', async ({page}) => {
@@ -374,15 +388,13 @@ test('Q01: the Quick Add draft and its caret come back, and are what the answer 
 test('Q02: a typed Quick Add draft is captured, and an empty one is not', async ({page}) => {
   const seen = await asDesktop(page);
   await load(page, '/');
-  await expect.poll(() => releasable(page)).toBe(true);
-  await page.evaluate(() => window.DPWindowState.answer('nonce-q0'));
-  await expect.poll(() => seen.puts.length).toBe(1);
-  expect(seen.puts[0].state.owners['quick-add']).toBeUndefined();
+  const empty = await answerReleasable(page, seen, 'nonce-q0');
+  expect(seen.puts.length).toBe(1);
+  expect(empty.state.owners['quick-add']).toBeUndefined();
   await page.locator('#q-transfer-input').fill('magnet:?xt=urn:btih:spec');
-  await expect.poll(() => releasable(page)).toBe(true);
-  await page.evaluate(() => window.DPWindowState.answer('nonce-q1'));
-  await expect.poll(() => seen.puts.length).toBe(2);
-  expect(seen.puts[1].state.owners['quick-add']).toMatchObject({text: 'magnet:?xt=urn:btih:spec'});
+  const typed = await answerReleasable(page, seen, 'nonce-q1');
+  expect(seen.puts.length).toBe(2);
+  expect(typed.state.owners['quick-add']).toMatchObject({text: 'magnet:?xt=urn:btih:spec'});
 });
 
 test('D05: the table scroll comes back where the page can hold it', async ({page}) => {
@@ -476,15 +488,14 @@ test('A04: the investigation the person set is what the answer carries', async (
   await expect.poll(() => shownEvents(page).then(ids => ids[0] !== first[0])).toBe(true);
   await page.locator('.dp-activity-live').click();
   await expect(page.locator('#ev-live')).not.toBeChecked();
-  await expect.poll(() => releasable(page)).toBe(true);
-  await page.evaluate(() => window.DPWindowState.answer('nonce-a'));
-  await expect.poll(() => seen.puts.length).toBe(1);
-  const part = seen.puts[0].state.owners.activity;
+  const put = await answerReleasable(page, seen, 'nonce-a');
+  expect(seen.puts.length).toBe(1);
+  const part = put.state.owners.activity;
   expect(part.shown).toBe(true);
   expect(part.request.kind).toBe('next');
   expect(part.nav.page).toBe(2);
   expect(Number.isInteger(part.cursor.snapshot)).toBe(true);
-  expect(seen.puts[0].state.owners['activity-live']).toBe(false);
+  expect(put.state.owners['activity-live']).toBe(false);
 });
 
 test('A05: an open event detail comes back open', async ({page, request}) => {
@@ -506,10 +517,9 @@ test('S01: the Statistics period comes back, and is what the answer carries', as
   await expect(page.locator('#view-stats')).toHaveClass(/\bactive\b/);
   await expect(page.locator('#stats-period-tabs .ftab[data-period="30d"]')).toHaveClass(/\bactive\b/);
   await page.locator('#stats-period-tabs .ftab[data-period="24h"]').click();
-  await expect.poll(() => releasable(page)).toBe(true);
-  await page.evaluate(() => window.DPWindowState.answer('nonce-s'));
-  await expect.poll(() => seen.puts.length).toBe(1);
-  expect(seen.puts[0].state.owners.statistics).toEqual({period: '24h'});
+  const put = await answerReleasable(page, seen, 'nonce-s');
+  expect(seen.puts.length).toBe(1);
+  expect(put.state.owners.statistics).toEqual({period: '24h'});
 });
 
 test('A06: an opened detail stays open when the page is drawn again, and is what the answer carries', async ({page, request}) => {
@@ -525,10 +535,9 @@ test('A06: an opened detail stays open when the page is drawn again, and is what
   await page.locator('#ev-refresh, [data-dp-click="loadActivityLog"]').first().click();
   await expect.poll(() => page.evaluate(id => [...document.querySelectorAll('#event-list .dp-activity-row')]
     .find(row => row._dpEvent?.id === id)?.querySelector('.dp-activity-detail')?.open, withDetail.id)).toBe(true);
-  await expect.poll(() => releasable(page)).toBe(true);
-  await page.evaluate(() => window.DPWindowState.answer('nonce-o'));
-  await expect.poll(() => seen.puts.length).toBe(1);
-  expect(seen.puts[0].state.owners.activity.open).toEqual([withDetail.id]);
+  const put = await answerReleasable(page, seen, 'nonce-o');
+  expect(seen.puts.length).toBe(1);
+  expect(put.state.owners.activity.open).toEqual([withDetail.id]);
 });
 
 // The page shown is what comes back -- never a page turn that was refused or failed.
@@ -543,12 +552,11 @@ for (const [name, from, refuse] of [['a refused Last', 'last', 409], ['a failed 
     await page.route(url => url.pathname === '/api/events' && url.searchParams.has(from === 'last' ? 'last' : 'before'),
       route => route.fulfill({status: refuse, contentType: 'application/json', body: JSON.stringify({detail: {message: 'refused'}})}));
     await page.locator(`.dp-activity-pagination button[data-dp-pager="${from}"], #ev-pagination button[data-dp-pager="${from}"]`).first().click();
-    await expect.poll(() => releasable(page)).toBe(true);
+    const put = await answerReleasable(page, seen, 'nonce-f');
+    expect(seen.puts.length).toBe(1);
     // A refused Last leaves the page as it was; a failed turn says it failed (nothing to bring back).
     if (from === 'last') expect(await shownEvents(page)).toEqual(shown);
-    await page.evaluate(() => window.DPWindowState.answer('nonce-f'));
-    await expect.poll(() => seen.puts.length).toBe(1);
-    const part = seen.puts[0].state.owners.activity;
+    const part = put.state.owners.activity;
     expect(part.nav.page).toBe(1);
     expect(part.request.kind).not.toBe(from);
     // Restored from that answer, the same rows -- the API's own newest page in that snapshot.
@@ -578,10 +586,7 @@ test('A08: while a page is being asked for, the Activity Log keeps the window', 
 // ── WS8b4: Settings and Help ────────────────────────────────────────────
 // The page's own answer, then a second window relaunched from exactly that answer.
 async function answerOf(page, seen, nonce) {
-  await expect.poll(() => releasable(page)).toBe(true);
-  await page.evaluate(nonce => window.DPWindowState.answer(nonce), nonce);
-  await expect.poll(() => seen.puts.length).toBeGreaterThan(0);
-  return seen.puts[seen.puts.length - 1].state;
+  return (await answerReleasable(page, seen, nonce)).state;
 }
 async function relaunched(page, state, {height = 900} = {}) {
   const again = await page.context().newPage();

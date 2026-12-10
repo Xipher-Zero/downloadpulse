@@ -157,7 +157,14 @@ test('Activity Log shares the lifecycle: newest answer only, invalid explained, 
   await expect(page.locator('#event-list .emsg')).toHaveText(['event for quick']);
   await box.fill('ab');
   await expect(page.locator('.toast', {hasText: 'Results are still for “quick”.'})).toHaveCount(1);
-  expect(requests.slice(-2)).toEqual(['ab', 'quick']);
+  // The refused text was asked once and then only "quick" was read: the re-read that keeps its results,
+  // and any live catch-up of the same investigation (Activity Log follows the journal while live) --
+  // never the last request by position (run 48406740893: ab, quick, quick).
+  const refused = requests.lastIndexOf('ab');
+  expect(requests.filter(search => search === 'ab'), 'the refused text was asked once').toHaveLength(1);
+  await expect.poll(() => requests.length - refused - 1, 'the kept search is read again').toBeGreaterThan(0);
+  const after = requests.slice(refused + 1);
+  expect(after.every(search => search === 'quick'), `after the refusal, only the kept search is read: ${after}`).toBe(true);
   await expect(page.locator('#event-list .emsg')).toHaveText(['event for quick']);
   await expect(box).toBeFocused();
   await expect(box).toHaveValue('ab');

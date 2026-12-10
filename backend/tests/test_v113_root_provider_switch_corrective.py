@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import collections
 import json
+import math
 import time
 from dataclasses import replace
 from pathlib import Path
@@ -106,7 +107,7 @@ async def moving(engine, executor, rate, observe):
     meter's whole trailing window, as the counter evidence it measures (it
     never reads an executor's own rate): an observation pass every half
     second, each running writer half a second's bytes further on."""
-    clock = engine.throughput.clock = SteppedClock(engine.throughput.clock() + 1)
+    clock = engine.throughput.clock = SteppedClock(math.floor(engine.throughput.clock()) + 2)
     await observe()
     for _step in range(int(WINDOW_SECONDS / 0.5)):
         for attempt, job in list(executor.jobs.items()):

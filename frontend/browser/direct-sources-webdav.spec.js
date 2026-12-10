@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { settingsAtRest } = require('./settings-at-rest');
 
 /* DP 1.0.13 WebDAV Network Source, its Transfer Method Settings, and the
  * origin it keeps in every compact transfer presentation.
@@ -39,6 +40,8 @@ async function openTab(page, tab) {
   await expect(page.locator('#view-settings')).toHaveClass(/\bactive\b/);
   await page.locator(`#view-settings [data-tab="${tab}"]:not(.dp-motion-still *)`).click();
   await expect(page.locator(`.dp-settings-panel[data-panel="${tab}"]`)).toBeVisible();
+  // No press lands while the tab's slide is in flight (G49: a lost disclosure press).
+  await settingsAtRest(page);
 }
 
 async function openNetworkSources(page) {
@@ -213,6 +216,8 @@ test('the WebDAV relationship is outlined only while all three cells fit togethe
   await card.locator('.dp-settings-disclosure').click();
   const grid = card.locator('.dp-settings-tuning-grid');
   const group = grid.locator('.dp-settings-tuning-group');
+  // Measured only once drawn: hidden cells all read top 0, one "row" at every width (G49).
+  await expect(group).toBeVisible();
   const facts = () => group.evaluate(node => ({
     rows: new Set(Array.from(node.querySelectorAll('.dp-settings-field'),
       cell => Math.round(cell.getBoundingClientRect().top))).size,

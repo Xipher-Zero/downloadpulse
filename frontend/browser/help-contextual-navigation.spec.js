@@ -416,13 +416,15 @@ test('the compact window holds as many Help sections as fit, fewer as the header
       expect(h.shown.filter(part => part > 0.5 && part < TARGET), `${order[k]} at ${width}px`).toEqual([]);
       for (const [j, part] of h.shown.entries()) {
         if (part < TARGET || j === h.index) continue;
-        const hit = await page.evaluate(j => {
+        const hit = await page.evaluate(([j, clip]) => {
           const strip = document.querySelector('#view-help .dp-help-tabs');
           const tab = strip.querySelectorAll('[data-tab]')[j];
           const s = strip.getBoundingClientRect(), t = tab.getBoundingClientRect();
-          const x = (Math.max(t.left, s.left) + Math.min(t.right, s.right)) / 2;
+          // The middle of what the window shows of it (as choose() presses it): the strip's
+          // own box reaches under First/Last, where the window clips it (G24/G30).
+          const x = (Math.max(t.left, s.left + clip[0]) + Math.min(t.right, s.right - clip[1])) / 2;
           return document.elementFromPoint(x, (t.top + t.bottom) / 2)?.closest('[data-tab]')?.dataset.tab;
-        }, j);
+        }, [j, h.clip]);
         expect(hit, `${order[j]} at ${width}px`).toBe(order[j]);
       }
     }

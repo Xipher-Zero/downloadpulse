@@ -31,6 +31,7 @@ delivery through the guard as its independent check that the share is used.
 from __future__ import annotations
 
 import asyncio
+import math
 import time
 
 import pytest
@@ -39,6 +40,7 @@ from rsync_origins import RsyncDaemon, write_tree
 from test_v113_continuation_runtime import BODY
 from test_v113_rsync_runtime import MIB, _runtime
 from transfers.models import TransferRequest, TransferState
+from transfers.runtime_coordination import DEMAND_HEADROOM, FLOOR_DIVISOR, SATURATION, SETTLE_SECONDS
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.real_runtime]
 
@@ -209,12 +211,31 @@ async def test_aria2_recovers_the_whole_cap_after_a_mid_download_reduction(tmp_p
         server.close()
 
 
+def _plans(coordinator, monkeypatch):
+    """Every allocation the bandwidth owner plans, with the demand facts, confirmed ceilings and
+    settle times it was planned from: a share is judged against what the allocator itself measured,
+    never a rate the test derives from wall-clock delivery."""
+    rows, plan = [], coordinator._plan
+
+    def recorded(members, *, settling, newcomer=None):
+        now = coordinator._clock()
+        before = (dict(coordinator._facts), dict(coordinator._confirmed), dict(coordinator._changed))
+        targets = plan(members, settling=settling, newcomer=newcomer)
+        if targets is not None:
+            rows.append((time.monotonic(), now, settling, newcomer, *before, dict(targets)))
+        return targets
+
+    monkeypatch.setattr(coordinator, "_plan", recorded)
+    return rows
+
+
 async def test_a_low_demand_reservation_no_longer_strands_its_share(tmp_path, monkeypatch):
     cap = 4 * MIB
     write_tree(tmp_path / "srv", {"slow.bin": BODY})
     daemon = RsyncDaemon(tmp_path / "daemon", {"pub": {"path": tmp_path / "srv"}}, bwlimit=512).start()
     server, port, sent = await _origin(per_connection=4 * MIB, size=256 * MIB)
     runtime = await _runtime(tmp_path, monkeypatch, aria2=True, aria2_split=4)
+    plans = _plans(runtime.engine.runtime, monkeypatch)
     try:
         await _ceiling(runtime, cap)
         http = await runtime.engine.submit(
@@ -238,14 +259,40 @@ async def test_a_low_demand_reservation_no_longer_strands_its_share(tmp_path, mo
         aria2 = samples.rate(1, steady_from, steady_to)
         slow = samples.rate(2, steady_from, steady_to)
         aria2_given = samples.settled(5, steady_from, steady_to)
+        rsync_given = samples.settled(6, steady_from, steady_to)
         print(f"with a 0.5 MiB/s rsync reserved: aria2 {aria2 / MIB:.2f} (given {aria2_given / MIB:.2f}) + rsync "
-              f"{slow / MIB:.2f} = {(aria2 + slow) / MIB:.2f} MiB/s of {cap / MIB:.0f}")
-        # The invariant is the share, judged by what the budgets enforce (1.0.8, WS-T): with the
-        # slow rsync reserved, aria2 is given everything rsync does not use beyond its 1.25x
-        # headroom -- never the stranded equal half (cap / 2). Wall-clock delivery on a shared
-        # runner is not this case's oracle (it measured 86% once with the share right).
-        assert aria2_given >= cap - 1.25 * slow - SHARE_SLACK, (aria2_given, slow)
-        assert aria2_given > cap / 2 + SHARE_SLACK, aria2_given
+              f"{slow / MIB:.2f} (given {rsync_given / MIB:.2f}) = {(aria2 + slow) / MIB:.2f} MiB/s of {cap / MIB:.0f}")
+        # The invariant is the share (1.0.8, WS-T): with the slow rsync reserved, aria2 is never
+        # given the stranded equal half (cap / 2) -- judged by what the budgets enforce.
+        assert aria2_given > cap / 2 + SHARE_SLACK and rsync_given < cap / 2 - SHARE_SLACK, (aria2_given, rsync_given)
+        # The headroom rule, judged by the facts each plan was made from, never by a rate the test
+        # derives: whenever aria2 was measured at its ceiling and the slow rsync below its own,
+        # neither held while settling, rsync is planned at most its floor or 1.25x its measured rate
+        # and aria2 the rest. (While aria2's completedLength trails below its ceiling, the remainder
+        # is lent to both acquiring executors -- the work-conserving rule, not a stranded share: so
+        # a wall-clock "cap - 1.25 x rsync" was this case's oracle only on the ticks it held.)
+        steady = [plan for plan in plans if plan[0] >= joined
+                  and set(plan[-1]) == {"aria2", "rsync"}]
+        assert steady and all(cap - 2 <= sum(plan[-1].values()) <= cap for plan in steady), steady[-6:]
+
+        def held(settling, changed, now, identity):
+            return settling and now - changed.get(identity, -math.inf) < SETTLE_SECONDS
+
+        judged = [(facts, targets) for _at, now, settling, newcomer, facts, confirmed, changed, targets in steady
+                  if newcomer is None and not held(settling, changed, now, "aria2")
+                  and not held(settling, changed, now, "rsync")
+                  and facts.get("aria2") and facts["aria2"].certain and facts["aria2"].acquiring and confirmed.get("aria2")
+                  and facts["aria2"].rate >= SATURATION * confirmed["aria2"]
+                  and facts.get("rsync") and facts["rsync"].certain and facts["rsync"].acquiring and confirmed.get("rsync")
+                  and facts["rsync"].rate < SATURATION * confirmed["rsync"]]
+        # (A window in which aria2 never reads saturated has no plan to judge here: the stranded-half,
+        # conservation and delivery invariants above and below still judge it.)
+        print(f"{len(judged)} of {len(steady)} steady plans made with aria2 measured at its ceiling")
+        rsync_floor = max(cap // FLOOR_DIVISOR,
+                          runtime.engine.runtime._minimum(runtime.engine.runtime._executors()["rsync"]))
+        for facts, targets in judged:
+            assert targets["rsync"] <= max(rsync_floor, math.ceil(DEMAND_HEADROOM * facts["rsync"].rate)), (facts, targets)
+            assert targets["aria2"] >= cap - targets["rsync"] - 1, (facts, targets)
         # ...and on the real path aria2 uses what it is given (the stranded share delivered ~62% of
         # the cap; this case's own delivery is the measured 0.86-0.97).
         assert aria2 + slow >= cap * SHARED_DELIVERY, (aria2, slow)

@@ -1,5 +1,6 @@
 const { test, expect } = require('@playwright/test');
 const adminSession = require('./acl-admin-session');   // one Admin sign-in per worker (login challenge limit)
+const { settingsAtRest } = require('./settings-at-rest');
 
 /* DP 1.0.14 Integration Accounts card body below 780px
  * (fitIntegrationAccounts).
@@ -80,6 +81,8 @@ async function open(browser, data = BASIC, viewport = {width: 1280, height: 900}
   await page.evaluate(() => window.nav(document.querySelector('#sidebar .nav-item[data-view="settings"]')));
   await page.locator('#view-settings .dp-settings-tabs [data-tab="users"]:not(.dp-motion-still *)').first().dispatchEvent('click');
   await expect(page.locator(`.dp-settings-users-integration[data-account-row="${data.accounts.at(-1).id}"]`)).toBeVisible();
+  // Returned at rest: the deck still sliding in on x offsets every measured edge (G50).
+  await settingsAtRest(page);
   return {context, page};
 }
 

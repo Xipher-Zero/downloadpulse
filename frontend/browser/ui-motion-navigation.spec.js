@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { settingsAtRest } = require('./settings-at-rest');
 
 /* DP 1.0.13 navigation and disclosure motion (ui-motion.js / ui-motion.css).
  *
@@ -67,13 +68,33 @@ async function boot(page, {width = 1440, height = 900} = {}) {
         bodyStart: bodyMotion(surface)?.startTime ?? null,
         headingStart: headingMotion()?.startTime ?? null,
         bodyDuration: bodyMotion(surface)?.effect.getTiming().duration ?? null,
+        // The distance the leaving content is set to travel (its end keyframe, px):
+        // what it covers whichever frames a loaded runner draws (as ui-motion-cross-engine).
+        planned: (() => {
+          const end = bodyMotion(surface)?.effect.getKeyframes().at(-1)?.transform;
+          if (!end || end === 'none') return null;
+          const m = new DOMMatrixReadOnly(end);
+          return Math.abs(surface.dataset.dpMotionAxis === 'y' ? m.m42 : m.m41);
+        })(),
         sidebar: document.getElementById('sidebar')?.getBoundingClientRect().left,
       };
     };
     // Every moving surface (a Settings choice can move its panel and its
     // compact navigator's window together), at each drawn frame.
+    // How each leaving travel ended: run to its end, or cut short (cancelled).
+    window.__outcomes = [];
+    const followed = new WeakSet();
     const tick = () => {
-      for (const surface of document.querySelectorAll('.dp-motion-surface')) window.__frames.push(record(surface));
+      for (const surface of document.querySelectorAll('.dp-motion-surface')) {
+        window.__frames.push(record(surface));
+        const motion = bodyMotion(surface);
+        if (motion && !followed.has(motion)) {
+          followed.add(motion);
+          const outcome = {scope: scopeOf(surface), state: 'running'};
+          window.__outcomes.push(outcome);
+          motion.finished.then(() => { outcome.state = 'finished'; }, () => { outcome.state = 'cancelled'; });
+        }
+      }
       requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
@@ -115,15 +136,25 @@ async function lastSlide(page, scope = null) {
   scope ??= frames.filter(frame => !['settings-nav', 'help-nav'].includes(frame.scope)).at(-1)?.scope;
   if (!frames.some(frame => frame.scope === scope)) return null;
   const mine = frames.filter(frame => frame.scope === scope);
+  // The last travel of this scope has ended one way or the other (its promise settles with the slide).
+  const ended = await page.waitForFunction(scope => {
+    const last = window.__outcomes.filter(outcome => outcome.scope === scope).at(-1);
+    return last && last.state !== 'running' ? last.state : null;
+  }, scope, {timeout: 5000}).then(handle => handle.jsonValue()).catch(() => 'never seen');
   const extreme = (key, axis) => mine.map(frame => shift(frame[key])[axis]).reduce((a, b) => (Math.abs(b) > Math.abs(a) ? b : a), 0);
   return {
     scope, axis: mine[0].axis, direction: mine[0].direction, step: mine[0].step,
     durations: [...new Set(mine.flatMap(frame => frame.durations))],
     old: {x: extreme('old', 'x'), y: extreme('old', 'y')}, new: {x: extreme('new', 'x'), y: extreme('new', 'y')},
     minOldOpacity: Math.min(...mine.map(frame => frame.oldOpacity)),
-    // The farthest the leaving content was drawn, as a share of its surface.
-    travel: Math.max(...mine.map(frame => Math.abs(shift(frame.old)[mine[0].axis]) / frame.size)),
+    // How far the leaving content is set to travel, as a share of its surface: its
+    // end keyframe, not the farthest sampled frame -- the last frames of a slide may go
+    // undrawn on a loaded runner (1.05 and 0.97 seen of a declared 1.40, G23/G28).
+    travel: Math.max(...mine.map(frame => (frame.planned ?? 0) / frame.size)),
+    // The farthest it was drawn: on that path, never beyond it.
+    drawn: Math.max(...mine.map(frame => Math.abs(shift(frame.old)[mine[0].axis]) / frame.size)),
     moving: mine.filter(frame => frame.old !== 'none' || frame.new !== 'none').length,
+    ended,
     panels: [...new Set(mine.flatMap(frame => frame.panels))],
     overflow: Math.max(...mine.map(frame => frame.overflow)),
     topbar: [...new Set(mine.map(frame => frame.topbar))], sidebar: [...new Set(mine.map(frame => frame.sidebar))],
@@ -154,6 +185,8 @@ function expectSlide(slide, {scope, axis, direction, step}) {
   // Distance is said by travel, capped; the fade is slight (none for the next position).
   expect(slide.travel).toBeGreaterThanOrEqual(PROFILE[step].travel[0]);
   expect(slide.travel).toBeLessThanOrEqual(PROFILE[step].travel[1]);
+  expect(slide.drawn).toBeLessThanOrEqual(slide.travel + 0.005);   // what was drawn lies on that path
+  expect(slide.ended, 'the leaving travel ran to its end, not cut short').toBe('finished');
   if (step === 'adjacent') expect(slide.minOldOpacity).toBe(1);
   else expect(slide.minOldOpacity).toBeGreaterThanOrEqual(0.84);
 }
@@ -832,6 +865,9 @@ async function openAdvanced(page) {
   });
   await page.evaluate(() => nav(document.querySelector('[data-view="settings"]')));
   await settingsTab(page, 'downloads').click();
+  // The disclosure is pressed only once the Downloads slide has ended: a press while
+  // the deck is still a motion surface opens nothing (as settings-services-batch2).
+  await settingsAtRest(page);
   const chip = page.locator('.view.active .dp-settings-disclosure[aria-controls="dp-settings-section-body-download-behavior-advanced"]');
   await chip.click();
   await expect(chip).toHaveAttribute('aria-expanded', 'true');
@@ -947,7 +983,8 @@ test('Skip Local Connection Confirmation fades with Local Network Connections, b
   await expect(lan).not.toBeChecked();
   await expect(skip).toBeDisabled();
   await expect.poll(() => cell(page).evaluate(node => Number(getComputedStyle(node).opacity))).toBeCloseTo(0.45, 2);
-  expect(writes.slice(-2)).toEqual([{private_lan_connections: true}, {private_lan_connections: false}]);
+  // The reversal's write reaches this test's route asynchronously, like the first: wait for it.
+  await expect.poll(() => writes.slice(-2)).toEqual([{private_lan_connections: true}, {private_lan_connections: false}]);
 });
 
 test('Skip Local Connection Confirmation with reduced motion: its appearance and state change at once', async ({page}) => {

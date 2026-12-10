@@ -61,12 +61,27 @@ async def _group_of(owner) -> int:
 
 
 def _gone(group: int) -> bool:
+    """No live member is left in ``group``. A member killed with the group is
+    gone, though until its parent (here PID 1, once its own parent has died)
+    reaps it, it stays listed as a zombie: ``killpg(group, 0)`` still counts
+    that one, so where /proc can tell, a zombie is not a live member."""
     import os
+    from pathlib import Path
     try:
         os.killpg(group, 0)
     except ProcessLookupError:
         return True
-    return False
+    proc = Path("/proc")
+    if not (proc / "self" / "stat").exists():
+        return False
+    for stat in proc.glob("[0-9]*/stat"):
+        try:
+            state, _ppid, pgrp = stat.read_text().rsplit(")", 1)[1].split()[:3]
+        except (OSError, ValueError):
+            continue
+        if int(pgrp) == group and state not in ("Z", "X"):
+            return False
+    return True
 
 
 async def test_a_cancelled_invocation_ends_its_group_and_releases_its_marker(tmp_path):

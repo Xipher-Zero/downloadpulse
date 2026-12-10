@@ -36,15 +36,27 @@ async function open(browser, viewport = {width: 1280, height: 900}, options = {}
   await expect(page).not.toHaveURL(/\/login/);
   await page.waitForFunction(() => Boolean(window.downloadPulseAuth?.fetch)
     && typeof window.nav === 'function' && typeof window.loadSettings === 'function');
+  // Settings draws again, whole, when /api/auth/config answers, replacing the
+  // cards and any header menu open in them (G34: Merge never found). Held
+  // until the first drawing is in, then released and its drawing awaited,
+  // so nothing below runs across it (settings-premium-header-help.spec.js).
+  let releaseAuth;
+  const authHeld = new Promise(resolve => { releaseAuth = resolve; });
   await page.route(url => url.pathname.startsWith('/api/'), route => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
+    if (path === '/api/auth/config' && request.method() === 'GET') return authHeld.then(() => route.continue());
     if (path === '/api/external/profiles' && request.method() === 'GET') return route.fulfill({json: PROFILES});
     if (request.method() === 'GET' || path === '/api/settings/test-aria2') return route.continue();
     page.__writes.push(`${request.method()} ${path}`);
     return route.abort();
   });
   await page.evaluate(() => window.nav(document.querySelector('#sidebar .nav-item[data-view="settings"]')));
+  const firstDrawing = page.locator('#view-settings [data-panel="sources"]');
+  await expect(firstDrawing).toBeAttached();
+  await firstDrawing.evaluate(panel => { panel.dataset.drawnBeforeAuth = ''; });
+  releaseAuth();
+  await expect(page.locator('#view-settings [data-panel="sources"]:not([data-drawn-before-auth])')).toBeAttached();
   await page.locator('#view-settings .dp-settings-tabs [data-tab="users"]:not(.dp-motion-still *)').first().dispatchEvent('click');
   await expect(page.locator(`#view-settings ${CARDS.profiles}`)).toBeVisible();
   return {context, page};

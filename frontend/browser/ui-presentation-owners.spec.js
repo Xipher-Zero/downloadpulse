@@ -272,6 +272,9 @@ test('Downloads pager: a shrink-triggered clamp refetches the clamped page inste
 });
 
 test('Activity Log filter interaction reaches server with filter metadata',async({page})=>{
+ // The live stream held (`**/api/events*` does not match /api/events/stream): no pulse-connected or
+ // journal hint re-reads the journal, so only this case's own acts render and request (G48).
+ await page.route('**/api/events/stream',()=>{});
  const requests=[];await page.route('**/api/events*',async route=>{const url=new URL(route.request().url());requests.push(Object.fromEntries(url.searchParams.entries()));await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({items:[{id:1,severity:'warning',category:'routing',type:'routing.request_failed',message:'Retry delayed',name:'example.iso',transfer_id:4,occurred_at:'2026-09-06T08:30:00Z'}],limit:100,snapshot:1,has_more:false,next_before:null,newer_available:false,search:{text:'indexed',pending:0,complete:true}})});});
  await ready(page);await page.evaluate(()=>nav(document.querySelector('[data-view="events"]')));await applyActivityFilters(page,[['timeframe','Last 3 days'],['level','Warning']]);await page.locator('#ev-search').fill('Retry');await page.waitForTimeout(325);await expect.poll(()=>requests.length).toBeGreaterThan(0);
  const filtered=requests.find(item=>item.search==='Retry');expect(filtered).toEqual({limit:'100',timeframe:'72h',level:'warning',search:'Retry'});await expect(page.locator('#ev-filter')).toHaveText('Clear Filters');
@@ -301,6 +304,9 @@ test('Activity Log has one owner: explicit API, no compatibility globals, contro
 });
 
 test('Activity Log refresh, empty state and single render; Search alone is not a filter combination',async({page})=>{
+ // The live stream held (`**/api/events*` does not match /api/events/stream): no pulse-connected or
+ // journal hint re-reads the journal, so only this case's own acts render and request (G48).
+ await page.route('**/api/events/stream',()=>{});
  await ready(page);
  const requests=[];
  await page.route('**/api/events*',route=>{const url=new URL(route.request().url());requests.push(Object.fromEntries(url.searchParams));
@@ -325,6 +331,9 @@ test('Activity Log refresh, empty state and single render; Search alone is not a
 });
 
 test('Activity Log pages through history by cursor and never jumps off a historical page',async({page})=>{
+ // The live stream held (`**/api/events*` does not match /api/events/stream): no pulse-connected or
+ // journal hint re-reads the journal, so only this case's own acts render and request (G48).
+ await page.route('**/api/events/stream',()=>{});
  await ready(page);
  const requests=[];let total=260;
  await page.route('**/api/events*',route=>{const url=new URL(route.request().url());const q=Object.fromEntries(url.searchParams);requests.push(q);
@@ -359,6 +368,9 @@ test('Activity Log pages through history by cursor and never jumps off a histori
 });
 
 test('Activity Log never presents an incomplete search as "no matches"',async({page})=>{
+ // The live stream held (`**/api/events*` does not match /api/events/stream): no pulse-connected or
+ // journal hint re-reads the journal, so only this case's own acts render and request (G48).
+ await page.route('**/api/events/stream',()=>{});
  await ready(page);
  const meta=(query,mode,status,pending,finality)=>({query,mode,transfer_id:null,status,pending,finality,notice:null});
  let search=meta('needle','text','index_incomplete',12,'unproven');
@@ -379,6 +391,9 @@ test('Activity Log never presents an incomplete search as "no matches"',async({p
 });
 
 test('Activity Log Clear Filters restores the three applied defaults and the unfiltered request at once, keeping Search',async({page})=>{
+ // The live stream held (`**/api/events*` does not match /api/events/stream): no pulse-connected or
+ // journal hint re-reads the journal, so only this case's own acts render and request (G48).
+ await page.route('**/api/events/stream',()=>{});
  await ready(page);
  const requests=[];
  await page.route('**/api/events*',route=>{requests.push(Object.fromEntries(new URL(route.request().url()).searchParams));return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({items:[],limit:100,snapshot:0,has_more:false,next_before:null,newer_available:false,search:{text:'none',pending:0,complete:true}})});});

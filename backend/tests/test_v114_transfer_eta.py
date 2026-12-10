@@ -1167,12 +1167,12 @@ async def test_three_real_aria2_downloads_of_one_transfer_have_one_estimate(tmp_
 
     import application.service as service_module
     from api import operational_downloads as downloads
-    from test_v113_continuation_runtime import build, start_origin, stop_daemon
+    from test_v113_continuation_runtime import BODY, build, start_origin, stop_daemon
 
     async def publish(_kind, _payload):
         return None
     monkeypatch.setattr(service_module, "publish", publish)
-    server, port, _requests = await start_origin(rate=MIB // 5)          # 24 MiB each, ~30 s
+    server, port, requests = await start_origin(rate=MIB // 5)           # 24 MiB each, ~30 s at full pace
     ctx = await build(tmp_path, monkeypatch, checkpoint=5.0)
     ctx.engine.policy = _replace(ctx.engine.policy, max_active_executions=3)
     application = ApplicationService(ctx.engine)
@@ -1180,7 +1180,10 @@ async def test_three_real_aria2_downloads_of_one_transfer_have_one_estimate(tmp_
         transfer = await ctx.engine.submit(tuple(
             TransferRequest("http", f"http://127.0.0.1:{port}/part{index}.bin", name=f"part{index}.bin")
             for index in range(3)), name="three", deduplicate=False)
-        seen, started, cycled = [], time.monotonic(), 0.0
+        # The origin's own count of what it has sent: the independent truth an estimate is judged
+        # against (it paces itself on the shared event loop, so a loaded runner slows it, and with it
+        # the true time remaining -- never a fixed number of seconds).
+        seen, served, started, cycled = [], [], time.monotonic(), 0.0
         while time.monotonic() - started < 15 and len(seen) < 6:
             if time.monotonic() - cycled >= 1.0:
                 await ctx.engine.tick()
@@ -1191,14 +1194,21 @@ async def test_three_real_aria2_downloads_of_one_transfer_have_one_estimate(tmp_
             page = await downloads.list_operational_torrents(status=None, search=None, limit=0, offset=0,
                                                              application=application)
             eta = next(item["acquisition_eta"] for item in page["items"] if item["id"] == transfer.id)
+            served.append((time.monotonic(), sum(record.sent for record in requests)))
             # "ETA ∞" while a download is moving but not yet measured is
             # correct; the steady figures are the ones that follow it.
             if states == ["downloading"] * 3 and eta is not None and not eta["indeterminate"]:
-                seen.append(eta)
+                seen.append((eta, served[-1]))
         assert len(seen) == 6, f"no steady estimate while all three downloaded: {seen}"
-        assert all(0 < item["seconds"] <= 60 for item in seen)               # ~30 s of work at the origin's pace
-        assert seen[-1]["seconds"] < seen[0]["seconds"]                      # it falls as bytes arrive
-        assert seen[-1]["estimated"] is False                                # every writer measured: exact
+        for item, (at, sent) in seen:
+            # The time remaining at the origin's actual pace over the estimate's own window; the
+            # estimate is within twice it (as it was within twice the nominal 30 s).
+            then = max((row for row in served if row[0] <= at - ETA_WINDOW_SECONDS), key=lambda row: row[0],
+                       default=served[0])
+            truth = (3 * len(BODY) - sent) / ((sent - then[1]) / (at - then[0]))
+            assert 0 < item["seconds"] <= 2 * truth, (item, truth, seen)
+        assert seen[-1][0]["seconds"] < seen[0][0]["seconds"]                # it falls as bytes arrive
+        assert seen[-1][0]["estimated"] is False                             # every writer measured: exact
     finally:
         await stop_daemon(ctx.proc, ctx.service)
         server.close()

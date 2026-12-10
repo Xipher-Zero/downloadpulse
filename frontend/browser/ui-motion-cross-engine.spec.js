@@ -515,7 +515,12 @@ test('@cross-engine primary navigation keeps the real page leaving with its own 
       current_provider_id: 'general_http', current_provider_name: 'HTTP & HTTPS', provider_provenance_status: 'known', extraction_status: null, source_failure_count: 0}));
     return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({items, total: limit * 10})});
   });
+  // The Dashboard is measured once the page says it is ready (its figures, Recent list and
+  // status checks in): read sooner, it is still growing as they land (24px, G31).
+  await page.addInitScript(() => document.addEventListener('downloadpulse:interface-ready',
+    () => { window.__dpInterfaceReady = true; }, {once: true}));
   await page.goto('/');
+  await page.waitForFunction(() => window.__dpInterfaceReady === true);
   await settled(page);
   // Dashboard -> Settings: the Dashboard leaving is the real #view-dashboard,
   // drawn with its own layout, while exactly one page is selected.

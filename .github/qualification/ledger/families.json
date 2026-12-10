@@ -128,13 +128,25 @@
     },
     {
       "id": "br-window-state-a07-socket-hang-up",
-      "title": "window-state A07: socket hang up while re-seeding after a worker restart",
+      "title": "Window state: a concurrent seed/PATCH request got socket hang up (first seedings and re-seeding)",
       "status": "unresolved",
       "kind": "unknown",
       "domain": "browser",
       "members": [
         {
           "case_id": "window-state.spec.js › A07: after a refused Last, the answer carries the page still shown",
+          "signature_id": "sha256:13ccb95fd5df7ed3f433b340a490399a1ba7a34e928eda39e25ad9fffbc1a3e1"
+        },
+        {
+          "case_id": "window-state.spec.js › W01: anywhere but the desktop window it asks nothing and answers nothing",
+          "signature_id": "sha256:d17f5db8f2a5211a46cc18bbbc04fbb88c1762d55f7d3403470349dd892d25fb"
+        },
+        {
+          "case_id": "settings-providers-persistence.spec.js › the AllDebrid Enable persists canonical state immediately, with no page-level save",
+          "signature_id": "sha256:5e4052815111bc7247c43540555fc12a6e28ad0b757187dad428f29dc62b2aef"
+        },
+        {
+          "case_id": "window-state.spec.js › W01: anywhere but the desktop window it asks nothing and answers nothing",
           "signature_id": "sha256:13ccb95fd5df7ed3f433b340a490399a1ba7a34e928eda39e25ad9fffbc1a3e1"
         }
       ],
@@ -151,13 +163,18 @@
       ],
       "correction": null,
       "closure": null,
-      "residual": "Open assurance question: a possible server-side failure under re-seed. Absence of a product defect is not demonstrated.",
+      "residual": "Open assurance question: a possible server-side failure under re-seed. Absence of a product defect is not demonstrated. Container logs and docker inspect now captured before removal (be6a4cd); classify on recurrence.",
       "related": [],
       "history": [
         {
           "date": "2026-12-09",
           "status": "unresolved",
           "note": "initial seed from the 1.0.14 release records and the seeded ledger"
+        },
+        {
+          "date": "2026-12-09",
+          "status": "unresolved",
+          "note": "residual sweep: W01/PATCH socket hang-ups joined; cause still unknown"
         }
       ]
     },
@@ -954,10 +971,16 @@
         "local proof: Playwright 1.65.2 against image sha-27a4f138 (application unchanged since), Gate 9 packet dp-1015-qualification-stabilization round 2: passes; negative control (sidebar held at a wrong width after the change) fails 'Expected: 72 Received: 102.71875'"
       ],
       "correction": {
-        "commit": null,
-        "description": "four sampled frames at the new width (the 1.0.15 stabilization round-2 candidate (correction commit recorded on closure, after its CI))"
+        "commit": "1f439ce97424c0fb0d35ca33778e9cbde5aa63f7",
+        "description": "four sampled frames at the new width (1.0.15 stabilization round 2, 1f439ce9)"
       },
-      "closure": null,
+      "closure": {
+        "qualification_runs": [
+          "browser-runtime 48406740893 (1f439ce; this case passed)"
+        ],
+        "rationale": "Established mechanism; corrected at the oracle/scenario; passed in the first full execution on the corrected commit.",
+        "closed_at": "2026-12-09T21:33:02Z"
+      },
       "residual": null,
       "related": [
         "br-sidebar-continuous-drag-sampled-frame"
@@ -972,11 +995,16 @@
           "date": "2026-12-09",
           "status": "established-test-defect",
           "note": "trigger fired on current code; frame-count oracle corrected in round 2"
+        },
+        {
+          "date": "2026-12-09",
+          "status": "corrected",
+          "note": "correction 1f439ce; passed in its first full execution"
         }
       ],
       "id": "br-sidebar-abrupt-change-settled-count",
       "title": "Sidebar abrupt change: more than three settled frames required",
-      "status": "established-test-defect",
+      "status": "corrected",
       "kind": "intermittent",
       "domain": "browser",
       "members": [
@@ -1294,10 +1322,16 @@
         "local: the ordered case and the whole file pass (4/4)"
       ],
       "correction": {
-        "commit": null,
-        "description": "last_late=(part03, part05) (the 1.0.15 stabilization round-2 candidate (correction commit recorded on closure, after its CI))"
+        "commit": "1f439ce97424c0fb0d35ca33778e9cbde5aa63f7",
+        "description": "last_late=(part03, part05) (1.0.15 stabilization round 2, 1f439ce9)"
       },
-      "closure": null,
+      "closure": {
+        "qualification_runs": [
+          "tests 48406740895 (1f439ce, success; this case passed)"
+        ],
+        "rationale": "Established mechanism; corrected at the oracle/scenario; passed in the first full execution on the corrected commit.",
+        "closed_at": "2026-12-09T21:41:32Z"
+      },
       "residual": "First observation of this case in the ledger; no source change in transfers/ since 1.0.0 for this path.",
       "related": [],
       "history": [
@@ -1305,11 +1339,16 @@
           "date": "2026-12-09",
           "status": "established-test-defect",
           "note": "1.0.15 stabilization round 2"
+        },
+        {
+          "date": "2026-12-09",
+          "status": "corrected",
+          "note": "correction 1f439ce; passed in its first full execution"
         }
       ],
       "id": "py-collection-convergence-8b-unordered-siblings",
       "title": "8.B: sibling members decided in one pass make the convergence count order-dependent",
-      "status": "established-test-defect",
+      "status": "corrected",
       "kind": "intermittent",
       "domain": "pytest",
       "members": [
@@ -1332,10 +1371,16 @@
         "local proof: Playwright 1.65.2 against image sha-27a4f138 (application unchanged since), Gate 9 packet dp-1015-qualification-stabilization round 2: passes"
       ],
       "correction": {
-        "commit": null,
-        "description": "settingsAtRest after the Downloads tab click (the 1.0.15 stabilization round-2 candidate (correction commit recorded on closure, after its CI))"
+        "commit": "1f439ce97424c0fb0d35ca33778e9cbde5aa63f7",
+        "description": "settingsAtRest after the Downloads tab click (1.0.15 stabilization round 2, 1f439ce9)"
       },
-      "closure": null,
+      "closure": {
+        "qualification_runs": [
+          "browser-runtime 48406740893 (1f439ce; this case passed)"
+        ],
+        "rationale": "Established mechanism; corrected at the oracle/scenario; passed in the first full execution on the corrected commit.",
+        "closed_at": "2026-12-09T21:33:02Z"
+      },
       "residual": "Same mechanism family as br-notifications-grammar-mid-slide; the no-op mid-slide press itself is not explained.",
       "related": [
         "br-notifications-grammar-mid-slide",
@@ -1346,11 +1391,16 @@
           "date": "2026-12-09",
           "status": "established-test-defect",
           "note": "1.0.15 stabilization round 2"
+        },
+        {
+          "date": "2026-12-09",
+          "status": "corrected",
+          "note": "correction 1f439ce; passed in its first full execution"
         }
       ],
       "id": "br-services-batch2-pressed-mid-slide",
       "title": "Refused-value case: Advanced disclosure pressed while the Downloads slide was in flight",
-      "status": "established-test-defect",
+      "status": "corrected",
       "kind": "intermittent",
       "domain": "browser",
       "members": [
@@ -1363,8 +1413,8 @@
     {
       "design": "not established",
       "cause": {
-        "classification": "unknown: the press is performed on the live connect-torbox button ~140ms after the card's disclosure press, no Settings slide in flight, and no /api/integrations/torbox request follows; the island holding the button changed at the press (trace action snapshot). Hypothesis: a Help lend into the island shifts the button between press and release",
-        "confidence": "low"
+        "classification": "pressed mid-disclosure: TorBox body still rolling open (DPMotion.disclose 250 ms) carried Connect ~16 px down between press (563.311) and release; screencast shows the body opening 563.330-563.481 and Connect moving until ~563.67; no torbox request. The earlier 'no slide in flight' was true only of the page slide. Button box at release not captured",
+        "confidence": "high"
       },
       "materiality": "recurring rare (3 executions: 1.0.8, 1.0.13, 1.0.15); required case",
       "rationale": "No correction without an established mechanism. Local probe at 390px (local fonts) showed no lend and no button movement after expansion, so the hypothesis could not be tested locally.",
@@ -1372,7 +1422,10 @@
         "ledger: 46090806611, 48141583188, 48399939297/1 (same signature)",
         "trace 48399939297 shard-1 qualification artifact"
       ],
-      "correction": null,
+      "correction": {
+        "commit": null,
+        "description": "settings-premium-header-help.spec.js: expand(page, ['torbox']) (opened and at rest) before Connect"
+      },
       "closure": null,
       "residual": "Next action: on recurrence, capture the island's mutations and the button's box from press to release in CI (diagnostic only), or reproduce with the CI font set.",
       "related": [],
@@ -1381,17 +1434,1271 @@
           "date": "2026-12-09",
           "status": "unresolved",
           "note": "1.0.15 stabilization round 2: recorded, not corrected"
+        },
+        {
+          "date": "2026-12-09",
+          "status": "established-test-defect",
+          "note": "residual sweep: mechanism from trace + screencast; corrected (uncommitted)"
         }
       ],
       "id": "br-premium-help-torbox-connect-no-request",
       "title": "Lent Help (connected): TorBox connect press sends no authorization request",
-      "status": "unresolved",
+      "status": "established-test-defect",
       "kind": "intermittent",
       "domain": "browser",
       "members": [
         {
           "case_id": "settings-premium-header-help.spec.js › a lent Help covers nothing in the expanded body and its box keeps its geometry (keyed, connected, authorizing)",
           "signature_id": "sha256:12f3b7efe3f731ba06bbec652e238ceedc3e40b9e62139f27ed5b4955767a485"
+        }
+      ]
+    },
+    {
+      "design": "defective oracle: `requests.slice(-2) == ['ab','quick']` assumed the kept search's re-read is the last request; while live and following, Activity Log's catch-up (coalesced 750 ms) legitimately reads the same investigation again",
+      "cause": {
+        "classification": "test oracle defect (trace: ab 400 at 653.403, quick 653.406, quick again 653.538; source: ui-activity-log-runtime.js catchUp)",
+        "confidence": "high"
+      },
+      "materiality": "required Browser Runtime failure on 1f439ce (INCONCLUSIVE); first observation",
+      "rationale": "The case asserts the refused text was asked once and that every later read (polled for at least one) is the kept search; no other assertion changed.",
+      "evidence": [
+        "ledger: 48406740893/1",
+        "trace: browser-qualification shard-4 artifact",
+        "local: corrected case passes; negative control (a non-kept read after the refusal) fails"
+      ],
+      "correction": {
+        "commit": null,
+        "description": "unified-search.spec.js oracle (uncommitted in the 1.0.15 worktree; next reviewed change)"
+      },
+      "closure": null,
+      "residual": "Whether the catch-up was triggered by a journal event in this run is inferred from source, not traced.",
+      "related": [],
+      "history": [
+        {
+          "date": "2026-12-09",
+          "status": "established-test-defect",
+          "note": "1.0.15 stabilization round 3 (uncommitted)"
+        }
+      ],
+      "id": "br-unified-search-activity-live-reread",
+      "title": "Activity Log search lifecycle: last request read by position, live catch-up reads again",
+      "status": "established-test-defect",
+      "kind": "intermittent",
+      "domain": "browser",
+      "members": [
+        {
+          "case_id": "unified-search.spec.js › Activity Log shares the lifecycle: newest answer only, invalid explained, focus kept",
+          "signature_id": "sha256:e4ff7772ffee1f722ca9f837d53eb43794f2c5d98a200dbb1fe32b17e70ab9a0"
+        }
+      ]
+    },
+    {
+      "design": "not established",
+      "cause": {
+        "classification": "ui-tooltip.js moving() counted a colour-only CSS transition (tab hover fade, 0.14 s) as motion at the dwell's expiry, restarting a whole dwell; pointer-restart and busy excluded; why hover changed under a 3 px jitter not established",
+        "confidence": "high"
+      },
+      "materiality": "required case; 1 exact observation of this signature (a different signature of the case on 1.0.12, 48004678075)",
+      "rationale": "No correction without an established mechanism.",
+      "evidence": [
+        "ledger: 48406740893/1",
+        "trace: browser-qualification shard-10 artifact (move/wait timings)"
+      ],
+      "correction": {
+        "commit": null,
+        "description": "frontend/static/ui-tooltip.js: a transition of colour/opacity alone does not hold a dwell back"
+      },
+      "closure": null,
+      "residual": "Next action: on recurrence, record data-tooltip-busy transitions and running animations inside the navigator during the jitter step (the spec's __ready log already covers busy), then decide between readyAfter for this step and a product defect.",
+      "related": [],
+      "history": [
+        {
+          "date": "2026-12-09",
+          "status": "unresolved",
+          "note": "1.0.15 stabilization round 3 (uncommitted): recorded, not corrected"
+        },
+        {
+          "date": "2026-12-09",
+          "status": "established-product-defect",
+          "note": "residual sweep: product defect by elimination (high); corrected (uncommitted)"
+        }
+      ],
+      "id": "br-section-index-jitter-late-dwell",
+      "title": "Settings index jitter: index appeared a full dwell after the jitter, not the rest",
+      "status": "established-product-defect",
+      "kind": "intermittent",
+      "domain": "browser",
+      "members": [
+        {
+          "case_id": "section-navigator-index.spec.js › the Settings index waits for the pointer to rest 2s; moving, leaving and coming back start the wait again; a little jitter does not",
+          "signature_id": "sha256:9425a84b2dcaca06406820b026a6ae26e76bb04e6ba319901861324ae5d15d47"
+        }
+      ]
+    },
+    {
+      "id": "py-bandwidth-share-judged-by-plan-facts",
+      "title": "Low-demand reservation: share judged by a wall-clock rate, not the allocator's own facts",
+      "status": "established-test-defect",
+      "kind": "intermittent",
+      "domain": "pytest",
+      "members": [
+        {
+          "case_id": "tests/test_v114_work_conserving_bandwidth_runtime.py::test_a_low_demand_reservation_no_longer_strands_its_share",
+          "signature_id": "sha256:72589c56832266e06b40c4a654bf08ac3f316004913779d32bfdee55f9ea416c"
+        },
+        {
+          "case_id": "tests/test_v114_work_conserving_bandwidth_runtime.py::test_a_low_demand_reservation_no_longer_strands_its_share",
+          "signature_id": "sha256:693667dc953aea127ea7e57f446e55d037e59c8f11185205b84e4e9b87cb0277"
+        },
+        {
+          "case_id": "tests/test_v114_work_conserving_bandwidth_runtime.py::test_a_low_demand_reservation_no_longer_strands_its_share",
+          "signature_id": "sha256:d4f08468aab794b16573abc6809fcce667e66830f1b7c1dd3e7de7cc683769f1"
+        },
+        {
+          "case_id": "tests/test_v114_work_conserving_bandwidth_runtime.py::test_a_low_demand_reservation_no_longer_strands_its_share",
+          "signature_id": "sha256:6b88fbe6818c47b474258344f59c7512ebcd43850d749ac618dab4c2c494c5e9"
+        },
+        {
+          "case_id": "tests/test_v114_work_conserving_bandwidth_runtime.py::test_a_low_demand_reservation_no_longer_strands_its_share",
+          "signature_id": "sha256:5c1ceebadd1e40d33f73144701af4f6b4d0ae469d00b4f8742ea3111ced3673e"
+        },
+        {
+          "case_id": "tests/test_v114_work_conserving_bandwidth_runtime.py::test_a_low_demand_reservation_no_longer_strands_its_share",
+          "signature_id": "sha256:973c153057d88faf70244aeaf30916edcbb0e1586b13877f7062794c13fe283f"
+        }
+      ],
+      "design": "defective oracle",
+      "cause": {
+        "classification": "oracle: `aria2_given >= cap - 1.25*slow` holds only on ticks where aria2's completedLength rate reads saturated; below that the allocator lends the remainder to both acquiring executors (runtime_coordination._plan, work-conserving). Six failing means cluster at 2.78-2.82 MiB/s, a stable equilibrium, not a one-tick dip",
+        "confidence": "medium"
+      },
+      "materiality": "6 independent executions across 6 group(s)",
+      "rationale": "Corrected at the oracle; every assertion's intent kept; negative control stated in the sweep packet. Judged per plan from recorded facts; stranded-half and conservation invariants kept absolute.",
+      "evidence": [
+        "audit: 1.0.15 residual sweep, backend group audit (group 23,24,25,34,39,41)",
+        "ledger: 46219557363/1",
+        "ledger: 46224028952/1",
+        "ledger: 46225226731/1",
+        "ledger: 46362972905/1",
+        "ledger: 47715051178/1",
+        "ledger: 48004678125/1"
+      ],
+      "correction": {
+        "commit": null,
+        "description": "test_v114_work_conserving_bandwidth_runtime.py: records each _plan with its facts and judges the headroom rule only where its precondition held"
+      },
+      "closure": null,
+      "residual": "A window where aria2 never reads saturated judges no plan by the headroom rule (stranded-half, conservation and delivery invariants still apply); the count of judged plans is printed.",
+      "related": [],
+      "history": [
+        {
+          "date": "2026-12-09",
+          "status": "established-test-defect",
+          "note": "1.0.15 residual sweep (uncommitted; correction commit recorded on closure, after its CI)"
+        }
+      ]
+    },
+    {
+      "id": "py-rsync-termination-zombie-counted-alive",
+      "title": "rsync termination: a killed, unreaped zombie counted as a live group member",
+      "status": "established-test-defect",
+      "kind": "intermittent",
+      "domain": "pytest",
+      "members": [
+        {
+          "case_id": "tests/test_rsync_invoke_ownership.py::test_a_group_that_ignores_termination_is_still_ended_on_cancellation",
+          "signature_id": "sha256:832865a48bb5e2c3d043f9fceee95e098f1878b891b6447bdd1922c797b8eae4"
+        }
+      ],
+      "design": "defective oracle",
+      "cause": {
+        "classification": "oracle: killpg(group, 0) succeeds while a SIGKILLed orphan (sleep, which inherited the TERM trap) awaits reaping by PID 1; the product's flock proof is correct",
+        "confidence": "medium"
+      },
+      "materiality": "1 independent executions across 1 group(s)",
+      "rationale": "Corrected at the oracle; every assertion's intent kept; negative control stated in the sweep packet.",
+      "evidence": [
+        "audit: 1.0.15 residual sweep, backend group audit (group 26)",
+        "ledger: 46361583224/1"
+      ],
+      "correction": {
+        "commit": null,
+        "description": "test_rsync_invoke_ownership.py _gone: /proc scan ignores Z/X members"
+      },
+      "closure": null,
+      "residual": null,
+      "related": [],
+      "history": [
+        {
+          "date": "2026-12-09",
+          "status": "established-test-defect",
+          "note": "1.0.15 residual sweep (uncommitted; correction commit recorded on closure, after its CI)"
+        }
+      ]
+    },
+    {
+      "id": "py-aria2-eta-absolute-bound",
+      "title": "aria2 ETA: estimate judged against a fixed 60 s, not the origin's real pace",
+      "status": "established-test-defect",
+      "kind": "intermittent",
+      "domain": "pytest",
+      "members": [
+        {
+          "case_id": "tests/test_v114_transfer_eta.py::test_three_real_aria2_downloads_of_one_transfer_have_one_estimate",
+          "signature_id": "sha256:97e6668e291f7ffc0248ff70ece5c5740c74ff8e7dd1165e2c4ec47eef66fbf6"
+        },
+        {
+          "case_id": "tests/test_v114_transfer_eta.py::test_three_real_aria2_downloads_of_one_transfer_have_one_estimate",
+          "signature_id": "sha256:23b99e1e9c47cab6d463611bdfe1e7101d9dde38c880d4fd8a20d2a532076730"
+        }
+      ],
+      "design": "defective oracle",
+      "cause": {
+        "classification": "oracle: the origin paces itself on the shared event loop, so on a loaded runner the true time remaining exceeds the nominal 30 s x2; failing values were not printed",
+        "confidence": "medium"
+      },
+      "materiality": "2 independent executions across 2 group(s)",
+      "rationale": "Corrected at the oracle; every assertion's intent kept; negative control stated in the sweep packet.",
+      "evidence": [
+        "audit: 1.0.15 residual sweep, backend group audit (group 35,44)",
+        "ledger: 47712099742/1",
+        "ledger: 48022239759/1"
+      ],
+      "correction": {
+        "commit": null,
+        "description": "test_v114_transfer_eta.py: each estimate within 2x the time remaining at the origin's measured pace"
+      },
+      "closure": null,
+      "residual": "If smoothing carried an early ramp figure past 2x, the new message prints (eta, truth, seen).",
+      "related": [],
+      "history": [
+        {
+          "date": "2026-12-09",
+          "status": "established-test-defect",
+          "note": "1.0.15 residual sweep (uncommitted; correction commit recorded on closure, after its CI)"
+        }
+      ]
+    },
+    {
+      "id": "py-historical-intermittent-fixed-later",
+      "title": "Backend intermittents already corrected by later commits (resolution order, wall-clock gaps, stepped clock, identical bodies)",
+      "status": "obsolete",
+      "kind": "intermittent",
+      "domain": "pytest",
+      "members": [
+        {
+          "case_id": "tests/test_quota_scope_holds.py::test_a_host_quota_leaves_the_same_accounts_other_host_eligible",
+          "signature_id": "sha256:c1758530983b3b035975825c38bac072fd1989ba4271282b94d2862c71a28d9d"
+        },
+        {
+          "case_id": "tests/test_v114_cancel_delete_retirement.py::test_a_delivered_sibling_survives_while_the_cancelled_files_partial_is_reclaimed",
+          "signature_id": "sha256:c63b2be67cd5af16120ba1994056834650ec3063784a1dbbf4a749cb395d86b5"
+        },
+        {
+          "case_id": "tests/test_v113_root_provider_switch_corrective.py::test_three_succeeded_writers_verify_concurrently_off_the_cycle_lock_while_observation_continues",
+          "signature_id": "sha256:d34905641cdfc75ea3fc56149ac5ac54468498be1ecd30344ca26a3072277bcb"
+        },
+        {
+          "case_id": "tests/test_quota_scope_holds.py::test_an_account_quota_skips_the_same_accounts_other_host_and_the_other_provider_starts",
+          "signature_id": "sha256:0ffb14503f634083fab21f37eaad2f8bc5b750dfbec9a92305d67f9c2a6733dc"
+        },
+        {
+          "case_id": "tests/test_v113_root_provider_switch_corrective.py::test_three_succeeded_writers_verify_concurrently_off_the_cycle_lock_while_observation_continues",
+          "signature_id": "sha256:94e1b55d942006cbcd5c613099e6fa2b64d8e2f7b9643c7e6e3fef8c02501318"
+        },
+        {
+          "case_id": "tests/test_v114_work_conserving_bandwidth_runtime.py::test_a_low_demand_reservation_no_longer_strands_its_share",
+          "signature_id": "sha256:4614d6653a8bd0361377228d037a160361a32ddfd516bfc0a7f504c4cb4bd8b9"
+        },
+        {
+          "case_id": "tests/test_v113_root_provider_switch_corrective.py::test_three_succeeded_writers_verify_concurrently_off_the_cycle_lock_while_observation_continues",
+          "signature_id": "sha256:a5b92a77cd08b790a80f857eeb9bbfa10b1f51e8d181d32582b4d8a794a1df84"
+        },
+        {
+          "case_id": "tests/test_v113_root_provider_switch_corrective.py::test_three_succeeded_writers_verify_concurrently_off_the_cycle_lock_while_observation_continues",
+          "signature_id": "sha256:9f776a02451cea72e66079d652562034873117c66ae3bab9b8946c23a8bc5e5b"
+        },
+        {
+          "case_id": "tests/test_v113_runtime_speed_cadence.py::test_sampling_reads_only_the_live_writers_never_the_decomposition",
+          "signature_id": "sha256:95f6129d65990d956834fbc97df0c4cfafed6faf56fcf5de077d4085d72f1255"
+        },
+        {
+          "case_id": "tests/test_aria2_live_job_tuning_runtime.py::test_real_waiting_and_paused_jobs_take_the_tuning_without_starting_or_moving",
+          "signature_id": "sha256:acb380d404b3216b907c2f19dd80cb7c9b79478103b4233eedbd357cf3674c93"
+        },
+        {
+          "case_id": "tests/test_v113_executor_work_projection.py::test_aggregate_speed_comes_from_core_telemetry_and_is_never_double_counted",
+          "signature_id": "sha256:02ee3397ac013e037297573b87d92b0bbe1c62d937f9b1b1a233a00909d900ac"
+        }
+      ],
+      "design": "superseded",
+      "cause": {
+        "classification": "each failing assertion or mechanism was replaced after every observation: 078542c, 344b0ae (resolution order), a1ba010 (root-provider wall clock), 16f630b (93% floor), 5112927 (stepped-clock float floor; latent sibling in test_v113_root_provider_switch_corrective corrected in this sweep), 3544068 (identical BODY)",
+        "confidence": "high"
+      },
+      "materiality": "13 independent executions across 11 group(s)",
+      "rationale": "No observation after the correcting commit; per-group citations in the sweep audit.",
+      "evidence": [
+        "audit: 1.0.15 residual sweep, backend group audit (group 3,5,15,17,18,19,20,22,50,51,52)",
+        "ledger: 45916378167/1",
+        "ledger: 46046072704/1",
+        "ledger: 46066708548/1",
+        "ledger: 46085865472/1",
+        "ledger: 45772864700/1",
+        "ledger: 45910531073/1",
+        "ledger: 45910929161/1",
+        "ledger: 45952852066/1",
+        "ledger: 46059075330/1",
+        "ledger: 46090806591/1",
+        "ledger: 48030704697/1",
+        "ledger: 48128864156/1"
+      ],
+      "correction": null,
+      "closure": {
+        "rationale": "Assertions or mechanisms replaced by the cited commits; no recurrence since.",
+        "qualification_runs": [],
+        "closed_at": null
+      },
+      "residual": null,
+      "related": [],
+      "history": [
+        {
+          "date": "2026-12-09",
+          "status": "obsolete",
+          "note": "1.0.15 residual sweep (uncommitted; correction commit recorded on closure, after its CI)"
+        }
+      ]
+    },
+    {
+      "id": "py-deterministic-at-commit",
+      "title": "Backend failures deterministic at their commit, fixed later on the branch",
+      "status": "obsolete",
+      "kind": "deterministic",
+      "domain": "pytest",
+      "members": [
+        {
+          "case_id": "tests/test_v112_canonical_flattening.py::test_no_test_only_compatibility_globals_survive",
+          "signature_id": "sha256:bbdd2aa3b71169f73abf40b8645aaea9a1e634c77136cca0f2e521d7aef55be2"
+        },
+        {
+          "case_id": "tests/test_arch001_downloads_capacity_ownership.py::test_downloads_capacity_is_owned_by_canonical_request_path",
+          "signature_id": "sha256:9f9f0ef854c9f3a4e625e76352e74581268fda4a435803b9ad5fc7d9ce075a95"
+        },
+        {
+          "case_id": "tests/test_qualification_infrastructure_contract.py::test_a_test_for_one_operating_system_runs_on_it_and_is_never_a_skip_elsewhere",
+          "signature_id": "sha256:16042990506f30d4bb9fbfe98be310ea6bd6723d888b734bdbda794b88f1e444"
+        },
+        {
+          "case_id": "tests/test_live_integration_status.py::test_a_healthy_service_announces_nothing",
+          "signature_id": "sha256:95c83a1a13058d8c01393cf55cb03c874a2b507826ac9c12530a56378975f6e3"
+        },
+        {
+          "case_id": "tests/test_live_integration_status.py::test_a_starting_service_announces_non_ready_then_converged",
+          "signature_id": "sha256:6ecb84952e70456f774a74d1fac7b4bfb43a6d4bb07c729e7df7f90a8e073253"
+        },
+        {
+          "case_id": "tests/test_live_integration_status.py::test_degradation_and_recovery_are_both_announced",
+          "signature_id": "sha256:6ecb84952e70456f774a74d1fac7b4bfb43a6d4bb07c729e7df7f90a8e073253"
+        },
+        {
+          "case_id": "tests/test_qualification_infrastructure_contract.py::test_a_test_for_one_operating_system_runs_on_it_and_is_never_a_skip_elsewhere",
+          "signature_id": "sha256:d8392a5d3b4a310b41582d7214c42a95ff4744dc0d372943e3a98de2c888b5a6"
+        },
+        {
+          "case_id": "tests/test_ui_activity_log_page_contract.py::test_auto_refresh_follows_the_one_stream_and_reads_rows_only_from_the_journal",
+          "signature_id": "sha256:995e7d7a1d17ed7e7ce8f0fcf6547b91927cf9a7e34f68971adadfab11294d03"
+        },
+        {
+          "case_id": "tests/test_v103_desktop_show_in_folder.py::test_the_portal_is_given_a_readable_descriptor_and_only_its_answer_says_shown[0-True]",
+          "signature_id": "sha256:bb5fcccb94dbb90dbae1f8c60de45b67a41791a6e7f50a3ddf3f637d80bf07b9"
+        },
+        {
+          "case_id": "tests/test_v103_desktop_show_in_folder.py::test_the_portal_is_given_a_readable_descriptor_and_only_its_answer_says_shown[1-False]",
+          "signature_id": "sha256:bb5fcccb94dbb90dbae1f8c60de45b67a41791a6e7f50a3ddf3f637d80bf07b9"
+        },
+        {
+          "case_id": "tests/test_v103_desktop_show_in_folder.py::test_the_portal_is_given_a_readable_descriptor_and_only_its_answer_says_shown[2-False]",
+          "signature_id": "sha256:bb5fcccb94dbb90dbae1f8c60de45b67a41791a6e7f50a3ddf3f637d80bf07b9"
+        },
+        {
+          "case_id": "tests/test_v103_desktop_show_in_folder.py::test_the_portal_is_never_handed_a_symlink",
+          "signature_id": "sha256:bb5fcccb94dbb90dbae1f8c60de45b67a41791a6e7f50a3ddf3f637d80bf07b9"
+        },
+        {
+          "case_id": "tests/test_v113_speculative_preparation_eligibility.py::test_t3_7_existing_torbox_options_are_unchanged",
+          "signature_id": "sha256:2af9da622730a135f73109034874242f1f7ba62bd01765985c6a3edfe93961e1"
+        },
+        {
+          "case_id": "tests/test_error_codes.py::test_every_code_the_source_names_has_its_words_and_they_are_the_english_it_sends",
+          "signature_id": "sha256:037dc749e3c7772125215c945bf996c962b8720cf8954706aaa0710d9670eb7c"
+        }
+      ],
+      "design": "real failures of their commits",
+      "cause": {
+        "classification": "in-progress states fixed by 24378dd, 2a17eb8, bce8ce6, 7b77567 (citations per group in the sweep audit)",
+        "confidence": "established"
+      },
+      "materiality": "31 independent executions across 14 group(s)",
+      "rationale": "Not intermittent; fixed on their branches.",
+      "evidence": [
+        "audit: 1.0.15 residual sweep, backend group audit (group 0,1,4,6,7,8,9,10,11,12,13,14,16,21)",
+        "ledger: 46059457819/1",
+        "ledger: 46060013109/1",
+        "ledger: 46060636274/1",
+        "ledger: 46061002951/1",
+        "ledger: 46064011481/1",
+        "ledger: 46064588432/1",
+        "ledger: 46064855671/1",
+        "ledger: 46066708548/1",
+        "ledger: 46067201009/1",
+        "ledger: 46067818377/1",
+        "ledger: 46077317108/1",
+        "ledger: 46083337077/1"
+      ],
+      "correction": null,
+      "closure": {
+        "rationale": "Each fixed by the cited commit on its own branch.",
+        "qualification_runs": [],
+        "closed_at": null
+      },
+      "residual": null,
+      "related": [],
+      "history": [
+        {
+          "date": "2026-12-09",
+          "status": "obsolete",
+          "note": "1.0.15 residual sweep (uncommitted; correction commit recorded on closure, after its CI)"
+        }
+      ]
+    },
+    {
+      "id": "py-dependency-branch-pins",
+      "title": "Dependabot branches failing exact pin/lock contracts for bumps that never landed",
+      "status": "obsolete",
+      "kind": "compatibility",
+      "domain": "pytest",
+      "members": [
+        {
+          "case_id": "tests/test_supply_chain_contract.py::test_dockerfile_base_image_is_pinned_by_verified_manifest_digest",
+          "signature_id": "sha256:44e925d03b2f2f14c9a152900fd803c59783575a362bbfe98612797c28c00edd"
+        },
+        {
+          "case_id": "tests/test_license_policy.py::test_runtime_license_inventory_matches_lock_exactly",
+          "signature_id": "sha256:58fb21b8c9f495d09504636cca041b0ae4f29210f2f38c404ba2adef5e6561e1"
+        },
+        {
+          "case_id": "tests/test_v114_desktop_supervisor.py::test_the_linux_runtime_lock_keeps_every_canonical_pin_and_adds_only_the_session_bus_client",
+          "signature_id": "sha256:6d74736457b1b75f669354726707f60973aeaa3f45121e63aff84972d4b3ae9a"
+        },
+        {
+          "case_id": "tests/test_v114_desktop_supervisor.py::test_the_macos_runtime_lock_keeps_every_canonical_pin_and_adds_only_pyobjc",
+          "signature_id": "sha256:6d74736457b1b75f669354726707f60973aeaa3f45121e63aff84972d4b3ae9a"
+        },
+        {
+          "case_id": "tests/test_v114_desktop_supervisor.py::test_the_windows_runtime_lock_keeps_every_canonical_pin",
+          "signature_id": "sha256:6d74736457b1b75f669354726707f60973aeaa3f45121e63aff84972d4b3ae9a"
+        },
+        {
+          "case_id": "tests/test_aria2_package_artifact_contract.py::test_the_feature_set_is_qualified_from_the_installed_binary",
+          "signature_id": "sha256:a7914dcbfbc100974f43257af4a099b9368b2a62a645c5bf4392b0433ded2827"
+        },
+        {
+          "case_id": "tests/test_ffmpeg_package_artifact_contract.py::test_the_capability_set_is_qualified_from_the_installed_binaries",
+          "signature_id": "sha256:a7914dcbfbc100974f43257af4a099b9368b2a62a645c5bf4392b0433ded2827"
+        },
+        {
+          "case_id": "tests/test_license_policy.py::test_container_runtime_declares_trixie_and_rar_codec_notices",
+          "signature_id": "sha256:bb388293c90efd765a1789ed5b4b0c148c3375faf772d9bfaa5c8e21a25e1323"
+        },
+        {
+          "case_id": "tests/test_aria2_package_artifact_contract.py::test_the_feature_set_is_qualified_from_the_installed_binary",
+          "signature_id": "sha256:e13f8d452e4bfb92a6dc593c045c8405ca60b75b9ac79db7240d9ee90a12d51c"
+        },
+        {
+          "case_id": "tests/test_ffmpeg_package_artifact_contract.py::test_the_capability_set_is_qualified_from_the_installed_binaries",
+          "signature_id": "sha256:e13f8d452e4bfb92a6dc593c045c8405ca60b75b9ac79db7240d9ee90a12d51c"
+        },
+        {
+          "case_id": "tests/test_license_policy.py::test_container_runtime_declares_trixie_and_rar_codec_notices",
+          "signature_id": "sha256:4177cfc66e2b42e7f4b22acf0c259462af7b1c001b4642b523083c494c261703"
+        },
+        {
+          "case_id": "tests/test_license_policy.py::test_runtime_license_inventory_matches_lock_exactly",
+          "signature_id": "sha256:bc3fd1af07cc7677be2b477dd12a3753c05286834adcba7044c9a7ac6734f291"
+        },
+        {
+          "case_id": "tests/test_v114_desktop_artifacts_contract.py::test_the_dmg_is_built_by_dmgbuild_from_a_hash_locked_build_only_lock",
+          "signature_id": "sha256:0868cb76b418fa45f198ceca2508e44b21ed5eb7373b4f4a8bd8b0cd48978caf"
+        },
+        {
+          "case_id": "tests/test_v114_desktop_artifacts_contract.py::test_the_dmg_is_built_by_dmgbuild_from_a_hash_locked_build_only_lock",
+          "signature_id": "sha256:eb7ab6d480b35c675366137c52406c26644574370b181f1f13f35ae73bf40a95"
+        },
+        {
+          "case_id": "tests/test_v114_desktop_artifacts_contract.py::test_the_dmg_is_built_by_dmgbuild_from_a_hash_locked_build_only_lock",
+          "signature_id": "sha256:58989863f5d397fa412863660e402b87283c71d4d39f75b5bdcf528b80460c1b"
+        },
+        {
+          "case_id": "tests/test_license_policy.py::test_runtime_license_inventory_matches_lock_exactly",
+          "signature_id": "sha256:17de81cba63b98199c1d1ed772edffc04974b6df2375cef10a8aa11f77162a23"
+        },
+        {
+          "case_id": "tests/test_aria2_package_artifact_contract.py::test_the_feature_set_is_qualified_from_the_installed_binary",
+          "signature_id": "sha256:5eb0da9db8278319f5c12daf7c14c0b772e6122aec0e3ea71aca35d59960e646"
+        },
+        {
+          "case_id": "tests/test_ffmpeg_package_artifact_contract.py::test_the_capability_set_is_qualified_from_the_installed_binaries",
+          "signature_id": "sha256:5eb0da9db8278319f5c12daf7c14c0b772e6122aec0e3ea71aca35d59960e646"
+        },
+        {
+          "case_id": "tests/test_license_policy.py::test_container_runtime_declares_trixie_and_rar_codec_notices",
+          "signature_id": "sha256:44677b9f800643ca17593c904b48abd0cc620b9d2941ff179dbc53c486f784ed"
+        },
+        {
+          "case_id": "tests/test_v114_desktop_supervisor.py::test_the_linux_runtime_lock_keeps_every_canonical_pin_and_adds_only_the_session_bus_client",
+          "signature_id": "sha256:f418ae61bff908b3cccd6165df255f9099d284c60d131d21bf61be939c605734"
+        },
+        {
+          "case_id": "tests/test_v114_desktop_supervisor.py::test_the_macos_runtime_lock_keeps_every_canonical_pin_and_adds_only_pyobjc",
+          "signature_id": "sha256:f418ae61bff908b3cccd6165df255f9099d284c60d131d21bf61be939c605734"
+        },
+        {
+          "case_id": "tests/test_v114_desktop_supervisor.py::test_the_windows_runtime_lock_keeps_every_canonical_pin",
+          "signature_id": "sha256:f418ae61bff908b3cccd6165df255f9099d284c60d131d21bf61be939c605734"
+        }
+      ],
+      "design": "valid contracts on unmerged branches",
+      "cause": {
+        "classification": "contract tests pin exact base image, lock, license and dmg pins; the bump branches changed only the pinned inputs",
+        "confidence": "established"
+      },
+      "materiality": "27 independent executions across 22 group(s)",
+      "rationale": "The contracts did their job; the bumps never landed.",
+      "evidence": [
+        "audit: 1.0.15 residual sweep, backend group audit (group 2,27,28,29,30,31,32,33,36,37,38,40,42,43,45,46,47,48,49,53,54,55)",
+        "ledger: 46362972905/1",
+        "ledger: 47715051178/1",
+        "ledger: 48030704697/1",
+        "ledger: 46361991821/1",
+        "ledger: 46361991821/1",
+        "ledger: 46361991821/1",
+        "ledger: 46361991821/1",
+        "ledger: 46362972905/1",
+        "ledger: 46362972905/1",
+        "ledger: 46362972905/1",
+        "ledger: 47715051178/1",
+        "ledger: 47715051178/1"
+      ],
+      "correction": null,
+      "closure": {
+        "rationale": "Dependency branches not merged; contracts correct.",
+        "qualification_runs": [],
+        "closed_at": null
+      },
+      "residual": null,
+      "related": [],
+      "history": [
+        {
+          "date": "2026-12-09",
+          "status": "obsolete",
+          "note": "1.0.15 residual sweep (uncommitted; correction commit recorded on closure, after its CI)"
+        }
+      ]
+    },
+    {
+      "id": "br-motion-travel-sampled-max",
+      "title": "Sidebar slide: travel judged as the largest sampled frame, which the last frame may not reach",
+      "status": "established-test-defect",
+      "kind": "intermittent",
+      "domain": "browser",
+      "members": [
+        {
+          "case_id": "ui-motion-navigation.spec.js › Sidebar: the main view slides up or down by the displayed order; chrome stays; no in-view slide joins it",
+          "signature_id": "sha256:daa0a3d9b787ede0c9703065614329c858c47760782cee63039b03ddb355e970"
+        },
+        {
+          "case_id": "ui-motion-navigation.spec.js › Sidebar: the main view slides up or down by the displayed order; chrome stays; no in-view slide joins it",
+          "signature_id": "sha256:7c1ea05beed60b6373ed60d45e9da8c94ac72c9e6f380843769af91e4a656e37"
+        }
+      ],
+      "design": "defective oracle",
+      "cause": {
+        "classification": "frame-count oracle: full travel is reached only on the last frame and flight.end() unmarks the surface before it is sampled (observed 1.05/0.97 vs 1.40)",
+        "confidence": "high"
+      },
+      "materiality": "2 independent executions across 2 group(s)",
+      "rationale": "Corrected at the oracle; every assertion's intent kept; negative control stated in the sweep packet.",
+      "evidence": [
+        "audit: 1.0.15 residual sweep, browser group audit (G23,28)",
+        "ledger: 45935218364/1",
+        "ledger: 46053667963/1"
+      ],
+      "correction": {
+        "commit": null,
+        "description": "ui-motion-navigation.spec.js: travel from the planned end keyframe; drawn travel bounded by it; the leaving travel must finish, not be cut short"
+      },
+      "closure": null,
+      "residual": null,
+      "related": [],
+      "history": [
+        {
+          "date": "2026-12-09",
+          "status": "established-test-defect",
+          "note": "1.0.15 residual sweep (uncommitted; correction commit recorded on closure, after its CI)"
+        }
+      ]
+    },
+    {
+      "id": "br-help-compact-hit-unclipped",
+      "title": "Help compact window: hit-test at the strip's middle, not the clipped window's",
+      "status": "established-test-defect",
+      "kind": "intermittent",
+      "domain": "browser",
+      "members": [
+        {
+          "case_id": "help-contextual-navigation.spec.js › the compact window holds as many Help sections as fit, fewer as the header narrows, three wherever three can fit, and every one it shows opens its section",
+          "signature_id": "sha256:30ff3fd49db5f5e68e54c637c63a0ba94a047f009ab0bc645f77103d75fbb4b3"
+        },
+        {
+          "case_id": "help-contextual-navigation.spec.js › the compact window holds as many Help sections as fit, fewer as the header narrows, three wherever three can fit, and every one it shows opens its section",
+          "signature_id": "sha256:0db9337b118c05582ed8ea90c516f5f10abb8d99cf7e5daf0bb6a9e49b0e6ad7"
+        }
+      ],
+      "design": "defective oracle",
+      "cause": {
+        "classification": "oracle geometry: the clipped band holds First/Last; whether the geometry occurs depends on loaded fonts (not recorded)",
+        "confidence": "low"
+      },
+      "materiality": "2 independent executions across 2 group(s)",
+      "rationale": "Corrected at the oracle; every assertion's intent kept; negative control stated in the sweep packet.",
+      "evidence": [
+        "audit: 1.0.15 residual sweep, browser group audit (G24,30)",
+        "ledger: 45935218372/1",
+        "ledger: 46077317111/1"
+      ],
+      "correction": {
+        "commit": null,
+        "description": "help-contextual-navigation.spec.js: hit point inside h.clip, as choose() does"
+      },
+      "closure": null,
+      "residual": null,
+      "related": [],
+      "history": [
+        {
+          "date": "2026-12-09",
+          "status": "established-test-defect",
+          "note": "1.0.15 residual sweep (uncommitted; correction commit recorded on closure, after its CI)"
+        }
+      ]
+    },
+    {
+      "id": "br-settings-auth-redraw-mid-measure",
+      "title": "Settings late auth answer redraws the page mid-measure or mid-menu",
+      "status": "established-test-defect",
+      "kind": "intermittent",
+      "domain": "browser",
+      "members": [
+        {
+          "case_id": "settings-network-sources-header.spec.js › Network Sources header is one row with its full title at every required width, with the least step",
+          "signature_id": "sha256:cd31f10dc68f314ac9500ba937878917e5eb77d93ba7cd7d451ce4ef90ad60a3"
+        },
+        {
+          "case_id": "settings-users-mobile-headers.spec.js › User Accounts: Manage opens a menu of exactly Merge and Add Local Account, each its own existing action",
+          "signature_id": "sha256:b71d410c649ea1b0359b3b3b680a77e8d1fb463fcb89dd77277a1e388cd2348c"
+        }
+      ],
+      "design": "defective oracle",
+      "cause": {
+        "classification": "boot race: the /api/auth/config answer redraws Settings (renderPreservingViewport), cancelling transitions / removing an open menu",
+        "confidence": "medium"
+      },
+      "materiality": "2 independent executions across 2 group(s)",
+      "rationale": "Corrected at the oracle; every assertion's intent kept; negative control stated in the sweep packet.",
+      "evidence": [
+        "audit: 1.0.15 residual sweep, browser group audit (G29,34)",
+        "ledger: 46059457813/1",
+        "ledger: 46104939417/1"
+      ],
+      "correction": {
+        "commit": null,
+        "description": "settings-network-sources-header / settings-users-mobile-headers: hold auth, mark first drawing, release, wait for the redraw"
+      },
+      "closure": null,
+      "residual": null,
+      "related": [],
+      "history": [
+        {
+          "date": "2026-12-09",
+          "status": "established-test-defect",
+          "note": "1.0.15 residual sweep (uncommitted; correction commit recorded on closure, after its CI)"
+        }
+      ]
+    },
+    {
+      "id": "br-cross-engine-dashboard-before-ready",
+      "title": "Cross-engine nav: Dashboard height read before interface-ready",
+      "status": "established-test-defect",
+      "kind": "intermittent",
+      "domain": "browser",
+      "members": [
+        {
+          "case_id": "ui-motion-cross-engine.spec.js › @cross-engine primary navigation keeps the real page leaving with its own styling and one selected page; a Downloads row copy keeps its status styling without its ID",
+          "signature_id": "sha256:3b16cf412250b53b5be8e7aec816282f2824f9fa9bd2b1617f547fb0f722d35a"
+        }
+      ],
+      "design": "defective oracle",
+      "cause": {
+        "classification": "boot race: `before` read while Dashboard content still arriving (24 px difference)",
+        "confidence": "medium"
+      },
+      "materiality": "1 independent executions across 1 group(s)",
+      "rationale": "Corrected at the oracle; every assertion's intent kept; negative control stated in the sweep packet.",
+      "evidence": [
+        "audit: 1.0.15 residual sweep, browser group audit (G31)",
+        "ledger: 46077317111/1"
+      ],
+      "correction": {
+        "commit": null,
+        "description": "ui-motion-cross-engine.spec.js: wait for downloadpulse:interface-ready"
+      },
+      "closure": null,
+      "residual": null,
+      "related": [],
+      "history": [
+        {
+          "date": "2026-12-09",
+          "status": "established-test-defect",
+          "note": "1.0.15 residual sweep (uncommitted; correction commit recorded on closure, after its CI)"
+        }
+      ]
+    },
+    {
+      "id": "br-settings-pressed-or-measured-mid-slide",
+      "title": "Settings panels pressed or measured while the tab slide is in flight (services/media, WebDAV, Integration Accounts mobile)",
+      "status": "established-test-defect",
+      "kind": "intermittent",
+      "domain": "browser",
+      "members": [
+        {
+          "case_id": "settings-services-media-tunables.spec.js › a saved code outside the list is shown as it is and kept",
+          "signature_id": "sha256:b71d410c649ea1b0359b3b3b680a77e8d1fb463fcb89dd77277a1e388cd2348c"
+        },
+        {
+          "case_id": "settings-services-media-tunables.spec.js › a saved selection of several clients is kept as Custom through unrelated saves until another choice replaces it",
+          "signature_id": "sha256:b71d410c649ea1b0359b3b3b680a77e8d1fb463fcb89dd77277a1e388cd2348c"
+        },
+        {
+          "case_id": "direct-sources-webdav.spec.js › the WebDAV relationship is outlined only while all three cells fit together",
+          "signature_id": "sha256:c00813ac9b28aa2e553b8bba0a1e18b1e033795432a0300266603cc5258cd26f"
+        },
+        {
+          "case_id": "settings-integration-accounts-mobile.spec.js › narrowing and widening choose the same compositions, and a changed directory refits",
+          "signature_id": "sha256:ede479f65f85913517c187399045bbbc9d79c641cfd798970960f77935b2dca3"
+        }
+      ],
+      "design": "defective oracle",
+      "cause": {
+        "classification": "same mechanism as br-services-batch2-pressed-mid-slide: press or geometry read while .dp-motion-surface is still sliding (G50: every column offset +30.6 px)",
+        "confidence": "medium"
+      },
+      "materiality": "4 independent executions across 4 group(s)",
+      "rationale": "Corrected at the oracle; every assertion's intent kept; negative control stated in the sweep packet. Proactively applied to settings-download-behavior-advanced, usenet-server-cards and ui-motion-navigation openAdvanced.",
+      "evidence": [
+        "audit: 1.0.15 residual sweep, browser group audit (G37,38,49,50)",
+        "ledger: 46362087818/1",
+        "ledger: 46362087818/1",
+        "ledger: 48028577383/1",
+        "ledger: 48028577383/1"
+      ],
+      "correction": {
+        "commit": null,
+        "description": "settingsAtRest after the tab; disclosure expanded / group visible asserted before measuring"
+      },
+      "closure": null,
+      "residual": null,
+      "related": [],
+      "history": [
+        {
+          "date": "2026-12-09",
+          "status": "established-test-defect",
+          "note": "1.0.15 residual sweep (uncommitted; correction commit recorded on closure, after its CI)"
+        }
+      ]
+    },
+    {
+      "id": "br-details-row-press-during-rerender",
+      "title": "Details live refresh: row press lost to a Downloads re-render",
+      "status": "established-test-defect",
+      "kind": "intermittent",
+      "domain": "browser",
+      "members": [
+        {
+          "case_id": "details-live-refresh.spec.js › a consolidation into the open transfer re-reads it, though its torrent_updated names the source",
+          "signature_id": "sha256:f1c9f0741546393c16846b4bd1c8bde3dd6272e119ff37f7b779844650db838e"
+        }
+      ],
+      "design": "defective oracle",
+      "cause": {
+        "classification": "boot/owner race: Downloads owner re-renders its rows between the press and release",
+        "confidence": "low"
+      },
+      "materiality": "1 independent executions across 1 group(s)",
+      "rationale": "Corrected at the oracle; every assertion's intent kept; negative control stated in the sweep packet.",
+      "evidence": [
+        "audit: 1.0.15 residual sweep, browser group audit (G43)",
+        "ledger: 47715051192/1"
+      ],
+      "correction": {
+        "commit": null,
+        "description": "details-live-refresh.spec.js: park the Downloads list read before the press"
+      },
+      "closure": null,
+      "residual": null,
+      "related": [],
+      "history": [
+        {
+          "date": "2026-12-09",
+          "status": "established-test-defect",
+          "note": "1.0.15 residual sweep (uncommitted; correction commit recorded on closure, after its CI)"
+        }
+      ]
+    },
+    {
+      "id": "br-activity-log-real-stream-connected",
+      "title": "Activity Log owner cases: the real event stream connected (route glob missed /api/events/stream)",
+      "status": "established-test-defect",
+      "kind": "intermittent",
+      "domain": "browser",
+      "members": [
+        {
+          "case_id": "ui-presentation-owners.spec.js › Activity Log refresh, empty state and single render; Search alone is not a filter combination",
+          "signature_id": "sha256:5cdd0ec7c12b8cd6497a0f9d9b4d64dd3840ab6c8a144adbfb7900eabb8348ac"
+        }
+      ],
+      "design": "defective oracle",
+      "cause": {
+        "classification": "`**/api/events*` does not match /api/events/stream; the live connect/catch-up renders again and moves requests.at(-1)",
+        "confidence": "medium"
+      },
+      "materiality": "1 independent executions across 1 group(s)",
+      "rationale": "Corrected at the oracle; every assertion's intent kept; negative control stated in the sweep packet.",
+      "evidence": [
+        "audit: 1.0.15 residual sweep, browser group audit (G48)",
+        "ledger: 48027678986/1"
+      ],
+      "correction": {
+        "commit": null,
+        "description": "ui-presentation-owners.spec.js: stream routed to a never-answered handler in the Activity Log cases"
+      },
+      "closure": null,
+      "residual": null,
+      "related": [],
+      "history": [
+        {
+          "date": "2026-12-09",
+          "status": "established-test-defect",
+          "note": "1.0.15 residual sweep (uncommitted; correction commit recorded on closure, after its CI)"
+        }
+      ]
+    },
+    {
+      "id": "br-mobile-sheet-open-frame-window",
+      "title": "Handheld sheet opening counted over a 600 ms window from an unawaited sampler",
+      "status": "established-test-defect",
+      "kind": "intermittent",
+      "domain": "browser",
+      "members": [
+        {
+          "case_id": "mobile-sheet-exit.spec.js › handheld sheets present their whole exit › each sheet still opens by travelling out from its own bar",
+          "signature_id": "sha256:8cef8f99b6c2d92edc899b682003e40f22e61f95e4c89ce765730de009f15996"
+        }
+      ],
+      "design": "defective oracle",
+      "cause": {
+        "classification": "frame-count + wall-clock oracle: sampler started by an unawaited evaluate raced the click (observed -334 -62 0 0 0 0 0)",
+        "confidence": "high"
+      },
+      "materiality": "1 independent executions across 1 group(s)",
+      "rationale": "Corrected at the oracle; every assertion's intent kept; negative control stated in the sweep packet.",
+      "evidence": [
+        "audit: 1.0.15 residual sweep, browser group audit (G51)",
+        "ledger: 48159104527/1"
+      ],
+      "correction": {
+        "commit": null,
+        "description": "mobile-sheet-exit.spec.js: sampler armed before the press; opening slowed (0.25) and sampled to its finish"
+      },
+      "closure": null,
+      "residual": null,
+      "related": [],
+      "history": [
+        {
+          "date": "2026-12-09",
+          "status": "established-test-defect",
+          "note": "1.0.15 residual sweep (uncommitted; correction commit recorded on closure, after its CI)"
+        }
+      ]
+    },
+    {
+      "id": "br-window-state-check-then-answer",
+      "title": "Window state: releasable checked in one task, answered in another",
+      "status": "established-test-defect",
+      "kind": "intermittent",
+      "domain": "browser",
+      "members": [
+        {
+          "case_id": "window-state.spec.js › P04: a held strip (Global Pause All) carries no clock",
+          "signature_id": "sha256:4dbd635e8628575e9f73e31579c956fd13378c90dfd6fbb5f689e6ce2e21bd6d"
+        }
+      ],
+      "design": "defective oracle",
+      "cause": {
+        "classification": "answer() re-checks releasable and sends state {} if an owner became busy between the two evaluates",
+        "confidence": "medium"
+      },
+      "materiality": "1 independent executions across 1 group(s)",
+      "rationale": "Corrected at the oracle; every assertion's intent kept; negative control stated in the sweep packet.",
+      "evidence": [
+        "audit: 1.0.15 residual sweep, browser group audit (G52)",
+        "ledger: 48159104527/1"
+      ],
+      "correction": {
+        "commit": null,
+        "description": "window-state.spec.js answerReleasable: check and answer in one task; put read by nonce and asserted releasable"
+      },
+      "closure": null,
+      "residual": null,
+      "related": [],
+      "history": [
+        {
+          "date": "2026-12-09",
+          "status": "established-test-defect",
+          "note": "1.0.15 residual sweep (uncommitted; correction commit recorded on closure, after its CI)"
+        }
+      ]
+    },
+    {
+      "id": "br-historical-fixed-later",
+      "title": "Browser intermittents whose assertion or mechanism was replaced later",
+      "status": "obsolete",
+      "kind": "intermittent",
+      "domain": "browser",
+      "members": [
+        {
+          "case_id": "mobile-sheet-exit.spec.js › handheld sheets present their whole exit › More: opened again while closing, it returns from where it is drawn and nothing chosen meanwhile opens; quick choices open only the last; a close before it has opened starts where it is",
+          "signature_id": "sha256:cd726ec8e77db9c5ed94cd9e98e040d95aebc6510733758e06d2812ecc804c93"
+        },
+        {
+          "case_id": "ui-motion-navigation.spec.js › Skip Local Connection Confirmation fades with Local Network Connections, both ways, as its state changes",
+          "signature_id": "sha256:5cca1a9865788f09ede4f26d27fdc306dbc96d899725146c25aff02f1a1da54c"
+        },
+        {
+          "case_id": "ui-motion-navigation.spec.js › Skip Local Connection Confirmation fades with Local Network Connections, both ways, as its state changes",
+          "signature_id": "sha256:e409a3263e3a4bad39e83ca62ff36a95be985d5e6e8482fe611f5250b91881bd"
+        },
+        {
+          "case_id": "ui-motion-navigation.spec.js › Skip Local Connection Confirmation fades with Local Network Connections, both ways, as its state changes",
+          "signature_id": "sha256:d01929bd82411b2506369bcb1a68777f78a64173aef0067779dc10e869b39675"
+        },
+        {
+          "case_id": "browser-pairing.spec.js › from 780px every token table in Integration Accounts lines its columns up",
+          "signature_id": "sha256:d458929d45362dd174307ab5c7032a348dba777f5c4be34a3b3a3e2d88399495"
+        },
+        {
+          "case_id": "ui-motion-navigation.spec.js › Sidebar: the page heading moves with the main region and never names a page whose content has not begun to leave",
+          "signature_id": "sha256:fb59fdf6c3791a283642ee01b75585d9d96eb78241f775bd01932e16d79c071c"
+        },
+        {
+          "case_id": "ui-motion-navigation.spec.js › Skip Local Connection Confirmation fades with Local Network Connections, both ways, as its state changes",
+          "signature_id": "sha256:2880e39d621e8bd730b0bdc3c67037f04b4a9e4f7362bcaf94de4e5802d61663"
+        },
+        {
+          "case_id": "settings-visual-identity.spec.js › all seventeen Settings subsection headers wear the one header chip with inner and outer glow (dark, 1440px)",
+          "signature_id": "sha256:ec067e49347153e34692245e29bd7b3099db51e3d20eb457edab086698622030"
+        },
+        {
+          "case_id": "mobile-sheet-exit.spec.js › handheld sheets present their whole exit › More: its control, its scrim, a press outside it, Escape and Tab each roll it back down to the dock before it hides",
+          "signature_id": "sha256:6b3bce0a56dfd8cd83e48a080c7a664e4b5f5f75f7c94ec2a6a8f3d3e44bd104"
+        },
+        {
+          "case_id": "auth-session-bootstrap.spec.js › application 401 still redirects when canonical session confirmation reports expiration",
+          "signature_id": "sha256:93244037973a4ae679d959d8762a7357147000ee4d38e1c2a98838341331a00e"
+        }
+      ],
+      "design": "superseded",
+      "cause": {
+        "classification": "replaced by 16f630b, b271d0d, 5833de1, ba87ad8, bb9eec7, 193d76f, be6a4cd (per group in the sweep audit)",
+        "confidence": "high"
+      },
+      "materiality": "11 independent executions across 10 group(s)",
+      "rationale": "No observation after the correcting commit.",
+      "evidence": [
+        "audit: 1.0.15 residual sweep, browser group audit (G20,21,25,27,32,33,41,44,45,47)",
+        "ledger: 48141583188/1",
+        "ledger: 48146885516/1",
+        "ledger: 45769720406/1",
+        "ledger: 45935218372/1",
+        "ledger: 46046072824/1",
+        "ledger: 46090806611/1",
+        "ledger: 46090806611/1",
+        "ledger: 47713516406/1",
+        "ledger: 47758665819/1",
+        "ledger: 47999180518/1",
+        "ledger: 48009066658/1"
+      ],
+      "correction": null,
+      "closure": {
+        "rationale": "Replaced by the cited commits.",
+        "qualification_runs": [],
+        "closed_at": null
+      },
+      "residual": null,
+      "related": [],
+      "history": [
+        {
+          "date": "2026-12-09",
+          "status": "obsolete",
+          "note": "1.0.15 residual sweep (uncommitted; correction commit recorded on closure, after its CI)"
+        }
+      ]
+    },
+    {
+      "id": "br-deterministic-at-commit",
+      "title": "Browser and job failures deterministic at their commit (window-state seeding, Docker Hub logout check, late auth redraw)",
+      "status": "obsolete",
+      "kind": "deterministic",
+      "domain": "browser",
+      "members": [
+        {
+          "case_id": "job:browser-runtime.yml:inventory",
+          "signature_id": "sha256:ec0dc0d49f9538cef3bf0ef438b78182d254d512f4c7a89a5b7ae5815e5620c0"
+        },
+        {
+          "case_id": "window-state.spec.js › A01: the Activity Log comes back to the same investigation and page",
+          "signature_id": "sha256:f357783a41b1f1b48997bad0ccab0490a4599853c6d633e631fe614a2dee79c3"
+        },
+        {
+          "case_id": "window-state.spec.js › A04: the investigation the person set is what the answer carries",
+          "signature_id": "sha256:b71d410c649ea1b0359b3b3b680a77e8d1fb463fcb89dd77277a1e388cd2348c"
+        },
+        {
+          "case_id": "window-state.spec.js › A07: after a failed Next, the answer carries the page still shown",
+          "signature_id": "sha256:b71d410c649ea1b0359b3b3b680a77e8d1fb463fcb89dd77277a1e388cd2348c"
+        },
+        {
+          "case_id": "window-state.spec.js › A07: after a refused Last, the answer carries the page still shown",
+          "signature_id": "sha256:b71d410c649ea1b0359b3b3b680a77e8d1fb463fcb89dd77277a1e388cd2348c"
+        },
+        {
+          "case_id": "window-state.spec.js › D01: Downloads comes back at the row it showed, in its order, with its selection reconciled",
+          "signature_id": "sha256:f4328e11b88ebcbf69a2a35e5b59416882d3ba57bfe81303cfe22a9efe57ba34"
+        },
+        {
+          "case_id": "window-state.spec.js › D02: the filter and search come back; a place past the end shows the last page",
+          "signature_id": "sha256:974692ad1507acea67135acf9fb30151cab31066b4c37189f97820f4deebd2e0"
+        },
+        {
+          "case_id": "window-state.spec.js › D04: what the person set on Downloads is what the answer carries",
+          "signature_id": "sha256:b71d410c649ea1b0359b3b3b680a77e8d1fb463fcb89dd77277a1e388cd2348c"
+        },
+        {
+          "case_id": "window-state.spec.js › D06: a slow restore settles before the interface is shown, and never overrides the person afterwards",
+          "signature_id": "sha256:77c162de9c3cfeee990ffba3d69735a830014f66cf97079e06e9875d7b860b6f"
+        },
+        {
+          "case_id": "job:browser-runtime.yml:browser-runtime 1/9",
+          "signature_id": "sha256:ec0dc0d49f9538cef3bf0ef438b78182d254d512f4c7a89a5b7ae5815e5620c0"
+        },
+        {
+          "case_id": "job:browser-runtime.yml:browser-runtime 2/9",
+          "signature_id": "sha256:ec0dc0d49f9538cef3bf0ef438b78182d254d512f4c7a89a5b7ae5815e5620c0"
+        },
+        {
+          "case_id": "job:browser-runtime.yml:browser-runtime 3/9",
+          "signature_id": "sha256:ec0dc0d49f9538cef3bf0ef438b78182d254d512f4c7a89a5b7ae5815e5620c0"
+        },
+        {
+          "case_id": "job:browser-runtime.yml:browser-runtime 4/9",
+          "signature_id": "sha256:ec0dc0d49f9538cef3bf0ef438b78182d254d512f4c7a89a5b7ae5815e5620c0"
+        },
+        {
+          "case_id": "job:browser-runtime.yml:browser-runtime 5/9",
+          "signature_id": "sha256:ec0dc0d49f9538cef3bf0ef438b78182d254d512f4c7a89a5b7ae5815e5620c0"
+        },
+        {
+          "case_id": "job:browser-runtime.yml:browser-runtime 6/9",
+          "signature_id": "sha256:ec0dc0d49f9538cef3bf0ef438b78182d254d512f4c7a89a5b7ae5815e5620c0"
+        },
+        {
+          "case_id": "job:browser-runtime.yml:browser-runtime 7/9",
+          "signature_id": "sha256:ec0dc0d49f9538cef3bf0ef438b78182d254d512f4c7a89a5b7ae5815e5620c0"
+        },
+        {
+          "case_id": "job:browser-runtime.yml:browser-runtime 8/9",
+          "signature_id": "sha256:ec0dc0d49f9538cef3bf0ef438b78182d254d512f4c7a89a5b7ae5815e5620c0"
+        },
+        {
+          "case_id": "job:browser-runtime.yml:browser-runtime 9/9",
+          "signature_id": "sha256:ec0dc0d49f9538cef3bf0ef438b78182d254d512f4c7a89a5b7ae5815e5620c0"
+        },
+        {
+          "case_id": "usenet-server-cards.spec.js › the clear confirmation names the server, and falls back to its host",
+          "signature_id": "sha256:aeb089af29b327120445d392af71d45549ce86b9a861c1777eb5610340de0f39"
+        }
+      ],
+      "design": "real failures of their commits",
+      "cause": {
+        "classification": "fixed by 7b77567, 5f11a35, 763ecae; inventory aggregator runs follow these or same-run test failures",
+        "confidence": "established"
+      },
+      "materiality": "48 independent executions across 19 group(s)",
+      "rationale": "Not intermittent; fixed on their branches.",
+      "evidence": [
+        "audit: 1.0.15 residual sweep, browser group audit (G0,1,2,3,4,5,6,7,8,10,11,12,13,14,15,16,17,18,26)",
+        "ledger: 46067199330/1",
+        "ledger: 46067818361/1",
+        "ledger: 46362087818/1",
+        "ledger: 47713516406/1",
+        "ledger: 48248705355/1",
+        "ledger: 45769720406/1",
+        "ledger: 45772864801/1",
+        "ledger: 45875424989/1",
+        "ledger: 45769720406/1",
+        "ledger: 45772864801/1",
+        "ledger: 45875424989/1",
+        "ledger: 45769720406/1"
+      ],
+      "correction": null,
+      "closure": {
+        "rationale": "Each fixed by the cited commit.",
+        "qualification_runs": [],
+        "closed_at": null
+      },
+      "residual": null,
+      "related": [],
+      "history": [
+        {
+          "date": "2026-12-09",
+          "status": "obsolete",
+          "note": "1.0.15 residual sweep (uncommitted; correction commit recorded on closure, after its CI)"
+        }
+      ]
+    },
+    {
+      "id": "job-contract-shard-no-results",
+      "title": "Tests contract shards / inventory failed with no results.xml",
+      "status": "unresolved",
+      "kind": "unknown",
+      "domain": "job",
+      "members": [
+        {
+          "case_id": "job:tests.yml:inventory",
+          "signature_id": "sha256:ec0dc0d49f9538cef3bf0ef438b78182d254d512f4c7a89a5b7ae5815e5620c0"
+        },
+        {
+          "case_id": "job:tests.yml:contract 7/8",
+          "signature_id": "sha256:ec0dc0d49f9538cef3bf0ef438b78182d254d512f4c7a89a5b7ae5815e5620c0"
+        },
+        {
+          "case_id": "job:tests.yml:contract 8/8",
+          "signature_id": "sha256:ec0dc0d49f9538cef3bf0ef438b78182d254d512f4c7a89a5b7ae5815e5620c0"
+        }
+      ],
+      "design": "not established",
+      "cause": {
+        "classification": "unknown: no test case identified; the failing step is in job logs 140826475148, 141246941611, 146284462808",
+        "confidence": "unknown"
+      },
+      "materiality": "6 independent executions across 3 group(s)",
+      "rationale": "No correction without a mechanism.",
+      "evidence": [
+        "audit: 1.0.15 residual sweep, backend group audit (group 9,19,35)",
+        "ledger: 46095718595/1",
+        "ledger: 46231130020/1",
+        "ledger: 47713516298/1",
+        "ledger: 46095718595/1",
+        "ledger: 47713516298/1",
+        "ledger: 46231130020/1"
+      ],
+      "correction": null,
+      "closure": null,
+      "residual": "Read the three job logs.",
+      "related": [],
+      "history": [
+        {
+          "date": "2026-12-09",
+          "status": "unresolved",
+          "note": "1.0.15 residual sweep (uncommitted; correction commit recorded on closure, after its CI)"
+        }
+      ]
+    },
+    {
+      "id": "br-downloads-status-menu-after-enter",
+      "title": "Downloads mobile Status menu still visible after Enter",
+      "status": "unresolved",
+      "kind": "intermittent",
+      "domain": "browser",
+      "members": [
+        {
+          "case_id": "downloads-mobile-header-bulk-filters.spec.js › Status opens the filters' own choices; a choice is the filter transition, the control becomes Clear, and Clear returns to All",
+          "signature_id": "sha256:6686279da71598ad25968418b4258df535c69ffda8e63ce645b5f15ed4932207"
+        }
+      ],
+      "design": "not established",
+      "cause": {
+        "classification": "unknown",
+        "confidence": "unknown"
+      },
+      "materiality": "1 independent executions across 1 group(s)",
+      "rationale": "Single observation; trace of run 45885083598 not read.",
+      "evidence": [
+        "audit: 1.0.15 residual sweep, browser group audit (G22)",
+        "ledger: 45885083598/1"
+      ],
+      "correction": null,
+      "closure": null,
+      "residual": null,
+      "related": [],
+      "history": [
+        {
+          "date": "2026-12-09",
+          "status": "unresolved",
+          "note": "1.0.15 residual sweep (uncommitted; correction commit recorded on closure, after its CI)"
+        }
+      ]
+    },
+    {
+      "id": "br-group-candidates-enter-row-details",
+      "title": "Group candidates: Enter on the Downloads row did not open Details",
+      "status": "unresolved",
+      "kind": "intermittent",
+      "domain": "browser",
+      "members": [
+        {
+          "case_id": "group-candidates.spec.js › keyboard: Enter on either list launcher opens only the chooser, never Details; Enter on the Downloads row itself still opens Details",
+          "signature_id": "sha256:acb9735edeaa97ca2f882fdf903909d30fb92da9929168e30c93a73b5475d82e"
+        }
+      ],
+      "design": "not established",
+      "cause": {
+        "classification": "unknown",
+        "confidence": "unknown"
+      },
+      "materiality": "1 independent executions across 1 group(s)",
+      "rationale": "Single observation; trace of run 46362087818 shard 5 not read.",
+      "evidence": [
+        "audit: 1.0.15 residual sweep, browser group audit (G36)",
+        "ledger: 46362087818/1"
+      ],
+      "correction": null,
+      "closure": null,
+      "residual": null,
+      "related": [],
+      "history": [
+        {
+          "date": "2026-12-09",
+          "status": "unresolved",
+          "note": "1.0.15 residual sweep (uncommitted; correction commit recorded on closure, after its CI)"
         }
       ]
     }

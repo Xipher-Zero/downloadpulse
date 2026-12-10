@@ -233,11 +233,18 @@ async function framesDuring(page, view, act) {
     return !sidebar.classList.contains('sidebar-reflowing') && sidebar.dataset.sidebarReflow === undefined
       && sidebar.getAnimations({subtree: true}).every(animation => animation.playState !== 'running' || animation.effect.getTiming().iterations === Infinity);
   });
-  return page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => {
-    window.__dpStop = true;
-    window.__dpHeaderObserver?.disconnect();
-    resolve(window.__dpFrames);
-  }))));
+  // Four frames drawn after the settle, each sampled: "at rest frame by frame" is shown
+  // over frames that were drawn, not over however many a runner managed (as 1f439ce).
+  return page.evaluate(() => new Promise(resolve => {
+    let drawn = 0;
+    const frame = () => {
+      if (++drawn < 4) return requestAnimationFrame(frame);
+      window.__dpStop = true;
+      window.__dpHeaderObserver?.disconnect();
+      resolve(window.__dpFrames);
+    };
+    requestAnimationFrame(frame);
+  }));
 }
 
 // The header's tab strip is on a second row (Settings or Help), at rest.

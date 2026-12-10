@@ -58,8 +58,22 @@ const reads = (state, id) => state.reads.filter(read => read === id).length;
 const detailStatus = page => page.locator('#modal-body .detail-grid .badge').first();
 const rowStatus = page => page.locator('#view-torrents tr[data-torrent-id="10"]:visible .badge').first();
 async function open(page) {
+  // The Downloads list owner replaces its rows after every read (G43: a press
+  // lost to a re-render). Its next read parked at the network boundary: every
+  // earlier render has finished and none can replace the row under the press
+  // (group-candidates.spec.js parkOwnerRead).
+  let markParked, openGate;
+  const parked = new Promise(resolve => { markParked = resolve; });
+  const gate = new Promise(resolve => { openGate = resolve; });
+  const isListRead = url => url.pathname === '/api/torrents' && url.searchParams.has('offset');
+  const hold = async route => { markParked(); await gate; await route.fallback().catch(() => {}); };
+  await page.route(isListRead, hold);
+  await page.evaluate(() => { loadTorrents().catch(() => {}); });
+  await parked;
   await page.locator('#view-torrents tr[data-torrent-id="10"]:visible').first().click();
   await expect(page.locator('#modal-body .detail-grid')).toBeVisible();
+  openGate();
+  await page.unroute(isListRead, hold);
 }
 /* The positive boundary after something that must read nothing: a semantic
  * change of the open transfer reads it exactly once and draws it. Events are

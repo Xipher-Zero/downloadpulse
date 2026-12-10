@@ -302,7 +302,10 @@ for (const connected of [false, true]) {
       await width(page, 390);
       if (connected) {
         const torbox = card(page, 'torbox');
-        await torbox.locator(':scope > .card-header .dp-settings-disclosure').click();
+        // Its body rolls open (DPMotion.disclose) and carries Connect down with it: a press made
+        // mid-roll is released beside the button and no click reaches it (run 48399939297).
+        // Opened and at rest, as expand() opens every other card in this file.
+        await expand(page, ['torbox']);
         await torbox.locator('[data-action="connect-torbox"]').click();
         await expect(torbox.locator('.dp-settings-account-waiting')).toHaveText('Waiting for authorization…');
       }

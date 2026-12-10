@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { settingsAtRest } = require('./settings-at-rest');
 
 /* DP 1.0.13 Services viewport, Media Downloads identity and acquisition tunables.
  *
@@ -30,6 +31,9 @@ async function openSettings(page, tab) {
   await expect(page.locator('#view-settings')).toHaveClass(/\bactive\b/);
   await page.locator(`#view-settings [data-tab="${tab}"]:not(.dp-motion-still *)`).click();
   await expect(page.locator(`.dp-settings-panel[data-panel="${tab}"]`)).toBeVisible();
+  // No press below lands while the tab's slide is in flight (G37/G38: a lost
+  // disclosure press left the Media card closed).
+  await settingsAtRest(page);
 }
 
 const premium = page => page.locator('[data-panel="sources"] > .dp-settings-debrid-services > .dp-settings-group-body');
@@ -45,6 +49,7 @@ async function openMedia(page) {
   await openSettings(page, 'downloads');
   const disclosure = mediaCard(page).locator('.dp-settings-disclosure').first();
   if ((await disclosure.getAttribute('aria-expanded')) !== 'true') await disclosure.click();
+  await expect(disclosure).toHaveAttribute('aria-expanded', 'true');
   await picker(page).scrollIntoViewIfNeeded();
 }
 

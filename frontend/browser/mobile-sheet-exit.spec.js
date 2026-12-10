@@ -143,17 +143,37 @@ test.describe('handheld sheets present their whole exit', () => {
   test('each sheet still opens by travelling out from its own bar', async ({page}) => {
     await open(page);
     for (const sheet of ['more', 'theme', 'cap']) {
-      const entry = page.evaluate(([box, panel]) => new Promise(done => {
-        const out = [], end = performance.now() + 600;
+      // Armed before the press, and sampled until the opening transition has finished (not
+      // over a fixed 600 ms, which a loaded runner filled with two frames, G51): once under
+      // way it runs at a quarter of its rate -- the same motion, only longer (as ba87ad8).
+      await page.evaluate(([box, panel]) => {
+        const out = window.__entry = {travel: [], done: false, motion: null};
         const tick = () => {
-          const node = document.querySelector(box);
-          if (getComputedStyle(node).display !== 'none') out.push(Math.round(new DOMMatrixReadOnly(getComputedStyle(document.querySelector(panel)).transform).m42));
-          if (performance.now() < end) requestAnimationFrame(tick); else done(out);
+          const node = document.querySelector(box), body = document.querySelector(panel);
+          if (getComputedStyle(node).display !== 'none') {
+            const motion = body.getAnimations().find(item => item instanceof CSSTransition && item.transitionProperty === 'transform');
+            if (motion && !out.motion) {
+              // Where it starts, its first keyframe resolved against the panel's own size.
+              const probe = document.createElement('div');
+              probe.style.cssText = `position:fixed;left:0;top:0;width:${body.offsetWidth}px;height:${body.offsetHeight}px;visibility:hidden;transform:${motion.effect.getKeyframes()[0].transform}`;
+              document.body.append(probe);
+              const entry = out.motion = {from: Math.sign(new DOMMatrixReadOnly(getComputedStyle(probe).transform).m42), state: 'running'};
+              probe.remove();
+              motion.updatePlaybackRate(0.25);
+              motion.finished.then(() => { entry.state = 'finished'; out.done = true; }, () => { entry.state = 'cancelled'; out.done = true; });
+            }
+            out.travel.push(Math.round(new DOMMatrixReadOnly(getComputedStyle(body).transform).m42));
+          }
+          if (!out.done) requestAnimationFrame(tick);
         };
         requestAnimationFrame(tick);
-      }), [SHEETS[sheet].box, SHEETS[sheet].panel]);
+      }, [SHEETS[sheet].box, SHEETS[sheet].panel]);
       await page.locator(SHEETS[sheet].open).click();
-      const travel = await entry;
+      // A sheet that appears without its transform transition never gets here.
+      await page.waitForFunction(() => window.__entry.done, null, {timeout: 5000});
+      const {travel, motion} = await page.evaluate(() => window.__entry);
+      expect(motion.state, `${sheet} opening: its transform transition ran to its end`).toBe('finished');
+      expect(motion.from, `${sheet} opening starts toward its bar`).toBe(SHEETS[sheet].toward);
       expect(travel.filter(y => Math.abs(y) > 20).length, `${sheet} opening: ${travel.join(' ')}`).toBeGreaterThanOrEqual(3);
       expect(travel.filter(y => Math.abs(y) > 1).every(y => Math.sign(y) === SHEETS[sheet].toward), `${sheet} opening direction`).toBe(true);
       expect(travel.at(-1), `${sheet} opened at rest`).toBe(0);

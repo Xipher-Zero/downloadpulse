@@ -274,8 +274,12 @@
 
   // What is still moving inside an element -- a navigator's window sliding
   // included, whose motion runs on its tabs and on the outgoing copy beside
-  // its strip (which the control's own getAnimations() does not list).
+  // its strip (which the control's own getAnimations() does not list). A
+  // transition of colour or opacity alone (a hover fading) moves nothing, so
+  // it never holds a dwell back.
+  const MOVES = /^(transform|translate|rotate|scale|inset|left|right|top|bottom|margin|padding|width|height|min-|max-|clip-path|flex|grid|gap)/;
   const moving = host => document.getAnimations().filter(animation => animation.playState === 'running'
+    && !(animation instanceof CSSTransition && !MOVES.test(animation.transitionProperty))
     && animation.effect?.getTiming().iterations !== Infinity && animation.effect?.target instanceof Node && host.contains(animation.effect.target));
 
   /* The pointer at rest at (x, y) over a dwell element: (re)start its dwell.

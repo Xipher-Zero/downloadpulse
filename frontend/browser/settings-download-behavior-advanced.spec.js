@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { settingsAtRest } = require('./settings-at-rest');
 
 /* DP 1.0.13 Downloads -> Download Behavior & Limits -> Advanced Settings.
  *
@@ -26,6 +27,9 @@ async function openDownloads(page) {
   await expect(page.locator('#view-settings')).toHaveClass(/\bactive\b/);
   await page.locator('#view-settings [data-tab="downloads"]:not(.dp-motion-still *)').click();
   await expect(page.locator('.dp-settings-panel[data-panel="downloads"]')).toBeVisible();
+  // No disclosure press lands while the tab's slide is in flight (the
+  // br-services-batch2 mechanism: a press lost to the moving deck).
+  await settingsAtRest(page);
 }
 
 const card = page => page.locator('.dp-settings-download-engine-card');
