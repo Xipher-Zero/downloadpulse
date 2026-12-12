@@ -2719,14 +2719,6 @@
     "ai-review"
    ]
   },
-  "quick_add.link_not_added": {
-   "source": "642fad0136b15f9e",
-   "translation": "8576212c973d1ebc",
-   "provenance": [
-    "ai-generated",
-    "ai-review"
-   ]
-  },
   "quick_add.local_not_added": {
    "source": "41bfc8e347dc2203",
    "translation": "a681a29926b69d49",
@@ -2741,6 +2733,14 @@
      "status": "resolved",
      "resolution": "Neutral “Trasferimento di rete locale non aggiunto”."
     }
+   ]
+  },
+  "quick_add.not_added": {
+   "source": "a4545e7e00cc636d",
+   "translation": "c45ab84fa4a170dd",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
    ]
   },
   "quick_add.links_added": {
@@ -9576,41 +9576,145 @@
     "ai-review"
    ]
   },
-  "submission.scope.title": {
-   "source": "a9ec87bd9b2c080f",
-   "translation": "5b66c01e0e6d3d52",
-   "provenance": [
-    "ai-generated",
-    "ai-review"
-   ]
-  },
-  "submission.scope.message": {
-   "source": "3c151eb1c7cbe89e",
-   "translation": "b638b1ac658fceee",
-   "provenance": [
-    "ai-generated",
-    "ai-review"
-   ]
-  },
-  "submission.scope.item": {
-   "source": "eecf7bceee26b4bf",
-   "translation": "9bba07e7ec6f4aed",
-   "provenance": [
-    "ai-generated",
-    "ai-review"
-   ]
-  },
-  "submission.scope.collection": {
-   "source": "7b790708ff1b1713",
-   "translation": "aa6ee90d6a8b7f2f",
-   "provenance": [
-    "ai-generated",
-    "ai-review"
-   ]
-  },
   "submission.scope.cancel": {
    "source": "dc5324346ff099f7",
    "translation": "b84b84f82d89741c",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "submission.intent.title": {
+   "source": "7efdf0c2434446ae",
+   "translation": "c06d695cd6716968",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "submission.intent.add": {
+   "source": "61ebdb629d27f52d",
+   "translation": "f43548b3bc3f80c0",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "submission.intent.video_in_playlist": {
+   "source": "29518e42b5415606",
+   "translation": "ffa360127903d8f3",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "submission.intent.playlist": {
+   "source": "67663fb82a976837",
+   "translation": "a8078d03a009903b",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "submission.intent.scope_label": {
+   "source": "9e74b660cd046a22",
+   "translation": "a0861e52c00f39ae",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "submission.intent.single_video": {
+   "source": "346c1406a5940446",
+   "translation": "f94bbf7478c7e983",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "submission.intent.single_video_hint": {
+   "source": "b0514f07fc18cf21",
+   "translation": "84d97fdc416cec40",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "submission.intent.entire_playlist": {
+   "source": "8882a95388527cde",
+   "translation": "17aa8fec8ee84574",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "submission.intent.entire_playlist_hint": {
+   "source": "36db71253a08ee57",
+   "translation": "8220cab075e7ae50",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "submission.intent.members": {
+   "source": "8815171332846a1d",
+   "translation": "513d39b817ab24fb",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "submission.intent.grouping_playlist": {
+   "source": "d7920fb54787c0bd",
+   "translation": "62581d257fbcfc1b",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "submission.intent.grouping_label": {
+   "source": "59acfc45e0906c14",
+   "translation": "048cc5a778c37af3",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "submission.intent.grouped": {
+   "source": "485cf7fac22b9f45",
+   "translation": "d40422471001585d",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "submission.intent.grouped_hint": {
+   "source": "b962e20eaf8d1829",
+   "translation": "99da816f4260c1a7",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "submission.intent.individual": {
+   "source": "1c7d63f472170e80",
+   "translation": "f9c68c44b51c48f7",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "submission.intent.individual_hint": {
+   "source": "27268b2ed454808c",
+   "translation": "a1d36c8b8fa12610",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "submission.intent.individual_hint_video": {
+   "source": "0945da9918439d97",
+   "translation": "54f83d8f024ad172",
    "provenance": [
     "ai-generated",
     "ai-review"
@@ -22596,6 +22700,14 @@
     "ai-review"
    ]
   },
+  "error.submit.grouping_invalid": {
+   "source": "a5c366454c633b5f",
+   "translation": "5a06d42ebe15e90d",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
   "error.submit.link_listed_twice": {
    "source": "37c9d8307d8877a2",
    "translation": "c96d8c9fdd7e3219",
@@ -24919,8 +25031,8 @@
    ]
   },
   "help.using.questions_downloadpulse_may.download_item_collection": {
-   "source": "6153b191e80fa3cf",
-   "translation": "d8fa585fc2158dd7",
+   "source": "e16b20ff0c2d7026",
+   "translation": "3911c6bbb993bc23",
    "provenance": [
     "ai-generated",
     "ai-review"
@@ -26883,25 +26995,11 @@
    ]
   },
   "help.services.media_downloads.playlists": {
-   "source": "aa0761920d7d3597",
-   "translation": "a5e05f38dfc5688c",
+   "source": "624308f6d7a5d432",
+   "translation": "96beb5d9f687dce1",
    "provenance": [
     "ai-generated",
     "ai-review"
-   ],
-   "findings": [
-    {
-     "kind": "ambiguity",
-     "note": "Translator: 'Current Video'/'Playlist' not found in UI catalog; 'Video corrente'/'Playlist' (Playlist is standard Italian loanword).",
-     "status": "resolved",
-     "resolution": "The translator chose the wording recorded in the note."
-    },
-    {
-     "kind": "terminology",
-     "note": "Reviewer (open): \"Video corrente\" / \"Playlist\" have no UI key in out/ui*.json; unverifiable against the rendered choice labels.",
-     "status": "resolved",
-     "resolution": "Coordinator decision: Accepted: the English Help names an on-screen text that no catalog key renders, so the label cannot be checked; the rendering follows the English Help (WS5-0 deferred finding 1, to reconcile in the English source)."
-    }
    ]
   },
   "help.services.media_downloads.not_supported": {
@@ -35672,6 +35770,38 @@
   "error.processing.pause_restart_required": {
    "source": "786371d0ca099094",
    "translation": "c1eff7f0da97d3ff",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "quick_add.member_uncertain": {
+   "source": "251877a68d360234",
+   "translation": "a3f50ad645c4753e",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "quick_add.member_not_attempted": {
+   "source": "f395f47083a59e1f",
+   "translation": "279c876091613484",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "error.selection.client_job_limit": {
+   "source": "e108d5a43d1238a2",
+   "translation": "aa334a818379b4b3",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "error.selection.handoff_unavailable": {
+   "source": "55c0ca9bd1691bef",
+   "translation": "47afda3a071079cc",
    "provenance": [
     "ai-generated",
     "ai-review"

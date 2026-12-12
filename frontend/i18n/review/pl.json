@@ -2547,17 +2547,17 @@
     "ai-review"
    ]
   },
-  "quick_add.link_not_added": {
-   "source": "642fad0136b15f9e",
-   "translation": "5183d65cfda69961",
+  "quick_add.local_not_added": {
+   "source": "41bfc8e347dc2203",
+   "translation": "e41d91eea234659a",
    "provenance": [
     "ai-generated",
     "ai-review"
    ]
   },
-  "quick_add.local_not_added": {
-   "source": "41bfc8e347dc2203",
-   "translation": "e41d91eea234659a",
+  "quick_add.not_added": {
+   "source": "a4545e7e00cc636d",
+   "translation": "603319de085fb98b",
    "provenance": [
     "ai-generated",
     "ai-review"
@@ -9346,41 +9346,145 @@
     "ai-review"
    ]
   },
-  "submission.scope.title": {
-   "source": "a9ec87bd9b2c080f",
-   "translation": "8dc367b9221595a0",
-   "provenance": [
-    "ai-generated",
-    "ai-review"
-   ]
-  },
-  "submission.scope.message": {
-   "source": "3c151eb1c7cbe89e",
-   "translation": "b119a9d0dac5c592",
-   "provenance": [
-    "ai-generated",
-    "ai-review"
-   ]
-  },
-  "submission.scope.item": {
-   "source": "eecf7bceee26b4bf",
-   "translation": "a89d9e01fbba50d1",
-   "provenance": [
-    "ai-generated",
-    "ai-review"
-   ]
-  },
-  "submission.scope.collection": {
-   "source": "7b790708ff1b1713",
-   "translation": "edb21ca8af9244d7",
-   "provenance": [
-    "ai-generated",
-    "ai-review"
-   ]
-  },
   "submission.scope.cancel": {
    "source": "dc5324346ff099f7",
    "translation": "5492573dd16366cd",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "submission.intent.title": {
+   "source": "7efdf0c2434446ae",
+   "translation": "a1897db08aa7fdee",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "submission.intent.add": {
+   "source": "61ebdb629d27f52d",
+   "translation": "56395e66921deff8",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "submission.intent.video_in_playlist": {
+   "source": "29518e42b5415606",
+   "translation": "e1cb687bfa4c29e7",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "submission.intent.playlist": {
+   "source": "67663fb82a976837",
+   "translation": "5966541746fc80aa",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "submission.intent.scope_label": {
+   "source": "9e74b660cd046a22",
+   "translation": "3c453ec2b080b9ce",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "submission.intent.single_video": {
+   "source": "346c1406a5940446",
+   "translation": "e1fcc52e4fe96a77",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "submission.intent.single_video_hint": {
+   "source": "b0514f07fc18cf21",
+   "translation": "0b676093b83c89b7",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "submission.intent.entire_playlist": {
+   "source": "8882a95388527cde",
+   "translation": "23bf94eeefcb3239",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "submission.intent.entire_playlist_hint": {
+   "source": "36db71253a08ee57",
+   "translation": "6039099069561679",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "submission.intent.members": {
+   "source": "8815171332846a1d",
+   "translation": "92a915c400014a93",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "submission.intent.grouping_playlist": {
+   "source": "d7920fb54787c0bd",
+   "translation": "35cf5280adca7fed",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "submission.intent.grouping_label": {
+   "source": "59acfc45e0906c14",
+   "translation": "8ad237a4046a4d32",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "submission.intent.grouped": {
+   "source": "485cf7fac22b9f45",
+   "translation": "9319c25d1462d12f",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "submission.intent.grouped_hint": {
+   "source": "b962e20eaf8d1829",
+   "translation": "adb1987d3e4770c7",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "submission.intent.individual": {
+   "source": "1c7d63f472170e80",
+   "translation": "7463973cb111ba37",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "submission.intent.individual_hint": {
+   "source": "27268b2ed454808c",
+   "translation": "0e26f88cb535adab",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "submission.intent.individual_hint_video": {
+   "source": "0945da9918439d97",
+   "translation": "65f6bdd12d95add6",
    "provenance": [
     "ai-generated",
     "ai-review"
@@ -22463,6 +22567,14 @@
     "ai-review"
    ]
   },
+  "error.submit.grouping_invalid": {
+   "source": "a5c366454c633b5f",
+   "translation": "7f696181234a16a2",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
   "error.submit.link_listed_twice": {
    "source": "37c9d8307d8877a2",
    "translation": "3a46e792cdcb6964",
@@ -24846,8 +24958,8 @@
    "backTranslation": "The question <b>Connect to a local network address?</b> appears when a link points to a device on a private network and the <b>Local network connections</b> option is turned on (unless the <b>Skip confirming local connections</b> option is also turned on). The <b>Allow</b> button applies only to this one download. When the “Local network connections” option is turned off, such links are rejected."
   },
   "help.using.questions_downloadpulse_may.download_item_collection": {
-   "source": "6153b191e80fa3cf",
-   "translation": "5a1311f0ad538bc6",
+   "source": "e16b20ff0c2d7026",
+   "translation": "94e58103d7b41e9c",
    "provenance": [
     "ai-generated",
     "ai-review"
@@ -26895,31 +27007,11 @@
    ]
   },
   "help.services.media_downloads.playlists": {
-   "source": "aa0761920d7d3597",
-   "translation": "0b01895fb17848b8",
+   "source": "624308f6d7a5d432",
+   "translation": "fd63cfb680bdd18d",
    "provenance": [
     "ai-generated",
     "ai-review"
-   ],
-   "findings": [
-    {
-     "kind": "ambiguity",
-     "note": "Translator: 'Current Video'/'Playlist' have no UI catalog entry found; rendered 'Bieżący film' / 'Playlistę' (accusative in sentence).",
-     "status": "resolved",
-     "resolution": "The translator chose the wording recorded in the note."
-    },
-    {
-     "kind": "other",
-     "note": "Reviewer: The on-screen choice label was inflected („Playlistę”); labels should stay in their base form.",
-     "status": "resolved",
-     "resolution": "Rephrased so both choices appear in the nominative."
-    },
-    {
-     "kind": "other",
-     "note": "Reviewer (open): „Current Video”/„Playlist” come from backend/providers/media/plan.py ACQUISITION_SCOPES as English literals with no catalog key, so the dialog may show English while Help says „Bieżący film”/„Playlista”. Needs a UI catalog key or confirmation of how the dialog renders them.",
-     "status": "resolved",
-     "resolution": "Coordinator decision: Accepted: the English Help names an on-screen text that no catalog key renders, so the label cannot be checked; the rendering follows the English Help (WS5-0 deferred finding 1, to reconcile in the English source)."
-    }
    ]
   },
   "help.services.media_downloads.not_supported": {
@@ -35291,6 +35383,38 @@
   "error.processing.pause_restart_required": {
    "source": "786371d0ca099094",
    "translation": "4c488382e4ef308a",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "quick_add.member_uncertain": {
+   "source": "251877a68d360234",
+   "translation": "58168c03869c621d",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "quick_add.member_not_attempted": {
+   "source": "f395f47083a59e1f",
+   "translation": "f144333ed4f72a31",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "error.selection.client_job_limit": {
+   "source": "e108d5a43d1238a2",
+   "translation": "0231a14c419b171c",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "error.selection.handoff_unavailable": {
+   "source": "55c0ca9bd1691bef",
+   "translation": "0e40846a973cd91f",
    "provenance": [
     "ai-generated",
     "ai-review"

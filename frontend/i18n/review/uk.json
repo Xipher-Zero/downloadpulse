@@ -2618,17 +2618,17 @@
     "ai-review"
    ]
   },
-  "quick_add.link_not_added": {
-   "source": "642fad0136b15f9e",
-   "translation": "45978e8b8a8eaba8",
+  "quick_add.local_not_added": {
+   "source": "41bfc8e347dc2203",
+   "translation": "cd49a98bb16abf7c",
    "provenance": [
     "ai-generated",
     "ai-review"
    ]
   },
-  "quick_add.local_not_added": {
-   "source": "41bfc8e347dc2203",
-   "translation": "cd49a98bb16abf7c",
+  "quick_add.not_added": {
+   "source": "a4545e7e00cc636d",
+   "translation": "14020106515d96de",
    "provenance": [
     "ai-generated",
     "ai-review"
@@ -9267,41 +9267,145 @@
     "ai-review"
    ]
   },
-  "submission.scope.title": {
-   "source": "a9ec87bd9b2c080f",
-   "translation": "830bef8a10240001",
-   "provenance": [
-    "ai-generated",
-    "ai-review"
-   ]
-  },
-  "submission.scope.message": {
-   "source": "3c151eb1c7cbe89e",
-   "translation": "50717504328f8678",
-   "provenance": [
-    "ai-generated",
-    "ai-review"
-   ]
-  },
-  "submission.scope.item": {
-   "source": "eecf7bceee26b4bf",
-   "translation": "800ee1431d4d8a4b",
-   "provenance": [
-    "ai-generated",
-    "ai-review"
-   ]
-  },
-  "submission.scope.collection": {
-   "source": "7b790708ff1b1713",
-   "translation": "ff720664bb7bd319",
-   "provenance": [
-    "ai-generated",
-    "ai-review"
-   ]
-  },
   "submission.scope.cancel": {
    "source": "dc5324346ff099f7",
    "translation": "10fd22f2faa3666d",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "submission.intent.title": {
+   "source": "7efdf0c2434446ae",
+   "translation": "6187c6654e2cfd17",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "submission.intent.add": {
+   "source": "61ebdb629d27f52d",
+   "translation": "75f2b25c0700efaa",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "submission.intent.video_in_playlist": {
+   "source": "29518e42b5415606",
+   "translation": "dd3e8a44bbf95f6b",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "submission.intent.playlist": {
+   "source": "67663fb82a976837",
+   "translation": "2c1e904e1677d13c",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "submission.intent.scope_label": {
+   "source": "9e74b660cd046a22",
+   "translation": "f472feb1b838777d",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "submission.intent.single_video": {
+   "source": "346c1406a5940446",
+   "translation": "1de85eb79eb3d6fd",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "submission.intent.single_video_hint": {
+   "source": "b0514f07fc18cf21",
+   "translation": "8c5524723b5137d8",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "submission.intent.entire_playlist": {
+   "source": "8882a95388527cde",
+   "translation": "17ac2c45c9f6dbfb",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "submission.intent.entire_playlist_hint": {
+   "source": "36db71253a08ee57",
+   "translation": "a34cae939be624e8",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "submission.intent.members": {
+   "source": "8815171332846a1d",
+   "translation": "c580f75130360832",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "submission.intent.grouping_playlist": {
+   "source": "d7920fb54787c0bd",
+   "translation": "ebffebafa6fda6da",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "submission.intent.grouping_label": {
+   "source": "59acfc45e0906c14",
+   "translation": "9e9dda4deb120e8c",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "submission.intent.grouped": {
+   "source": "485cf7fac22b9f45",
+   "translation": "5df4823c5a1187cc",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "submission.intent.grouped_hint": {
+   "source": "b962e20eaf8d1829",
+   "translation": "277c89244f02b12f",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "submission.intent.individual": {
+   "source": "1c7d63f472170e80",
+   "translation": "3f4f95324f2a84d5",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "submission.intent.individual_hint": {
+   "source": "27268b2ed454808c",
+   "translation": "f97754c6718b3ed9",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "submission.intent.individual_hint_video": {
+   "source": "0945da9918439d97",
+   "translation": "1fe74c58f12c4b19",
    "provenance": [
     "ai-generated",
     "ai-review"
@@ -22702,6 +22806,14 @@
     "ai-review"
    ]
   },
+  "error.submit.grouping_invalid": {
+   "source": "a5c366454c633b5f",
+   "translation": "d0bddae679d730e0",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
   "error.submit.link_listed_twice": {
    "source": "37c9d8307d8877a2",
    "translation": "887c152c97265d26",
@@ -24989,25 +25101,11 @@
    "backTranslation": "The prompt <b>Connect to an address on the local network?</b> appears when a link points to a device on your private network and the <b>Local network connections</b> setting is turned on (unless <b>Do not confirm local connections</b> is also turned on). <b>Allow</b> applies only to this download. When the \"Local network connections\" setting is turned off, such links are rejected."
   },
   "help.using.questions_downloadpulse_may.download_item_collection": {
-   "source": "6153b191e80fa3cf",
-   "translation": "21219e422b526dc4",
+   "source": "e16b20ff0c2d7026",
+   "translation": "f8ee75db1a31d1f5",
    "provenance": [
     "ai-generated",
     "ai-review"
-   ],
-   "findings": [
-    {
-     "kind": "ambiguity",
-     "note": "Translator: harmonized: cross-chunk Help harmonization (tab/section names, UI labels and reviewed UI fixes, one rendering per concept, Ukrainian register)",
-     "status": "resolved",
-     "resolution": "The translator chose the wording recorded in the note."
-    },
-    {
-     "kind": "style",
-     "note": "Reviewer (open): \"плейлиста\" is a widespread loanword; \"списку відтворення\" is the more native Ukrainian term. Left unchanged pending a catalog-wide decision.",
-     "status": "resolved",
-     "resolution": "Coordinator decision: Accepted: «плейлист» is the established Ukrainian loanword, used consistently across the catalog; a catalog-wide wording choice, not a defect."
-    }
    ]
   },
   "help.using.questions_downloadpulse_may.authentication_required": {
@@ -26761,25 +26859,11 @@
    ]
   },
   "help.services.media_downloads.playlists": {
-   "source": "aa0761920d7d3597",
-   "translation": "0a114206a0fddd7a",
+   "source": "624308f6d7a5d432",
+   "translation": "8c275b248d588122",
    "provenance": [
     "ai-generated",
     "ai-review"
-   ],
-   "findings": [
-    {
-     "kind": "ambiguity",
-     "note": "Translator: Current Video / Playlist have no UI catalog key found; rendered «Поточне відео» / «Плейлист».",
-     "status": "resolved",
-     "resolution": "The translator chose the wording recorded in the note."
-    },
-    {
-     "kind": "terminology",
-     "note": "Reviewer (open): «Поточне відео» / «Плейлист» have no UI catalog key (translator note); the bold labels could not be checked against the rendered UI strings.",
-     "status": "resolved",
-     "resolution": "Coordinator decision: Accepted: the English Help names an on-screen text that no catalog key renders, so the label cannot be checked; the rendering follows the English Help (WS5-0 deferred finding 1, to reconcile in the English source)."
-    }
    ]
   },
   "help.services.media_downloads.not_supported": {
@@ -35524,6 +35608,38 @@
   "error.processing.pause_restart_required": {
    "source": "786371d0ca099094",
    "translation": "983cff5706ce253c",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "quick_add.member_uncertain": {
+   "source": "251877a68d360234",
+   "translation": "b2ba29051133147a",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "quick_add.member_not_attempted": {
+   "source": "f395f47083a59e1f",
+   "translation": "19cbe81c56eae98d",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "error.selection.client_job_limit": {
+   "source": "e108d5a43d1238a2",
+   "translation": "417246b91cc394ab",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "error.selection.handoff_unavailable": {
+   "source": "55c0ca9bd1691bef",
+   "translation": "2de867d6a4aafdf1",
    "provenance": [
     "ai-generated",
     "ai-review"

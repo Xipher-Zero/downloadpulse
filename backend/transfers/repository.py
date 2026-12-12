@@ -59,6 +59,7 @@ from core.presentation_safety import safe_public_host
 from db.database import get_db
 from db.event_journal import record as journal
 from transfers import codec
+from transfers import handoff_admission as handoffs
 from transfers import journal_events as je
 from transfers import file_selection as fs
 from transfers._repository_base import (
@@ -2364,6 +2365,19 @@ class TransferRepository(_QualifiedTransferRepository):
                     str(fs.SelectionOutcome.CONFIRMED), "idempotent",
                     decision="explicit", manifest_id=row["manifest_id"],
                 )
+            # Individual transfers of a collection (A05/B04): its admission owner
+            # decides, in this same transaction and before anything is recorded,
+            # whether these members may become transfers of their own -- a
+            # refusal leaves the choice open to correct, and nothing changed.
+            handoff = await self._individual_handoff(db, row, len(requested))
+            if handoff is not None:
+                try:
+                    await handoffs.admit(self.handoff_admission, db, handoff)
+                except handoffs.HandoffRefused as refused:
+                    await db.rollback()
+                    return fs.SelectionCommandResult(str(fs.SelectionOutcome.REFUSED), refused.message,
+                                                     decision="pending", manifest_id=row["manifest_id"],
+                                                     code=refused.code)
             for entry_id in requested:
                 await db.execute(
                     "INSERT OR IGNORE INTO transfer_file_selection_entries(selection_id, manifest_id, entry_id) VALUES(?,?,?)",
@@ -2393,6 +2407,24 @@ class TransferRepository(_QualifiedTransferRepository):
             str(fs.SelectionOutcome.CONFIRMED), "confirmed",
             decision="explicit", manifest_id=str(manifest_id),
         )
+
+    async def _individual_handoff(self, db, row, members: int) -> "handoffs.Handoff | None":
+        """The handoff confirming ``members`` of ``row``'s generation would
+        start, when its request is a collection root submitted with Individual
+        transfers; else ``None`` (nothing is handed off)."""
+        request = await db.fetchone("SELECT payload,parent_id FROM transfer_requests WHERE id=?",
+                                    (str(row["request_id"]),))
+        if request is None or request["parent_id"] is not None:
+            return None
+        if codec.request(codec.load(request["payload"], {})).grouping != "individual":
+            return None
+        demands = await db.fetchall(
+            "SELECT id,account_id,credential_id FROM transfer_demands WHERE transfer_id=? AND withdrawn_at IS NULL "
+            "ORDER BY created_at,id", (int(row["transfer_id"]),))
+        return handoffs.Handoff(
+            handoffs.CONFIRM, int(row["transfer_id"]),
+            tuple(handoffs.HandoffDemand(str(d["id"]), d["account_id"], d["credential_id"]) for d in demands),
+            members)
 
     async def dismiss_file_selection(
         self, transfer_id: int, manifest_id: str, *, now: float,

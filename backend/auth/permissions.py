@@ -220,6 +220,7 @@ ACTIONS: dict[str, Capability] = {
     "api.browser_routes.disconnect_own_browser": _BOWN,
     "api.browser_routes.list_all_browser_tokens": _A,
     "api.browser_routes.browser_session": _BCL,
+    "api.browser_routes.browser_links_intent": _BCL,
     "api.browser_routes.disconnect_this_browser": _BCL,
     "api.browser_routes.show_application": _BCL,
     "api.browser_routes.submit_browser_job": _BCL,
@@ -278,6 +279,7 @@ ACTIONS: dict[str, Capability] = {
     "api.routes.add_usenet_link": _SUB,
     "api.routes.add_multimeta_file": _SUB,
     "api.routes.add_debrid_links": _SUB,
+    "api.routes.links_submission_intent": _SUB,
     "api.routes.add_link_file": _SUB,
     # Transfers: ordinary operation (any transfer; core behaviour unchanged).
     "api.routes.retry_torrent": _OP,

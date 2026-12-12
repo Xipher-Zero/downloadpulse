@@ -434,6 +434,66 @@ body.light .dp-modal-dialog {
   overflow-wrap: anywhere;
 }
 
+/* A submission's intent (Quick Add, chooseSubmissionIntent): each question
+   centred -- its line, its link, its choices -- and each choice one clickable
+   unit: the radio centred beside its title and hint, which share one start
+   edge. The units of a group share one column, so their radios align. */
+/* Its heading centred on the dialog frame: the X keeps the far end, and the
+   title gives the same width at its start, so its centre is the frame's. */
+.dp-intent-dialog .dp-modal-title {
+  flex: 1 1 auto;
+  padding-inline-start: 34px;
+  text-align: center;
+}
+
+.dp-intent-section {
+  display: grid;
+  gap: 10px;
+  justify-items: center;
+}
+
+.dp-intent-section[hidden] {
+  display: none;
+}
+
+/* Every group one width, so every radio in the dialog shares one column. */
+.dp-intent-choices {
+  display: grid;
+  gap: 8px;
+  width: min(100%, 22rem);
+}
+
+.dp-intent-choice {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: 10px;
+  padding: 8px 12px;
+  border: 1px solid var(--dp-border-subtle);
+  border-radius: var(--dp-radius-sm);
+  cursor: pointer;
+}
+
+.dp-intent-choice-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.dp-intent-choice-title {
+  color: var(--dp-text-primary);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.dp-intent-choice-hint {
+  color: var(--dp-text-muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
 .dp-modal-typed {
   display: grid;
   gap: 7px;

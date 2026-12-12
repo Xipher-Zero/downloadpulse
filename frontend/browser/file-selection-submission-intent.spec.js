@@ -98,19 +98,39 @@ test('direct-link submission sends selection_mode=interactive', async ({page}) =
   expect(capture.addMagnet).toEqual([]);
 });
 
-// DP 1.0.13 generalized collection acquisition: a link naming one item inside
-// an enclosing collection is admitted only with the operator's explicit scope.
-// The mocked admission answers exactly as the backend does: 409
-// ``acquisition_scope`` naming each unanswered link by its position, nothing
-// admitted, until every such link carries its own answer.
+// Tyler second pass, WS3: one submission's intent is asked once, before
+// anything is admitted (chooseSubmissionIntent, /links/intent). A link that
+// opens one video inside its playlist asks Single video (the default) or
+// Entire playlist; a submission of more than one item, or one that acquires a
+// playlist, asks Grouped transfer (the default) or Individual transfers --
+// revealed in place when a scope choice makes it apply. One dialog, one final
+// Add Downloads. The mocked server answers exactly as the backend does.
 const VIDEO = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ';
 const MIX_ONE = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=RDdQw4w9WgXcQ&index=12';
 const MIX_TWO = 'https://music.youtube.com/watch?v=aaaaaaaaaaa&list=RDAMVMaaaaaaaaaaa';
 const PLAYLIST = 'https://www.youtube.com/playlist?list=PLbpi6ZahtOH6Ar_3GPy3workQZiTQKzxs';
 const CHOICES = [{scope: 'item', label: 'Current Video'}, {scope: 'collection', label: 'Playlist'}];
+const FILE_A = 'https://files.example.test/a.bin';
+const FILE_B = 'https://files.example.test/b.bin';
+const SHOTS = process.env.DP_SHOTS || '';
 
-async function stubScopeAdmission(page, capture) {
+const asksScope = cell => /[?&]v=/.test(cell) && /[?&]list=/.test(cell);
+const isPlaylist = cell => /\/playlist\?list=/.test(cell);
+
+async function stubScopeAdmission(page, capture, {failMembers = [], uncertainMembers = [], unattempted = []} = {}) {
   await stubShell(page, capture);
+  capture.intents = [];
+  await page.route(url => url.pathname === '/api/links/intent', route => {
+    const body = route.request().postDataJSON();
+    capture.intents.push(body);
+    const rows = body.links;
+    const cells = rows.flatMap(link => link.split('\t'));
+    return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({
+      members: rows.length, groupings: ['grouped', 'individual'],
+      links: cells.map((cell, index) => ({cell, index})).filter(({cell}) => asksScope(cell))
+        .map(({index}) => ({index, choices: CHOICES})),
+      collections: cells.map((cell, index) => ({cell, index})).filter(({cell}) => isPlaylist(cell)).map(({index}) => index)})});
+  });
   await page.unroute(url => url.pathname === '/api/links/add').catch(() => {});
   await page.route(url => url.pathname === '/api/links/add', route => {
     const body = route.request().postDataJSON();
@@ -118,12 +138,22 @@ async function stubScopeAdmission(page, capture) {
     const cells = body.links.flatMap(link => link.split('\t'));
     const answers = body.acquisition_scopes || {};
     const missing = cells.map((cell, index) => ({cell, index}))
-      .filter(({cell}) => /[?&]v=/.test(cell) && /[?&]list=/.test(cell) && !answers[cell])
-      .map(({index}) => ({index, choices: CHOICES}));
+      .filter(({cell}) => asksScope(cell) && !answers[cell]).map(({index}) => ({index, choices: CHOICES}));
     if (missing.length) {
       return route.fulfill({status: 409, contentType: 'application/json', body: JSON.stringify({detail: {
         confirmation: 'acquisition_scope', links: missing,
         message: 'Choose whether to download the linked item or its collection.'}})});
+    }
+    if (body.grouping === 'individual' && body.links.length > 1) {
+      // The server's answer for each member (ApplicationService._submit_members).
+      const others = [...failMembers, ...uncertainMembers, ...unattempted];
+      const accepted = body.links.map((_link, index) => index + 1).filter(number => !others.includes(number));
+      return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({
+        ok: true, id: 13, items: accepted.map(number => ({id: 100 + number, status: 'pending'})), accepted: accepted.length,
+        grouping: 'individual', accepted_members: accepted,
+        failed: failMembers.map(member => ({member, code: 'submit.member_refused'})),
+        ...(uncertainMembers.length ? {uncertain_members: uncertainMembers} : {}),
+        ...(unattempted.length ? {not_attempted_members: unattempted} : {})})});
     }
     return route.fulfill({status: 200, contentType: 'application/json',
       body: JSON.stringify({id: 13, name: 'links', status: 'pending', items: [], accepted: cells.length})});
@@ -135,64 +165,288 @@ async function bootQuickAdd(page) {
   await page.waitForFunction(() => typeof window.addDashboardEntries === 'function' && window.DPSettingsModal);
 }
 
-test('an ordinary video link and a playlist-only link are submitted with no scope dialog', async ({page}) => {
+const dialogOf = page => page.locator('.dp-modal-overlay [role="dialog"]');
+const radio = (dialog, name) => dialog.getByRole('radio', {name: new RegExp(`^${name}`)});
+
+/** Every choice unit: its radio vertically centred on its title-and-hint block,
+ * the title and hint on one start edge, every radio on one column. */
+async function choiceGeometry(page) {
+  return page.evaluate(() => [...document.querySelectorAll('.dp-intent-choice')].filter(unit => unit.offsetParent)
+    .map(unit => {
+      const r = unit.querySelector('input').getBoundingClientRect();
+      const text = unit.querySelector('.dp-intent-choice-text').getBoundingClientRect();
+      const title = unit.querySelector('.dp-intent-choice-title').getBoundingClientRect();
+      const hint = unit.querySelector('.dp-intent-choice-hint').getBoundingClientRect();
+      const rtl = getComputedStyle(unit).direction === 'rtl';
+      return {centre: Math.abs((r.top + r.height / 2) - (text.top + text.height / 2)),
+        edge: rtl ? Math.abs(title.right - hint.right) : Math.abs(title.left - hint.left),
+        radioX: rtl ? r.right : r.left};
+    }));
+}
+
+/** Every running animation finished (the dialog's entrance, a disclosure): resolves to nothing. */
+async function settled(page) {
+  await page.evaluate(() => Promise.all(document.getAnimations().map(animation => animation.finished.catch(() => null))));
+}
+
+async function expectShapes(page, count) {
+  const units = await choiceGeometry(page);
+  expect(units).toHaveLength(count);
+  for (const unit of units) {
+    expect(unit.centre).toBeLessThanOrEqual(1);
+    expect(unit.edge).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(unit.radioX - units[0].radioX)).toBeLessThanOrEqual(0.5);
+  }
+}
+
+test('one ordinary link is submitted at once, with no dialog and no intent it did not ask for', async ({page}) => {
   const capture = newCapture();
   await stubScopeAdmission(page, capture);
   await bootQuickAdd(page);
-  await page.fill('#q-transfer-input', [VIDEO, PLAYLIST].join('\n'));
+  await page.fill('#q-transfer-input', VIDEO);
   await page.click('#btn-add-transfer');
   await expect.poll(() => capture.linksAdd.length).toBe(1);
-  expect(capture.linksAdd[0].links).toEqual([VIDEO, PLAYLIST]);
+  expect(capture.linksAdd[0].links).toEqual([VIDEO]);
   expect(capture.linksAdd[0].acquisition_scopes).toBeUndefined();
+  expect(capture.linksAdd[0].grouping).toBeUndefined();
   await expect(page.locator('.dp-modal-overlay')).toHaveCount(0);
 });
 
-test('a video inside its playlist asks Current Video or Playlist; the choice is sent for that link', async ({page}) => {
+test('a video inside its playlist: Single video by default; Entire playlist reveals the grouping in place', async ({page}) => {
   const capture = newCapture();
   await stubScopeAdmission(page, capture);
   await bootQuickAdd(page);
   await page.fill('#q-transfer-input', MIX_ONE);
   await page.click('#btn-add-transfer');
-  const dialog = page.locator('.dp-modal-overlay [role="dialog"]');
-  await expect(dialog).toBeVisible();
-  await expect(dialog.locator('.dp-modal-title')).toHaveText('Download the item or its collection?');
+  const dialog = dialogOf(page);
+  await expect(dialog.locator('.dp-modal-title')).toHaveText('Choose How to Add');
+  await expect(dialog.getByText('This link opens a video that is part of a playlist.')).toBeVisible();
   await expect(dialog.locator('.dp-modal-code')).toHaveText(MIX_ONE);
-  await expect(dialog.locator('[data-modal-action]')).toHaveText(['Current Video', 'Playlist']);
-  await expect(dialog.locator('[data-modal-accept]')).toHaveCount(0);           // no default answer
-  await expect(dialog.locator('[data-modal-cancel]')).toBeFocused();
-  await dialog.locator('[data-modal-action="collection"]').click();
-  await expect.poll(() => capture.linksAdd.length).toBe(2);
-  expect(capture.linksAdd[1]).toMatchObject({links: [MIX_ONE], selection_mode: 'interactive',
-    acquisition_scopes: {[MIX_ONE]: 'collection'}});
+  await expect(radio(dialog, 'Single video')).toBeChecked();
+  const grouping = dialog.locator('.dp-intent-section').last();
+  await expect(grouping).toBeHidden();
+  await expect(dialog.locator('[data-modal-accept]')).toHaveText('Add Downloads');
+  if (SHOTS) await settled(page) || await page.screenshot({path: `${SHOTS}/app-scope-default.png`});
+  // The whole unit is the choice: its hint line chooses it.
+  await dialog.getByText('Choose from the videos in its playlist.').click();
+  await expect(radio(dialog, 'Entire playlist')).toBeChecked();
+  await expect(grouping).toBeVisible();
+  await expect(grouping.getByText("Choose how to download the playlist's videos.")).toBeVisible();
+  await expect(grouping.getByText('Create a separate transfer for each video.')).toBeVisible();   // video-only wording
+  await expect(radio(dialog, 'Grouped transfer')).toBeChecked();
+  await expectShapes(page, 4);
+  if (SHOTS) await settled(page) || await page.screenshot({path: `${SHOTS}/app-scope-playlist-grouping.png`});
+  await radio(dialog, 'Single video').check();
+  await expect(grouping).toBeHidden();                                           // put away again
+  await radio(dialog, 'Entire playlist').check();
+  await dialog.locator('[data-modal-accept]').click();
+  await expect.poll(() => capture.linksAdd.length).toBe(1);
+  expect(capture.linksAdd[0]).toMatchObject({links: [MIX_ONE], selection_mode: 'interactive',
+    acquisition_scopes: {[MIX_ONE]: 'collection'}, grouping: 'grouped'});
   await expect(page.locator('.dp-modal-overlay')).toHaveCount(0);
   await expect(page.locator('#q-transfer-input')).toHaveValue('');
 });
 
-test('several ambiguous lines are asked one at a time in input order; a cancel keeps only its own line', async ({page}) => {
+test('a mixed submission: every scope selector, then one grouping selector, in one dialog', async ({page}) => {
   const capture = newCapture();
   await stubScopeAdmission(page, capture);
   await bootQuickAdd(page);
-  const fileA = 'https://files.example.test/a.bin';
-  const fileB = 'https://files.example.test/b.bin';
-  await page.fill('#q-transfer-input', [fileA, MIX_ONE, fileB, MIX_TWO, PLAYLIST].join('\n'));
+  await page.fill('#q-transfer-input', [FILE_A, MIX_ONE, FILE_B, MIX_TWO, PLAYLIST].join('\n'));
   await page.click('#btn-add-transfer');
-
-  const dialog = page.locator('.dp-modal-overlay [role="dialog"]');
-  await expect(dialog.locator('.dp-modal-code')).toHaveText(MIX_ONE);
+  const dialog = dialogOf(page);
   await expect(page.locator('.dp-modal-overlay')).toHaveCount(1);              // never stacked
-  await dialog.locator('[data-modal-action="item"]').click();
-  await expect(dialog.locator('.dp-modal-code')).toHaveText(MIX_TWO);
-  await expect(page.locator('.dp-modal-overlay')).toHaveCount(1);
-  await page.keyboard.press('Escape');                                          // inert: no answer
-  await expect(dialog.locator('.dp-modal-code')).toHaveText(MIX_TWO);
-  expect(capture.linksAdd.length).toBe(1);
-  await dialog.locator('[data-modal-cancel]').click();                          // cancels THIS link only
+  await expect(dialog.locator('.dp-modal-code')).toHaveText([MIX_ONE, MIX_TWO, PLAYLIST]);
+  await expect(dialog.getByRole('radiogroup')).toHaveCount(3);
+  await expect(dialog.getByText('You are adding 5 items.')).toBeVisible();
+  await expect(dialog.getByText('Create a separate transfer for each item.')).toBeVisible();
+  // The grouping selector follows every scope selector.
+  const order = await dialog.getByRole('radiogroup').evaluateAll(groups => groups.map(group => group.getAttribute('aria-label')));
+  expect(order).toEqual(['What to download', 'What to download', 'How to group']);
+  await radio(dialog, 'Entire playlist').nth(1).check();
+  await expectShapes(page, 6);
+  if (SHOTS) await settled(page) || await page.screenshot({path: `${SHOTS}/app-mixed.png`});
+  await dialog.locator('[data-modal-accept]').click();
+  await expect.poll(() => capture.linksAdd.length).toBe(1);
+  expect(capture.linksAdd[0].links).toEqual([FILE_A, MIX_ONE, FILE_B, MIX_TWO, PLAYLIST]);
+  expect(capture.linksAdd[0].acquisition_scopes).toEqual({[MIX_ONE]: 'item', [MIX_TWO]: 'collection'});   // no batch default
+  expect(capture.linksAdd[0].grouping).toBe('grouped');
+  expect(capture.intents).toHaveLength(1);
+});
 
+test('Individual transfers: a refused member stays in Quick Add; a playlist is added with the intent recorded', async ({page}) => {
+  const capture = newCapture();
+  await stubScopeAdmission(page, capture, {failMembers: [2]});
+  await bootQuickAdd(page);
+  await page.fill('#q-transfer-input', [FILE_A, FILE_B].join('\n'));
+  await page.click('#btn-add-transfer');
+  const dialog = dialogOf(page);
+  await expect(dialog.getByText('You are adding 2 items.')).toBeVisible();
+  await expect(radio(dialog, 'Grouped transfer')).toBeChecked();
+  await expectShapes(page, 2);
+  if (SHOTS) await settled(page) || await page.screenshot({path: `${SHOTS}/app-grouping-default.png`});
+  await radio(dialog, 'Individual transfers').check();
+  await dialog.locator('[data-modal-accept]').click();
+  await expect.poll(() => capture.linksAdd.length).toBe(1);
+  expect(capture.linksAdd[0]).toMatchObject({links: [FILE_A, FILE_B], grouping: 'individual'});
+  await expect(page.locator('#q-transfer-input')).toHaveValue(FILE_B);
+  await expect(page.locator('.toast').last()).toContainText('1 handled');
+
+  // A playlist with Individual transfers is added: its videos are chosen next, each its own transfer.
+  await page.fill('#q-transfer-input', PLAYLIST);
+  await page.click('#btn-add-transfer');
+  await expect(dialog.getByText('This link is a playlist.')).toBeVisible();
+  await radio(dialog, 'Individual transfers').check();
+  await dialog.locator('[data-modal-accept]').click();
   await expect.poll(() => capture.linksAdd.length).toBe(2);
-  expect(capture.linksAdd[1].links).toEqual([fileA, MIX_ONE, fileB, PLAYLIST]);
-  expect(capture.linksAdd[1].acquisition_scopes).toEqual({[MIX_ONE]: 'item'});   // no batch default
-  await expect(page.locator('#q-transfer-input')).toHaveValue(MIX_TWO);
+  expect(capture.linksAdd[1]).toMatchObject({links: [PLAYLIST], grouping: 'individual', selection_mode: 'interactive'});
+  await expect(page.locator('#q-transfer-input')).toHaveValue('');
+  await expect(page.locator('.toast.error')).toHaveCount(0);
+});
+
+test('Individual transfers: a member that may have been added, and one never attempted, stay with their own words', async ({page}) => {
+  const capture = newCapture();
+  await stubScopeAdmission(page, capture, {uncertainMembers: [2], unattempted: [3]});
+  await bootQuickAdd(page);
+  const FILE_C = 'https://files.example.test/c.bin';
+  await page.fill('#q-transfer-input', [FILE_A, FILE_B, FILE_C].join('\n'));
+  await page.click('#btn-add-transfer');
+  const dialog = dialogOf(page);
+  await radio(dialog, 'Individual transfers').check();
+  await dialog.locator('[data-modal-accept]').click();
+  await expect.poll(() => capture.linksAdd.length).toBe(1);
+  // Only the admitted member leaves Quick Add; neither of the others is called refused or added.
+  await expect(page.locator('#q-transfer-input')).toHaveValue([FILE_B, FILE_C].join('\n'));
+  const toasts = page.locator('.toast');
+  await expect(toasts.filter({hasText: '1 handled'})).toHaveCount(1);
+  // Said on its own whatever else is said: adding it again unchecked could add it twice.
+  await expect(toasts.filter({hasText: 'This item may already have been added. Check Downloads before adding it again.'}))
+    .toHaveCount(1);
+  expect(await page.evaluate(() => window.DPI18n.t('quick_add.member_not_attempted'))).toBe('This item was not added. Add it again.');
+});
+
+test('Cancel and X add nothing and keep every line; the dialog is blocking; Ctrl+Enter never adds twice', async ({page}) => {
+  const capture = newCapture();
+  await stubScopeAdmission(page, capture);
+  await bootQuickAdd(page);
+  const magnet = 'magnet:?xt=urn:btih:' + 'a'.repeat(40);
+  const text = [FILE_A, MIX_ONE, magnet].join('\n');
+  await page.fill('#q-transfer-input', text);
+  await page.click('#btn-add-transfer');
+  const dialog = dialogOf(page);
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toHaveAttribute('aria-modal', 'true');
+  await expect(dialog).toHaveAttribute('aria-labelledby', /.+/);
+  // Ctrl+Enter in Quick Add while the dialog is open adds nothing more.
+  await page.evaluate(() => window.addDashboardEntries());
+  await expect(page.locator('.dp-modal-overlay')).toHaveCount(1);
+  expect(capture.intents).toHaveLength(1);
+  // Blocking: the backdrop and Escape decide nothing.
+  await page.mouse.click(4, 4);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeVisible();
+  await dialog.locator('[data-modal-cancel]').click();
   await expect(page.locator('.dp-modal-overlay')).toHaveCount(0);
+  await expect(page.locator('#q-transfer-input')).toHaveValue(text);
+  expect(capture.linksAdd).toEqual([]);
+  expect(capture.addMagnet).toEqual([]);
+  await page.click('#btn-add-transfer');
+  await dialog.locator('[data-modal-close]').click();
+  await expect(page.locator('.dp-modal-overlay')).toHaveCount(0);
+  await expect(page.locator('#q-transfer-input')).toHaveValue(text);
+  expect(capture.linksAdd).toEqual([]);
+});
+
+test('the intent dialog is keyboard-complete: focus starts inside, stays inside, arrows choose', async ({page}) => {
+  const capture = newCapture();
+  await stubScopeAdmission(page, capture);
+  await bootQuickAdd(page);
+  await page.fill('#q-transfer-input', [MIX_ONE, FILE_A].join('\n'));
+  await page.click('#btn-add-transfer');
+  const dialog = dialogOf(page);
+  await expect(dialog).toBeVisible();
+  const inside = () => page.evaluate(() => Boolean(document.activeElement && document.activeElement.closest('.dp-modal-dialog')));
+  expect(await inside()).toBe(true);
+  const seen = [];
+  for (let step = 0; step < 6; step += 1) {
+    await page.keyboard.press('Tab');
+    expect(await inside()).toBe(true);
+    seen.push(await page.evaluate(() => document.activeElement.type === 'radio'
+      ? `radio:${document.activeElement.closest('label').querySelector('.dp-intent-choice-title').textContent}`
+      : (document.activeElement.getAttribute('aria-label') || document.activeElement.textContent.trim())));
+  }
+  expect(seen).toEqual(expect.arrayContaining(['radio:Single video', 'radio:Grouped transfer', 'Cancel', 'Add Downloads']));
+  await radio(dialog, 'Single video').focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(radio(dialog, 'Entire playlist')).toBeChecked();
+  await dialog.locator('[data-modal-accept]').focus();
+  await page.keyboard.press('Enter');
+  await expect.poll(() => capture.linksAdd.length).toBe(1);
+  expect(capture.linksAdd[0].acquisition_scopes).toEqual({[MIX_ONE]: 'collection'});
+});
+
+for (const width of [1440, 390, 320]) {
+  test(`the intent dialog's layout at ${width}px: centred, each choice one unit, nothing overflows`, async ({page}) => {
+    const capture = newCapture();
+    await stubScopeAdmission(page, capture);
+    await page.setViewportSize({width, height: 900});
+    await bootQuickAdd(page);
+    await page.fill('#q-transfer-input', [MIX_ONE, FILE_A].join('\n'));
+    await page.click('#btn-add-transfer');
+    const dialog = dialogOf(page);
+    await expect(dialog).toBeVisible();
+    const frame = await dialog.boundingBox();
+    const centre = frame.x + frame.width / 2;
+    const title = dialog.locator('.dp-modal-title');
+    const titleText = await title.evaluate(node => {
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const box = range.getBoundingClientRect();
+      return {x: box.x, width: box.width};
+    });
+    expect(Math.abs((titleText.x + titleText.width / 2) - centre)).toBeLessThanOrEqual(1.5);   // centred heading
+    for (const node of [dialog.locator('.dp-modal-message--center').first(), dialog.locator('.dp-intent-choices').first(),
+      dialog.locator('.dp-intent-choices').last()]) {
+      const box = await node.boundingBox();
+      expect(Math.abs((box.x + box.width / 2) - centre)).toBeLessThanOrEqual(1.5);
+    }
+    await expect(dialog.locator('.dp-modal-message--center').first()).toHaveCSS('text-align', 'center');
+    await expectShapes(page, 4);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    if (SHOTS) await settled(page) || await page.screenshot({path: `${SHOTS}/app-layout-${width}.png`});
+  });
+}
+
+test('en-XA, right to left and a live language change: every word re-said in place, the choices keep their shape', async ({page}) => {
+  const capture = newCapture();
+  await stubScopeAdmission(page, capture);
+  await page.setViewportSize({width: 390, height: 900});
+  await bootQuickAdd(page);
+  await page.fill('#q-transfer-input', [MIX_ONE, FILE_A].join('\n'));
+  await page.click('#btn-add-transfer');
+  const dialog = dialogOf(page);
+  await radio(dialog, 'Entire playlist').check();
+  await page.evaluate(() => window.DPI18n.setLocale('en-XA'));
+  await expect(dialog.locator('.dp-modal-title')).toContainText('⟦');
+  for (const text of await dialog.locator('.dp-intent-choice-title, .dp-intent-choice-hint, .dp-modal-message--center:not(.dp-modal-code), [data-modal-accept], [data-modal-cancel]').allTextContents()) {
+    expect(text).toContain('⟦');
+  }
+  await expect(radio(dialog, '⟦')).toHaveCount(4);
+  await expectShapes(page, 4);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  if (SHOTS) await settled(page) || await page.screenshot({path: `${SHOTS}/app-en-XA-390.png`});
+  await page.evaluate(() => window.DPI18n.setLocale('ar', {catalog: '/i18n/ar.js', dir: 'rtl'}));
+  await expect(dialog.locator('.dp-modal-title')).toHaveText('اختيار طريقة الإضافة');
+  await expect(dialog.locator('.dp-modal-code').first()).toHaveCSS('direction', 'ltr');
+  await expectShapes(page, 4);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  if (SHOTS) await settled(page) || await page.screenshot({path: `${SHOTS}/app-ar-rtl-390.png`});
+  // The choices made before the change are still the choices.
+  await expect(dialog.locator('input[value="collection"]')).toBeChecked();
+  await page.evaluate(() => window.DPI18n.setLocale('en'));
+  await expect(dialog.locator('.dp-modal-title')).toHaveText('Choose How to Add');
+  await dialog.locator('[data-modal-accept]').click();
+  await expect.poll(() => capture.linksAdd.length).toBe(1);
+  expect(capture.linksAdd[0]).toMatchObject({acquisition_scopes: {[MIX_ONE]: 'collection'}, grouping: 'grouped'});
 });
 
 test('a link file with a video inside its playlist is declined, never guessed', async ({page}) => {
@@ -214,131 +468,7 @@ test('a link file with a video inside its playlist is declined, never guessed', 
   await expect(page.locator('.dp-modal-overlay')).toHaveCount(0);
 });
 
-// DP 1.0.13 collection modal UX: the scope dialog is blocking. Its hint is
-// centred on the dialog frame and the link stays left-aligned; red Cancel
-// Transfer leads the footer and Current Video / Playlist share its far end with
-// equal, neutral weight. The backdrop, Escape and time decide nothing.
-for (const width of [1440, 390]) {
-  test(`the scope dialog is blocking, with its layout and neutral choices at ${width}px`, async ({page}) => {
-    const capture = newCapture();
-    await stubScopeAdmission(page, capture);
-    await page.setViewportSize({width, height: 900});
-    await bootQuickAdd(page);
-    await page.fill('#q-transfer-input', MIX_ONE);
-    await page.click('#btn-add-transfer');
-    const dialog = page.locator('.dp-modal-overlay [role="dialog"]');
-    await expect(dialog).toBeVisible();
-    await expect(dialog).toHaveAttribute('aria-modal', 'true');
-
-    const frame = await dialog.boundingBox();
-    const hint = dialog.locator('.dp-modal-message--center');
-    await expect(hint).toHaveCSS('text-align', 'center');
-    const hintBox = await hint.boundingBox();
-    expect(Math.abs((hintBox.x + hintBox.width / 2) - (frame.x + frame.width / 2))).toBeLessThanOrEqual(1);
-    const code = dialog.locator('.dp-modal-code');
-    await expect(code).toHaveText(MIX_ONE);
-    expect(await code.evaluate(node => getComputedStyle(node).textAlign)).toMatch(/^(start|left)$/);
-
-    const cancel = dialog.locator('[data-modal-cancel]');
-    await expect(cancel).toHaveText('Cancel Transfer');
-    await expect(cancel).toHaveClass(/\bbtn-danger\b/);
-    const fsDanger = await page.evaluate(() => {
-      const probe = document.createElement('button');
-      probe.className = 'btn btn-danger dp-fs-cancel';
-      document.body.appendChild(probe);
-      const style = getComputedStyle(probe);
-      const material = [style.backgroundImage, style.backgroundColor, style.color, style.borderColor];
-      probe.remove();
-      return material;
-    });
-    expect(await cancel.evaluate(node => {
-      const style = getComputedStyle(node);
-      return [style.backgroundImage, style.backgroundColor, style.color, style.borderColor];
-    })).toEqual(fsDanger);
-    const actions = dialog.locator('[data-modal-action]');
-    await expect(actions).toHaveText(['Current Video', 'Playlist']);
-    await expect(dialog.locator('[data-modal-accept]')).toHaveCount(0);
-    const looks = await actions.evaluateAll(nodes => nodes.map(node => {
-      const style = getComputedStyle(node);
-      return {cls: node.className, bg: style.backgroundColor, image: style.backgroundImage, color: style.color,
-        border: style.borderColor, weight: style.fontWeight, size: style.fontSize, pressed: node.getAttribute('aria-pressed')};
-    }));
-    expect(looks[0]).toEqual(looks[1]);
-    expect(looks[0].cls).toContain('btn-ghost');
-    expect(looks[0].cls).not.toMatch(/btn-(primary|success|danger)/);
-    expect(looks[0].pressed).toBeNull();
-
-    const footer = await dialog.locator('.dp-modal-footer').boundingBox();
-    const cancelBox = await cancel.boundingBox();
-    const video = await actions.nth(0).boundingBox();
-    const playlist = await actions.nth(1).boundingBox();
-    for (const box of [cancelBox, video, playlist]) {
-      expect(box.x).toBeGreaterThanOrEqual(frame.x);
-      expect(box.x + box.width).toBeLessThanOrEqual(frame.x + frame.width + 0.5);
-    }
-    if (width === 1440) {
-      // Cancel Transfer at the far left; the two choices together at the far right.
-      expect(cancelBox.x - footer.x).toBeLessThanOrEqual(19);
-      expect(Math.abs((footer.x + footer.width) - (playlist.x + playlist.width) - 18)).toBeLessThanOrEqual(1);
-      expect(Math.abs(video.y - playlist.y)).toBeLessThanOrEqual(0.5);
-      expect(playlist.x - (video.x + video.width)).toBeLessThanOrEqual(10.5);
-      expect(video.x - (cancelBox.x + cancelBox.width)).toBeGreaterThan(40);
-    } else {
-      // The narrow stack keeps the existing full-width column; Cancel Transfer is last.
-      expect(cancelBox.y).toBeGreaterThan(video.y);
-      expect(cancelBox.y).toBeGreaterThan(playlist.y);
-      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-    }
-
-    // Blocking: the backdrop, Escape and waiting settle nothing.
-    await page.mouse.click(4, 4);
-    await page.keyboard.press('Escape');
-    await page.waitForTimeout(1500);
-    await expect(dialog).toBeVisible();
-    expect(capture.linksAdd.length).toBe(1);
-    // X cancels this link exactly as Cancel Transfer does.
-    await dialog.locator('[data-modal-close]').click();
-    await expect(page.locator('.dp-modal-overlay')).toHaveCount(0);
-    expect(capture.linksAdd.length).toBe(1);
-    await expect(page.locator('#q-transfer-input')).toHaveValue(MIX_ONE);
-  });
-}
-
-test('the scope dialog is keyboard-complete: focus starts inside, stays inside, and X / Cancel Transfer / choices answer', async ({page}) => {
-  const capture = newCapture();
-  await stubScopeAdmission(page, capture);
-  await bootQuickAdd(page);
-  await page.fill('#q-transfer-input', [MIX_ONE, MIX_TWO, PLAYLIST].join('\n'));
-  await page.click('#btn-add-transfer');
-  const dialog = page.locator('.dp-modal-overlay [role="dialog"]');
-  await expect(dialog).toHaveAttribute('aria-modal', 'true');
-  await expect(dialog).toHaveAttribute('aria-labelledby', /.+/);
-  await expect(dialog.locator('[data-modal-cancel]')).toBeFocused();
-  const order = [];
-  for (let step = 0; step < 4; step += 1) {
-    await page.keyboard.press('Tab');
-    order.push(await page.evaluate(() => {
-      const node = document.activeElement;
-      return node.closest('.dp-modal-dialog') ? (node.getAttribute('aria-label') || node.textContent.trim()) : 'OUTSIDE';
-    }));
-  }
-  expect(order).toEqual(['Current Video', 'Playlist', 'Close', 'Cancel Transfer']);   // wraps, never leaves
-  await page.keyboard.press('Shift+Tab');
-  await page.keyboard.press('Shift+Tab');
-  await expect(dialog.locator('[data-modal-action="collection"]')).toBeFocused();
-  await page.keyboard.press('Escape');
-  await expect(dialog.locator('.dp-modal-code')).toHaveText(MIX_ONE);
-  await page.keyboard.press('Enter');                                          // Playlist for MIX_ONE
-  await expect(dialog.locator('.dp-modal-code')).toHaveText(MIX_TWO);
-  await dialog.locator('[data-modal-close]').focus();
-  await page.keyboard.press('Enter');                                          // X cancels MIX_TWO only
-  await expect.poll(() => capture.linksAdd.length).toBe(2);
-  expect(capture.linksAdd[1].links).toEqual([MIX_ONE, PLAYLIST]);
-  expect(capture.linksAdd[1].acquisition_scopes).toEqual({[MIX_ONE]: 'collection'});
-  await expect(page.locator('#q-transfer-input')).toHaveValue(MIX_TWO);
-});
-
-test('in one paste, a cancelled scope dialog and a cancelled collection selector each cancel only their own line', async ({page}) => {
+test('in one paste, two chosen playlists are each their own collection selector; cancelling one cancels only it', async ({page}) => {
   const capture = newCapture();
   await stubScopeAdmission(page, capture);
   const MIX_THREE = 'https://www.youtube.com/watch?v=ccccccccccc&list=PLccccccccccc';
@@ -363,20 +493,18 @@ test('in one paste, a cancelled scope dialog and a cancelled collection selector
     });
   }
   await bootQuickAdd(page);
-  await page.fill('#q-transfer-input', [MIX_ONE, MIX_TWO, MIX_THREE].join('\n'));
+  await page.fill('#q-transfer-input', [MIX_TWO, MIX_THREE].join('\n'));
   await page.click('#btn-add-transfer');
   const dialog = page.locator('.dp-modal-overlay [role="dialog"]');
-  await expect(dialog.locator('.dp-modal-code')).toHaveText(MIX_ONE);
-  await dialog.locator('[data-modal-cancel]').click();                          // line 1 only
-  await expect(dialog.locator('.dp-modal-code')).toHaveText(MIX_TWO);
-  await dialog.locator('[data-modal-action="collection"]').click();
-  await expect(dialog.locator('.dp-modal-code')).toHaveText(MIX_THREE);
-  await dialog.locator('[data-modal-action="collection"]').click();
-  await expect.poll(() => capture.linksAdd.length).toBe(2);
-  expect(capture.linksAdd[1].links).toEqual([MIX_TWO, MIX_THREE]);
-  await expect(page.locator('#q-transfer-input')).toHaveValue(MIX_ONE);
+  await expect(dialog.locator('.dp-modal-code')).toHaveText([MIX_TWO, MIX_THREE]);
+  for (const index of [0, 1]) await dialog.getByRole('radio', {name: /^Entire playlist/}).nth(index).check();
+  await dialog.locator('[data-modal-accept]').click();
+  await expect.poll(() => capture.linksAdd.length).toBe(1);
+  expect(capture.linksAdd[0].links).toEqual([MIX_TWO, MIX_THREE]);
+  expect(capture.linksAdd[0].acquisition_scopes).toEqual({[MIX_TWO]: 'collection', [MIX_THREE]: 'collection'});
+  await expect(page.locator('#q-transfer-input')).toHaveValue('');
 
-  // Lines 2 and 3 were admitted as their own collections (21, 22). Cancelling
+  // Two collections offered for selection (21, 22) after one submission. Cancelling
   // 21 from its selector cancels 21 alone; 22 is still offered and decidable.
   const offer = id => page.evaluate(transferId => document.dispatchEvent(new CustomEvent(
     'downloadpulse:file-selection-available', {detail: {transfer_id: transferId}})), id);
@@ -390,5 +518,4 @@ test('in one paste, a cancelled scope dialog and a cancelled collection selector
   await page.locator('#modal-footer .dp-fs-confirm').click();
   await expect.poll(() => confirmed[22]).toEqual({manifest_id: 'manifest-22', entry_ids: ['m-1', 'm-2']});
   expect(cancelled).toEqual([21]);
-  await expect(page.locator('#q-transfer-input')).toHaveValue(MIX_ONE);
 });

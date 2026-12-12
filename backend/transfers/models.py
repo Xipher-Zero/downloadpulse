@@ -366,6 +366,17 @@ class TransferRequest:
     # names in its path); a name DownloadPulse made up is not. Recorded at
     # admission, never inferred later; not identity.
     name_supplied: bool = False
+    # The operator's grouping intent for the collection this request acquires
+    # (``application.service.GROUPINGS``): ``"individual"`` hands each member the
+    # operator confirms to a transfer of its own (``TransferRepository
+    # .hand_off_members``); empty: the members are this transfer's own, as ever.
+    # Recorded at admission, never inferred; not identity. Written only when set.
+    grouping: str = field(default="", metadata={"omit_empty": True})
+    # A request handed off from a collection: the original resource the operator
+    # submitted (the collection root's own payload, sanitized at its admission),
+    # so the transfer it starts still says where it came from. Not identity;
+    # never fetched. Written only when set.
+    origin: str = field(default="", metadata={"omit_empty": True})
     # Call-scoped facts core attaches to the copy of a request it hands a provider for
     # ONE call -- never persisted (``codec`` writes no field marked ``call_scoped``),
     # never identity, never compared, never shown:
@@ -377,6 +388,15 @@ class TransferRequest:
     # that the backup could not be made now, so a provider must not contract the
     # account's entitlement, or record any other lasting account fact, from them.
     speculative: bool = field(default=False, compare=False, metadata={"call_scoped": True})
+
+    def as_submitted(self) -> tuple[str, "str | bytes | StagedPayload"]:
+        """``(kind, payload)`` of the resource as its operator submitted it: for
+        a request handed off from a collection, that collection (``origin``,
+        a link, so its kind is its scheme); otherwise this request itself.
+        What Details' Original Resource and the original-resource searches read."""
+        if self.origin:
+            return self.origin.split(":", 1)[0].strip().lower(), self.origin
+        return self.kind, self.payload
 
 
 # BitTorrent-class request kinds: a magnet URI, or a torrent metainfo upload

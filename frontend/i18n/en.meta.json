@@ -2035,15 +2035,30 @@
     "failed": "number: lines that failed"
    }
   },
-  "quick_add.link_not_added": {
-   "category": "toast",
-   "context": "Quick Add toast: the person cancelled the choice of what to download, so nothing was added.",
-   "owner": "frontend/static/app.js",
-   "criticality": "normal"
-  },
   "quick_add.local_not_added": {
    "category": "toast",
    "context": "Quick Add toast: the person declined a transfer to a local network address.",
+   "owner": "frontend/static/app.js",
+   "criticality": "normal"
+  },
+  "quick_add.not_added": {
+   "category": "toast",
+   "context": "Quick Add toast: the person cancelled Choose How to Add, so nothing was added; the lines stay in Quick Add.",
+   "owner": "frontend/static/app.js",
+   "criticality": "normal",
+   "args": {
+    "count": "plural: items not added"
+   }
+  },
+  "quick_add.member_uncertain": {
+   "category": "error",
+   "context": "Quick Add, Individual transfers: shown beside a line kept in Quick Add whose item may or may not have been added (DownloadPulse could not confirm it). The person should look in Downloads before adding it again, so it is never added twice. Names the Downloads page.",
+   "owner": "frontend/static/app.js",
+   "criticality": "normal"
+  },
+  "quick_add.member_not_attempted": {
+   "category": "error",
+   "context": "Quick Add, Individual transfers: shown beside a line kept in Quick Add that was not added because adding an earlier item failed; adding it again is safe.",
    "owner": "frontend/static/app.js",
    "criticality": "normal"
   },
@@ -7358,33 +7373,114 @@
    "owner": "frontend/static/app.js",
    "criticality": "normal"
   },
-  "submission.scope.title": {
-   "category": "modal-title",
-   "context": "A link names an item inside a collection.",
-   "owner": "frontend/static/app.js",
-   "criticality": "normal"
-  },
-  "submission.scope.message": {
-   "category": "hint",
-   "context": "The dialog's explanation.",
-   "owner": "frontend/static/app.js",
-   "criticality": "normal"
-  },
-  "submission.scope.item": {
-   "category": "action",
-   "context": "Choice: only the linked item (used when the server gives no label).",
-   "owner": "frontend/static/app.js",
-   "criticality": "normal"
-  },
-  "submission.scope.collection": {
-   "category": "action",
-   "context": "Choice: the whole collection (used when the server gives no label).",
-   "owner": "frontend/static/app.js",
-   "criticality": "normal"
-  },
   "submission.scope.cancel": {
    "category": "action",
    "context": "Adds nothing for this link.",
+   "owner": "frontend/static/app.js",
+   "criticality": "normal"
+  },
+  "submission.intent.title": {
+   "category": "modal-title",
+   "context": "Quick Add's Choose How to Add dialog (one dialog before anything is added: a scope choice for each link that opens a video inside a playlist, then the grouping choice). Its title.",
+   "owner": "frontend/static/app.js",
+   "criticality": "normal"
+  },
+  "submission.intent.add": {
+   "category": "action",
+   "context": "Quick Add's Choose How to Add dialog (one dialog before anything is added: a scope choice for each link that opens a video inside a playlist, then the grouping choice). The dialog's one final button: adds everything as chosen.",
+   "owner": "frontend/static/app.js",
+   "criticality": "normal"
+  },
+  "submission.intent.video_in_playlist": {
+   "category": "hint",
+   "context": "Quick Add's Choose How to Add dialog (one dialog before anything is added: a scope choice for each link that opens a video inside a playlist, then the grouping choice). Centred line above one link (shown beneath it) that opens one video inside its playlist.",
+   "owner": "frontend/static/app.js",
+   "criticality": "normal"
+  },
+  "submission.intent.playlist": {
+   "category": "hint",
+   "context": "Quick Add's Choose How to Add dialog (one dialog before anything is added: a scope choice for each link that opens a video inside a playlist, then the grouping choice). Centred line above one link (shown beneath it) that is itself a playlist.",
+   "owner": "frontend/static/app.js",
+   "criticality": "normal"
+  },
+  "submission.intent.scope_label": {
+   "category": "tooltip/aria",
+   "context": "Quick Add's Choose How to Add dialog (one dialog before anything is added: a scope choice for each link that opens a video inside a playlist, then the grouping choice). Accessible name of the Single video / Entire playlist radio group.",
+   "owner": "frontend/static/app.js",
+   "criticality": "normal"
+  },
+  "submission.intent.single_video": {
+   "category": "label",
+   "context": "Quick Add's Choose How to Add dialog (one dialog before anything is added: a scope choice for each link that opens a video inside a playlist, then the grouping choice). Radio choice title (the default): download only the video the link opens.",
+   "owner": "frontend/static/app.js",
+   "criticality": "normal"
+  },
+  "submission.intent.single_video_hint": {
+   "category": "hint",
+   "context": "Quick Add's Choose How to Add dialog (one dialog before anything is added: a scope choice for each link that opens a video inside a playlist, then the grouping choice). Second line beneath the Single video choice.",
+   "owner": "frontend/static/app.js",
+   "criticality": "normal"
+  },
+  "submission.intent.entire_playlist": {
+   "category": "label",
+   "context": "Quick Add's Choose How to Add dialog (one dialog before anything is added: a scope choice for each link that opens a video inside a playlist, then the grouping choice). Radio choice title: download from the whole playlist (its videos are then offered for selection).",
+   "owner": "frontend/static/app.js",
+   "criticality": "normal"
+  },
+  "submission.intent.entire_playlist_hint": {
+   "category": "hint",
+   "context": "Quick Add's Choose How to Add dialog (one dialog before anything is added: a scope choice for each link that opens a video inside a playlist, then the grouping choice). Second line beneath the Entire playlist choice: the playlist's videos are offered to choose from.",
+   "owner": "frontend/static/app.js",
+   "criticality": "normal"
+  },
+  "submission.intent.members": {
+   "category": "hint",
+   "context": "Quick Add's Choose How to Add dialog (one dialog before anything is added: a scope choice for each link that opens a video inside a playlist, then the grouping choice). Centred line above the grouping choice: how many items (links, each row of alternate links counting once) are being added. Always 2 or more where shown.",
+   "owner": "frontend/static/app.js",
+   "criticality": "normal",
+   "args": {
+    "count": "plural: items being added"
+   }
+  },
+  "submission.intent.grouping_playlist": {
+   "category": "hint",
+   "context": "Quick Add's Choose How to Add dialog (one dialog before anything is added: a scope choice for each link that opens a video inside a playlist, then the grouping choice). Centred line above the grouping choice when only one playlist is being added.",
+   "owner": "frontend/static/app.js",
+   "criticality": "normal"
+  },
+  "submission.intent.grouping_label": {
+   "category": "tooltip/aria",
+   "context": "Quick Add's Choose How to Add dialog (one dialog before anything is added: a scope choice for each link that opens a video inside a playlist, then the grouping choice). Accessible name of the Grouped transfer / Individual transfers radio group.",
+   "owner": "frontend/static/app.js",
+   "criticality": "normal"
+  },
+  "submission.intent.grouped": {
+   "category": "label",
+   "context": "Quick Add's Choose How to Add dialog (one dialog before anything is added: a scope choice for each link that opens a video inside a playlist, then the grouping choice). Radio choice title (the default): everything is downloaded together as one transfer. Use the locale's term for transfer.",
+   "owner": "frontend/static/app.js",
+   "criticality": "normal"
+  },
+  "submission.intent.grouped_hint": {
+   "category": "hint",
+   "context": "Quick Add's Choose How to Add dialog (one dialog before anything is added: a scope choice for each link that opens a video inside a playlist, then the grouping choice). Second line beneath Grouped transfer.",
+   "owner": "frontend/static/app.js",
+   "criticality": "normal"
+  },
+  "submission.intent.individual": {
+   "category": "label",
+   "context": "Quick Add's Choose How to Add dialog (one dialog before anything is added: a scope choice for each link that opens a video inside a playlist, then the grouping choice). Radio choice title: each item becomes its own transfer. Use the locale's term for transfer.",
+   "owner": "frontend/static/app.js",
+   "criticality": "normal"
+  },
+  "submission.intent.individual_hint": {
+   "category": "hint",
+   "context": "Quick Add's Choose How to Add dialog (one dialog before anything is added: a scope choice for each link that opens a video inside a playlist, then the grouping choice). Second line beneath Individual transfers when the items are not all videos.",
+   "owner": "frontend/static/app.js",
+   "criticality": "normal"
+  },
+  "submission.intent.individual_hint_video": {
+   "category": "hint",
+   "context": "Quick Add's Choose How to Add dialog (one dialog before anything is added: a scope choice for each link that opens a video inside a playlist, then the grouping choice). Second line beneath Individual transfers when every item is a video or playlist.",
    "owner": "frontend/static/app.js",
    "criticality": "normal"
   },
@@ -16785,6 +16881,18 @@
    "owner": "backend/db/event_journal.py",
    "criticality": "normal"
   },
+  "error.selection.client_job_limit": {
+   "category": "error",
+   "context": "File selection, Individual transfers: a refusal when confirming. The browser extension that submitted the collection already has the most unfinished downloads it may have, so its chosen items cannot each become a download of their own. Nothing was changed: the person can choose fewer items or confirm again later. Shown in the reader's language; API clients receive the English `detail`.",
+   "owner": "backend/api/file_selection_routes.py",
+   "criticality": "normal"
+  },
+  "error.selection.handoff_unavailable": {
+   "category": "error",
+   "context": "File selection, Individual transfers: a refusal when confirming. The chosen items cannot become separate transfers at the moment; nothing was changed and confirming again later is safe. Shown in the reader's language; API clients receive the English `detail`.",
+   "owner": "backend/api/file_selection_routes.py",
+   "criticality": "normal"
+  },
   "error.selection.invalid": {
    "category": "error",
    "context": "File selection: a refusal. Shown in the reader's language; API clients receive the English `detail`.",
@@ -16856,6 +16964,12 @@
    "args": {
     "number": "number"
    }
+  },
+  "error.submit.grouping_invalid": {
+   "category": "error",
+   "context": "Adding downloads: the grouping sent is neither of the two choices of Choose How to Add (named as shown there). Shown in the reader's language; API clients receive the English `detail`.",
+   "owner": "backend/application/service.py",
+   "criticality": "normal"
   },
   "error.submit.link_listed_twice": {
    "category": "error",

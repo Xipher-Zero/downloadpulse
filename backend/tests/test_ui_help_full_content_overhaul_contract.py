@@ -41,7 +41,8 @@ def test_everyday_use_covers_the_pages_controls_and_prompts_an_operator_meets():
         "read as a list of links, up to 1 MB",
         "Recover All", "Download Activity",
         "Connect to a local network address?",
-        "Download the item or its collection?",
+        # Tyler second pass, WS3: one dialog asks scope and grouping before anything is added.
+        "Choose How to Add", "Single video", "Grouped transfer", "Individual transfers",
         "Authentication Required", "Verify Server Identity",
         "Select files", "Cancel Transfer",
         "Priority", "Newest", "Move to Top", "Start Now",
@@ -164,7 +165,7 @@ def test_media_downloads_guidance_claims_neither_transcoding_nor_authenticated_m
 
     for phrase in (
         "without re-encoding", "DownloadPulse never converts media",
-        "Preferred Subtitle Language", "Current Video", "Playlist",
+        "Preferred Subtitle Language", "Single video", "Entire playlist",
         "media that needs a sign-in, cookies or a subscription",
         "starts that item again from the beginning",
     ):

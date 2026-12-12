@@ -326,7 +326,7 @@ def original_resources(payloads) -> list[str]:
             request = codec.request(codec.load(payload))
         except (TypeError, ValueError, KeyError):
             continue
-        url = safe_original_resource_url(request.kind, request.payload)
+        url = safe_original_resource_url(*request.as_submitted())
         if url:
             found.append(url)
     return found

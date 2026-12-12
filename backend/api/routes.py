@@ -401,10 +401,10 @@ def _original_resource_url(request_payload, admitted_verbatim: bool = False) -> 
         request = codec.request(request_payload)
     except (TypeError, ValueError, KeyError):
         return None, False
-    kind = str(request.kind or "").strip().lower()
-    if not isinstance(request.payload, str):
+    kind, raw = request.as_submitted()
+    kind = str(kind or "").strip().lower()
+    if not isinstance(raw, str):
         return None, False
-    raw = request.payload
     full = safe_original_resource_url(kind, raw)
     if full is None:
         return None, False
@@ -422,8 +422,9 @@ def _safe_original_resource(request_payload) -> str | None:
     except (TypeError, ValueError, KeyError):
         return None
 
-    kind = str(request.kind or "").strip().lower()
-    raw = request.payload.decode("utf-8", "replace") if isinstance(request.payload, bytes) else str(request.payload or "")
+    kind, payload = request.as_submitted()
+    kind = str(kind or "").strip().lower()
+    raw = payload.decode("utf-8", "replace") if isinstance(payload, bytes) else str(payload or "")
 
     if kind in {"http", "https"}:
         declared = declared_resource_identifiers(raw) if "?" in raw else None
@@ -1121,19 +1122,10 @@ async def add_multimeta_file(
 async def add_debrid_links(body: dict, request: Request, application: ApplicationService = Depends(get_application)):
     """Submit one or more ordinary hoster URLs as a tracked transfer batch."""
     raw_links = body.get("links", [])
-    if isinstance(raw_links, str):
-        links = [line.strip() for line in raw_links.splitlines() if line.strip()]
-    elif isinstance(raw_links, list):
-        links = [str(value).strip() for value in raw_links if str(value).strip()]
-    else:
+    if not isinstance(raw_links, (str, list)):
         raise DisplayError(400, "links must be a list or newline-separated string", code="submit.links_invalid")
     try:
-        # A row of TAB-separated links is ONE item with explicit alternate
-        # sources (this text surface's grammar only -- a link file is read by
-        # its own grammar and never grouped). Text without a TAB is submitted
-        # exactly as before.
-        if any(ALTERNATIVE_SOURCE_DELIMITER in value for value in links):
-            links = [row if len(row) > 1 else row[0] for row in direct_link_rows(links)]
+        links = _quick_add_links(raw_links)
         # Explicit per-submission intent: the browser opts in; an omitted field
         # keeps the ALL default. Never inferred from the source or client.
         # ``allow_local_network`` is the operator's answer to THIS submission's
@@ -1144,12 +1136,24 @@ async def add_debrid_links(body: dict, request: Request, application: Applicatio
         if scopes is not None and not (isinstance(scopes, dict)
                                        and all(isinstance(value, str) for value in scopes.values())):
             raise DisplayError(400, "acquisition_scopes must map each link to a scope", code="submit.scopes_invalid")
-        demand = _demand(request)
-        return _submitted(request, await application.submit_links(
+        # ``grouping``: the operator's grouping intent (``ApplicationService
+        # .submit_links``), never inferred; omitted keeps one transfer.
+        # Individual transfers each record their own demand.
+        demand, members = _demand(request), {}
+
+        def member_demand(number):
+            members[number] = _demand(request)
+            return members[number]
+
+        result = await application.submit_links(
             links, selection_mode=body.get("selection_mode"), demand=demand,
             **({"allow_local_network": True}
                if _local_network_answer(request, body.get("allow_local_network")) else {}),
-            **({"acquisition_scopes": scopes} if scopes else {})), [demand])
+            **({"acquisition_scopes": scopes} if scopes else {}),
+            **({"grouping": body["grouping"], "member_demand": member_demand}
+               if body.get("grouping") is not None else {}))
+        accepted = result.get("accepted_members")
+        return _submitted(request, result, [members[number] for number in accepted] if accepted else [demand])
     except AcquisitionScopeRequired as exc:
         raise _acquisition_scope_required(exc) from None
     except LocalNetworkConfirmationRequired as exc:
@@ -1159,6 +1163,34 @@ async def add_debrid_links(body: dict, request: Request, application: Applicatio
     except Exception as exc:
         logger.exception("add_debrid_links failed: %s", _sanitize_error(exc))
         raise refusal(502, _sanitize_error(exc), exc)
+
+
+@router.post("/links/intent")
+async def links_submission_intent(body: dict, application: ApplicationService = Depends(get_application)):
+    """What submitting ``links`` (as ``/links/add`` reads them) would ask
+    its operator -- acquisition scopes, collections, how many logical
+    members -- so Quick Add asks it all in one dialog before it submits.
+    Pure: nothing is admitted or remembered."""
+    try:
+        return application.submission_intent(_quick_add_links(body.get("links", [])))
+    except ValueError as exc:
+        raise refusal(400, _sanitize_error(exc), exc)
+
+
+def _quick_add_links(raw_links) -> list:
+    """Quick Add's text grammar: one link per line; a row of TAB-separated
+    links is ONE item with explicit alternate sources (this text surface's
+    grammar only -- a link file is read by its own grammar and never
+    grouped). Text without a TAB is read exactly as before."""
+    if isinstance(raw_links, str):
+        links = [line.strip() for line in raw_links.splitlines() if line.strip()]
+    elif isinstance(raw_links, list):
+        links = [str(value).strip() for value in raw_links if str(value).strip()]
+    else:
+        raise DisplayError(400, "links must be a list or newline-separated string", code="submit.links_invalid")
+    if any(ALTERNATIVE_SOURCE_DELIMITER in value for value in links):
+        links = [row if len(row) > 1 else row[0] for row in direct_link_rows(links)]
+    return links
 
 
 def _acquisition_scope_required(exc: AcquisitionScopeRequired) -> HTTPException:

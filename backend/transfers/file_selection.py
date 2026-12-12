@@ -161,6 +161,9 @@ class SelectionOutcome(StrEnum):
     NOT_FOUND = "not_found"
     CONFLICT = "conflict"
     INVALID = "invalid"
+    # The handoff's admission owner refused the choice (``transfers.handoff_admission``):
+    # nothing was recorded; ``code`` and ``detail`` are the owner's.
+    REFUSED = "refused"
 
 
 @dataclass(frozen=True)
@@ -170,6 +173,7 @@ class SelectionCommandResult:
     decision: str | None = None
     manifest_id: str | None = None
     committed: bool = False
+    code: str | None = None
 
 
 class ManifestInvalid(ValueError):

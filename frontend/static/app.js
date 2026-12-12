@@ -670,48 +670,129 @@ async function confirmLocalNetwork(hosts) {
   });
 }
 
-/* One link names an item inside an enclosing collection: the operator says
- * which to acquire, through the canonical dialog owner. The choices and their
- * labels are the claimant's own (``acquisition_scope`` refusal) and carry equal,
- * neutral weight. The dialog is blocking: the backdrop and Escape do nothing,
- * and Cancel Transfer and X choose nothing -- this link is simply not added.
- * Resolves to the chosen scope, or '' when cancelled. */
-async function chooseAcquisitionScope(link, choices) {
-  if (!window.DPSettingsModal || typeof window.DPSettingsModal.open !== 'function') return '';
-  const offered = (Array.isArray(choices) ? choices : [])
-    .filter(choice => choice && (choice.scope === 'item' || choice.scope === 'collection'));
-  if (offered.length !== 2) return '';
-  let chosen = '';
-  // The claimant's own labels where it gives them (its words); ours otherwise.
-  const fallback = {item: DPI18n.t('submission.scope.item'), collection: DPI18n.t('submission.scope.collection')};
+/* One submission's intent, asked once, before anything is admitted: for each
+ * link that opens one video inside its playlist, which to download (Single
+ * video, the default, or Entire playlist); then, wherever the submission has
+ * more than one item or acquires a playlist, how to group it (Grouped
+ * transfer, the default, or Individual transfers). The grouping section is
+ * revealed in place when a choice makes it apply. One dialog through the
+ * canonical dialog owner, one final Add Downloads; the private-LAN
+ * confirmation stays its own question. ``links`` lists every link submitted,
+ * alternates included, in submission order: the positions the server's
+ * ``intent`` names (/links/intent). Resolves to {scopes, grouping}, or null
+ * when cancelled (nothing is added). */
+async function chooseSubmissionIntent(links, intent) {
+  if (!window.DPSettingsModal || typeof window.DPSettingsModal.open !== 'function') return null;
+  const asks = (Array.isArray(intent?.links) ? intent.links : []).filter(ask => {
+    const scopes = (Array.isArray(ask?.choices) ? ask.choices : []).map(choice => choice && choice.scope);
+    return links[Number(ask.index)] !== undefined && scopes.includes('item') && scopes.includes('collection');
+  });
+  const collections = (Array.isArray(intent?.collections) ? intent.collections : [])
+    .filter(index => links[Number(index)] !== undefined);
+  const members = Math.max(1, Number(intent?.members) || 1);
+  // Every item is a video (a playlist, or a video in one): the hint says "video".
+  const videoOnly = asks.length + collections.length >= members;
+  let sequenceId = 0;
+  const said = (node, key, values) => {
+    node.dataset.i18n = key;
+    if (values) node.dataset.i18nValues = JSON.stringify(values);
+    node.textContent = DPI18n.t(key, values || undefined);
+    return node;
+  };
+  const element = (tag, className) => Object.assign(document.createElement(tag), {className});
+  const message = (key, values) => said(element('p', 'dp-modal-message dp-modal-message--center'), key, values);
+  const address = link => {
+    const code = element('code', 'dp-modal-message dp-modal-code dp-modal-message--center');
+    code.dir = 'ltr';                      // the link reads as itself in a right-to-left page
+    code.textContent = String(link || '');
+    return code;
+  };
+  // A radio group of described choices: each choice is one clickable unit,
+  // its radio beside its title and the line that explains it.
+  const choices = (labelKey, options, chosen) => {
+    const group = element('div', 'dp-intent-choices');
+    group.setAttribute('role', 'radiogroup');
+    group.dataset.i18nAttr = `aria-label:${labelKey}`;
+    group.setAttribute('aria-label', DPI18n.t(labelKey));
+    const name = `dp-intent-${sequenceId += 1}`;
+    options.forEach(option => {
+      const unit = element('label', 'dp-intent-choice');
+      const radio = element('input', 'dp-radio');
+      radio.type = 'radio';
+      radio.name = name;
+      radio.value = option.value;
+      radio.checked = option.value === chosen;
+      const text = element('span', 'dp-intent-choice-text');
+      const title = said(element('span', 'dp-intent-choice-title'), option.title);
+      const hint = said(element('span', 'dp-intent-choice-hint'), option.hint);
+      text.append(title, hint);
+      unit.append(radio, text);
+      group.append(unit);
+    });
+    return group;
+  };
+  const chosenIn = group => group.querySelector('input:checked')?.value || '';
+  const scopeGroups = [];
+  let groupingGroup = null;
+  let groupingSection = null;
+  const groupingApplies = () => members > 1 || collections.length > 0
+    || scopeGroups.some(({group}) => chosenIn(group) === 'collection');
+  let result = null;
   const handle = window.DPSettingsModal.open({
-    title: DPI18n.t('submission.scope.title'),
-    keys: {title: 'submission.scope.title', cancel: 'submission.scope.cancel'},
-    dismiss: true,
+    title: DPI18n.t('submission.intent.title'),
+    keys: {title: 'submission.intent.title', accept: 'submission.intent.add', cancel: 'common.cancel'},
+    acceptLabel: DPI18n.t('submission.intent.add'),
+    cancelLabel: DPI18n.t('common.cancel'),
+    // Blocking, as every question asked while adding: the backdrop and Escape
+    // decide nothing; Cancel and X add nothing.
     blocking: true,
+    className: 'dp-intent-dialog',   // its heading centred, as its questions are
     closeControl: true,
-    cancelLabel: DPI18n.t('submission.scope.cancel'),
-    cancelTone: 'danger',
-    actions: offered.map(choice => ({id: choice.scope, label: String(choice.label || fallback[choice.scope])})),
     mount(body) {
-      const message = document.createElement('p');
-      message.className = 'dp-modal-message dp-modal-message--center';
-      message.dataset.i18n = 'submission.scope.message';
-      message.textContent = DPI18n.t('submission.scope.message');
-      const address = document.createElement('code');
-      address.className = 'dp-modal-message dp-modal-code';
-      address.dir = 'ltr';                     // the link reads as itself in a right-to-left page
-      address.textContent = String(link || '');
-      body.append(message, address);
-      return message;
+      body.classList.add('dp-intent');
+      asks.forEach(ask => {
+        const section = element('section', 'dp-intent-section');
+        const group = choices('submission.intent.scope_label', [
+          {value: 'item', title: 'submission.intent.single_video', hint: 'submission.intent.single_video_hint'},
+          {value: 'collection', title: 'submission.intent.entire_playlist',
+           hint: 'submission.intent.entire_playlist_hint'},
+        ], 'item');
+        section.append(message('submission.intent.video_in_playlist'), address(links[Number(ask.index)]), group);
+        scopeGroups.push({group, link: links[Number(ask.index)]});
+        body.append(section);
+      });
+      collections.forEach(index => {
+        const section = element('section', 'dp-intent-section');
+        section.append(message('submission.intent.playlist'), address(links[Number(index)]));
+        body.append(section);
+      });
+      groupingSection = element('section', 'dp-intent-section');
+      groupingGroup = choices('submission.intent.grouping_label', [
+        {value: 'grouped', title: 'submission.intent.grouped', hint: 'submission.intent.grouped_hint'},
+        {value: 'individual', title: 'submission.intent.individual',
+         hint: videoOnly ? 'submission.intent.individual_hint_video' : 'submission.intent.individual_hint'},
+      ], 'grouped');
+      groupingSection.append(members > 1 ? message('submission.intent.members', {count: members})
+        : message('submission.intent.grouping_playlist'), groupingGroup);
+      groupingSection.hidden = !groupingApplies();
+      body.append(groupingSection);
+      // A scope that makes grouping apply reveals it in place; one that no
+      // longer does puts it away. Nothing else moves.
+      body.addEventListener('change', event => {
+        if (!scopeGroups.some(({group}) => group.contains(event.target))) return;
+        window.DPMotion?.disclose(groupingSection, groupingApplies(), {animate: true, focusReturn: event.target});
+      });
+      return body.querySelector('.dp-modal-message');
     },
-    onAction(id) {
-      chosen = String(id);
-      handle.close();
+    onAccept() {
+      const scopes = {};
+      scopeGroups.forEach(({group, link}) => { scopes[link] = chosenIn(group) || 'item'; });
+      result = {scopes, grouping: groupingApplies() ? (chosenIn(groupingGroup) || 'grouped') : 'grouped'};
+      return true;
     },
   });
-  await handle.closed;
-  return chosen;
+  const closed = await handle.closed;
+  return closed && closed.accepted ? result : null;
 }
 
 /* The application action "open this address outside DownloadPulse".
@@ -3665,6 +3746,9 @@ async function addDashboardEntries() {
     return;
   }
 
+  // One submission at a time: Ctrl+Enter while one is being asked or sent adds nothing twice.
+  if (addDashboardEntries.running) return;
+  addDashboardEntries.running = true;
   setButtonPending(button, true, 'quick_add.adding');
   const failed = [];
   const kept = [];
@@ -3673,53 +3757,45 @@ async function addDashboardEntries() {
   let scopeKept = 0;
   try {
     if (direct.length) {
+      // Every link submitted, alternates included, in submission order: the
+      // positions the server's intent and refusals name.
+      const cells = () => direct.flatMap(entry => entry.value.split('\t'));
+      let intent;
+      try {
+        intent = await api('POST', '/links/intent', {links: direct.map(entry => entry.value)}, 30000);
+      } catch (error) {
+        direct.forEach(entry => failed.push({...entry, error}));
+        direct.length = 0;
+      }
+      // Nothing to ask (one ordinary link): it is submitted at once. Otherwise
+      // the operator answers everything in one dialog; Cancel adds nothing and
+      // keeps every line in the input.
+      const asks = intent && (intent.members > 1 || (intent.links || []).length || (intent.collections || []).length);
+      const answer = asks ? await chooseSubmissionIntent(cells(), intent) : {scopes: {}, grouping: null};
+      if (direct.length && !answer) {
+        kept.push(...direct, ...magnets);
+        scopeKept += direct.length + magnets.length;
+        direct.length = 0;
+        magnets.length = 0;
+      }
       try {
         // The built-in browser is an interactive client: a source that proves
         // to be a multi-file collection offers the file selector; a single
         // file is unaffected. Headless callers that omit this keep ALL.
         const submission = {links: direct.map(entry => entry.value), selection_mode: 'interactive'};
-        const scopes = {};
+        if (answer && Object.keys(answer.scopes).length) submission.acquisition_scopes = answer.scopes;
+        if (answer && answer.grouping) submission.grouping = answer.grouping;
         let result;
-        for (let asked = 0; direct.length && asked < 3; asked += 1) {
+        for (let asked = 0; direct.length && asked < 2; asked += 1) {
           try {
-            submission.links = direct.map(entry => entry.value);
-            const answered = Object.fromEntries(Object.entries(scopes)
-              .filter(([link]) => direct.some(entry => entry.value.split('\t').includes(link))));
-            if (Object.keys(answered).length) submission.acquisition_scopes = answered;
-            else delete submission.acquisition_scopes;
             result = await api('POST', '/links/add', submission, 30000);
             break;
           } catch (error) {
-            const confirmation = error?.detail?.confirmation;
-            if (confirmation === 'acquisition_scope') {
-              // Nothing was admitted: each link naming an item inside its
-              // collection is asked about on its own, one at a time, in input
-              // order. A cancelled link is kept in the input; every other
-              // line is still submitted. No answer is ever a default.
-              const cells = direct.flatMap(entry => entry.value.split('\t').map(cell => ({entry, cell})));
-              const cancelled = new Set();
-              for (const ask of Array.isArray(error.detail.links) ? error.detail.links : []) {
-                const target = cells[Number(ask.index)];
-                if (!target) throw error;
-                if (cancelled.has(target.entry)) continue;
-                const scope = await chooseAcquisitionScope(target.cell, ask.choices);
-                if (scope) scopes[target.cell] = scope;
-                else cancelled.add(target.entry);
-              }
-              if (cancelled.size) {
-                kept.push(...cancelled);
-                scopeKept += cancelled.size;
-                const remaining = direct.filter(entry => !cancelled.has(entry));
-                direct.length = 0;
-                direct.push(...remaining);
-              }
-              continue;
-            }
             // A private-LAN destination with confirmation required: nothing was
             // admitted. Allow applies to THIS submission only; neither answer
             // changes a setting (Skip Local Connection Confirmation is the one
             // persistent owner of "do not ask").
-            if (confirmation !== 'local_network') throw error;
+            if (error?.detail?.confirmation !== 'local_network' || asked) throw error;
             if (!await confirmLocalNetwork(error.detail.hosts)) {
               kept.push(...direct);
               direct.length = 0;
@@ -3729,10 +3805,31 @@ async function addDashboardEntries() {
           }
         }
         if (direct.length && !result) throw new Error(DPI18n.t('quick_add.not_submitted'));
-        if (direct.length) {
-          handled += direct.length;
-          if (result && result._deferred) deferred += direct.length;
-        }
+        // Individual transfers: each member as the server proved it. One that
+        // was refused or failed stays in the input with its reason; one whose
+        // outcome could not be proven stays with a warning to check Downloads
+        // first (it may have been added); one never attempted stays to add
+        // again. Only the members it admitted are handled.
+        const members = list => new Set((result && Array.isArray(result[list]) ? result[list] : []).map(Number));
+        const refused = new Set((result && Array.isArray(result.failed) ? result.failed : [])
+          .map(item => Number(item.member)));
+        const uncertain = members('uncertain_members');
+        const unattempted = members('not_attempted_members');
+        direct.forEach((entry, index) => {
+          if (refused.has(index + 1)) {
+            const code = result.failed.find(item => Number(item.member) === index + 1)?.code;
+            const key = code && DPI18n.has(`error.${code}`) ? `error.${code}` : 'request.failed';
+            failed.push({...entry, error: new Error(DPI18n.t(key))});
+            return;
+          }
+          if (uncertain.has(index + 1) || unattempted.has(index + 1)) {
+            const key = uncertain.has(index + 1) ? 'quick_add.member_uncertain' : 'quick_add.member_not_attempted';
+            failed.push({...entry, error: new Error(DPI18n.t(key))});
+            return;
+          }
+          handled += 1;
+          if (result && result._deferred) deferred += 1;
+        });
       } catch (error) {
         direct.forEach(entry => failed.push({...entry, error}));
       }
@@ -3766,8 +3863,15 @@ async function addDashboardEntries() {
       } else {
         toast(DPI18n.t('quick_add.partly_failed', {handled, failed: failed.length}), handled ? 'warn' : 'error');
       }
+      // A line whose item may already have been added is always said so, on its
+      // own: adding it again unchecked could add it twice.
+      const uncertainWords = DPI18n.t('quick_add.member_uncertain');
+      if (failureMessages.length > 1 || handled) {
+        if (failed.some(entry => entry.error?.message === uncertainWords)) toast(uncertainWords, 'warn');
+      }
     } else if (!handled && kept.length) {
-      toast(DPI18n.t(scopeKept === kept.length ? 'quick_add.link_not_added' : 'quick_add.local_not_added'), 'info');
+      toast(scopeKept === kept.length ? DPI18n.t('quick_add.not_added', {count: kept.length})
+        : DPI18n.t('quick_add.local_not_added'), 'info');
     } else if (handled && deferred === handled) {
       toast(DPI18n.t('quick_add.added_paused', {count: handled}), 'success');
     } else if (deferred) {
@@ -3784,6 +3888,7 @@ async function addDashboardEntries() {
       }
     }
   } finally {
+    addDashboardEntries.running = false;
     setButtonPending(button, false);
   }
 }

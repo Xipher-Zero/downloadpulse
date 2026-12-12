@@ -2609,17 +2609,17 @@
     "ai-review"
    ]
   },
-  "quick_add.link_not_added": {
-   "source": "642fad0136b15f9e",
-   "translation": "d767ebebce72b012",
+  "quick_add.local_not_added": {
+   "source": "41bfc8e347dc2203",
+   "translation": "125e8702a5547d0d",
    "provenance": [
     "ai-generated",
     "ai-review"
    ]
   },
-  "quick_add.local_not_added": {
-   "source": "41bfc8e347dc2203",
-   "translation": "125e8702a5547d0d",
+  "quick_add.not_added": {
+   "source": "a4545e7e00cc636d",
+   "translation": "4836698cb44f6593",
    "provenance": [
     "ai-generated",
     "ai-review"
@@ -9434,41 +9434,145 @@
     "ai-review"
    ]
   },
-  "submission.scope.title": {
-   "source": "a9ec87bd9b2c080f",
-   "translation": "a747bfacb9fb1ae5",
-   "provenance": [
-    "ai-generated",
-    "ai-review"
-   ]
-  },
-  "submission.scope.message": {
-   "source": "3c151eb1c7cbe89e",
-   "translation": "82b98fe23dcb92af",
-   "provenance": [
-    "ai-generated",
-    "ai-review"
-   ]
-  },
-  "submission.scope.item": {
-   "source": "eecf7bceee26b4bf",
-   "translation": "693369b46ebda1e9",
-   "provenance": [
-    "ai-generated",
-    "ai-review"
-   ]
-  },
-  "submission.scope.collection": {
-   "source": "7b790708ff1b1713",
-   "translation": "6c00ca6ab93711c3",
-   "provenance": [
-    "ai-generated",
-    "ai-review"
-   ]
-  },
   "submission.scope.cancel": {
    "source": "dc5324346ff099f7",
    "translation": "6cb1a562a777e5f4",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "submission.intent.title": {
+   "source": "7efdf0c2434446ae",
+   "translation": "3a9f89c70c37dfa4",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "submission.intent.add": {
+   "source": "61ebdb629d27f52d",
+   "translation": "3e47c61f50e1608f",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "submission.intent.video_in_playlist": {
+   "source": "29518e42b5415606",
+   "translation": "379464dffa2b22dd",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "submission.intent.playlist": {
+   "source": "67663fb82a976837",
+   "translation": "df6ff88bf307a030",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "submission.intent.scope_label": {
+   "source": "9e74b660cd046a22",
+   "translation": "33e2c38735e8a2c4",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "submission.intent.single_video": {
+   "source": "346c1406a5940446",
+   "translation": "b3f1b9e9713b38b6",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "submission.intent.single_video_hint": {
+   "source": "b0514f07fc18cf21",
+   "translation": "1a46799e369d0a7c",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "submission.intent.entire_playlist": {
+   "source": "8882a95388527cde",
+   "translation": "ac40c27104c82f7f",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "submission.intent.entire_playlist_hint": {
+   "source": "36db71253a08ee57",
+   "translation": "9bf1ed22c2639c87",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "submission.intent.members": {
+   "source": "8815171332846a1d",
+   "translation": "1a1c0ef9833ac131",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "submission.intent.grouping_playlist": {
+   "source": "d7920fb54787c0bd",
+   "translation": "a2494f9c918f720d",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "submission.intent.grouping_label": {
+   "source": "59acfc45e0906c14",
+   "translation": "9a1a1d25e0724ada",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "submission.intent.grouped": {
+   "source": "485cf7fac22b9f45",
+   "translation": "18ef75509b8dfdf8",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "submission.intent.grouped_hint": {
+   "source": "b962e20eaf8d1829",
+   "translation": "fc0ad66774207f15",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "submission.intent.individual": {
+   "source": "1c7d63f472170e80",
+   "translation": "2403c5f2f6a588c3",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "submission.intent.individual_hint": {
+   "source": "27268b2ed454808c",
+   "translation": "9b3457c6ff31ca9b",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "submission.intent.individual_hint_video": {
+   "source": "0945da9918439d97",
+   "translation": "d632f9936431db7c",
    "provenance": [
     "ai-generated",
     "ai-review"
@@ -22335,6 +22439,14 @@
     "ai-review"
    ]
   },
+  "error.submit.grouping_invalid": {
+   "source": "a5c366454c633b5f",
+   "translation": "e8a58597118ca1ba",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
   "error.submit.link_listed_twice": {
    "source": "37c9d8307d8877a2",
    "translation": "4ebfad008965de49",
@@ -24612,8 +24724,8 @@
    "backTranslation": "<b>Connect to local network address?</b> appears when a link points to a device on your private network and <b>Local network connections</b> is on (unless <b>Skip local connection confirmation</b> is also on). <b>Allow</b> applies only to that download. When local network connections is off, such links are rejected."
   },
   "help.using.questions_downloadpulse_may.download_item_collection": {
-   "source": "6153b191e80fa3cf",
-   "translation": "e773a951990eb069",
+   "source": "e16b20ff0c2d7026",
+   "translation": "467e9ab3751d381a",
    "provenance": [
     "ai-generated",
     "ai-review"
@@ -26296,25 +26408,11 @@
    ]
   },
   "help.services.media_downloads.playlists": {
-   "source": "aa0761920d7d3597",
-   "translation": "d98c4e189eeee5d0",
+   "source": "624308f6d7a5d432",
+   "translation": "e199b38ca5957945",
    "provenance": [
     "ai-generated",
     "ai-review"
-   ],
-   "findings": [
-    {
-     "kind": "ambiguity",
-     "note": "Translator: 'Current Video'/'Playlist' have no UI translation; rendered 'वर्तमान वीडियो'/'प्लेलिस्ट'.",
-     "status": "resolved",
-     "resolution": "The translator chose the wording recorded in the note."
-    },
-    {
-     "kind": "other",
-     "note": "Reviewer (open): 'Current Video' / 'Playlist' have no UI catalog entry; rendered 'वर्तमान वीडियो' / 'प्लेलिस्ट'. Verify against the UI once cataloged.",
-     "status": "resolved",
-     "resolution": "Coordinator decision: Accepted: the English Help names an on-screen text that no catalog key renders, so the label cannot be checked; the rendering follows the English Help (WS5-0 deferred finding 1, to reconcile in the English source)."
-    }
    ]
   },
   "help.services.media_downloads.not_supported": {
@@ -34319,6 +34417,38 @@
   "error.processing.pause_restart_required": {
    "source": "786371d0ca099094",
    "translation": "fa92e76a1e5807dc",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "quick_add.member_uncertain": {
+   "source": "251877a68d360234",
+   "translation": "e2891536591fa6df",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "quick_add.member_not_attempted": {
+   "source": "f395f47083a59e1f",
+   "translation": "f4898c08323f2882",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "error.selection.client_job_limit": {
+   "source": "e108d5a43d1238a2",
+   "translation": "608bee5fd855cb07",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "error.selection.handoff_unavailable": {
+   "source": "55c0ca9bd1691bef",
+   "translation": "13b84bd6018724f1",
    "provenance": [
     "ai-generated",
     "ai-review"

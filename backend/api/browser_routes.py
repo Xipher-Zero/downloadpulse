@@ -39,6 +39,9 @@ from core.display_errors import DisplayError, refusal
 from external.service import BROWSER_SOURCE_KINDS, ExternalClients
 from services import setup_lifecycle
 
+# The browser's submission-intent protocol (session ``capabilities``).
+SUBMISSION_INTENT_VERSION = 1
+
 router = APIRouter()
 
 
@@ -245,7 +248,11 @@ async def browser_session(request: Request, application: ApplicationService = De
                     "withdraw": True, "estimate": True,
                     # This server answers ``POST /browser/v1/identity`` (1.0.8): once seen, the
                     # extension asks for that proof before it sends this token again.
-                    "identity": IDENTITY_VERSION}
+                    "identity": IDENTITY_VERSION,
+                    # ``POST /browser/v1/links/intent`` and a links job's ``acquisition_scopes``: the
+                    # extension asks its person everything before it submits, and sends Individual
+                    # transfers as one job per member. Without it, the extension never offers them.
+                    "submission_intent": SUBMISSION_INTENT_VERSION}
     capabilities.update(_request_context_capabilities())
     return {"protocol": BROWSER_PROTOCOL, "token": {"id": principal.credential_id, "label": label},
             "account": {"display_name": principal.display_name},
@@ -298,6 +305,14 @@ async def submit_browser_job(request: Request, body: Annotated[dict, Body()],
     same key answers the same job (200), never a second download."""
     job, created = await _call(ExternalClients(application).submit(request.state.principal, body))
     return JSONResponse(status_code=201 if created else 200, content=job)
+
+
+@router.post("/browser/v1/links/intent", dependencies=[Depends(_through_local_port)])
+async def browser_links_intent(request: Request, body: Annotated[dict, Body()],
+                               application: ApplicationService = Depends(get_application)):
+    """What a links job of ``links`` would ask its person (``ExternalClients
+    .links_intent``): pure, nothing is admitted or remembered."""
+    return await _call(ExternalClients(application).links_intent(request.state.principal, body))
 
 
 @router.get("/browser/v1/jobs", dependencies=[Depends(_through_local_port)])

@@ -43,8 +43,11 @@ def _value(value):
     if is_dataclass(value):
         # A call-scoped field (``metadata["call_scoped"]``: what core attaches to a request
         # for one call) is never written, whatever carries the dataclass.
+        # A field marked ``omit_empty`` is written only once it holds something,
+        # so every record that never used it stays byte for byte what it was.
         return {item.name: _value(getattr(value, item.name)) for item in fields(value)
-                if not item.metadata.get("call_scoped")}
+                if not item.metadata.get("call_scoped")
+                and not (item.metadata.get("omit_empty") and not getattr(value, item.name))}
     if isinstance(value, Mapping):
         return {str(key): _value(item) for key, item in value.items()}
     if isinstance(value, (tuple, list)):

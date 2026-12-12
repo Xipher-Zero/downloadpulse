@@ -70,6 +70,9 @@ CAPACITY = 64
 OWNER_CAPACITY = 16
 #: Held at most this long after the submission, whatever the transfer's state.
 CEILING_SECONDS = 24 * 3600
+# ``TransferRepository.hand_off_members``' withdrawal of a collection's demand
+# (core's own value; ``external.service`` reads it from here).
+HANDED_OFF = "handed_off"
 _TOKEN = re.compile(r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]{1,256}$")
 # Header-safe: printable ASCII only (a browser percent-encodes anything else), never ";".
 _UNSAFE_VALUE = re.compile(r"[^\x20-\x7e]|;")
@@ -318,21 +321,62 @@ class RequestContexts:
 
     async def _live(self, demand_id: str) -> bool | None:
         """True while it may be handed out, False once it has ended, None when that
-        could not be read now (handed out as not live; never released for it)."""
+        could not be read now (handed out as not live; never released for it).
+
+        A submission handed off member by member (Individual transfers of a
+        collection: ``TransferRepository.hand_off_members`` withdraws its demand
+        as ``handed_off`` and carries it as ``<demand>:<ordinal>``, same
+        account) has not ended while any member it carried has not: its one
+        context serves those members (``for_transfer``), under the same owner,
+        grant and ceiling -- never copied, never another owner's."""
         entry = self._entries.get(demand_id)
         if entry is None or time.time() - entry.registered_at > CEILING_SECONDS:
             return False
         try:
             async with get_db() as db:
                 demand = await db.fetchone(
-                    """SELECT d.withdrawn_at, t.status FROM transfer_demands d JOIN torrents t ON t.id=d.transfer_id
-                       WHERE d.id=?""", (demand_id,))
+                    """SELECT d.withdrawn_at, d.withdrawn_by, d.account_id, t.status FROM transfer_demands d
+                       JOIN torrents t ON t.id=d.transfer_id WHERE d.id=?""", (demand_id,))
+                carried = None
+                if demand is not None and demand["withdrawn_by"] == HANDED_OFF:
+                    terminal = tuple(_terminal())
+                    carried = await db.fetchone(
+                        f"""SELECT 1 FROM transfer_demands m JOIN torrents t ON t.id=m.transfer_id
+                            WHERE substr(m.id,1,?)=? AND m.withdrawn_at IS NULL AND m.account_id IS ?
+                              AND t.status NOT IN ({','.join('?' * len(terminal))}) LIMIT 1""",
+                        (len(demand_id) + 1, f"{demand_id}:", demand["account_id"], *terminal))
+            if demand is not None and demand["withdrawn_by"] == HANDED_OFF:
+                if carried is None:
+                    return False
             # Not admitted (yet): kept while the registrant says it may still become a demand.
-            if demand is not None and (demand["withdrawn_at"] is not None or demand["status"] in _terminal()):
+            elif demand is not None and (demand["withdrawn_at"] is not None or demand["status"] in _terminal()):
                 return False
             return bool(await entry.valid())
         except Exception:
             return None
+
+    async def _carried_from(self, db, rows) -> dict[str, str]:
+        """For each outstanding demand of ``rows`` carried by a handoff
+        (``<source>:<ordinal>``), the source demand whose context it may use:
+        only when that source was durably handed off, is the same account's,
+        and its context is held here."""
+        sources = {}
+        for row in rows:
+            demand_id = str(row["id"])
+            source, _, ordinal = demand_id.rpartition(":")
+            if source and ordinal.isdigit() and source in self._entries:
+                sources[demand_id] = source
+        if not sources:
+            return {}
+        found = {}
+        for demand_id, source in sources.items():
+            durable = await db.fetchone(
+                """SELECT s.account_id FROM transfer_demands s JOIN transfer_demands m ON m.id=?
+                   WHERE s.id=? AND s.withdrawn_by=? AND s.account_id IS m.account_id""",
+                (demand_id, source, HANDED_OFF))
+            if durable is not None:
+                found[demand_id] = source
+        return found
 
     async def for_transfer(self, transfer_id: int | None) -> RequestContext | None:
         """The context for ``transfer_id``, only when every rule holds; else None."""
@@ -348,14 +392,17 @@ class RequestContexts:
             from transfers.repository import TransferRepository
             async with get_db() as db:
                 outstanding = await TransferRepository.affected_demand_in(db, int(transfer_id))
+                carried = await self._carried_from(db, outstanding)
         except Exception:
             return None
         owners = {row.get("account_id") for row in outstanding}
-        # Every outstanding demand is one account's (none unattributed), and one of them holds context.
+        # Every outstanding demand is one account's (none unattributed), and one of them holds context
+        # (its own, or -- a handed-off member -- the one its submission was carried from: ``_live``).
         if len(owners) != 1 or None in owners or not outstanding:
             return None
-        held = sorted((self._entries[row["id"]].registered_at, row["id"]) for row in outstanding
-                      if row["id"] in self._entries and self._entries[row["id"]].owner in owners)
+        holders = {row["id"] if row["id"] in self._entries else carried.get(row["id"]) for row in outstanding}
+        held = sorted((self._entries[holder].registered_at, holder) for holder in holders
+                      if holder is not None and self._entries[holder].owner in owners)
         for _, demand_id in held:
             if await self._live(demand_id):
                 return self._entries[demand_id].context

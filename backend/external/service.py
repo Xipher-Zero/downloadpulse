@@ -42,17 +42,22 @@ from db.database import get_db
 from db.event_journal import JournalEvent, record
 from external import intake as intake_owner
 from transfers import demand_fulfilment as fulfilled
-from transfers.request_context import ContextCapacity, ContextRefused, RequestContext, request_contexts
+from transfers.request_context import HANDED_OFF, ContextCapacity, ContextRefused, RequestContext, request_contexts
 from core.settings_constraints import path_within
 from external.profiles import DeliveryProfile, category_key, client_flavor, confined_to
 from transfers.filesystem import member_payload
 from transfers.models import SubmissionDemand
 from transfers.runtime_telemetry import acquisition_eta_payload
+from transfers.requests import normalize_direct_links
 
 logger = logging.getLogger("downloadpulse.external")
 # Who withdrew a job's demand when an Admin retired a delivery profile (or the
 # clients) it served: the durable record of that authorization, per job.
 PROFILE_RETIRED = "administrator:profile_retired"
+# HANDED_OFF (transfers.request_context): TransferRepository.hand_off_members: a collection handed off member by member
+# A member job's own idempotency key (``handoff_admission``): + its demand ID. A
+# control character no caller key can hold (``_key``), so it never collides.
+HANDOFF_KEY = "\x1fhandoff:"
 
 PROTOCOL = "downloadpulse.external/1"
 MAX_ACTIVE_JOBS_PER_CLIENT = 2000
@@ -110,6 +115,108 @@ def _browser_grant(credential_id: str, demand_id: str):
             return await db.fetchone("SELECT 1 FROM external_jobs WHERE reserved_demand_id=?",
                                      (str(demand_id),)) is not None
     return valid
+
+async def _active_jobs(db, client_id: str) -> int:
+    """The one count ``MAX_ACTIVE_JOBS_PER_CLIENT`` limits: this client's
+    unsettled jobs, reservations included, read in the caller's transaction."""
+    row = await db.fetchone(
+        """SELECT COUNT(*) AS n FROM external_jobs WHERE client_id=?
+           AND COALESCE(json_extract(projection,'$.settled'),0)=0""", (client_id,))
+    return int(row["n"])
+
+
+def _member_job_of(row, parent: dict, member_demand: str) -> bool:
+    """Whether ``row`` is the member job (or its reservation) of ``parent``'s
+    member demand ``member_demand``: that demand, the parent's client,
+    account and credential, the browser kind (B03)."""
+    return (row is not None and row["reserved_demand_id"] == member_demand
+            and row["demand_id"] in (None, member_demand) and row["client_id"] == parent["client_id"]
+            and row["account_id"] == parent["account_id"] and row["credential_id"] == parent["credential_id"]
+            and row["kind"] == BROWSER)
+
+
+CLIENT_JOB_LIMIT_WORDS = ("The browser that sent this has too many unfinished downloads. Choose fewer items, "
+                          "or try again when some have finished.")
+
+
+async def handoff_admission(db, handoff) -> None:
+    """The admission owner of a collection handoff
+    (``transfers.handoff_admission``; registered by the composition), inside
+    core's own transaction ``db`` -- never another connection, never a
+    commit. For each browser job that owns one of the collection's demands,
+    its client's population after the handoff -- its unsettled jobs and
+    reservations (``_active_jobs``, the count ``_reserve`` limits), less the
+    collection's own jobs the members replace, plus each member job not yet
+    reserved -- may not exceed ``MAX_ACTIVE_JOBS_PER_CLIENT``; else
+    ``client_job_limit``, and core records nothing.
+
+    * ``CONFIRM`` (the operator's choice): each member's job is reserved --
+      ``HANDOFF_KEY`` + its future demand, ``demand_id`` empty -- so the
+      capacity is held from the choice to the handoff, and counted by every
+      concurrent ``_reserve`` (one SQLite writer: they cannot both pass).
+    * ``HANDOFF`` (the members admitted, their demands written): each
+      reservation becomes its member's job, bound to that demand; a member
+      with none is created, under the same count. This is the one place a
+      member's job is made.
+
+    A key or demand held by anything else is a conflict and refused: never
+    passed over (B03)."""
+    from transfers.handoff_admission import CONFIRM, UNAVAILABLE_WORDS, HandoffRefused
+    now = _now()
+    owned: dict[str, list[tuple[dict, object]]] = {}
+    for demand in handoff.demands:
+        job = await db.fetchone(
+            "SELECT * FROM external_jobs WHERE COALESCE(demand_id,reserved_demand_id)=? AND kind=?",
+            (demand.id, BROWSER))
+        if job is not None:
+            owned.setdefault(str(job["client_id"]), []).append((dict(job), demand))
+    for client_id, parents in owned.items():
+        reserved, missing = [], []
+        for job, demand in parents:
+            for member in handoff.member_demands(demand):
+                row = await db.fetchone("SELECT * FROM external_jobs WHERE client_id=? AND idempotency_key=?",
+                                        (client_id, HANDOFF_KEY + member))
+                holder = await db.fetchone("SELECT id FROM external_jobs WHERE demand_id=?", (member,))
+                if row is not None:
+                    if not _member_job_of(row, job, member) or (holder is not None and holder["id"] != row["id"]):
+                        raise HandoffRefused("handoff_conflict", UNAVAILABLE_WORDS)
+                    reserved.append((job, member, dict(row)))
+                elif holder is not None:
+                    raise HandoffRefused("handoff_conflict", UNAVAILABLE_WORDS)
+                else:
+                    missing.append((job, member))
+        replaced = sum(1 for job, _demand in parents
+                       if not json.loads(job["projection"] or "{}").get("settled"))
+        if await _active_jobs(db, client_id) - replaced + len(missing) > MAX_ACTIVE_JOBS_PER_CLIENT:
+            raise HandoffRefused("client_job_limit", CLIENT_JOB_LIMIT_WORDS)
+        confirm = handoff.stage == CONFIRM
+        for job, member in missing:
+            ordinal = member.rpartition(":")[2]
+            await db.execute(
+                """INSERT INTO external_jobs(id,client_id,account_id,credential_id,idempotency_key,
+                       intent_digest,source_kind,source_summary,category,profile_id,profile_snapshot,display_name,
+                       client_reference,reserved_demand_id,demand_id,delivery_id,created_at,accepted_at,updated_at,
+                       kind)
+                   VALUES(?,?,?,?,?,?,?,?,'','','{}','',?,?,?,?,?,?,?,?)""",
+                ("job_" + uuid.uuid4().hex, client_id, job["account_id"], job["credential_id"], HANDOFF_KEY + member,
+                 "sha256:" + hashlib.sha256(f"{job['intent_digest']}#{ordinal}".encode()).hexdigest(),
+                 job["source_kind"], json.dumps({"kind": "links", "count": 1, "handed_off_from": job["id"]},
+                                                sort_keys=True),
+                 job["client_reference"], member, None if confirm else member, "dlv_" + uuid.uuid4().hex, now,
+                 None if confirm else now, now, BROWSER))
+        if not confirm:
+            for job, member, row in reserved:
+                if row["demand_id"] is None:
+                    await db.execute("UPDATE external_jobs SET demand_id=?,accepted_at=?,updated_at=? "
+                                     "WHERE id=? AND demand_id IS NULL", (member, now, now, row["id"]))
+            for job, _demand in parents:
+                for member in handoff.member_demands(_demand):
+                    row = await db.fetchone("SELECT * FROM external_jobs WHERE demand_id=?", (member,))
+                    if not _member_job_of(row, job, member):
+                        raise HandoffRefused("handoff_conflict", UNAVAILABLE_WORDS)
+                    await _audit(db, "external_job_accepted", "External job accepted from a collection", row,
+                                 outcome="accepted", detail=f"handed off from {job['id']}")
+
 
 class ExternalRefused(Exception):
     def __init__(self, code: str, message: str, *, status: int = 422, retryable: bool = False, **extra):
@@ -349,6 +456,23 @@ class ExternalClients:
         _admit_mutation(client_id)
         return await self._submit_keyed(principal, client_id, key, intent)
 
+    async def links_intent(self, principal: Principal, body: dict) -> dict:
+        """What a links job of ``body["links"]`` would ask a browser's person
+        (``ApplicationService.submission_intent``), the links read exactly as
+        a links job reads them. Pure; bounded like a mutation, since it is
+        asked once per submission."""
+        if not isinstance(body, dict) or set(body) - {"links"}:
+            raise ExternalRefused("invalid_request", "The request body is an object with links only")
+        try:
+            source = intake_owner.normalize({"kind": "links", "links": body.get("links")})
+        except intake_owner.IntakeRefused as exc:
+            raise ExternalRefused(exc.code, exc.message, status=exc.status) from None
+        _admit_mutation(client_of(principal))
+        try:
+            return self.application.submission_intent(list(source.links))
+        except ValueError as exc:
+            raise ExternalRefused("invalid_source", sanitize_exception(exc, max_length=200)) from None
+
     @staticmethod
     def _browser_intent(body: dict) -> dict:
         """A connected browser's submission: the person's own download, into
@@ -361,7 +485,7 @@ class ExternalClients:
         if reference is not None and (not isinstance(reference, str) or len(reference) > 256):
             raise ExternalRefused("invalid_request", "client_reference is at most 256 characters")
         unknown = set(body) - {"source", "display_name", "client_reference", "idempotency_key", "cookies",
-                               "referrer"}
+                               "referrer", "acquisition_scopes", "grouping"}
         if unknown:
             raise ExternalRefused("invalid_request", f"Unknown field(s): {', '.join(sorted(unknown))}")
         try:
@@ -382,10 +506,39 @@ class ExternalClients:
                                                          list(source.links))
             except ContextRefused as exc:
                 raise ExternalRefused("invalid_request", str(exc)) from None
+        # The person's answer, link by link, to a link that names one item
+        # inside an enclosing collection (``ApplicationService
+        # ._acquisition_scopes``, which validates each): links only. Part of
+        # the request's identity -- another answer is another submission.
+        scopes = body.get("acquisition_scopes")
+        if scopes is not None:
+            if source.kind != "links" or not isinstance(scopes, dict) or len(scopes) > len(source.links) or not all(
+                    isinstance(link, str) and scope in {"item", "collection"} for link, scope in scopes.items()):
+                raise ExternalRefused("invalid_request",
+                                      "acquisition_scopes maps a submitted link to item or collection")
+            try:
+                scopes = {normalize_direct_links([link])[0]: scope for link, scope in scopes.items()}
+            except (ValueError, IndexError):
+                raise ExternalRefused("invalid_request", "acquisition_scopes names a link that is not valid") from None
+        # The person's grouping (``ApplicationService.GROUPINGS``), links only. A
+        # browser sends one job per item it adds (each its own demand), so
+        # ``"individual"`` here means one thing: the collection this one item
+        # acquires is handed off member by member once its person confirms
+        # them (``TransferRepository.hand_off_members``), each member then its
+        # own job (``_follow_handoff``). Part of the request's identity;
+        # ``"grouped"`` is the same intent as none.
+        grouping = body.get("grouping")
+        if grouping is not None:
+            if source.kind != "links" or grouping not in {"grouped", "individual"}:
+                raise ExternalRefused("invalid_request", "grouping is grouped or individual, with links only")
+            if grouping == "individual" and len(source.links) != 1:
+                raise ExternalRefused("invalid_request", "Individual transfers are sent one item per job")
         digest = intake_owner.intent_digest(source, profile_id="", category_key=BROWSER,
-                                            display_name=display_name.strip(), client_reference=reference)
+                                            display_name=display_name.strip(), client_reference=reference,
+                                            acquisition_scopes=scopes, grouping=grouping)
         return {"source": source, "digest": digest, "category": "", "profile": None,
-                "display_name": display_name.strip(), "reference": reference, "context": context}
+                "display_name": display_name.strip(), "reference": reference, "context": context,
+                "acquisition_scopes": scopes or None, "grouping": "individual" if grouping == "individual" else None}
 
     async def submit_live(self, principal: Principal, body: dict) -> tuple[dict, bool]:
         """Submit for a client protocol whose caller supplies no request
@@ -516,7 +669,7 @@ class ExternalClients:
                     raise ExternalRefused("cookie_capacity", "Too many downloads with a sign-in are waiting; retry "
                                           "shortly", status=503, retryable=True) from None
             try:
-                await self._admit(principal, job, source)
+                await self._admit(principal, job, source, intent.get("acquisition_scopes"), intent.get("grouping"))
             except ExternalRefused:
                 if await self.repository.demand(job["reserved_demand_id"]) is None:
                     request_contexts.release(job["reserved_demand_id"])
@@ -528,10 +681,7 @@ class ExternalClients:
         job_id = "job_" + uuid.uuid4().hex
         async with get_db() as db:
             await db.execute("BEGIN IMMEDIATE")
-            active = await db.fetchone(
-                """SELECT COUNT(*) AS n FROM external_jobs WHERE client_id=?
-                   AND COALESCE(json_extract(projection,'$.settled'),0)=0""", (client_id,))
-            if int(active["n"]) >= MAX_ACTIVE_JOBS_PER_CLIENT:
+            if await _active_jobs(db, client_id) >= MAX_ACTIVE_JOBS_PER_CLIENT:
                 await db.rollback()
                 raise ExternalRefused("client_job_limit", "This client has too many unsettled jobs", status=429,
                                       retryable=True)
@@ -657,7 +807,7 @@ class ExternalClients:
         except Exception as exc:  # noqa: BLE001 - one job never stops the others
             logger.warning("settled external job %s refresh failed: %s", job_id, sanitize_exception(exc))
 
-    async def _admit(self, principal, job: dict, source) -> None:
+    async def _admit(self, principal, job: dict, source, acquisition_scopes=None, grouping=None) -> None:
         """Admit through the existing submission seam with the job's reserved
         demand. A refusal admitted nothing: the reservation is forgotten. An
         unknown outcome keeps it, and a retry (or maintenance) completes it
@@ -669,7 +819,10 @@ class ExternalClients:
         application = self.application
         try:
             if source.kind == "links":
-                await application.submit_links(list(source.links), selection_mode="all", demand=demand)
+                await application.submit_links(list(source.links), selection_mode="all", demand=demand,
+                                               **({"acquisition_scopes": acquisition_scopes}
+                                                  if acquisition_scopes else {}),
+                                               **({"grouping": grouping} if grouping else {}))
             elif source.kind == "magnet":
                 await application.submit_magnet(source.magnet, source="external", selection_mode="all", demand=demand)
             elif source.kind == "nzb_link":
@@ -691,10 +844,14 @@ class ExternalClients:
             await self._forget(job)
             raise ExternalRefused("local_network_confirmation_required",
                                   "This source is on the private network and needs an operator's confirmation") from None
-        except AcquisitionScopeRequired:
+        except AcquisitionScopeRequired as exc:
             await self._forget(job)
+            # Each asking link by its position and its choices (never the
+            # caller's own input echoed back): the client answers with
+            # ``acquisition_scopes`` under a new key.
             raise ExternalRefused("acquisition_scope_required",
-                                  "A link names one item inside a collection; submit the item or the collection") from None
+                                  "A link names one item inside a collection; submit the item or the collection",
+                                  links=[dict(link) for link in exc.links]) from None
         except ValueError as exc:
             await self._forget(job)
             raise ExternalRefused("invalid_source", sanitize_exception(exc, max_length=200)) from None
@@ -1334,7 +1491,12 @@ class ExternalClients:
             job = await db.fetchone("SELECT * FROM external_jobs WHERE id=?", (job_id,))
         if job is None or not job["demand_id"]:
             return job
+        _created, unfollowed = await self._follow_handoff(job)
         plan = await self._plan(job)
+        if unfollowed:
+            # Never settled as handed off while a member it handed off has no
+            # job of its own: it stays this browser's, for the operator.
+            plan.projection.update(phase="processing", reason="handoff_incomplete", actionability="operator")
         now = _now()
         async with get_db() as db:
             await db.execute("BEGIN IMMEDIATE")
@@ -1445,6 +1607,52 @@ class ExternalClients:
         projection["settled"] = bool(settled)
         return projection
 
+    async def _follow_handoff(self, job: dict) -> tuple[list[str], list[str]]:
+        """A browser job whose collection was handed off member by member
+        (``TransferRepository.hand_off_members``: its demand withdrawn as
+        ``handed_off``, each member carrying it as ``<demand>:<ordinal>``):
+        each member's job was made in that same transaction by this service's
+        admission owner (``handoff_admission``, the one place a member's job
+        is created). This verifies it, never creates: a member counts as
+        followed only when a job of this client, account and credential, of
+        the browser kind, owns that member's demand (``_member_job_of``). Anything else
+        is a conflict -- audited, logged, and the parent kept unsettled by
+        ``_refresh`` -- never passed over. Returns the member jobs found (to
+        refresh) and the member demands left unfollowed."""
+        if _kind(job) != BROWSER or not job["demand_id"]:
+            return [], []
+        prefix = f"{job['demand_id']}:"
+        async with get_db() as db:
+            demand = await db.fetchone("SELECT withdrawn_by FROM transfer_demands WHERE id=?", (job["demand_id"],))
+            if demand is None or demand["withdrawn_by"] != HANDED_OFF:
+                return [], []
+            members = await db.fetchall(
+                "SELECT id,account_id,credential_id FROM transfer_demands WHERE substr(id,1,?)=? ORDER BY created_at,id",
+                (len(prefix), prefix))
+            followed, conflicts = [], []
+            for member in members:
+                if not str(member["id"])[len(prefix):].isdigit():
+                    continue
+                row = await db.fetchone("SELECT * FROM external_jobs WHERE demand_id=?", (member["id"],))
+                if _member_job_of(row, job, member["id"]) and (member["account_id"], member["credential_id"]) == (
+                        job["account_id"], job["credential_id"]):
+                    if not row["projection"]:
+                        followed.append(row["id"])
+                else:
+                    conflicts.append(member["id"])
+            if conflicts:
+                await db.execute("BEGIN IMMEDIATE")
+                for member_id in conflicts:
+                    await _audit(db, "external_job_handoff_conflict", "A handed-off member has no job of its own",
+                                 job, outcome="conflict", detail=f"member demand {member_id}")
+                await db.commit()
+        for member_id in conflicts:
+            logger.error("external job %s: handed-off member demand %s is not followed by a job of this client",
+                         job["id"], member_id)
+        for job_id in followed:
+            await self._refresh_settled(job_id)
+        return followed, conflicts
+
     async def _plan(self, job: dict) -> _Plan:
         demand = await self.repository.demand(job["demand_id"])
         if demand is None:
@@ -1478,6 +1686,9 @@ class ExternalClients:
         if demand["withdrawn_at"] is not None:
             by = str(demand["withdrawn_by"] or "")
             projection.update(phase="withdrawn", actionability="none", reason=(
+                # Individual transfers: each confirmed member is its own job now
+                # (``_follow_handoff``); this one acquires nothing itself.
+                "handed_off" if by == HANDED_OFF else
                 "withdrawn_by_client" if by.startswith("external:") else
                 "withdrawn_by_administrator" if by in {"account_disabled", "account_deleted", PROFILE_RETIRED}
                 else "withdrawn"))
@@ -1738,11 +1949,32 @@ class ExternalClients:
             await self._accept(job)
         async with get_db() as db:
             await db.execute("BEGIN IMMEDIATE")
+            # A handoff's member reservation (``handoff_admission``) is not a
+            # submission in flight: it holds its client's capacity while its
+            # collection may still hand off, whatever its age, and is released
+            # as soon as it no longer can (below).
             cursor = await db.execute(
                 f"""DELETE FROM external_jobs WHERE demand_id IS NULL AND created_at<?
+                   AND substr(idempotency_key,1,?)<>?
                    AND NOT {fulfilled.demand_registered_sql("external_jobs.reserved_demand_id")}""",
-                (now - RESERVATION_TTL_SECONDS,))
+                (now - RESERVATION_TTL_SECONDS, len(HANDOFF_KEY), HANDOFF_KEY))
             forgotten = cursor.rowcount
+            held = await db.fetchall(
+                """SELECT id,reserved_demand_id FROM external_jobs WHERE demand_id IS NULL
+                   AND substr(idempotency_key,1,?)=?""", (len(HANDOFF_KEY), HANDOFF_KEY))
+            for row in held:
+                collection = str(row["reserved_demand_id"]).rpartition(":")[0]
+                live = await db.fetchone(
+                    f"""SELECT 1 FROM transfer_demands d JOIN torrents t ON t.id=d.transfer_id
+                       WHERE d.id=? AND d.withdrawn_at IS NULL
+                         AND t.status NOT IN ({','.join('?' * len(_TERMINAL))})""",
+                    (collection, *sorted(_TERMINAL)))
+                if live is None:
+                    cursor = await db.execute(
+                        f"""DELETE FROM external_jobs WHERE id=? AND demand_id IS NULL
+                           AND NOT {fulfilled.demand_registered_sql("external_jobs.reserved_demand_id")}""",
+                        (row["id"],))
+                    forgotten += cursor.rowcount
             await db.commit()
         recovered = await self._recover_interrupted()
         released = await self._reconcile_controls()

@@ -470,7 +470,12 @@
     }).catch(function (error) {
       confirmInFlight = false;
       const message = String(error && error.message || '');
-      if (/already|committed|conflict|superseded|stale|no longer/i.test(message)) {
+      const code = error && error.code;
+      if (code === 'selection.client_job_limit' || code === 'selection.handoff_unavailable') {
+        // Nothing was recorded (the handoff's admission owner refused it): the
+        // choice stays open here, as the operator left it, to narrow or retry.
+        toast(message || t('file_selection.failed'), 'warn');
+      } else if (/already|committed|conflict|superseded|stale|no longer/i.test(message)) {
         toast(t('file_selection.conflict'), 'warn');
         refreshAuthoritative();
       } else {

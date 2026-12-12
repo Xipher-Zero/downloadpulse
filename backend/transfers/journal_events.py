@@ -73,6 +73,24 @@ def deleted(transfer_id: int, *, remote: bool) -> JournalEvent:
                      detail="Provider resources are removed too" if remote else None)
 
 
+def handed_off(transfer_id: int, *, transfers: int) -> JournalEvent:
+    """A collection's confirmed members were each handed to a transfer of
+    their own (Individual transfers): this transfer acquires nothing itself
+    and leaves the lists. Never a deletion by anyone and never a completion."""
+    return _transfer(transfer_id, "transfer.handed_off", "info", "Transfer handed off",
+                     detail=f"Each selected item is its own transfer ({transfers})",
+                     occurrence_key=f"transfer:{transfer_id}:handed_off")
+
+
+def handed_off_from(transfer_id: int, *, source_transfer_id: int) -> JournalEvent:
+    """This transfer is one confirmed member of a collection submitted with
+    Individual transfers, handed off from ``source_transfer_id``."""
+    return _transfer(transfer_id, "transfer.handed_off_from", "info", "Transfer accepted from a collection",
+                     related_transfer_id=source_transfer_id,
+                     detail=f"Handed off from transfer {source_transfer_id}",
+                     occurrence_key=f"transfer:{transfer_id}:handed_off_from")
+
+
 def queue_moved(transfer_id: int, *, before_id: int | None, after_id: int | None, promoted: bool) -> JournalEvent:
     """An operator moved the transfer in the queue: where it now sits, by
     its neighbours, and whether the move promoted it, so lower-ranked

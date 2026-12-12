@@ -167,6 +167,10 @@ def compose():
     # The canonical owner announces a committed attachment through an injected
     # callback; nothing wraps or proxies it.
     engine.canonical.on_attached = consolidation_events.stage
+    # A collection handoff's one admission owner (``transfers.handoff_admission``):
+    # the external job service, which alone owns its clients' jobs and limits.
+    from external.service import handoff_admission
+    repository.handoff_admission = handoff_admission
     from integrations.usenet.nzb import read as read_nzb
     service = ApplicationService(engine, configure=configure,
                                  staged_input=staged_input,

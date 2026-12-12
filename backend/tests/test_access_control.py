@@ -92,6 +92,8 @@ def test_the_role_matrix_over_every_registered_action():
         "api.routes.add_debrid_links", "api.routes.add_link_file", "api.routes.add_magnet",
         "api.routes.add_multimeta_file", "api.routes.add_torrent_file", "api.routes.add_usenet_file",
         "api.routes.add_usenet_link", "api.routes.get_stats", "api.routes.prometheus_metrics",
+        # What submitting links would ask (pure, reads no transfer): submission's own question.
+        "api.routes.links_submission_intent",
         # The native external-client API (``external.client``): the token's
         # own client jobs only -- never a transfer read, operation or deletion.
         "api.external_routes.acknowledge_external_delivery", "api.external_routes.external_capabilities",

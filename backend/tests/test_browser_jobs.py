@@ -199,11 +199,52 @@ async def test_the_session_route_names_what_this_server_offers_a_browser(world):
     _, session = await extension(world, "GET", "/api/browser/v1/session", world.tokens["una"])
     assert session["capabilities"] == {"sources": ["links", "magnet", "metalink", "nzb", "nzb_link", "torrent"],
                                        "controls": ["pause", "resume"], "withdraw": True, "estimate": True,
-                                       "identity": 1,
+                                       "identity": 1, "submission_intent": 1,
                                        "cookies": {"max_count": 300, "max_bytes": 32768, "sources": ["links"]},
                                        "referrer": {"max_length": 2048, "sources": ["links"]}}
     status, _ = await anonymous(world, "GET", "/api/browser/v1/jobs")
     assert status == 401
+
+
+# -- submission intent: scopes asked before submitting (Tyler second pass, WS3) ---------
+
+MIX_LINK = "https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=RDdQw4w9WgXcQ&index=12"
+PLAYLIST_LINK = "https://www.youtube.com/playlist?list=PLbpi6ZahtOH6Ar_3GPy3workQZiTQKzxs"
+
+
+@pytest.mark.asyncio
+async def test_a_browser_asks_its_person_everything_first_and_answers_each_scope_in_its_job(world):
+    una = world.tokens["una"]
+    _, before = await extension(world, "GET", "/api/browser/v1/jobs", una)
+    status, intent = await extension(world, "POST", "/api/browser/v1/links/intent", una,
+                                     json={"links": [PUBLIC_LINK, MIX_LINK, PLAYLIST_LINK]})
+    assert status == 200, intent
+    assert (intent["members"], intent["collections"], [link["index"] for link in intent["links"]]) == (3, [2], [1])
+    assert [choice["scope"] for choice in intent["links"][0]["choices"]] == ["item", "collection"]
+    assert MIX_LINK not in json.dumps(intent)
+    for body in ({"links": []}, {"links": ["not a link"]}, {"links": [PUBLIC_LINK], "grouping": "individual"}):
+        status, refused = await extension(world, "POST", "/api/browser/v1/links/intent", una, json=body)
+        assert status == 422 and refused["detail"]["code"] in {"invalid_source", "invalid_request"}, (body, refused)
+    _, after = await extension(world, "GET", "/api/browser/v1/jobs", una)
+    assert len(after["jobs"]) == len(before["jobs"])                       # nothing submitted
+
+    # Unanswered: refused with the position and choices, nothing admitted.
+    status, refused = await submit(world, una, {"kind": "links", "links": [MIX_LINK]})
+    assert status == 422 and refused["detail"]["code"] == "acquisition_scope_required"
+    assert refused["detail"]["links"][0]["index"] == 0 and MIX_LINK not in json.dumps(refused)
+    # Answered: the job carries the answer, which is part of its identity.
+    key = _key()
+    status, job = await submit(world, una, {"kind": "links", "links": [MIX_LINK]}, key,
+                               acquisition_scopes={MIX_LINK: "item"})
+    assert status == 201, job
+    status, conflict = await submit(world, una, {"kind": "links", "links": [MIX_LINK]}, key,
+                                    acquisition_scopes={MIX_LINK: "collection"})
+    assert status == 409 and conflict["detail"]["code"] == "idempotency_conflict"
+    for scopes, source in (({MIX_LINK: "both"}, {"kind": "links", "links": [MIX_LINK]}),
+                           ({PUBLIC_LINK: "item"}, {"kind": "magnet", "magnet": "magnet:?xt=urn:btih:" + "d" * 40}),
+                           ("item", {"kind": "links", "links": [MIX_LINK]})):
+        status, refused = await submit(world, una, source, acquisition_scopes=scopes)
+        assert status == 422 and refused["detail"]["code"] == "invalid_request", (scopes, refused)
 
 
 # -- the links' sign-in and referrer (transfers.request_context, 1.0.2) ------------------

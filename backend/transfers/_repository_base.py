@@ -13,7 +13,7 @@ import math
 import time
 from collections import Counter
 from dataclasses import dataclass, replace
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from types import SimpleNamespace
 from uuid import NAMESPACE_URL, uuid5
 
@@ -21,6 +21,7 @@ from core.presentation_safety import safe_public_host, safe_route_endpoint
 from db.database import get_db, validate_transfer_repository_schema
 from db.event_journal import JournalEvent, record as journal, transfer_events as journal_transfer_events
 from transfers import codec
+from transfers import handoff_admission as admission
 from transfers import journal_events as je
 from transfers import material as mat
 from transfers.cohorts import (
@@ -1288,6 +1289,11 @@ _OWN_TRANSFER = "r.transfer_id=f.torrent_id"
 
 
 class TransferRepository:
+    # The one admission owner of a collection handoff, set by the composition
+    # (``transfers.handoff_admission``); ``None``: none registered, and a
+    # handoff a credential submitted is refused rather than admitted unowned.
+    handoff_admission: "admission.Admission | None" = None
+
     async def has_integration_references(self, identity=None):
         """Does anything still DEPEND on this integration's connection?
 
@@ -3943,6 +3949,135 @@ class TransferRepository:
             if retry_at is None and advance_alternative:
                 await self._admit_next_alternative(db, request_id)
             await db.commit()
+
+    async def hand_off_members(self, record: RequestRecord, entries: tuple[SourceEntry, ...], *,
+                               selection_id: str | None = None) -> tuple[tuple[int, tuple[str, ...]], ...]:
+        """Individual transfers for a collection (``TransferRequest.grouping``):
+        each member its operator confirmed (``entries``, the authorized subset
+        ``commit_selected_manifest`` returned) becomes a transfer of its own,
+        and the collection transfer -- which acquires nothing itself -- is
+        settled, all in ONE ``BEGIN IMMEDIATE``. Returns each new transfer and
+        its roots (the member's own request first, then its alternates), in
+        member order; ``()`` when nothing was handed off.
+
+        Atomic, so no handoff record is needed: either every confirmed member
+        is admitted and the collection settled, or nothing changed and the
+        next resolution pass of the same committed generation hands them off
+        again. Idempotent: the settled collection is fenced off below (and is
+        never resolved again), and each member's admission key is its own
+        deterministic identity (``handoff:`` + its manifest identity under
+        the root), which no second admission can take.
+
+        Each new transfer's root is the member's own request as the provider
+        stated it, carrying ``origin`` (the collection as the operator
+        submitted it, its provenance), and is resolved, routed, executed and
+        recovered exactly as any other submission. Every outstanding demand
+        on the collection is carried to every member under a deterministic id
+        (``<demand>:<member ordinal>``), the same owner and credential, so each
+        member is its submitter's own and an external job can follow it.
+
+        The collection's disposition is truthful and final: its demand is
+        withdrawn as ``handed_off``, it settles DELETED with its dedupe key
+        retired (it never re-resolves, is never retried, and leaves the
+        ordinary lists), what DownloadPulse owned for it is cleaned up as on
+        a final external retirement, and its history says ``handed off`` --
+        never completed, never cancelled, never deleted by anyone."""
+        now = time.time()
+        async with get_db() as db:
+            await db.execute("BEGIN IMMEDIATE")
+            parent = await db.fetchone("SELECT id,hash,source_fingerprint,status,source FROM torrents WHERE id=?",
+                                       (record.transfer_id,))
+            if not parent or parent["status"] in {"deleted", "completed", "consolidated", "cancelled"}:
+                await db.rollback()
+                return ()
+            if record.parent_id is not None or not entries or await db.fetchone(
+                    "SELECT 1 FROM transfer_requests WHERE parent_id=? LIMIT 1", (record.id,)):
+                # Only a root hands off, only what was confirmed, and never once
+                # its members are already its own.
+                await db.rollback()
+                return ()
+            if selection_id is not None:
+                generation = await db.fetchone(
+                    "SELECT manifest_committed_at,continuity FROM transfer_file_selections WHERE id=?", (selection_id,))
+                if not generation or generation["manifest_committed_at"] is None or generation["continuity"] != "proven":
+                    await db.rollback()
+                    raise TransferError(NormalizedError(
+                        Domain.LIFECYCLE, Category.RESOURCE_STATE_CONFLICT, Stage.RECONCILIATION))
+            demands = await db.fetchall(
+                "SELECT * FROM transfer_demands WHERE transfer_id=? AND withdrawn_at IS NULL ORDER BY created_at,id",
+                (record.transfer_id,))
+            origin = record.request.payload if isinstance(record.request.payload, str) else ""
+            handed: list[tuple[int, tuple[str, ...]]] = []
+            for ordinal, entry in enumerate(entries, 1):
+                key = "handoff:" + manifest_child_identity(record.id, entry.relative_path)
+                if await db.fetchone("SELECT 1 FROM torrents WHERE hash=?", (key,)):
+                    await db.rollback()
+                    raise TransferError(NormalizedError(
+                        Domain.LIFECYCLE, Category.RESOURCE_STATE_CONFLICT, Stage.RECONCILIATION))
+                requests = [replace(request, origin=origin) for _alternate, request in manifest_member_requests(entry)]
+                tail = await db.fetchone(f"SELECT MIN(priority) AS low FROM torrents WHERE {_QUEUE_MEMBER_SQL}")
+                priority = min(0, int(tail["low"])) if tail and tail["low"] is not None else 0
+                name = safe_name(PurePosixPath(entry.relative_path).name or requests[0].name or "Transfer")
+                transfer_id = await db.execute_returning_id(
+                    """INSERT INTO torrents(hash,name,status,source,priority,download_client,source_fingerprint)
+                    VALUES(?,?,'pending',?,?,'',?)""", (key, name, parent["source"], priority, key))
+                group = 1 if len(requests) > 1 else None
+                roots = []
+                for position, request in enumerate(requests):
+                    root = new_identity()
+                    roots.append(root)
+                    await db.execute("INSERT INTO transfer_requests(id,transfer_id,ordinal,payload,state,alternative_group) "
+                                     "VALUES(?,?,?,?,?,?)",
+                                     (root, transfer_id, position, codec.dump(request),
+                                      "skipped" if group is not None and position else "pending", group))
+                for demand in demands or (None,):
+                    demand_id = (admission.member_demand_id(demand["id"], ordinal) if demand is not None
+                                 else new_identity())
+                    await db.execute(
+                        "INSERT INTO transfer_demands(id,transfer_id,request_id,account_id,credential_id,origin,created_at) "
+                        "VALUES(?,?,?,?,?,?,?)",
+                        (demand_id, transfer_id, roots[0],
+                         demand["account_id"] if demand is not None else None,
+                         demand["credential_id"] if demand is not None else None,
+                         str(demand["origin"]) if demand is not None else "unattributed", now))
+                    if demand is not None and demand["account_id"]:
+                        await db.execute("INSERT INTO application_events(transfer_id,kind,detail) "
+                                         "VALUES(?,'demand_accepted',?)", (transfer_id, demand_id))
+                await journal(db, je.accepted(transfer_id))
+                await journal(db, je.handed_off_from(transfer_id, source_transfer_id=record.transfer_id))
+                await db.execute("INSERT INTO application_events(transfer_id,kind) VALUES(?,'accepted')", (transfer_id,))
+                handed.append((transfer_id, tuple(roots)))
+            # Its admission owner, in THIS transaction, with the members' demands
+            # written: it may refuse (nothing is admitted, nothing settled) or
+            # record what follows each member (B04).
+            try:
+                await admission.admit(self.handoff_admission, db, admission.Handoff(
+                    admission.HANDOFF, record.transfer_id,
+                    tuple(admission.HandoffDemand(str(d["id"]), d["account_id"], d["credential_id"]) for d in demands),
+                    len(handed)))
+            except admission.HandoffRefused as refused:
+                await db.rollback()
+                raise TransferError(NormalizedError(
+                    Domain.LIFECYCLE, Category.RESOURCE_STATE_CONFLICT, Stage.RECONCILIATION,
+                    diagnostic=refused.code)) from None
+            await db.execute(
+                "UPDATE transfer_demands SET withdrawn_at=?,withdrawn_by='handed_off' WHERE transfer_id=? AND withdrawn_at IS NULL",
+                (now, record.transfer_id))
+            original = str(parent["source_fingerprint"] or parent["hash"] or "")
+            await db.execute(
+                """UPDATE torrents SET status='deleted',delete_remote=?,lifecycle_epoch=lifecycle_epoch+1,
+                    source_fingerprint=COALESCE(source_fingerprint,?),hash=?,updated_at=CURRENT_TIMESTAMP WHERE id=?""",
+                (DELETE_REMOTE_OWNED, original, self._tombstone_hash(record.transfer_id, original), record.transfer_id))
+            await db.execute(
+                """DELETE FROM transfer_file_selection_intent_entries WHERE request_id IN
+                   (SELECT request_id FROM transfer_file_selection_intents WHERE transfer_id=?)""", (record.transfer_id,))
+            await db.execute("DELETE FROM transfer_file_selection_intents WHERE transfer_id=?", (record.transfer_id,))
+            await _retire_transfer_auxiliary_state_in_db(db, record.transfer_id)
+            await journal(db, je.handed_off(record.transfer_id, transfers=len(handed)))
+            await db.execute("INSERT INTO application_events(transfer_id,kind,detail) VALUES(?,'handed_off',?)",
+                             (record.transfer_id, str(len(handed))))
+            await db.commit()
+        return tuple(handed)
 
     async def manifest(self, record: RequestRecord, entries: tuple[SourceEntry, ...], *, selection_id: str | None = None) -> None:
         """``selection_id``, when a file-selection generation authorized this

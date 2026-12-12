@@ -166,10 +166,17 @@ def _uploaded(encoded, filename, *, field: str, suffix: str, limit: int, what: s
 
 
 def intent_digest(intake: Intake, *, profile_id: str, category_key: str, display_name: str,
-                  client_reference: str | None) -> str:
+                  client_reference: str | None, acquisition_scopes: dict | None = None,
+                  grouping: str | None = None) -> str:
     """The canonical digest of one submission's normalized intent: the same
     retry digests the same; anything that would change what is admitted, or
-    how it is delivered, digests differently."""
+    how it is delivered, digests differently. A submission without
+    acquisition scopes, or without Individual transfers, digests exactly as
+    before they existed."""
     document = {"v": 1, "kind": intake.kind, "source": intake.identity, "profile": profile_id,
                 "category": category_key, "display_name": display_name, "client_reference": client_reference}
+    if acquisition_scopes:
+        document["acquisition_scopes"] = dict(sorted(acquisition_scopes.items()))
+    if grouping == "individual":
+        document["grouping"] = grouping
     return "sha256:" + hashlib.sha256(json.dumps(document, sort_keys=True, separators=(",", ":")).encode()).hexdigest()

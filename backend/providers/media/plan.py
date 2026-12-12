@@ -165,6 +165,20 @@ def names_item_in_collection(address: str) -> bool:
             and _VIDEO_ID.fullmatch(items[0]) is not None)
 
 
+def names_collection(address: str) -> bool:
+    """Pure: whether ``address`` names a playlist itself, by exactly one
+    stable id and with no explicit video in it (``/playlist?list=ID``): a
+    collection whose members Media discovers at resolution. Never guesses:
+    any other form, or a missing, repeated or malformed id, is not one."""
+    if explicit_extractor(address) != "YoutubeTab":
+        return False
+    parts = urlsplit(address)
+    query = parse_qs(parts.query, keep_blank_values=True)
+    lists = query.get("list") or []
+    return (parts.path.rstrip("/") == "/playlist" and "v" not in query and len(lists) == 1
+            and _LIST_ID.fullmatch(lists[0]) is not None)
+
+
 def selection(target: str) -> dict:
     """yt-dlp's native selection for ``target``: best video with best audio
     (or the best single format), only over guarded transports, sorted by

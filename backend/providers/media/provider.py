@@ -92,7 +92,8 @@ class MediaProvider:
         return ProviderApplicability(
             specialized_hosts=(HostClaim(view.hostname, schemes=frozenset({kind})),), collection_authority=False,
             acquisition_scopes=(planning.ACQUISITION_SCOPES
-                                if planning.names_item_in_collection(str(request.payload)) else ()))
+                                if planning.names_item_in_collection(str(request.payload)) else ()),
+            names_collection=planning.names_collection(str(request.payload)))
 
     # -- resolution -------------------------------------------------------------------
 

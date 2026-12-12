@@ -1467,6 +1467,26 @@ class TransferEngine(_RecoveryTransferEngine):
                     first_commitment = bool(getattr(authorized, "first_commitment", False))
                 else:
                     authorized = entries
+                if record.parent_id is None and getattr(record.request, "grouping", "") == "individual":
+                    # Individual transfers (A05): the confirmed members are not
+                    # this transfer's own. Each is handed to a transfer of its
+                    # own, and this collection settled, in one transaction
+                    # (``TransferRepository.hand_off_members``); a member's own
+                    # supplied material goes with it, as it would to a child.
+                    handed = await self.repository.hand_off_members(
+                        record, tuple(authorized), selection_id=getattr(authorized, "selection_id", None))
+                    coordinates = getattr(authorized, "coordinates", None) or {}
+                    roots = {entry.relative_path: owner for entry, owner in zip(authorized, handed)}
+                    for relative_path, alternate, address, values in supplied:
+                        relative_path = coordinates.get(relative_path, relative_path) if coordinates else relative_path
+                        owner = roots.get(relative_path)
+                        if owner is not None and alternate < len(owner[1]):
+                            await self._admit_supplied(owner[0], owner[1][alternate], address, values)
+                    for transfer_id, _roots in handed:
+                        self._candidates_committed(transfer_id)
+                    if handed:
+                        self._candidates_committed(record.transfer_id)
+                    return first_commitment
                 await self.repository.manifest(
                     record, authorized, selection_id=getattr(authorized, "selection_id", None),
                 )

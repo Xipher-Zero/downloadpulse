@@ -260,6 +260,24 @@ async def test_a_list_submission_uses_the_same_row_grammar(api):
     assert await _rows(response.json()["id"]) == [(A, "pending", 1), (B, "skipped", 1), (C, "pending", None)]
 
 
+async def test_individual_transfers_keep_a_tab_row_one_member_and_each_member_its_own_transfer(api):
+    """Tyler second pass, WS3: the grouping intent is explicit; omitted stays one transfer."""
+    d = f"https://{HOST}/d/other.bin"
+    intent = await api.client.post("/api/links/intent", json={"links": f"{A}\t{B}\n{d}\n"})
+    assert intent.status_code == 200
+    assert (intent.json()["members"], intent.json()["links"], intent.json()["collections"]) == (2, [], [])
+    async with database.get_db() as db:
+        assert (await db.fetchone("SELECT COUNT(*) AS n FROM transfer_requests"))["n"] == 0
+    response = await api.client.post("/api/links/add", json={"links": f"{A}\t{B}\n{d}\n", "grouping": "individual"})
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["accepted_members"] == [1, 2] and body["failed"] == [] and len(body["items"]) == 2
+    assert await _rows(body["items"][0]["id"]) == [(A, "pending", 1), (B, "skipped", 1)]
+    assert await _rows(body["items"][1]["id"]) == [(d, "pending", None)]
+    refused = await api.client.post("/api/links/add", json={"links": [A, C], "grouping": "apart"})
+    assert refused.status_code == 400 and refused.json()["detail"] == "Choose Grouped transfer or Individual transfers."
+
+
 async def test_one_invalid_link_among_valid_alternatives_admits_nothing(api):
     response = await api.client.post("/api/links/add", json={"links": f"{A}\tnot-a-link\t{B}"})
     assert response.status_code == 400

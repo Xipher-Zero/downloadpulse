@@ -382,6 +382,16 @@ class IntegrationRegistry:
             return ()
         return declared
 
+    def names_collection(self, request: TransferRequest) -> bool:
+        """Whether ``request`` itself names a collection, as its routing
+        winner declares it (``ProviderApplicability.names_collection``) --
+        the same first claimant ``scope_choices`` asks, never a new
+        arbitration. Pure."""
+        providers, _assessment, _unknown = self._provider_selection(request)
+        if not providers:
+            return False
+        return bool(getattr(self._applicability_for(providers[0], request), "names_collection", False))
+
     def _decision(self, request, route, providers, assessment, unknown, removed, declined,
                   generic_closed, availability=None) -> RoutingDecision:
         """Describe the decision ``_provider_selection`` just made, from its

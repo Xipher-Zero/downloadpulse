@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import errno
+import itertools
 import logging
 from contextlib import aclosing, asynccontextmanager
 from pathlib import PurePosixPath
@@ -25,7 +26,7 @@ from transfers.errors import (
 from transfers.filesystem import safe_name
 from transfers.manual_queue_move import move_in_queue
 from transfers.read_models import DemandChanged
-from transfers.models import TransferRequest, TransferState
+from transfers.models import SubmissionDemand, TransferRequest, TransferState
 from transfers.runtime_telemetry import acquisition_eta_payload
 from transfers.requests import (
     direct_link_collection_name, direct_link_filename, extract_hash,
@@ -87,6 +88,11 @@ class LocalNetworkConfirmationRequired(Exception):
     def __init__(self, hosts: tuple[str, ...]):
         super().__init__("local network connection requires confirmation")
         self.hosts = tuple(hosts)
+
+# A links submission's grouping intent (``ApplicationService.submit_links``):
+# one transfer for every member (the default), or one transfer per member.
+GROUPINGS = ("grouped", "individual")
+
 
 class AcquisitionScopeRequired(Exception):
     """Links of a submission each name one item inside an enclosing collection,
@@ -754,7 +760,7 @@ class ApplicationService:
         return self.staged_input.sweep(referenced)
 
     async def submit_links(self, links, *, selection_mode="all", allow_local_network=False, acquisition_scopes=None,
-                           demand=None):
+                           demand=None, grouping=None, member_demand=None):
         # DP 1.0.12 corrective: one Quick Add batch is one user submission
         # and admits as ONE durable transfer owning N independent root
         # requests -- submission scope is not the same thing as equivalence
@@ -777,28 +783,177 @@ class ApplicationService:
         # link -- the only thing a link file or an API list of links carries
         # -- is an ordinary root, exactly as before. Grouping is submission
         # intent, never equivalence evidence.
+        #
+        # ``grouping`` is the operator's explicit grouping intent for THIS
+        # submission (``GROUPINGS``): omitted or ``"grouped"`` is the one
+        # transfer above, exactly as before. ``"individual"`` admits each
+        # logical member (a link, or a row of alternates) as its own
+        # transfer through this same admission, one after another, only once
+        # the whole submission has passed every check (rows, scopes, the
+        # private-LAN decision) -- so a refusal still admits nothing
+        # (``_submit_members`` answers each member's outcome). A link that
+        # acquires a collection (it names one, or its operator chose its
+        # collection) carries the intent on its own request: the members its
+        # operator later confirms are each handed to a transfer of their own
+        # (``TransferRepository.hand_off_members``), never grouped instead.
+        # ``member_demand(number)`` gives each member's own demand.
         selection_mode = file_selection.normalize_selection_mode(selection_mode)
-        groups = None
+        grouping = self._grouping(grouping)
+        rows, urls, groups = self._link_rows(links)
+        scopes = self._acquisition_scopes(urls, groups, acquisition_scopes)
+        consented = await self._local_network_consent(urls, allow_local_network=allow_local_network)
+        individual = self._individual_collections(urls, scopes) if grouping == "individual" else frozenset()
+        requests = tuple(TransferRequest(urlsplit(url).scheme.lower(), url, name=direct_link_filename(url, index),
+                                         selection_mode=selection_mode,
+                                         local_network_consent=direct_link_host(url) in consented,
+                                         acquisition_scope=scopes.get(url, ""),
+                                         grouping="individual" if url in individual else "")
+                         for index, url in enumerate(urls, 1))
+        if grouping == "individual" and len(rows) > 1:
+            return await self._submit_members(rows, requests, member_demand)
+        item = await self.submit(requests, name=direct_link_collection_name([], [row[0] for row in rows]),
+                                 source="direct_link", deduplicate=False, demand=demand,
+                                 **({"alternative_groups": groups} if groups else {}))
+        return {"ok": True, "id": item["id"], "torrent_id": item["id"], "accepted": len(urls), "items": [item], **item}
+
+    @staticmethod
+    def _grouping(grouping) -> str:
+        if grouping is None:
+            return "grouped"
+        if grouping not in GROUPINGS:
+            raise CodedValueError("Choose Grouped transfer or Individual transfers.", code="submit.grouping_invalid")
+        return grouping
+
+    @staticmethod
+    def _link_rows(links):
+        """One submission's logical members (``rows``, each a tuple of its
+        normalized links in the operator's order), every link in submission
+        order (``urls``) and, when any row has alternates, each link's
+        alternative group (``groups``)."""
         if any(isinstance(item, tuple) for item in links):
             rows = [item if isinstance(item, tuple) else (item,) for item in links]
             urls = normalize_direct_links([url for row in rows for url in row])
             if len(urls) != sum(len(row) for row in rows):
                 raise CodedValueError("A link may be listed in only one row", code="submit.link_listed_twice")
+            ends = list(itertools.accumulate(len(row) for row in rows))
+            rows = [tuple(urls[end - len(row):end]) for end, row in zip(ends, rows)]
             groups = tuple(group if len(row) > 1 else None
                            for group, row in enumerate(rows, 1) for _url in row)
-            members = [row[0] for row in rows]
-        else:
-            urls = members = normalize_direct_links(links)
-        scopes = self._acquisition_scopes(urls, groups, acquisition_scopes)
-        consented = await self._local_network_consent(urls, allow_local_network=allow_local_network)
-        requests = tuple(TransferRequest(urlsplit(url).scheme.lower(), url, name=direct_link_filename(url, index),
-                                         selection_mode=selection_mode,
-                                         local_network_consent=direct_link_host(url) in consented,
-                                         acquisition_scope=scopes.get(url, ""))
-                         for index, url in enumerate(urls, 1))
-        item = await self.submit(requests, name=direct_link_collection_name([], members), source="direct_link",
-                                 deduplicate=False, demand=demand, **({"alternative_groups": groups} if groups else {}))
-        return {"ok": True, "id": item["id"], "torrent_id": item["id"], "accepted": len(urls), "items": [item], **item}
+            return rows, urls, groups
+        urls = normalize_direct_links(links)
+        return [(url,) for url in urls], urls, None
+
+    def _names_collection(self, url: str) -> bool:
+        registry = getattr(self.engine, "registry", None)
+        return bool(registry and registry.names_collection(TransferRequest(urlsplit(url).scheme.lower(), url)))
+
+    def _individual_collections(self, urls, scopes) -> frozenset[str]:
+        """The links of an Individual-transfers submission that acquire a
+        collection: each names one, or its operator chose its collection."""
+        return frozenset(url for url in urls
+                         if scopes.get(url) == "collection" or (not scopes.get(url) and self._names_collection(url)))
+
+    async def _submit_members(self, rows, requests, member_demand) -> dict:
+        """Admit each member of an Individual-transfers submission as its own
+        transfer, in order, and answer exactly what became of each one.
+
+        A member's demand is written in the same transaction that admits it
+        (``TransferRepository.admit``), so the demand ledger -- never the
+        exception -- proves whether a member was admitted: one whose demand
+        is there is admitted (``accepted_members``) whatever was raised after
+        that commit (publishing it, a lost connection), and one whose demand
+        is absent was not. Only DownloadPulse's own refusal of a member is a
+        definitive ``failed`` answer with its code; a member that failed for
+        any other reason is ``failed`` as ``submit.member_failed`` and the
+        members after it are not attempted (``not_attempted_members``). A
+        member whose outcome cannot be proven (its ledger unreadable) is
+        ``uncertain_members`` -- never reported refused,
+        never admitted again here."""
+        items, accepted, failed, uncertain, first, stopped = [], [], [], [], None, len(rows)
+        offset = 0
+        for number, row in enumerate(rows, 1):
+            member, offset = requests[offset:offset + len(row)], offset + len(row)
+            # Every member has a demand, so the ledger can always answer for it
+            # (the demand Quick Add itself records when nobody is signed in).
+            demand = member_demand(number) if member_demand else SubmissionDemand(None)
+            try:
+                item = await self.submit(member, name=direct_link_collection_name([], [row[0]]), source="direct_link",
+                                         deduplicate=False, demand=demand,
+                                         **({"alternative_groups": (1,) * len(row)} if len(row) > 1 else {}))
+            except Exception as exc:  # noqa: BLE001 - the ledger decides what it meant
+                refusal = isinstance(exc, (ValueError, TransferError))
+                outcome, item = await self._member_outcome(demand)
+                if outcome == "admitted":
+                    items.append(item)
+                    accepted.append(number)
+                elif outcome == "absent" and refusal:
+                    first = first or exc
+                    # Only what DownloadPulse defines is answered: the member's
+                    # number and the refusal's code, never the refusal's text.
+                    failed.append({"member": number, "code": code_of(exc)[0] or "submit.member_refused"})
+                    continue
+                elif outcome == "absent":
+                    first = first or exc
+                    failed.append({"member": number, "code": "submit.member_failed"})
+                else:
+                    first = first or exc
+                    uncertain.append(number)
+                if not refusal or outcome != "admitted":
+                    stopped = number
+                    break
+                continue
+            items.append(item)
+            accepted.append(number)
+        not_attempted = list(range(stopped + 1, len(rows) + 1))
+        if not items and not uncertain:
+            raise first
+        answer = {"ok": True, "id": items[0]["id"] if items else None,
+                  "torrent_id": items[0]["id"] if items else None,
+                  "accepted": sum(len(rows[number - 1]) for number in accepted), "items": items,
+                  "grouping": "individual", "accepted_members": accepted, "failed": failed}
+        if uncertain:
+            answer["uncertain_members"] = uncertain
+        if not_attempted:
+            answer["not_attempted_members"] = not_attempted
+        return answer
+
+    async def _member_outcome(self, demand) -> tuple[str, dict | None]:
+        """What the demand ledger proves about one member's admission:
+        ``("admitted", its presentation or at least its identity)``,
+        ``("absent", None)`` or ``("unknown", None)`` (the ledger cannot be
+        read)."""
+        try:
+            row = await self.repository.demand(demand.id)
+        except Exception:  # noqa: BLE001 - unreadable is unknown, never absent
+            return "unknown", None
+        if row is None:
+            return "absent", None
+        transfer_id = int(row["transfer_id"])
+        try:
+            return "admitted", await self._publish(transfer_id)
+        except Exception:  # noqa: BLE001 - admitted all the same
+            return "admitted", {"id": transfer_id}
+
+    def submission_intent(self, links) -> dict:
+        """Pure: what one submission of ``links`` asks its operator before
+        it is admitted, so one dialog can ask everything at once. ``members``:
+        its logical members (a link, or a row of alternates); ``links``: each
+        link that names one item inside an enclosing collection, with its
+        choices (as ``AcquisitionScopeRequired`` lists them); ``collections``:
+        each link that itself names a collection. Indices count every link
+        submitted, alternates included, in submission order; the caller's own
+        input is never echoed back. Nothing is admitted, and the private-LAN
+        confirmation stays its own question at submission."""
+        rows, urls, _groups = self._link_rows(links)
+        registry = getattr(self.engine, "registry", None)
+        asks = []
+        for index, url in enumerate(urls):
+            choices = registry.scope_choices(TransferRequest(urlsplit(url).scheme.lower(), url)) if registry else ()
+            if choices:
+                asks.append({"index": index, "choices": [{"scope": scope, "label": label} for scope, label in choices]})
+        return {"members": len(rows), "links": asks,
+                "collections": [index for index, url in enumerate(urls) if self._names_collection(url)],
+                "groupings": list(GROUPINGS)}
 
 
     def _acquisition_scopes(self, urls, groups, answers) -> dict[str, str]:

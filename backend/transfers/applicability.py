@@ -83,6 +83,12 @@ class ProviderApplicability:
     ``(scope, label)`` pairs over ``"item"`` and ``"collection"``, the label in
     the provider's own words. Empty (the default) asks nothing: an ordinary
     item, or a collection with no explicit item in it.
+
+    ``names_collection``: the request itself names a collection (a playlist,
+    with no explicit item in it) whose members the provider discovers at
+    resolution. A pure declaration of what the address names, for the
+    operator's submission intent (``IntegrationRegistry.names_collection``);
+    it changes no routing and no resolution.
     """
 
     generic_schemes: frozenset[str] = frozenset()
@@ -93,6 +99,7 @@ class ProviderApplicability:
     specific: bool = False
     collection_authority: bool = True
     acquisition_scopes: tuple[tuple[str, str], ...] = ()
+    names_collection: bool = False
 
     @property
     def is_specialized(self) -> bool:

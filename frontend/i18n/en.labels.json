@@ -1092,16 +1092,46 @@
   ],
   "help.using.questions_downloadpulse_may.download_item_collection": [
    {
-    "text": "Download the item or its collection?",
+    "text": "Choose How to Add",
     "kind": "control",
-    "key": "submission.scope.title",
-    "reason": "Scope dialog title."
+    "key": "submission.intent.title",
+    "reason": "The Choose How to Add dialog's title."
    },
    {
-    "text": "Cancel Transfer",
+    "text": "Single video",
     "kind": "control",
-    "key": "submission.scope.cancel",
-    "reason": "Cancel Transfer button in the scope dialog."
+    "key": "submission.intent.single_video",
+    "reason": "Scope choice in Choose How to Add."
+   },
+   {
+    "text": "Entire playlist",
+    "kind": "control",
+    "key": "submission.intent.entire_playlist",
+    "reason": "Scope choice in Choose How to Add."
+   },
+   {
+    "text": "Grouped transfer",
+    "kind": "control",
+    "key": "submission.intent.grouped",
+    "reason": "Grouping choice in Choose How to Add."
+   },
+   {
+    "text": "Individual transfers",
+    "kind": "control",
+    "key": "submission.intent.individual",
+    "reason": "Grouping choice in Choose How to Add."
+   },
+   {
+    "text": "Add Downloads",
+    "kind": "control",
+    "key": "submission.intent.add",
+    "reason": "The dialog's final button."
+   },
+   {
+    "text": "Cancel",
+    "kind": "control",
+    "key": "common.cancel",
+    "reason": "The dialog's Cancel button."
    }
   ],
   "help.using.questions_downloadpulse_may.authentication_required": [
@@ -2953,14 +2983,16 @@
     "reason": "Lead-in or plain emphasis, not an interface name."
    },
    {
-    "text": "Current Video",
-    "kind": "control-unmapped",
-    "reason": "Choice shown in the playlist question; no catalog candidate."
+    "text": "Single video",
+    "kind": "control",
+    "key": "submission.intent.single_video",
+    "reason": "Scope choice in Choose How to Add."
    },
    {
-    "text": "Playlist",
-    "kind": "control-unmapped",
-    "reason": "Choice shown in the playlist question; no catalog candidate."
+    "text": "Entire playlist",
+    "kind": "control",
+    "key": "submission.intent.entire_playlist",
+    "reason": "Scope choice in Choose How to Add."
    }
   ],
   "help.services.media_downloads.not_supported": [

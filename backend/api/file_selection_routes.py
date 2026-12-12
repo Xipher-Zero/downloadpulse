@@ -79,6 +79,14 @@ def _raise_for(result: "fs.SelectionCommandResult") -> None:
         raise DisplayError(404, "Transfer not found", code="transfer.not_found")
     if result.outcome == fs.SelectionOutcome.CONFLICT:
         raise refusal(409, result.detail or "Selection is no longer mutable", code=None if result.detail else "selection.not_mutable")
+    if result.outcome == fs.SelectionOutcome.REFUSED:
+        # The handoff's admission owner refused the choice; nothing was recorded,
+        # so the selection stays open to correct (``transfers.handoff_admission``).
+        if result.code == "client_job_limit":
+            raise refusal(429, "The browser that sent this has too many unfinished downloads. Choose fewer items, "
+                               "or try again when some have finished.", code="selection.client_job_limit")
+        raise refusal(409, "These items cannot be added as separate transfers right now. Try again later.",
+                      code="selection.handoff_unavailable")
     if result.outcome == fs.SelectionOutcome.INVALID:
         raise refusal(422, result.detail or "Invalid file selection", code=None if result.detail else "selection.invalid")
 

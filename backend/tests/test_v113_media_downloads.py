@@ -715,6 +715,833 @@ def test_a_scope_refusal_is_an_actionable_conflict_naming_positions_only():
     assert refusal.detail["confirmation"] == "acquisition_scope" and refusal.detail["links"][0]["index"] == 3
 
 
+# -- submission intent: grouping and collections (Tyler second pass, WS3) ---------------------
+
+def test_only_a_playlist_named_by_itself_declares_a_collection_and_nothing_else_does():
+    provider = MediaProvider(Extraction())
+    named = [PLAYLIST, "https://www.youtube.com/playlist?list=RDdQw4w9WgXcQ"]
+    silent = [VIDEO, MIX, "https://youtu.be/dQw4w9WgXcQ?list=PLbpi6ZahtOH6Ar_3GPy3workQZiTQKzxs",
+              "https://www.youtube.com/playlist?list=PLa1&list=PLb2",          # never guessed
+              "https://www.youtube.com/playlist?list=",
+              "https://www.youtube.com/watch?list=PLbpi6ZahtOH6Ar_3GPy3workQZiTQKzxs",
+              "https://files.example.org/playlist?list=PLbpi6ZahtOH6Ar"]
+    for url in named:
+        assert provider.applicability_for(TransferRequest("https", url)).names_collection is True, url
+    for url in silent:
+        assert provider.applicability_for(TransferRequest("https", url)).names_collection is False, url
+
+
+async def _intent_lab(tmp_path, monkeypatch):
+    from application.service import ApplicationService
+    repository, registry, _executor, engine = await lab(tmp_path, monkeypatch, MediaProvider(Extraction()),
+                                                        Route("generic-route", generic=True))
+    return repository, ApplicationService(engine)
+
+
+@pytest.mark.asyncio
+async def test_the_submission_intent_asks_everything_at_once_and_admits_nothing(tmp_path, monkeypatch):
+    _repository, service = await _intent_lab(tmp_path, monkeypatch)
+    plain = "https://files.example.org/a.bin"
+    intent = service.submission_intent([plain, (MIX, "https://files.example.org/m.bin"), PLAYLIST])
+    assert intent == {"members": 3, "collections": [3], "groupings": ["grouped", "individual"],
+                      "links": [{"index": 1, "choices": [{"scope": "item", "label": "Current Video"},
+                                                         {"scope": "collection", "label": "Playlist"}]}]}
+    assert MIX not in json.dumps(intent) and PLAYLIST not in json.dumps(intent)   # positions only
+    assert service.submission_intent([plain]) == {"members": 1, "links": [], "collections": [],
+                                                  "groupings": ["grouped", "individual"]}
+    with pytest.raises(ValueError):
+        service.submission_intent(["not a link"])
+    assert await _transfers() == []
+
+
+@pytest.mark.asyncio
+async def test_individual_transfers_admit_each_member_alone_and_a_row_of_alternates_stays_one(
+        tmp_path, monkeypatch):
+    repository, service = await _intent_lab(tmp_path, monkeypatch)
+    a, b, c = (f"https://files.example.org/{name}.bin" for name in "abc")
+    demands = {}
+
+    def member_demand(number):
+        from transfers.models import SubmissionDemand
+        demands[number] = SubmissionDemand("account-1")
+        return demands[number]
+
+    result = await service.submit_links([a, (b, c), VIDEO], grouping="individual", member_demand=member_demand,
+                                        acquisition_scopes=None)
+    assert result["accepted_members"] == [1, 2, 3] and result["failed"] == [] and result["accepted"] == 4
+    assert len(result["items"]) == 3 and len(set(await _transfers())) == 3 and set(demands) == {1, 2, 3}
+    roots = [sorted(str(record.request.payload) for record in await repository.requests(item["id"]))
+             for item in result["items"]]
+    assert roots == [[a], [b, c], [VIDEO]]
+    # Grouped -- omitted or named -- stays the one transfer it always was.
+    for grouping in (None, "grouped"):
+        grouped = await service.submit_links([a, b], grouping=grouping)
+        assert len(grouped["items"]) == 1 and "accepted_members" not in grouped
+    # One member: Individual is that one transfer.
+    assert len((await service.submit_links([c], grouping="individual"))["items"]) == 1
+    with pytest.raises(ValueError):
+        await service.submit_links([a, b], grouping="separately")
+
+
+MEMBERS = [f"https://www.youtube.com/watch?v=member{index:05d}" for index in range(3)]
+
+
+def _playlist_answer(url):
+    if url in (MIX, PLAYLIST):
+        return {"kind": "collection", "extractor": "YoutubeTab", "id": "RD1", "title": "Mix",
+                "truncated": False, "total": 3,
+                "members": [{**media_facts(id=f"m{index}", title=f"Song {index}"), "url": member}
+                            for index, member in enumerate(MEMBERS)]}
+    return media_facts(id=f"m{MEMBERS.index(url)}", title=f"Song {MEMBERS.index(url)}")
+
+
+async def _rows(sql, *params):
+    import db.database as database
+    async with database.get_db() as db:
+        return [dict(row) for row in await db.fetchall(sql, params)]
+
+
+class _SignedInExtraction(Extraction):
+    """``Extraction`` that also takes the sign-in core attaches (``context``), recording, per
+    address, the cookie names it would send there (never a value)."""
+
+    def __init__(self, answer=None):
+        super().__init__(answer)
+        self.contexts = []
+
+    async def __call__(self, url, *, context=None, **options):
+        self.contexts.append((url, [cookie.name for cookie in context.cookie_jar(url)] if context else []))
+        return await super().__call__(url, **options)
+
+
+async def _handoff_lab(tmp_path, monkeypatch, *, fresh=True, extraction=None):
+    from application.service import ApplicationService
+    extraction = extraction or Extraction(_playlist_answer)
+    from external.service import handoff_admission
+    repository, _registry, _executor, engine = await lab(tmp_path, monkeypatch, MediaProvider(extraction),
+                                                         Route("generic-route", generic=True), fresh=fresh)
+    repository.handoff_admission = handoff_admission                 # as ``compose`` registers it
+    return repository, engine, ApplicationService(engine), extraction
+
+
+async def _confirm(repository, engine, transfer_id, keep):
+    view = await repository.file_selection_presentation(transfer_id, now=engine.clock())
+    chosen = [entry["entry_id"] for entry in view["entries"] if entry["name"] in keep]
+    return await repository.confirm_file_selection(transfer_id, view["manifest_id"], chosen, now=engine.clock())
+
+
+@pytest.mark.asyncio
+async def test_individual_transfers_hand_each_confirmed_member_of_a_playlist_to_a_transfer_of_its_own(
+        tmp_path, monkeypatch):
+    """A05: the collection is discovered by Media, its members confirmed in the existing selector, and
+    each confirmed member -- only those -- admitted as its own transfer with the collection settled, in one
+    transaction; the collection never also acquires them, and never reports anything it did not do."""
+    from transfers.downloads_read_model import original_resources
+    from transfers.models import SubmissionDemand
+    from core.presentation_safety import safe_original_resource_url
+    repository, engine, service, extraction = await _handoff_lab(tmp_path, monkeypatch)
+    demand = SubmissionDemand("account-1")
+    admitted = await service.submit_links([MIX], grouping="individual", acquisition_scopes={MIX: "collection"},
+                                          selection_mode="interactive", demand=demand)
+    parent = admitted["id"]
+    (root,) = await repository.requests(parent)
+    assert (root.request.grouping, root.request.acquisition_scope) == ("individual", "collection")
+    assert '"grouping":"individual"' in codec.dump(root.request)
+    await drive(engine)
+    # Media discovered the membership once; nothing is admitted before the operator confirms.
+    assert [call[0] for call in extraction.calls] == [MIX] and await _transfers() == [parent]
+    view = await repository.file_selection_presentation(parent, now=engine.clock())
+    assert view["decision"] == "pending" and view["file_count"] == 3
+
+    keep = {"Song 0 [m0].mp4", "Song 2 [m2].mp4"}
+    assert (await _confirm(repository, engine, parent, keep)).outcome == "confirmed"
+    await drive(engine)
+    members = await _rows("SELECT * FROM torrents WHERE hash LIKE 'handoff:%' ORDER BY id")
+    assert sorted(row["name"] for row in members) == sorted(keep)            # selected only
+    for row in members:
+        (member,) = await repository.requests(row["id"])
+        assert member.parent_id is None and member.request.kind == MEMBER_KIND
+        assert member.request.origin == MIX and member.request.grouping == ""
+        # Provenance: Details and the searches say the link the operator submitted.
+        assert original_resources([codec.dump(member.request)]) == [safe_original_resource_url("https", MIX)]
+    payloads = [str((await repository.requests(row["id"]))[0].request.payload) for row in members]
+    assert sorted(payloads) == [MEMBERS[0], MEMBERS[2]]
+    # Each member is one link on its own: no multi-link count (the Downloads / Activity rows' own
+    # ``link_count``, shown only above one), and the handed-off collection is not listed at all.
+    import api.operational_downloads as downloads
+    listed = await downloads.list_operational_torrents(status=None, search=None, limit=20, offset=0, order=None,
+                                                       application=service)
+    counts = {item["id"]: item["link_count"] for item in listed["items"]}
+    assert counts == {row["id"]: 1 for row in members}
+    # Each member is its submitter's own: the demand carried under a deterministic id.
+    carried = await _rows("SELECT id,transfer_id,account_id,origin,withdrawn_at FROM transfer_demands "
+                          "WHERE transfer_id IN (%s) ORDER BY id" % ",".join(str(row["id"]) for row in members))
+    assert [row["id"] for row in carried] == [f"{demand.id}:1", f"{demand.id}:2"]
+    assert {(row["account_id"], row["origin"], row["withdrawn_at"]) for row in carried} == {
+        ("account-1", "submission", None)}
+    # The collection: settled, truthfully, and out of the lists -- never completed, never acquiring.
+    (settled,) = await _rows("SELECT status,hash,progress FROM torrents WHERE id=?", parent)
+    assert settled["status"] == "deleted" and settled["hash"].startswith(f"deleted:{parent}:")
+    assert await _rows("SELECT 1 FROM download_files WHERE torrent_id=?", parent) == []
+    assert await _rows("SELECT 1 FROM transfer_requests WHERE parent_id=?", root.id) == []
+    (original,) = await _rows("SELECT withdrawn_by FROM transfer_demands WHERE id=?", demand.id)
+    assert original["withdrawn_by"] == "handed_off"
+    journal = [row["event_type"] for row in await _rows(
+        "SELECT event_type FROM event_journal WHERE transfer_id=? ORDER BY id", parent)]
+    assert journal.count("transfer.handed_off") == 1 and "transfer.deleted" not in journal
+    assert "transfer.completed" not in journal and "transfer.cancelled" not in journal
+    assert await repository.presentation(parent) is not None                 # its event is published once
+    # Repeated confirmation, further passes and a restart hand nothing off again.
+    again = await _confirm(repository, engine, parent, keep)
+    assert again.outcome != "confirmed" or again.detail == "idempotent"
+    await drive(engine)
+    _r, restarted, _s, _x = await _handoff_lab(tmp_path, monkeypatch, fresh=False)
+    await drive(restarted)
+    assert len(await _rows("SELECT id FROM torrents WHERE hash LIKE 'handoff:%'")) == 2
+    assert len(await _rows("SELECT id FROM torrents")) == 3
+    # Each member proceeds as any submission: Media resolves it as itself.
+    assert set(MEMBERS[0::2]) <= {call[0] for call in extraction.calls}
+    assert MEMBERS[1] not in {call[0] for call in extraction.calls}            # never the unselected one
+
+
+@pytest.mark.asyncio
+async def test_an_interrupted_handoff_changes_nothing_and_the_next_pass_completes_it_exactly_once(
+        tmp_path, monkeypatch):
+    from transfers import journal_events
+    repository, engine, service, _extraction = await _handoff_lab(tmp_path, monkeypatch)
+    parent = (await service.submit_links([PLAYLIST], grouping="individual", selection_mode="interactive"))["id"]
+    await drive(engine)
+    await _confirm(repository, engine, parent, {"Song 0 [m0].mp4", "Song 1 [m1].mp4", "Song 2 [m2].mp4"})
+    real = journal_events.handed_off
+
+    def interrupted(*_args, **_kwargs):
+        raise RuntimeError("interrupted after the members were written, before the commit")
+
+    monkeypatch.setattr(journal_events, "handed_off", interrupted)
+    await engine.resolve_pending()
+    # Nothing of it survived: no member, the collection live, its demand outstanding.
+    assert await _rows("SELECT id FROM torrents WHERE hash LIKE 'handoff:%'") == []
+    (row,) = await _rows("SELECT status FROM torrents WHERE id=?", parent)
+    assert row["status"] != "deleted"
+    assert [r["withdrawn_at"] for r in await _rows("SELECT withdrawn_at FROM transfer_demands WHERE transfer_id=?",
+                                                   parent)] == [None]
+    monkeypatch.setattr(journal_events, "handed_off", real)
+    _r, restarted, _s, _x = await _handoff_lab(tmp_path, monkeypatch, fresh=False)
+    await drive(restarted)
+    await drive(restarted)
+    assert len(await _rows("SELECT id FROM torrents WHERE hash LIKE 'handoff:%'")) == 3
+    (row,) = await _rows("SELECT status FROM torrents WHERE id=?", parent)
+    assert row["status"] == "deleted"
+
+
+@pytest.mark.asyncio
+async def test_a_browser_job_for_a_playlist_with_individual_transfers_follows_each_member_as_its_own_job(
+        tmp_path, monkeypatch):
+    """The one-job / one-demand contract kept: the browser's one job owns the collection's demand; once
+    the members are handed off, each member's carried demand becomes a job of the same client, which the
+    browser lists, follows and removes on its own -- created from the ledger, never twice."""
+    from auth.models import AuthMechanism, Principal
+    from external.service import ExternalClients, ExternalRefused
+    repository, engine, service, _extraction = await _handoff_lab(tmp_path, monkeypatch)
+    clients = ExternalClients(service)
+    una = Principal(authenticated=True, mechanism=AuthMechanism.API_TOKEN, account_id="una", role="user",
+                    credential_id="t-una", client_id="c-una", credential_kind="browser")
+    body = {"idempotency_key": "k-playlist", "source": {"kind": "links", "links": [PLAYLIST]}, "grouping": "individual"}
+    for refused in ({**body, "idempotency_key": "k-two", "source": {"kind": "links", "links": [PLAYLIST, MIX]}},
+                    {**body, "idempotency_key": "k-bad", "grouping": "separately"},
+                    {**body, "idempotency_key": "k-mag", "source": {"kind": "magnet",
+                                                                    "magnet": "magnet:?xt=urn:btih:" + "a" * 40}}):
+        with pytest.raises(ExternalRefused) as caught:
+            await clients.submit(una, refused)
+        assert caught.value.code == "invalid_request"
+    job, created = await clients.submit(una, body)
+    assert created
+    replay, again = await clients.submit(una, body)                          # idempotent
+    assert (replay["id"], again) == (job["id"], False)
+    with pytest.raises(ExternalRefused) as caught:                           # the grouping is the identity
+        await clients.submit(una, {k: v for k, v in body.items() if k != "grouping"})
+    assert caught.value.code == "idempotency_conflict"
+    (row,) = await _rows("SELECT demand_id FROM external_jobs WHERE id=?", job["id"])
+    (demand,) = await _rows("SELECT transfer_id FROM transfer_demands WHERE id=?", row["demand_id"])
+    parent = demand["transfer_id"]
+    assert (await repository.requests(parent))[0].request.grouping == "individual"
+
+    await drive(engine)
+    await _confirm(repository, engine, parent, {"Song 0 [m0].mp4", "Song 1 [m1].mp4"})
+    await drive(engine)
+    listing = await clients.jobs(una)
+    by_id = {item["id"]: item for item in listing["jobs"]}
+    assert by_id[job["id"]]["phase"] == "withdrawn" and by_id[job["id"]]["reason"] == "handed_off"
+    members = [item for item in listing["jobs"] if item["source"].get("handed_off_from") == job["id"]]
+    assert len(members) == 2 and all(item["phase"] in {"accepted", "queued", "processing"} for item in members)
+    owned = await _rows("SELECT j.id, d.transfer_id FROM external_jobs j JOIN transfer_demands d ON d.id=j.demand_id "
+                        "WHERE j.id IN (?,?)", members[0]["id"], members[1]["id"])
+    transfers = {row["id"]: row["transfer_id"] for row in owned}
+    assert len(set(transfers.values())) == 2 and parent not in transfers.values()
+    # Each is the browser's own: removing one removes only that member.
+    await clients.withdraw(una, members[0]["id"])
+    gone, kept = transfers[members[0]["id"]], transfers[members[1]["id"]]
+    (first,) = await _rows("SELECT withdrawn_by FROM transfer_demands WHERE transfer_id=?", gone)
+    (second,) = await _rows("SELECT withdrawn_at FROM transfer_demands WHERE transfer_id=?", kept)
+    assert first["withdrawn_by"] and second["withdrawn_at"] is None
+    assert (await clients.job(una, members[1]["id"]))["phase"] in {"accepted", "queued", "processing"}
+    # Following the handoff again, or listing again, never creates a second job.
+    (parent_job,) = await _rows("SELECT * FROM external_jobs WHERE id=?", job["id"])
+    assert await clients._follow_handoff(parent_job) == ([], [])
+    await clients.jobs(una)
+    assert len(await _rows("SELECT id FROM external_jobs WHERE client_id='c-una'")) == 3
+
+    # An older browser (no grouping) still sends the grouped collection it always did.
+    older, _ = await clients.submit(una, {"idempotency_key": "k-older", "source": {"kind": "links", "links": [PLAYLIST]}})
+    (row,) = await _rows("SELECT d.transfer_id FROM external_jobs j JOIN transfer_demands d ON d.id=j.demand_id "
+                         "WHERE j.id=?", older["id"])
+    assert (await repository.requests(row["transfer_id"]))[0].request.grouping == ""
+
+
+def _una():
+    from auth.models import AuthMechanism, Principal
+    return Principal(authenticated=True, mechanism=AuthMechanism.API_TOKEN, account_id="una", role="user",
+                     credential_id="t-una", client_id="c-una", credential_kind="browser")
+
+
+async def _sql(statement, *params):
+    import db.database as database
+    async with database.get_db() as db:
+        await db.execute(statement, params)
+        await db.commit()
+
+
+async def _members_followed(parent_job_id):
+    """Every member demand the parent's demand carried, with the jobs that own it."""
+    (parent,) = await _rows("SELECT * FROM external_jobs WHERE id=?", parent_job_id)
+    demands = await _rows("SELECT id,account_id,credential_id FROM transfer_demands WHERE id LIKE ? ORDER BY id",
+                          parent["demand_id"] + ":%")
+    owned = {}
+    for demand in demands:
+        owned[demand["id"]] = await _rows("SELECT * FROM external_jobs WHERE demand_id=? OR reserved_demand_id=?",
+                                          demand["id"], demand["id"])
+    return parent, owned
+
+
+@pytest.mark.asyncio
+async def test_a_member_job_identity_is_the_servers_own_and_no_caller_key_can_take_it(tmp_path, monkeypatch):
+    """B03: keys a client may hold -- the old ``<key>#<ordinal>`` construction, the member's demand ID,
+    and the server's own prefix (control characters are refused or trimmed from a caller key) -- are
+    taken by unrelated jobs before the hand-off; every admitted member still gets exactly one job of
+    its own, correctly attributed and controlled alone, and the unrelated jobs are untouched."""
+    from external.service import HANDOFF_KEY, ExternalClients
+    repository, engine, service, _extraction = await _handoff_lab(tmp_path, monkeypatch)
+    clients, una = ExternalClients(service), _una()
+    job, _ = await clients.submit(una, {"idempotency_key": "k-playlist", "grouping": "individual",
+                                        "source": {"kind": "links", "links": [PLAYLIST]}})
+    (row,) = await _rows("SELECT demand_id FROM external_jobs WHERE id=?", job["id"])
+    parent_demand = row["demand_id"]
+    squatters = {}
+    for number, key in enumerate(("k-playlist#1", "k-playlist#2", f"{parent_demand}:1",
+                                  f"{HANDOFF_KEY}{parent_demand}:1", f"{HANDOFF_KEY.strip()}{parent_demand}:2")):
+        made, created = await clients.submit(una, {"idempotency_key": key, "source": {
+            "kind": "links", "links": [f"https://files.example.org/unrelated-{number}.bin"]}})
+        assert created
+        squatters[made["id"]] = await _rows("SELECT idempotency_key,demand_id FROM external_jobs WHERE id=?", made["id"])
+    # No caller key holds the server's prefix: the control character was trimmed away.
+    assert not await _rows("SELECT 1 FROM external_jobs WHERE substr(idempotency_key,1,1)=?", HANDOFF_KEY[0])
+    (demand,) = await _rows("SELECT transfer_id FROM transfer_demands WHERE id=?", parent_demand)
+    await drive(engine)
+    await _confirm(repository, engine, demand["transfer_id"], {"Song 0 [m0].mp4", "Song 1 [m1].mp4", "Song 2 [m2].mp4"})
+    await drive(engine)
+    for _ in range(2):                                                     # repeated refresh: nothing more
+        listing = await clients.jobs(una)
+    by_id = {item["id"]: item for item in listing["jobs"]}
+    assert (by_id[job["id"]]["phase"], by_id[job["id"]]["reason"]) == ("withdrawn", "handed_off")
+    parent, owned = await _members_followed(job["id"])
+    assert [key.rsplit(":", 1)[1] for key in owned] == ["1", "2", "3"]
+    for member_demand, jobs in owned.items():
+        (member,) = jobs                                                   # exactly one, the member's own
+        assert (member["demand_id"], member["reserved_demand_id"]) == (member_demand, member_demand)
+        assert (member["client_id"], member["account_id"], member["credential_id"], member["kind"]) == (
+            parent["client_id"], parent["account_id"], parent["credential_id"], parent["kind"])
+        assert member["idempotency_key"] == HANDOFF_KEY + member_demand
+        assert json.loads(member["source_summary"])["handed_off_from"] == job["id"]
+        assert by_id[member["id"]]["phase"] in {"accepted", "queued", "processing"}
+    for squatter, before in squatters.items():                             # unrelated jobs untouched
+        assert await _rows("SELECT idempotency_key,demand_id FROM external_jobs WHERE id=?", squatter) == before
+    # Independently manageable: removing one member leaves the others.
+    jobs = [jobs[0] for jobs in owned.values()]
+    await clients.withdraw(una, jobs[0]["id"])
+    assert (await clients.job(una, jobs[1]["id"]))["phase"] in {"accepted", "queued", "processing"}
+    assert len(await _rows("SELECT id FROM external_jobs WHERE client_id='c-una'")) == 1 + 5 + 3
+
+
+@pytest.mark.asyncio
+async def test_a_member_demand_owned_by_any_other_job_is_a_conflict_said_never_a_settled_parent(
+        tmp_path, monkeypatch):
+    """B03: an existing job counts as a member's only when it owns that member's demand for the same
+    client, account and credential; anything else is audited and keeps the parent unsettled. (B04: each
+    member's job is made with the handoff itself; here member 1's is then taken by another client.)"""
+    from auth.models import AuthMechanism, Principal
+    from external.service import ExternalClients
+    repository, engine, service, _extraction = await _handoff_lab(tmp_path, monkeypatch)
+    clients, una = ExternalClients(service), _una()
+    ola = Principal(authenticated=True, mechanism=AuthMechanism.API_TOKEN, account_id="ola", role="user",
+                    credential_id="t-ola", client_id="c-ola", credential_kind="browser")
+    job, _ = await clients.submit(una, {"idempotency_key": "k-playlist", "grouping": "individual",
+                                        "source": {"kind": "links", "links": [PLAYLIST]}})
+    other, _ = await clients.submit(ola, {"idempotency_key": "k-other",
+                                          "source": {"kind": "links", "links": ["https://files.example.org/o.bin"]}})
+    (row,) = await _rows("SELECT demand_id FROM external_jobs WHERE id=?", job["id"])
+    (demand,) = await _rows("SELECT transfer_id FROM transfer_demands WHERE id=?", row["demand_id"])
+    await drive(engine)
+    await _confirm(repository, engine, demand["transfer_id"], {"Song 0 [m0].mp4", "Song 1 [m1].mp4"})
+    await drive(engine)
+    # Before the browser follows the hand-off, member 1's demand is held by another client's job.
+    await _sql("DELETE FROM external_jobs WHERE demand_id=?", row["demand_id"] + ":1")
+    await _sql("UPDATE external_jobs SET demand_id=? WHERE id=?", row["demand_id"] + ":1", other["id"])
+    listing = await clients.jobs(una)
+    by_id = {item["id"]: item for item in listing["jobs"]}
+    assert (by_id[job["id"]]["phase"], by_id[job["id"]]["reason"]) == ("processing", "handoff_incomplete")
+    assert by_id[job["id"]]["actionability"] == "operator"
+    _parent, owned = await _members_followed(job["id"])
+    assert [j["client_id"] for j in owned[row["demand_id"] + ":1"]] == ["c-ola"]   # never claimed for una
+    assert [j["client_id"] for j in owned[row["demand_id"] + ":2"]] == ["c-una"]   # the other member is followed
+    audits = await _rows("SELECT detail FROM event_journal WHERE event_type='transfer.external_job_handoff_conflict'")
+    assert audits and all(row["demand_id"] + ":1" in audit["detail"] for audit in audits)
+    # Refreshing again changes nothing and still says it.
+    await clients.jobs(una)
+    assert len(await _rows("SELECT id FROM external_jobs WHERE client_id='c-una'")) == 2
+
+
+_ALL = {"Song 0 [m0].mp4", "Song 1 [m1].mp4", "Song 2 [m2].mp4"}
+
+
+async def _browser_playlist(tmp_path, monkeypatch, limit):
+    """B04 lab: una's browser submits the playlist with Individual transfers under a job limit of
+    ``limit`` (the owner's own constant, made small); returns the lab, its clients, the parent job
+    and the collection's transfer."""
+    import external.service as external
+    monkeypatch.setattr(external, "MAX_ACTIVE_JOBS_PER_CLIENT", limit)
+    repository, engine, service, _extraction = await _handoff_lab(tmp_path, monkeypatch)
+    clients = external.ExternalClients(service)
+    job, _ = await clients.submit(_una(), {"idempotency_key": "k-playlist", "grouping": "individual",
+                                           "source": {"kind": "links", "links": [PLAYLIST]}})
+    (row,) = await _rows("SELECT d.transfer_id FROM external_jobs j JOIN transfer_demands d ON d.id=j.demand_id "
+                         "WHERE j.id=?", job["id"])
+    await drive(engine)
+    return repository, engine, clients, job, row["transfer_id"]
+
+
+async def _filler(clients, number):
+    job, _ = await clients.submit(_una(), {"idempotency_key": f"k-filler-{number}", "source": {
+        "kind": "links", "links": [f"https://files.example.org/filler-{number}.bin"]}})
+    return job
+
+
+async def _in_flight_reservation(name):
+    """An outstanding reservation of an ordinary submission still in flight (``_reserve``)."""
+    import time as clock
+    await _sql("""INSERT INTO external_jobs(id,client_id,account_id,credential_id,idempotency_key,intent_digest,
+                      source_kind,source_summary,category,profile_id,profile_snapshot,reserved_demand_id,delivery_id,
+                      created_at,updated_at,kind)
+                  VALUES(?,'c-una','una','t-una',?,'sha256:x','links','{}','','','{}',?,?,?,?,'browser')""",
+               "job_" + name, "k-" + name, "demand-" + name, "dlv_" + name, clock.time(), clock.time())
+
+
+async def _ledger(parent):
+    """Everything a refused handoff must leave as it was."""
+    return {
+        "jobs": await _rows("SELECT id,demand_id,reserved_demand_id,projection FROM external_jobs ORDER BY id"),
+        "demands": await _rows("SELECT id,transfer_id,withdrawn_at,withdrawn_by FROM transfer_demands ORDER BY id"),
+        "transfers": await _rows("SELECT id,hash,status FROM torrents WHERE id=? OR hash LIKE 'handoff:%' "
+                                 "ORDER BY id", parent),
+        "selection": await _rows("SELECT s.decision,s.manifest_committed_at,(SELECT COUNT(*) FROM "
+                                 "transfer_file_selection_entries e WHERE e.selection_id=s.id) AS chosen "
+                                 "FROM transfer_file_selections s WHERE s.transfer_id=?", parent),
+    }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fillers, admitted", [(0, True), (1, True), (2, False)], ids=["below", "at", "over"])
+async def test_b04_a_browser_handoff_is_admitted_only_within_its_clients_job_limit(
+        tmp_path, monkeypatch, fillers, admitted):
+    """B04: limit 4; the client holds its playlist's job (replaced by its members) and ``fillers``
+    other unsettled jobs or outstanding reservations; confirming all 3 members makes 3 + ``fillers``:
+    below (3), exactly at (4: admitted only because the parent it replaces is not counted twice) and
+    one over (5: refused with ``client_job_limit``, nothing recorded, the choice left open; the same
+    choice is admitted once capacity frees). Ordinary admission never passes the limit around it."""
+    from external.service import ExternalRefused
+    repository, engine, clients, job, parent = await _browser_playlist(tmp_path, monkeypatch, 4)
+    if fillers >= 1:
+        await _filler(clients, 1)
+    if fillers >= 2:
+        await _in_flight_reservation("in-flight")                      # reservations count, as for ``_reserve``
+    before = await _ledger(parent)
+    chosen = await _confirm(repository, engine, parent, _ALL)
+    if not admitted:
+        assert (chosen.outcome, chosen.code, chosen.decision) == ("refused", "client_job_limit", "pending")
+        await drive(engine)
+        assert await _ledger(parent) == before                         # nothing admitted, created or retired
+        view = await repository.file_selection_presentation(parent, now=engine.clock())
+        assert view["decision"] == "pending"                           # the choice stays open to correct
+        await _sql("DELETE FROM external_jobs WHERE id='job_in-flight'")   # that submission ends
+        chosen = await _confirm(repository, engine, parent, _ALL)
+    assert (chosen.outcome, chosen.code) == ("confirmed", None)
+    # The capacity is held from the choice: an ordinary submission at the limit is refused.
+    if fillers:
+        with pytest.raises(ExternalRefused) as caught:
+            await _filler(clients, 9)
+        assert caught.value.code == "client_job_limit"
+    again = await _confirm(repository, engine, parent, _ALL)            # repeated confirmation: idempotent
+    assert (again.outcome, again.detail) == ("confirmed", "idempotent")
+    await drive(engine)
+    listing = await clients.jobs(_una())
+    members = [item for item in listing["jobs"] if item["source"].get("handed_off_from") == job["id"]]
+    assert len(members) == 3
+    (parent_job,) = [item for item in listing["jobs"] if item["id"] == job["id"]]
+    assert (parent_job["phase"], parent_job["reason"]) == ("withdrawn", "handed_off")
+    import db.database as database
+    from external.service import _active_jobs
+    async with database.get_db() as db:
+        assert await _active_jobs(db, "c-una") <= 4                   # never past the limit
+    assert len(await _rows("SELECT id FROM torrents WHERE hash LIKE 'handoff:%'")) == 3
+    again = await _confirm(repository, engine, parent, _ALL)
+    assert again.outcome != "confirmed" or again.detail == "idempotent"
+    await drive(engine)
+    assert len(await _rows("SELECT id FROM external_jobs WHERE client_id='c-una'")) == 4 + min(fillers, 1)
+    assert await _rows("SELECT id FROM external_jobs WHERE demand_id IS NULL AND client_id='c-una'") == []
+
+
+@pytest.mark.asyncio
+async def test_b04_concurrent_ordinary_admission_and_a_handoff_never_together_pass_the_limit(
+        tmp_path, monkeypatch):
+    """B04: limit 3, the playlist's job held, 3 members chosen (3 after replacement) while the same
+    client submits another download: both serialize on the one write lock, so exactly one wins."""
+    import asyncio
+    from external.service import ExternalRefused
+    repository, engine, clients, job, parent = await _browser_playlist(tmp_path, monkeypatch, 3)
+    chosen, submitted = await asyncio.gather(_confirm(repository, engine, parent, _ALL),
+                                             _filler(clients, 1), return_exceptions=True)
+    refused = isinstance(submitted, ExternalRefused)
+    assert refused == (chosen.outcome == "confirmed")                   # exactly one of the two
+    assert refused or chosen.code == "client_job_limit"
+    await drive(engine)
+    await clients.jobs(_una())
+    import db.database as database
+    from external.service import _active_jobs
+    async with database.get_db() as db:
+        assert await _active_jobs(db, "c-una") <= 3
+
+
+@pytest.mark.asyncio
+async def test_b04_a_handoff_refused_in_its_own_transaction_admits_nothing_and_retires_nothing(
+        tmp_path, monkeypatch):
+    """B04: should the capacity the choice held be gone by the handoff (its reservations released,
+    the client full again), the handoff's own transaction refuses: no member transfer, no member
+    job, the collection and its demand as they were; once capacity frees, it completes once."""
+    repository, engine, clients, job, parent = await _browser_playlist(tmp_path, monkeypatch, 4)
+    assert (await _confirm(repository, engine, parent, _ALL)).outcome == "confirmed"
+    reserved = {row["reserved_demand_id"]: row["id"] for row in await _rows(
+        "SELECT id,reserved_demand_id FROM external_jobs WHERE substr(idempotency_key,1,1)=char(31) "
+        "AND demand_id IS NULL")}
+    assert len(reserved) == 3
+    lost = sorted(reserved)[-1]                                        # member 3's reservation is gone
+    await _sql("DELETE FROM external_jobs WHERE reserved_demand_id=?", lost)
+    await _in_flight_reservation("a")
+    await _in_flight_reservation("b")
+    before = await _ledger(parent)
+    await engine.resolve_pending()                                     # one pass refuses (as an interrupted handoff)
+    after = await _ledger(parent)
+    assert after["jobs"] == before["jobs"] and after["demands"] == before["demands"]
+    assert await _rows("SELECT id FROM torrents WHERE hash LIKE 'handoff:%'") == []
+    (row,) = await _rows("SELECT status FROM torrents WHERE id=?", parent)
+    assert row["status"] != "deleted"
+    # The refusal is the request's ordinary retryable failure (as a generation the handoff cannot
+    # prove): once capacity frees, its next pass (here: after a restart, as an interrupted
+    # handoff's) completes the handoff exactly once.
+    await _sql("DELETE FROM external_jobs WHERE id IN ('job_a','job_b')")
+    _r, restarted, _s, _x = await _handoff_lab(tmp_path, monkeypatch, fresh=False)
+    await drive(restarted)
+    await drive(restarted)
+    assert len(await _rows("SELECT id FROM torrents WHERE hash LIKE 'handoff:%'")) == 3
+    _parent, owned = await _members_followed(job["id"])
+    assert [len(jobs) for jobs in owned.values()] == [1, 1, 1]
+    # The capacity held was converted: each kept reservation IS its member's job, bound in the
+    # handoff; the lost one was made there, under the same count. One transfer and demand each.
+    for member, (member_job,) in owned.items():
+        assert member_job["demand_id"] == member and member_job["accepted_at"] is not None
+        assert member == lost or member_job["id"] == reserved[member]
+    carried = await _rows("SELECT d.transfer_id,t.hash FROM transfer_demands d JOIN torrents t ON t.id=d.transfer_id "
+                          "WHERE d.id IN (%s)" % ",".join("?" * len(owned)), *owned)
+    assert len({row["transfer_id"] for row in carried}) == 3 and all(row["hash"].startswith("handoff:") for row in carried)
+    assert await _rows("SELECT id FROM external_jobs WHERE demand_id IS NULL") == []
+    # The replaced parent's count does not persist: maintenance alone (no listing) settles it.
+    await clients.maintain()
+    (settled,) = await _rows("SELECT projection FROM external_jobs WHERE id=?", job["id"])
+    assert json.loads(settled["projection"])["settled"]
+    import db.database as database
+    from external.service import _active_jobs
+    async with database.get_db() as db:
+        assert await _active_jobs(db, "c-una") <= 3
+
+
+@pytest.mark.asyncio
+async def test_b04_a_held_reservation_is_released_once_its_collection_can_no_longer_hand_off(
+        tmp_path, monkeypatch):
+    """B04: two collections of one browser, each confirmed (3 member reservations each), fill its
+    limit of 8. Withdrawing one collection releases exactly its reservations; cancelling the other
+    before it hands off releases its own; maintenance repeated releases nothing more, never another
+    collection's, and the released capacity serves ordinary admission again."""
+    from external.service import ExternalRefused
+    repository, engine, clients, job_a, parent_a = await _browser_playlist(tmp_path, monkeypatch, 8)
+    job_b, _ = await clients.submit(_una(), {"idempotency_key": "k-mix", "grouping": "individual",
+                                             "acquisition_scopes": {MIX: "collection"},
+                                             "source": {"kind": "links", "links": [MIX]}})
+    (row,) = await _rows("SELECT d.transfer_id FROM external_jobs j JOIN transfer_demands d ON d.id=j.demand_id "
+                         "WHERE j.id=?", job_b["id"])
+    parent_b = row["transfer_id"]
+    await drive(engine)
+    for parent in (parent_a, parent_b):                                # chosen, not yet handed off
+        assert (await _confirm(repository, engine, parent, _ALL)).outcome == "confirmed"
+
+    async def held():
+        rows = await _rows("SELECT reserved_demand_id FROM external_jobs WHERE demand_id IS NULL "
+                           "AND substr(idempotency_key,1,1)=char(31)")
+        return sorted(row["reserved_demand_id"] for row in rows)
+
+    (demand_a,) = await _rows("SELECT demand_id FROM external_jobs WHERE id=?", job_a["id"])
+    (demand_b,) = await _rows("SELECT demand_id FROM external_jobs WHERE id=?", job_b["id"])
+    of_b = [f"{demand_b['demand_id']}:{n}" for n in (1, 2, 3)]
+    assert await held() == sorted([f"{demand_a['demand_id']}:{n}" for n in (1, 2, 3)] + of_b)
+    with pytest.raises(ExternalRefused) as caught:                    # 2 parents + 6 held = 8
+        await _filler(clients, 1)
+    assert caught.value.code == "client_job_limit"
+    await clients.maintain()                                          # both may still hand off: kept
+    assert len(await held()) == 6
+    await clients.withdraw(_una(), job_a["id"])
+    for _ in range(2):                                                # idempotent; B's untouched
+        await clients.maintain()
+        assert await held() == of_b
+    await _filler(clients, 2)                                         # the capacity serves again
+    await clients.application.cancel(parent_b)
+    for _ in range(2):
+        await clients.maintain()
+        assert await held() == []
+    assert await _rows("SELECT id FROM torrents WHERE hash LIKE 'handoff:%'") == []
+
+
+@pytest.mark.asyncio
+async def test_b04_without_its_admission_owner_a_handoff_a_credential_submitted_is_refused(tmp_path, monkeypatch):
+    """B04: the owner is optional only where nothing could need it: an operator's own submission hands
+    off without one; a credential's (a browser's) is refused, the choice left open, never handed
+    off unadmitted."""
+    from transfers import handoff_admission as handoffs
+    from transfers.handoff_admission import Handoff, HandoffDemand, HandoffRefused
+    await handoffs.admit(None, None, Handoff(handoffs.CONFIRM, 1, (HandoffDemand("d", "account-1", None),), 3))
+    with pytest.raises(HandoffRefused) as caught:
+        await handoffs.admit(None, None, Handoff(handoffs.HANDOFF, 1, (HandoffDemand("d", "una", "t-una"),), 3))
+    assert caught.value.code == "handoff_unavailable"
+    repository, engine, clients, job, parent = await _browser_playlist(tmp_path, monkeypatch, 2000)
+    repository.handoff_admission = None
+    before = await _ledger(parent)
+    chosen = await _confirm(repository, engine, parent, _ALL)
+    assert (chosen.outcome, chosen.code, chosen.decision) == ("refused", "handoff_unavailable", "pending")
+    await drive(engine)
+    assert await _ledger(parent) == before
+    # The route says it as the existing coded refusal, which the selector shows in the reader's language.
+    from api.file_selection_routes import _raise_for
+    from core.display_errors import DisplayError
+    from transfers import file_selection as fs
+    for code, status in (("client_job_limit", 429), ("handoff_unavailable", 409)):
+        with pytest.raises(DisplayError) as raised:
+            _raise_for(fs.SelectionCommandResult("refused", "words", decision="pending", code=code))
+        assert (raised.value.status_code, raised.value.code) == (status, f"selection.{code}")
+
+
+@pytest.mark.asyncio
+async def test_a_handed_off_member_uses_its_submissions_sign_in_under_the_same_owner_and_nothing_else(
+        tmp_path, monkeypatch):
+    """A05 preservation: a grouped collection's members share its submission context; handed off,
+    each member is served the same held context (scoped to the address it fetches) through the
+    owner's own rules -- never copied, never another account's, released when they all end."""
+    from transfers.models import SubmissionDemand
+    from transfers.request_context import RequestContext, request_contexts
+    repository, engine, service, extraction = await _handoff_lab(
+        tmp_path, monkeypatch, extraction=_SignedInExtraction(_playlist_answer))
+    demand = SubmissionDemand("account-1")
+    cookie = {"name": "SID", "value": "synthetic", "domain": ".youtube.com", "path": "/", "secure": True,
+              "host_only": False}
+    grant = {"valid": True}
+
+    async def valid():
+        return grant["valid"]
+
+    request_contexts.register(demand.id, RequestContext.from_submission([cookie], None, [PLAYLIST]),
+                              owner="account-1", valid=valid)
+    try:
+        parent = (await service.submit_links([PLAYLIST], grouping="individual", selection_mode="interactive",
+                                             demand=demand))["id"]
+        await drive(engine)
+        assert await request_contexts.for_transfer(parent) is not None      # discovery is served, as before
+        await _confirm(repository, engine, parent, {"Song 0 [m0].mp4", "Song 1 [m1].mp4"})
+        await drive(engine)
+        members = [row["id"] for row in await _rows("SELECT id FROM torrents WHERE hash LIKE 'handoff:%' ORDER BY id")]
+        # Media discovered the playlist, and resolves each chosen member, with the sign-in -- as a
+        # grouped collection's members are; never the unchosen one.
+        signed = dict(extraction.contexts)
+        assert signed[PLAYLIST] == ["SID"] and signed[MEMBERS[0]] == ["SID"] and signed[MEMBERS[1]] == ["SID"]
+        assert MEMBERS[2] not in signed
+        assert await request_contexts.settle() == 0                          # members live: kept
+        for member in members:
+            context = await request_contexts.for_transfer(member)
+            assert context is not None
+            assert [c.name for c in context.cookie_jar(MEMBERS[0])] == ["SID"]
+            assert context.cookie_jar("https://files.example.org/x.bin") == ()   # never another site
+        assert await request_contexts.for_transfer(parent) is None            # the collection: settled
+        # The grant withdrawn (a revoked token): nothing is handed out.
+        grant["valid"] = False
+        assert await request_contexts.for_transfer(members[0]) is None
+        grant["valid"] = True
+        # A demand shaped like a carried one but not handed off is never served the context.
+        await _sql("UPDATE transfer_demands SET withdrawn_by='account_disabled' WHERE id=?", demand.id)
+        assert await request_contexts.for_transfer(members[0]) is None
+        await _sql("UPDATE transfer_demands SET withdrawn_by='handed_off' WHERE id=?", demand.id)
+        # Another account's member: never this owner's context.
+        await _sql("UPDATE transfer_demands SET account_id='account-2' WHERE id=?", f"{demand.id}:1")
+        assert await request_contexts.for_transfer(members[0]) is None
+        assert await request_contexts.for_transfer(members[1]) is not None
+        # Every member ended: the one context is released.
+        await _sql("UPDATE transfer_demands SET withdrawn_at=1 WHERE id LIKE ?", f"{demand.id}:%")
+        assert await request_contexts.settle() == 1 and not request_contexts.held(demand.id)
+    finally:
+        request_contexts.release(demand.id)
+
+
+@pytest.mark.asyncio
+async def test_grouped_stays_one_transfer_and_individual_is_recorded_only_on_a_collection(tmp_path, monkeypatch):
+    repository, engine, service, _extraction = await _handoff_lab(tmp_path, monkeypatch)
+    plain = "https://files.example.org/a.bin"
+    grouped = await service.submit_links([PLAYLIST], grouping="grouped", selection_mode="interactive")
+    (root,) = await repository.requests(grouped["id"])
+    assert root.request.grouping == "" and "grouping" not in codec.dump(root.request)   # bytes as before
+    await drive(engine)
+    await _confirm(repository, engine, grouped["id"], {"Song 0 [m0].mp4", "Song 1 [m1].mp4"})
+    await drive(engine)
+    children = [record for record in await repository.requests(grouped["id"]) if record.parent_id is not None]
+    assert len(children) == 2 and await _rows("SELECT id FROM torrents WHERE hash LIKE 'handoff:%'") == []
+    # Individual: a plain link and a chosen single video carry no intent; the collection does.
+    individual = await service.submit_links([plain, MIX, PLAYLIST], grouping="individual",
+                                            acquisition_scopes={MIX: "item"})
+    intents = [(await repository.requests(item["id"]))[0].request.grouping for item in individual["items"]]
+    assert individual["accepted_members"] == [1, 2, 3] and intents == ["", "", "individual"]
+
+
+@pytest.mark.asyncio
+async def test_a_member_refused_at_admission_is_reported_beside_the_members_admitted(tmp_path, monkeypatch):
+    _repository, service = await _intent_lab(tmp_path, monkeypatch)
+    a, b, c = (f"https://files.example.org/{name}.bin" for name in "abc")
+    submit = service.submit
+
+    async def refusing(requests, **options):
+        if str(requests[0].payload) == b:
+            raise ValueError("refused")
+        return await submit(requests, **options)
+
+    monkeypatch.setattr(service, "submit", refusing)
+    result = await service.submit_links([a, b, c], grouping="individual")
+    assert result["accepted_members"] == [1, 3] and result["failed"] == [{"member": 2, "code": "submit.member_refused"}]
+    assert '"refused"' not in json.dumps(result)                    # the refusal's own text is never answered
+    before = await _transfers()
+
+    async def refusing_all(requests, **options):
+        raise ValueError("every member refused")
+
+    monkeypatch.setattr(service, "submit", refusing_all)
+    with pytest.raises(ValueError, match="every member refused"):   # nothing admitted: the refusal itself
+        await service.submit_links([a, c], grouping="individual")
+    assert await _transfers() == before
+
+
+@pytest.mark.asyncio
+async def test_an_admitted_member_stays_admitted_whatever_is_raised_after_its_commit_and_a_retry_never_doubles_it(
+        tmp_path, monkeypatch):
+    """B02: the demand ledger, never the exception, says whether a member was admitted."""
+    from transfers.models import SubmissionDemand
+    _repository, service = await _intent_lab(tmp_path, monkeypatch)
+    a, b, c = (f"https://files.example.org/{name}.bin" for name in "abc")
+    submit = service.submit
+    demands = {}
+
+    def member_demand(number):
+        demands[number] = SubmissionDemand("account-1")
+        return demands[number]
+
+    async def lost_after_commit(requests, **options):
+        item = await submit(requests, **options)
+        if str(requests[0].payload) == b:
+            raise RuntimeError("connection lost after the admission committed")
+        return item
+
+    monkeypatch.setattr(service, "submit", lost_after_commit)
+    result = await service.submit_links([a, b, c], grouping="individual", member_demand=member_demand)
+    # Member 2 is admitted (its demand is in the ledger) and reported so; after an
+    # unexplained failure nothing more is attempted, and nothing is called refused.
+    assert result["accepted_members"] == [1, 2] and result["failed"] == []
+    assert result["not_attempted_members"] == [3] and "uncertain_members" not in result
+    assert len(await _transfers()) == 2
+    # Retrying exactly what was not attempted admits it once: member 2 is never admitted twice.
+    monkeypatch.setattr(service, "submit", submit)
+    retry = await service.submit_links([c], grouping="individual", member_demand=member_demand)
+    assert len(retry["items"]) == 1 and len(await _transfers()) == 3
+
+    # A known refusal raised after the commit is still an admission, and the members after it go on.
+    async def refusal_after_commit(requests, **options):
+        item = await submit(requests, **options)
+        if str(requests[0].payload) == a:
+            raise ValueError("refused late")
+        return item
+
+    monkeypatch.setattr(service, "submit", refusal_after_commit)
+    late = await service.submit_links([a, b], grouping="individual", member_demand=member_demand)
+    assert late["accepted_members"] == [1, 2] and late["failed"] == []
+
+
+@pytest.mark.asyncio
+async def test_a_member_that_failed_before_admission_or_cannot_be_proven_is_never_called_admitted_or_refused(
+        tmp_path, monkeypatch):
+    _repository, service = await _intent_lab(tmp_path, monkeypatch)
+    a, b, c = (f"https://files.example.org/{name}.bin" for name in "abc")
+    submit = service.submit
+
+    async def broken_before(requests, **options):
+        if str(requests[0].payload) == b:
+            raise RuntimeError("storage failed before the admission")
+        return await submit(requests, **options)
+
+    monkeypatch.setattr(service, "submit", broken_before)
+    result = await service.submit_links([a, b, c], grouping="individual")
+    assert result["accepted_members"] == [1]
+    assert result["failed"] == [{"member": 2, "code": "submit.member_failed"}]   # proven not admitted
+    assert result["not_attempted_members"] == [3] and len(await _transfers()) == 1
+
+    # The ledger itself cannot be read: the member's outcome is uncertain -- never refused, never retried here.
+    demand = service.repository.demand
+
+    async def unreadable(demand_id):
+        raise RuntimeError("database unavailable")
+
+    monkeypatch.setattr(service.repository, "demand", unreadable)
+    uncertain = await service.submit_links([a, b, c], grouping="individual")
+    assert uncertain["accepted_members"] == [1] and uncertain["failed"] == []
+    assert uncertain["uncertain_members"] == [2] and uncertain["not_attempted_members"] == [3]
+    monkeypatch.setattr(service.repository, "demand", demand)
+
+    # Nothing admitted, nothing uncertain: the first refusal itself, as before.
+    async def refusing_all(requests, **options):
+        raise ValueError("every member refused")
+
+    monkeypatch.setattr(service, "submit", refusing_all)
+    with pytest.raises(ValueError, match="every member refused"):
+        await service.submit_links([a, c], grouping="individual")
+
+
 # -- executor contract --------------------------------------------------------------------
 
 def _candidate(**overrides):
