@@ -8,7 +8,8 @@ const path = require('path');
 // same Pause. The in-app Pause All and bulk pause send ``confirm_restart`` and
 // turn the server's ``restart_required`` answer into one confirmation with its
 // count. UX-01: a provisional media title (``display_name_parts.form ===
-// 'pending'``) is said in the page's language. Mocked rows and answers: no
+// 'pending'``, or ``'unavailable'`` once reading it has stopped, 1.0.15) is
+// said in the page's language. Mocked rows and answers: no
 // backend state is read or written.
 
 const FR = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'static', 'i18n', 'fr.json'), 'utf8')).messages;
@@ -218,22 +219,41 @@ test('bulk Pause asks the same, for the selection, with one download said in the
                           {ids: [9901], action: 'pause', confirm_restart: ['a1']}]);
 });
 
-test('a provisional media title is said in the page language, the site kept; a real title as given', async ({ page }) => {
+test('a provisional or unavailable media title is said in the page language, the site kept; a real title as given', async ({ page }) => {
   await isolateExternalFonts(page);
   await serve(page, [
-    item(9911, {name: 'YouTube Download — Name Pending', parts: {form: 'pending', site: 'YouTube'}}),
-    item(9912, {name: 'Media Download — Name Pending', parts: {form: 'pending', site: null}}),
+    item(9911, {name: 'YouTube Download (Name Pending)', parts: {form: 'pending', site: 'YouTube'}}),
+    item(9912, {name: 'Media Download (Name Pending)', parts: {form: 'pending', site: null}}),
     item(9913, {name: 'The Real Title.webm'}),
+    item(9914, {name: 'YouTube Download (Name Unavailable)', parts: {form: 'unavailable', site: 'YouTube'}}),
+    item(9915, {name: 'Media Download (Name Unavailable)', parts: {form: 'unavailable', site: null}}),
   ]);
   await page.goto('/');
   await openDownloads(page);
   const title = id => page.locator(`#t-tbody tr[data-torrent-id="${id}"] .t-name`);
-  await expect(title(9911)).toHaveText('YouTube Download — Name Pending');
-  await expect(title(9912)).toHaveText('Media Download — Name Pending');
+  await expect(title(9911)).toHaveText('YouTube Download (Name Pending)');
+  await expect(title(9912)).toHaveText('Media Download (Name Pending)');
+  await expect(title(9914)).toHaveText('YouTube Download (Name Unavailable)');
+  await expect(title(9915)).toHaveText('Media Download (Name Unavailable)');
   await expect(page.locator('#dash-tbody tr[data-torrent-id="9911"] .t-name')).toHaveCount(1);
   await page.evaluate(() => window.DPI18n.setLocale('fr', {catalog: '/i18n/fr.js'}));
   await openDownloads(page);
   await expect(title(9911)).toHaveText(FR['transfer.name.pending_site'].replace('{site}', 'YouTube'));
   await expect(title(9912)).toHaveText(FR['transfer.name.pending']);
+  await expect(title(9914)).toHaveText(FR['transfer.name.unavailable_site'].replace('{site}', 'YouTube'));
+  await expect(title(9915)).toHaveText(FR['transfer.name.unavailable']);
+  await expect(title(9913)).toHaveText('The Real Title.webm');
+  // Live again, into the pseudo locale: every provisional title is the
+  // catalog's own (marked), the site kept as given; a real title is never touched.
+  await page.evaluate(() => window.DPI18n.setLocale('en-XA'));
+  await openDownloads(page);
+  const said = (key, site) => page.evaluate(([k, s]) => window.DPI18n.t(k, s ? {site: s} : {}), [key, site]);
+  for (const [id, key, site] of [[9911, 'transfer.name.pending_site', 'YouTube'], [9912, 'transfer.name.pending', null],
+                                 [9914, 'transfer.name.unavailable_site', 'YouTube'], [9915, 'transfer.name.unavailable', null]]) {
+    const words = await said(key, site);
+    expect(words).toMatch(/^⟦.*⟧$/);
+    if (site) expect(words).toContain(site);
+    await expect(title(id)).toHaveText(words);
+  }
   await expect(title(9913)).toHaveText('The Real Title.webm');
 });

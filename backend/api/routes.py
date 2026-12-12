@@ -50,7 +50,10 @@ from transfers.manual_queue_move import QueueMoveRefused, RestartConfirmationReq
 from transfers.manual_route_switch import root_switches
 from transfers.settings import TransferSettings
 from core.logging_utils import sanitize_exception, sanitize_log_value
-from core.presentation_safety import safe_original_http_resource, safe_original_remote_file_resource, safe_public_host
+from core.presentation_safety import (
+    REMOTE_FILE_KINDS as _REMOTE_FILE_KINDS, declared_resource_identifiers, safe_original_http_resource,
+    safe_original_remote_file_resource, safe_original_resource_url, safe_public_host,
+)
 from core.version import read_version
 from auth import accounts
 from auth.middleware import session_record_valid
@@ -382,9 +385,6 @@ async def _error_reason(repository, transfer_id: int, presented, definitions) ->
     return {"reason": words[0], "explanation": words[1], "scheduled_retry_at": retry_at}
 
 
-_REMOTE_FILE_KINDS = frozenset({"ftp", "sftp", "scp", "ssh", "rsync", "rsync+ssh", "webdav", "webdavs", "dav", "davs"})
-
-
 def _original_resource_url(request_payload, admitted_verbatim: bool = False) -> tuple[str | None, bool]:
     """``(complete safe URL, copy allowed)`` for Details' Original Resource.
 
@@ -405,11 +405,8 @@ def _original_resource_url(request_payload, admitted_verbatim: bool = False) -> 
     if not isinstance(request.payload, str):
         return None, False
     raw = request.payload
-    if kind in {"http", "https"}:
-        full = safe_original_http_resource(raw, max_length=None)
-    elif kind in _REMOTE_FILE_KINDS:
-        full = safe_original_remote_file_resource(raw, max_length=None)
-    else:
+    full = safe_original_resource_url(kind, raw)
+    if full is None:
         return None, False
     copy_allowed = (kind in {"http", "https"} and admitted_verbatim is True and full == raw
                     and safe_public_host(urlsplit(raw).hostname) is not None)
@@ -429,7 +426,9 @@ def _safe_original_resource(request_payload) -> str | None:
     raw = request.payload.decode("utf-8", "replace") if isinstance(request.payload, bytes) else str(request.payload or "")
 
     if kind in {"http", "https"}:
-        return safe_original_http_resource(raw, max_length=180) or request.name or "HTTP/HTTPS resource"
+        declared = declared_resource_identifiers(raw) if "?" in raw else None
+        return safe_original_http_resource(raw, max_length=180, identifiers=declared) \
+            or request.name or "HTTP/HTTPS resource"
 
     if kind in _REMOTE_FILE_KINDS:
         # The operator's own remote-file request (never, for SCP/SSH, the SFTP

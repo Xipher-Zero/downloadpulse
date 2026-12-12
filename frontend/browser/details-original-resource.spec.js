@@ -285,3 +285,230 @@ test('a hostile-looking safe value is text, never markup, and nothing navigates'
   expect(await page.evaluate(() => window.__pwned)).toBeUndefined();
   expect(page.url()).toMatch(/\/$/);
 });
+
+// ── E03 (1.0.15): Copy URL, visible beside the value it copies ──
+const copyButton = page => page.locator('.dp-detail-original-resource .dp-detail-resource-copy');
+// A capture of the settled page: Details' own entrance and the disclosure's motion finished.
+const settled = page => page.waitForFunction(() => document.getAnimations().every(motion => motion.playState !== 'running'));
+const toggle = page => page.locator('.dp-detail-original-resource .dp-detail-resource-toggle');
+const expanded = page => page.locator('.dp-detail-original-resource .dp-detail-resource-expanded');
+const expandedUrl = page => expanded(page).locator('.dp-detail-resource-expanded-url');
+const said = (page, key, values) => page.evaluate(([k, v]) => window.DPI18n.t(k, v), [key, values]);
+const toggleName = async (page, open) => said(page, open ? 'settings.disclosure.collapse' : 'settings.disclosure.expand',
+  {subject: await said(page, 'details.field.original_resource', {})});
+// Details never scrolls sideways and the row never grows past its cell.
+const contained = page => page.evaluate(() => {
+  const body = document.getElementById('modal-body');
+  const cell = document.querySelector('.dp-detail-original-resource').getBoundingClientRect();
+  const inner = [...document.querySelectorAll('.dp-detail-original-resource *')].filter(node => node.getClientRects().length);
+  return body.scrollWidth <= body.clientWidth + 1
+    && inner.every(node => { const r = node.getBoundingClientRect(); return r.left >= cell.left - 1 && r.right <= cell.right + 1; });
+});
+// The chevron follows the compact value's last line, in the reading direction.
+const follows = page => page.evaluate(() => {
+  const rects = document.querySelector('.dp-detail-resource').getClientRects();
+  const last = rects[rects.length - 1];
+  const b = document.querySelector('.dp-detail-resource-toggle').getBoundingClientRect();
+  const rtl = document.documentElement.dir === 'rtl';
+  const beside = rtl ? b.right <= last.left + 1 : b.left >= last.right - 1;
+  const onLine = b.top < last.bottom && b.bottom > last.top;
+  return beside && onLine;
+});
+
+test('collapsed by default: the compact value with DP\'s chevron right after it, and nothing else', async ({page}) => {
+  await boot(page, [detail(14)]);
+  await open(page, 14);
+  await expect(value(page)).toHaveText(COMPACT);
+  await expect(toggle(page)).toHaveCount(1);
+  await expect(toggle(page)).toHaveAttribute('type', 'button');
+  await expect(toggle(page)).toHaveAttribute('aria-expanded', 'false');
+  await expect(toggle(page)).toHaveAttribute('aria-controls', 'dp-detail-resource-expanded');
+  await expect(toggle(page)).toHaveAccessibleName('Expand Original Resource');
+  await expect(toggle(page)).toHaveAttribute('data-tooltip', 'Expand Original Resource');
+  await expect(toggle(page).locator('svg[data-dp-lucide="chevronRight"]')).toHaveCount(1);
+  expect(await follows(page)).toBe(true);
+  // No complete URL and no visible Copy URL until the operator expands it.
+  await expect(expanded(page)).toBeHidden();
+  await expect(copyButton(page)).toBeHidden();
+  expect(await contained(page)).toBe(true);
+  await settled(page);
+  await page.screenshot({path: test.info().outputPath('resource-collapsed-desktop.png')});
+});
+
+test('expanding shows the complete URL beneath the row with Copy URL beside it; collapsing removes both', async ({page}) => {
+  await boot(page, [detail(14)]);
+  await open(page, 14);
+  // Its size (Details is centred, so the whole dialog may move as it grows).
+  const size = async () => { const b = await box(field(page)); return {width: b.width, height: b.height}; };
+  const row = await size();
+  // From the keyboard: the chevron is a button in the tab order.
+  await toggle(page).focus();
+  await page.keyboard.press('Enter');
+  await expect(toggle(page)).toHaveAttribute('aria-expanded', 'true');
+  await expect(toggle(page)).toHaveAccessibleName('Collapse Original Resource');
+  await expect(expanded(page)).toBeVisible();
+  await expect(expandedUrl(page)).toHaveText(FULL);
+  // The compact value stays as it was; the complete URL is beneath the row.
+  await expect(value(page)).toHaveText(COMPACT);
+  expect(await size()).toEqual(row);
+  const region = await box(expanded(page));
+  expect(region.y).toBeGreaterThanOrEqual((await box(field(page))).bottom - 0.5);
+  // Copy URL beside the complete URL, after it in the reading direction.
+  await expect(copyButton(page)).toBeVisible();
+  await expect(copyButton(page)).toHaveAccessibleName('Copy URL');
+  await expect(copyButton(page)).toHaveAttribute('data-tooltip', 'Copy URL');
+  await expect(copyButton(page).locator('svg[data-dp-lucide="copy"]')).toHaveCount(1);
+  const u = await box(expandedUrl(page)), b = await box(copyButton(page));
+  expect(b.x).toBeGreaterThanOrEqual(u.right - 1);
+  expect(await contained(page)).toBe(true);
+  await settled(page);
+  await page.screenshot({path: test.info().outputPath('resource-expanded-desktop.png')});
+  await copyButton(page).click();
+  await expect(page.locator('.toast', {hasText: 'URL copied'})).toHaveCount(1);
+  expect(await page.evaluate(() => window.__copied)).toEqual([FULL]);
+  // The value keeps its tooltip and its own Copy URL menu while expanded.
+  await value(page).hover();
+  await expect(tip(page)).toHaveText(FULL);
+  await value(page).click({button: 'right'});
+  await expect(menu(page).locator('[role="menuitem"]')).toHaveText(['Copy URL']);
+  await page.keyboard.press('Escape');
+  await expect(menu(page)).toHaveCount(0);
+  // Collapsing removes the complete URL and the visible button; focus stays on the chevron.
+  await toggle(page).focus();
+  await page.keyboard.press('Space');
+  await expect(toggle(page)).toHaveAttribute('aria-expanded', 'false');
+  await expect(expanded(page)).toBeHidden();
+  await expect(copyButton(page)).toBeHidden();
+  await expect(toggle(page)).toBeFocused();
+  expect(await size()).toEqual(row);
+});
+
+test('the Copy URL button reports a rejected write, and none is offered where copying is not allowed', async ({page}) => {
+  await boot(page, [
+    detail(15),
+    detail(16, {original_resource: 'https://files.example/a.bin?…', original_resource_sanitized_full: 'https://files.example/a.bin?…',
+                original_resource_copy_allowed: false}),
+    detail(17, {original_resource_copy_allowed: 'true'}),
+    detail(18, {original_resource_sanitized_full: undefined}),
+  ], {clipboard: 'reject'});
+  await open(page, 15);
+  await toggle(page).click();
+  await copyButton(page).click();
+  await expect(page.locator('.toast', {hasText: 'Could not copy the URL'})).toHaveCount(1);
+  await expect(page.locator('.toast', {hasText: 'URL copied'})).toHaveCount(0);
+  // A sanitized or unproven URL still expands to its complete safe text, with no Copy URL.
+  for (const id of [16, 17]) {
+    await open(page, id);
+    await toggle(page).click();
+    await expect(expanded(page)).toBeVisible();
+    await expect(copyButton(page)).toHaveCount(0);
+  }
+  await expect(expandedUrl(page)).toHaveText(FULL);
+  // Without a complete safe URL there is nothing to expand.
+  await open(page, 18);
+  await expect(toggle(page)).toHaveCount(0);
+  await expect(copyButton(page)).toHaveCount(0);
+});
+
+test('a Copy URL button from Details that have since changed copies nothing', async ({page}) => {
+  const other = 'https://other.example/second.bin';
+  await boot(page, [detail(19), detail(20, {original_resource: other, original_resource_sanitized_full: other})]);
+  await open(page, 19);
+  await toggle(page).click();
+  // Hold the button of transfer 19's Details, then show transfer 20's.
+  await copyButton(page).evaluate(node => { window.__stale = node; });
+  await open(page, 20);
+  await page.evaluate(() => window.__stale.click());
+  await expect(page.locator('.toast', {hasText: 'Details changed. Nothing was copied.'})).toHaveCount(1);
+  expect(await page.evaluate(() => window.__copied)).toEqual([]);
+  // Transfer 20's own button copies its own URL.
+  await toggle(page).click();
+  await copyButton(page).click();
+  await expect.poll(() => page.evaluate(() => window.__copied)).toEqual([other]);
+});
+
+test('a refresh of the same transfer keeps the operator\'s choice; another transfer or a reopened Details starts collapsed', async ({page}) => {
+  const fixture = await boot(page, [detail(23), detail(24)]);
+  await open(page, 23);
+  await toggle(page).click();
+  await expect(expanded(page)).toBeVisible();
+  // The live refresh (a changed answer for the same transfer), and a repeated opening of it.
+  fixture.set(detail(23, {progress: 55}));
+  await page.evaluate(() => window.dpRefreshDetail());
+  await expect(page.locator('#modal-body .dp-detail-progress .dv')).toContainText('55');
+  await expect(toggle(page)).toHaveAttribute('aria-expanded', 'true');
+  await expect(expanded(page)).toBeVisible();
+  // Copy URL still copies through the refreshed Details.
+  await copyButton(page).click();
+  await expect.poll(() => page.evaluate(() => window.__copied)).toEqual([FULL]);
+  await expect(page.locator('.toast', {hasText: 'Details changed'})).toHaveCount(0);
+  await open(page, 23);
+  await expect(expanded(page)).toBeVisible();
+  // Another transfer's Details: collapsed.
+  await open(page, 24);
+  await expect(toggle(page)).toHaveAttribute('aria-expanded', 'false');
+  await expect(expanded(page)).toBeHidden();
+  // Back to the first one, and a closed then reopened Details: collapsed too.
+  await open(page, 23);
+  await expect(expanded(page)).toBeHidden();
+  await toggle(page).click();
+  await page.evaluate(() => window.DPModal.requestModalClose('close'));
+  await open(page, 23);
+  await expect(toggle(page)).toHaveAttribute('aria-expanded', 'false');
+  await expect(expanded(page)).toBeHidden();
+});
+
+for (const [label, viewport, locale] of [['handheld 390px', {width: 390, height: 780}, 'en'], ['320px', {width: 320, height: 640}, 'en'],
+                                         ['320px RTL', {width: 320, height: 640}, 'ar']]) {
+  test(`at ${label} the complete URL wraps inside Details and Copy URL is never pushed out`, async ({page}) => {
+    await page.setViewportSize(viewport);
+    await boot(page, [detail(21)]);
+    if (locale !== 'en') await page.evaluate(code => window.DPI18n.setLocale(code, {catalog: `/i18n/${code}.js`, dir: 'rtl'}), locale);
+    await open(page, 21);
+    expect(await follows(page)).toBe(true);
+    expect(await contained(page)).toBe(true);
+    const name = label.replace(/\s+/g, '-');
+    await settled(page);
+  await page.screenshot({path: test.info().outputPath(`resource-collapsed-${name}.png`)});
+    await toggle(page).click();
+    await expect(expanded(page)).toBeVisible();
+    // Wrapped across lines, inside the row; Details never scrolls sideways.
+    const u = await box(expandedUrl(page));
+    const lineHeight = await expandedUrl(page).evaluate(node => parseFloat(getComputedStyle(node).lineHeight));
+    expect(u.height).toBeGreaterThan(lineHeight * 1.5);
+    expect(await contained(page)).toBe(true);
+    const b = await box(copyButton(page));
+    if (locale === 'ar') expect(b.right).toBeLessThanOrEqual(u.x + 1);
+    else expect(b.x).toBeGreaterThanOrEqual(u.right - 1);
+    await expect(copyButton(page)).toHaveAccessibleName(await said(page, 'details.resource.copy', {}));
+    await settled(page);
+  await page.screenshot({path: test.info().outputPath(`resource-expanded-${name}.png`)});
+  });
+}
+
+test('a live language change with Details open relabels the chevron and Copy URL and keeps their reading order', async ({page}) => {
+  await boot(page, [detail(22)]);
+  await open(page, 22);
+  await toggle(page).click();
+  await expect(toggle(page)).toHaveAccessibleName('Collapse Original Resource');
+  for (const [code, dir] of [['en-XA', 'ltr'], ['ar', 'rtl']]) {
+    await page.evaluate(([c, d]) => window.DPI18n.setLocale(c, d === 'rtl' ? {catalog: `/i18n/${c}.js`, dir: d} : {}), [code, dir]);
+    const words = await toggleName(page, true);
+    expect(words).not.toBe('Collapse Original Resource');
+    await expect(toggle(page)).toHaveAccessibleName(words);
+    await expect(toggle(page)).toHaveAttribute('data-tooltip', words);
+    const copyWords = await said(page, 'details.resource.copy', {});
+    await expect(copyButton(page)).toHaveAccessibleName(copyWords);
+    expect(await follows(page)).toBe(true);
+    const u = await box(expandedUrl(page)), b = await box(copyButton(page));
+    if (dir === 'rtl') expect(b.right).toBeLessThanOrEqual(u.x + 1);
+    else expect(b.x).toBeGreaterThanOrEqual(u.right - 1);
+    await settled(page);
+  await page.screenshot({path: test.info().outputPath(`resource-live-${code}.png`)});
+  }
+  // Collapsing in the new language says its own words; the copied value never changes.
+  await copyButton(page).click();
+  expect(await page.evaluate(() => window.__copied)).toEqual([FULL]);
+  await toggle(page).click();
+  await expect(toggle(page)).toHaveAccessibleName(await toggleName(page, false));
+});

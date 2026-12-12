@@ -262,6 +262,22 @@ body.light #view-events .dp-activity-search-band {
   overflow-wrap: anywhere;
 }
 
+/* The safe original resource beneath a changed transfer name (the backend
+   says which events have one): the subject's secondary metadata, one small
+   spacing step in from the inline start, on one line, the whole URL its
+   tooltip. */
+#view-events .dp-activity-provenance {
+  margin-top: 1px;
+  padding-inline-start: var(--dp-space-2);
+  color: var(--dp-text-muted);
+  font-size: 10.5px;
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  unicode-bidi: plaintext;
+}
+
 #view-events .dp-activity-time {
   color: var(--dp-text-muted);
   font-family: var(--dp-font-mono);

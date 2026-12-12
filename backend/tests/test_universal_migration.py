@@ -182,3 +182,25 @@ async def test_migration_rolls_back_conflicting_provider_ownership(legacy):
         marker = await db.fetchone("SELECT name FROM sqlite_master WHERE name='schema_migrations'")
         assert marker is None or not await db.fetchone("SELECT version FROM schema_migrations WHERE version='1.0.12'")
     assert Path(str(database.DB_PATH) + ".pre-v112.sqlite3").is_file()
+
+
+@pytest.mark.asyncio
+async def test_a_legacy_single_link_keeps_its_submitted_link_as_its_attributable_original_resource(legacy):
+    """Activity provenance (E07) of a migrated transfer: the one direct link it
+    was submitted as, from the legacy record of that submission, through the
+    canonical sanitizer. Several legacy links, a magnet or an id-only legacy
+    resource attribute none."""
+    from transfers.downloads_read_model import single_root_original_resources
+
+    await parent(6, resource=None, source="direct_link",
+                 payload=json.dumps(["https://user:fixture-pass@one.example/dir/a.bin?token=fixture-token"]))
+    await parent(7, resource=None, source="direct_link",
+                 payload=json.dumps(["https://one.example/a.bin", "https://two.example/a.bin"]))
+    await parent(8)
+    await migrate()
+    async with database.get_db() as db:
+        found = await single_root_original_resources(db, {6, 7, 8})
+        roots = await db.fetchall("SELECT transfer_id, COUNT(*) AS n FROM transfer_requests "
+                                  "WHERE parent_id IS NULL GROUP BY transfer_id ORDER BY transfer_id")
+    assert found == {6: "https://one.example/dir/a.bin?…"}
+    assert {int(row["transfer_id"]): int(row["n"]) for row in roots if row["transfer_id"] in {6, 7, 8}} == {6: 1, 7: 2, 8: 1}

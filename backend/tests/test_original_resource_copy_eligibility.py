@@ -6,6 +6,7 @@ from what reaches the browser."""
 from __future__ import annotations
 
 import json
+import re
 
 import pytest
 import pytest_asyncio
@@ -15,6 +16,7 @@ from types import SimpleNamespace
 
 from api.routes import _original_resource_url, _public_transfer_presentation, _safe_original_resource, get_torrent
 from application.observability import Observability
+from core.presentation_safety import safe_original_resource_url
 from backup_support import restore_point_database
 from services import event_bus
 from transfers._repository_base import REQUEST_ADMITTED_VERBATIM
@@ -326,3 +328,108 @@ def test_details_stays_behind_the_existing_authentication_boundary():
     from auth.policy import is_public_path
     assert not is_public_path("/api/torrents/1")
     assert not is_public_path("/api/torrents/1/trace")
+
+
+# ── Declared public resource identifiers (B03): Media Downloads' YouTube ``v`` ──
+# The one operator-authorized exception. VIDEO is an inert, well-formed fake
+# id (11 characters of the YouTube id alphabet), not a real video.
+
+VIDEO = "Fixture_0-a"
+WATCH = f"https://www.youtube.com/watch?v={VIDEO}"
+
+
+def test_a_youtube_watch_page_keeps_only_its_declared_video_id_and_stays_copyable():
+    assert _original_resource_url(_request("https", WATCH), True) == (WATCH, True)
+    assert _safe_original_resource(_request("https", WATCH)) == WATCH
+    for host in ("youtube.com", "m.youtube.com", "music.youtube.com"):
+        raw = f"https://{host}/watch?v={VIDEO}"
+        assert _original_resource_url(_request("https", raw), True) == (raw, True)
+
+
+@pytest.mark.parametrize("raw, shown", [
+    # Anything else in the query stays redacted, and the URL is not copyable.
+    (f"{WATCH}&t=42", f"{WATCH}&…"),
+    (f"https://www.youtube.com/watch?list=PLfixture&v={VIDEO}", f"{WATCH}&…"),
+    (f"{WATCH}&token={CANARY}", f"{WATCH}&…"),
+    (f"{WATCH}#{CANARY}", WATCH),
+    (f"https://user:{CANARY}@www.youtube.com/watch?v={VIDEO}", WATCH),
+    # Ambiguous: a repeated, case-variant or encoded duplicate keeps nothing.
+    (f"{WATCH}&v={VIDEO}", "https://www.youtube.com/watch?…"),
+    (f"{WATCH}&V={CANARY}", "https://www.youtube.com/watch?…"),
+    (f"https://www.youtube.com/watch?%76={VIDEO}", "https://www.youtube.com/watch?…"),
+    (f"https://www.youtube.com/watch?v={VIDEO}&%76={VIDEO}", "https://www.youtube.com/watch?…"),
+    # A value off the id contract keeps nothing.
+    ("https://www.youtube.com/watch?v=short", "https://www.youtube.com/watch?…"),
+    (f"https://www.youtube.com/watch?v={VIDEO}x", "https://www.youtube.com/watch?…"),
+    (f"https://www.youtube.com/watch?v={VIDEO[:-1]}%41", "https://www.youtube.com/watch?…"),
+    ("https://www.youtube.com/watch?v=", "https://www.youtube.com/watch?…"),
+    ("https://www.youtube.com/watch?v", "https://www.youtube.com/watch?…"),
+    # Not a declared watch page: no identifier at all.
+    (f"https://files.example/watch?v={VIDEO}", "https://files.example/watch?…"),
+    (f"https://www.youtube.com.evil.example/watch?v={VIDEO}", "https://www.youtube.com.evil.example/watch?…"),
+    (f"https://www.youtube.com/embed?v={VIDEO}", "https://www.youtube.com/embed?…"),
+    (f"https://www.youtube.com/watch/?v={VIDEO}", "https://www.youtube.com/watch/?…"),
+    (f"https://www.youtube.com:8443/watch?v={VIDEO}", "https://www.youtube.com:8443/watch?…"),
+    (f"https://youtu.be/{VIDEO}?si={CANARY}", f"https://youtu.be/{VIDEO}?…"),
+])
+def test_only_an_unambiguous_valid_declared_identifier_survives_and_partial_redaction_is_never_copyable(raw, shown):
+    result = _details(_request("https", raw))
+    assert result["original_resource_sanitized_full"] == shown
+    assert result["original_resource_copy_allowed"] is False
+    assert CANARY not in json.dumps(result)
+
+
+def _declaring(monkeypatch, *declarations):
+    """The catalog replaced by integrations declaring only ``declarations``."""
+    import integrations.catalog as catalog
+    from integrations.definition import IntegrationPresentation
+    fakes = tuple(SimpleNamespace(presentation=IntegrationPresentation(status_name=f"Fixture {index}",
+                                                                        resource_identifiers=declare))
+                  for index, declare in enumerate(declarations))
+    monkeypatch.setattr(catalog, "definitions", fakes)
+
+
+@pytest.mark.parametrize("declared", [
+    {"token": re.compile(r"[A-Za-z0-9]{1,64}")},           # a credential name, whatever is declared
+    {"X-Amz-Signature": re.compile(r"[A-Za-z0-9]{1,64}")},
+    {"sig": re.compile(r"[A-Za-z0-9]{1,64}")},
+    {"a": re.compile(r".*"), "b": re.compile(r".*"), "c": re.compile(r".*")},   # more than two
+    {"id": r"[A-Za-z0-9]{1,64}"},                           # not a compiled contract
+    {"i d": re.compile(r".*")},                             # not a plain name
+])
+def test_core_refuses_an_inadmissible_declaration_and_keeps_full_redaction(monkeypatch, declared):
+    _declaring(monkeypatch, lambda address: declared)
+    for name in declared:
+        raw = f"https://files.example/a?{name}=Value1"
+        assert safe_original_resource_url("https", raw) == "https://files.example/a?…"
+
+
+def test_core_grammar_bounds_a_declared_contract_and_conflicting_or_failing_declarations_declare_nothing(monkeypatch):
+    raw = "https://files.example/a?id=Value1"
+    loose = re.compile(r".*")
+    _declaring(monkeypatch, lambda address: {"id": loose})
+    assert safe_original_resource_url("https", raw) == raw
+    assert safe_original_resource_url("https", "https://files.example/a?id=a.b") == "https://files.example/a?…"
+    assert safe_original_resource_url("https", f"https://files.example/a?id={'x' * 65}") == "https://files.example/a?…"
+    _declaring(monkeypatch, lambda address: {"id": loose}, lambda address: {"id": loose})
+    assert safe_original_resource_url("https", raw) == "https://files.example/a?…"
+
+    def broken(address):
+        raise RuntimeError("cannot judge")
+    _declaring(monkeypatch, broken)
+    assert safe_original_resource_url("https", raw) == "https://files.example/a?…"
+    _declaring(monkeypatch)
+    assert safe_original_resource_url("https", WATCH) == "https://www.youtube.com/watch?…"
+
+
+def test_media_downloads_is_the_only_declaring_integration_and_core_names_no_provider():
+    import inspect
+
+    import core.presentation_safety as safety
+    declaring = [definition.name for definition in definitions
+                 if definition.presentation.resource_identifiers is not None]
+    assert declaring == ["Media Downloads"]
+    media = next(definition for definition in definitions if definition.name == "Media Downloads")
+    assert set(media.presentation.resource_identifiers(WATCH)) == {"v"}
+    source = inspect.getsource(safety).casefold()
+    assert "youtube" not in source and "media" not in source

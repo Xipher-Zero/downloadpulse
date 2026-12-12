@@ -181,6 +181,14 @@ def build(options: MediaOptions, environment):
     return provider, executor
 
 
+def resource_identifiers(address: str) -> dict | None:
+    """The public resource identifiers an address carries
+    (``providers.media.plan.resource_identifiers``): a YouTube watch page's
+    ``v`` only."""
+    from providers.media.plan import resource_identifiers as identifiers
+    return identifiers(address)
+
+
 def pending_site(address: str) -> str | None:
     """The site a medium is on while its title is unread
     (``providers.media.plan.pending_site``), for its provisional title."""
@@ -212,5 +220,8 @@ definition = IntegrationDefinition(
         # "YouTube Download — Name Pending" until the title is read; on no
         # curated site, the transfer label above: "Media Download — Name Pending".
         pending_site=pending_site,
+        # A YouTube watch page keeps its video id (``v``) in its safe
+        # original resource: the one declared public identifier.
+        resource_identifiers=resource_identifiers,
     ),
 )

@@ -7,6 +7,7 @@ completeness when the derived index lags, breaks or is unsupported.
 """
 from __future__ import annotations
 
+import re
 import sqlite3
 
 import pytest
@@ -617,7 +618,7 @@ async def test_grouped_and_transfer_query_plans_are_driven_by_the_transfer_index
                 # The next page runs the earlier-page check as well.
                 await _page(**query, before=first["next_before"], snapshot=first["snapshot"])
             for sql, params in seen:
-                kind = ("walk" if "ORDER BY" in sql and "j.transfer_id, j.related_transfer_id FROM" in sql
+                kind = ("walk" if "ORDER BY" in sql and re.search(r"j\.transfer_id, j\.related_transfer_id\s+FROM", sql)
                         else "member" if ("(j.transfer_id = ? OR j.related_transfer_id = ?)" in sql
                                           or "(j.transfer_id = g.ref OR j.related_transfer_id = g.ref)" in sql)
                         else "other")

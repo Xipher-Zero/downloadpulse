@@ -1647,14 +1647,18 @@ function fmtSize(b) {
 // A transfer's title: the backend's one name (transfers.display_name), a
 // multi-file name said from its parts in the page's language -- "<name> + N
 // more", or a collection base's "<base> + N files" -- or a provisional media
-// title ("<site> Download — Name Pending"), else its text as given.
+// title ("<site> Download (Name Pending)", or "(Name Unavailable)" once
+// reading it has definitively stopped), else its text as given. The state is
+// the server's ``form``, never read from the words.
 // Plain text; the caller escapes it.
 function transferTitle(t) {
   const parts = t && t.display_name_parts;
-  // A medium whose title is not read yet: "<site> Download — Name Pending".
+  const site = parts && typeof parts.site === 'string' && parts.site ? parts.site : '';
   if (parts && parts.form === 'pending') {
-    return typeof parts.site === 'string' && parts.site
-      ? DPI18n.t('transfer.name.pending_site', {site: parts.site}) : DPI18n.t('transfer.name.pending');
+    return site ? DPI18n.t('transfer.name.pending_site', {site}) : DPI18n.t('transfer.name.pending');
+  }
+  if (parts && parts.form === 'unavailable') {
+    return site ? DPI18n.t('transfer.name.unavailable_site', {site}) : DPI18n.t('transfer.name.unavailable');
   }
   if (parts && typeof parts.name === 'string' && parts.name && Number.isInteger(parts.count)) {
     return DPI18n.t(parts.form === 'files' ? 'transfer.name.files' : 'transfer.name.more',
@@ -4152,22 +4156,87 @@ async function dpCopyOriginalResource(snapshot) {
   }
   toast(DPI18n.t('details.resource.copied'), 'success');
 }
+/* The transfer whose Original Resource the operator expanded, kept across
+ * that transfer's ordinary refreshes and put away when Details closes or opens
+ * another transfer (showDetail). */
+let dpResourceExpanded = null;
+const DP_RESOURCE_SUBJECT = JSON.stringify({subject: {$t: 'details.field.original_resource'}});
+function dpResourceToggleSays(toggle, expanded) {
+  const key = expanded ? 'settings.disclosure.collapse' : 'settings.disclosure.expand';
+  toggle.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+  toggle.dataset.i18nAttr = `aria-label:${key};data-tooltip:${key}`;
+  const words = DPI18n.t(key, {subject: DPI18n.t('details.field.original_resource')});
+  toggle.setAttribute('aria-label', words);
+  toggle.dataset.tooltip = words;
+}
 function dpRenderOriginalResource(modalBody, t) {
   const full = typeof t.original_resource_sanitized_full === 'string' ? t.original_resource_sanitized_full : '';
   const field = modalBody?.querySelector('.dp-detail-original-resource .dv');
   if (!field) return;
+  field.parentElement.querySelector('.dp-detail-resource-expanded')?.remove();
   if (!full) { field.textContent = t.original_resource || '—'; return; }
-  // The compact value; the complete safe URL is its tooltip (ui-tooltip.js:
-  // on hover or keyboard focus, bounded and scrolling however long the URL,
-  // hidden by Escape or by opening its Copy URL menu).
+  // The compact value, exactly as before; the complete safe URL is its
+  // tooltip (ui-tooltip.js: on hover or keyboard focus, bounded and scrolling
+  // however long the URL, hidden by Escape or by opening its Copy URL menu).
   const value = document.createElement('span');
   value.className = 'dp-detail-resource';
   value.tabIndex = 0;
   value.dataset.tooltip = full;
   value.textContent = t.original_resource || full;
-  field.replaceChildren(value);
-  if (t.original_resource_copy_allowed === true) dpDetailResource = {url: full, node: value};
+  // DP's disclosure chevron right after it (right closed, down open; the
+  // closed chevron reads the page's direction): it shows the complete URL
+  // beneath the row, wrapped, and Copy URL beside it where copying is allowed.
+  const region = document.createElement('div');
+  region.className = 'dp-detail-resource-expanded';
+  region.id = 'dp-detail-resource-expanded';
+  const url = document.createElement('span');
+  url.className = 'dp-detail-resource-expanded-url';
+  url.textContent = full;
+  region.append(url);
+  const toggle = document.createElement('button');
+  toggle.type = 'button';
+  toggle.className = 'dp-icon-btn dp-icon-btn--ghost dp-detail-resource-toggle';
+  toggle.setAttribute('aria-controls', region.id);
+  toggle.dataset.i18nValues = DP_RESOURCE_SUBJECT;
+  toggle.innerHTML = `<span class="dp-detail-resource-chevron" aria-hidden="true">${window.DPIcons?.svg?.('chevronRight') || ''}</span>`;
+  const expanded = dpResourceExpanded !== null && dpResourceExpanded === Number(t.id);
+  dpResourceToggleSays(toggle, expanded);
+  region.hidden = !expanded;
+  toggle.addEventListener('click', () => {
+    const open = toggle.getAttribute('aria-expanded') !== 'true';
+    dpResourceExpanded = open ? Number(t.id) : null;
+    dpResourceToggleSays(toggle, open);
+    // The operator's own toggle rolls the region down or up (ui-motion.js).
+    if (window.DPMotion) window.DPMotion.disclose(region, open, {animate: true, focusReturn: toggle});
+    else region.hidden = !open;
+  });
+  // Held to the value in an unbreakable end (its word joiner is the
+  // stylesheet's, so the row's text stays the value's): the chevron never
+  // wraps onto a line of its own; it takes the value's last characters.
+  const end = document.createElement('span');
+  end.className = 'dp-detail-resource-end';
+  end.append(toggle);
+  field.replaceChildren(value, end);
+  field.after(region);
+  if (t.original_resource_copy_allowed !== true) return;
+  const snapshot = {url: full, node: value};
+  dpDetailResource = snapshot;
+  // Copy URL beside the complete URL: the same copy as the value's menu,
+  // offered only where that menu is (the URL is the safe value itself). A
+  // refresh that keeps the very value element keeps its snapshot
+  // (dpDrawHeldDetail), so a connected button copies through that one.
+  const copy = document.createElement('button');
+  copy.type = 'button';
+  copy.className = 'dp-icon-btn dp-icon-btn--ghost dp-detail-resource-copy';
+  copy.dataset.i18nAttr = 'aria-label:details.resource.copy;data-tooltip:details.resource.copy';
+  copy.setAttribute('aria-label', DPI18n.t('details.resource.copy'));
+  copy.dataset.tooltip = DPI18n.t('details.resource.copy');
+  copy.innerHTML = window.DPIcons?.svg?.('copy') || '';
+  copy.addEventListener('click', () => dpCopyOriginalResource(
+    copy.isConnected && dpDetailResource?.url === full ? dpDetailResource : snapshot));
+  region.append(copy);
 }
+document.addEventListener('downloadpulse:detail-closed', () => { dpResourceExpanded = null; });
 document.addEventListener('downloadpulse:detail-closed', () => { dpDetailResource = null; });
 
 /* Details' ERROR: the message as it always was, and -- when the backend
@@ -4513,6 +4582,8 @@ async function showDetail(id, {restore = null} = {}) {
   const modalTitle = document.getElementById('modal-title');
   const modalBody = document.getElementById('modal-body');
   dpDetailResource = null;
+  // Another transfer's Details opens with its Original Resource collapsed.
+  if (dpResourceExpanded !== Number(id)) dpResourceExpanded = null;
   dpCloseContextMenu(false);
   const opening = ++dpDetailOpening;
   const current = () => opening === dpDetailOpening && DPModal.mode === 'details';

@@ -123,6 +123,32 @@ def pending_site(address: str) -> str | None:
     return None if extractor is None else site_of(extractor)
 
 
+# The one public resource identifier Media Downloads declares (an operator-
+# reviewed exception): a YouTube watch page's ``v``, the video's own id. Only
+# on YouTube's own watch hosts and only on the watch path; nowhere else.
+_WATCH_HOSTS = frozenset({"youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com"})
+_WATCH_IDENTIFIERS = {"v": _VIDEO_ID}
+
+
+def resource_identifiers(address: str) -> dict | None:
+    """The public identifiers ``address`` carries in its query, by name and
+    their contract (``IntegrationPresentation.resource_identifiers``): a
+    YouTube watch page's ``v``, else ``None``. Pure and cheap (no extractor
+    lookup): a host and path test."""
+    if "youtube.com/watch" not in str(address or "").lower():
+        return None     # cheap: most addresses are no watch page at all
+    try:
+        parts = urlsplit(str(address or "").strip())
+        host = (parts.hostname or "").lower()
+    except ValueError:
+        return None
+    if parts.scheme.lower() not in {"http", "https"} or parts.port is not None:
+        return None
+    if host not in _WATCH_HOSTS or parts.path != "/watch":
+        return None
+    return dict(_WATCH_IDENTIFIERS)
+
+
 def names_item_in_collection(address: str) -> bool:
     """Pure: whether ``address`` names one explicit video AND the playlist
     enclosing it, each by exactly one stable id. Never guesses: a missing,

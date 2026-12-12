@@ -118,11 +118,16 @@ withdrawal and the per-client limits. Its pause and resume are its person's own 
   `client_reference`, `name` (the transfer's title as DownloadPulse shows it:
   the Downloads list's derived display name, so a media download's resolved
   title replaces its link's placeholder; a change moves the cursor),
-  `name_pending` (while that title is provisional -- "YouTube Download — Name
-  Pending", the link's title not read yet -- `{site}`, the site's name or
-  `null` for none, so the extension says the title in its own language;
-  otherwise absent or `null`; `name` keeps the English title for older
-  extensions; added in 1.0.12), `source`
+  `name_pending` (while that title is provisional -- "YouTube Download (Name
+  Pending)", the title of its link or links not read yet, one link or a
+  group -- `{site}`, the site's name or `null` for none, so the extension
+  says the title in its own language; otherwise absent or `null`; `name`
+  keeps the English title for older extensions; added in 1.0.12),
+  `name_unavailable` (in its place once reading that title has definitively
+  stopped without one -- "YouTube Download (Name Unavailable)" -- `{site}`
+  likewise; a Retry that reads it again makes it `name_pending` again; an
+  extension that predates it shows `name`, which already says Unavailable;
+  added in 1.0.15), `source`
   (a summary without query, credentials or payload), `phase`, `reason`, `actionability`, `paused_by`, `error`,
   `progress`, `estimate`, `control`, `pause_discards_progress` (a Pause would
   discard the progress made and the download starts over: the extension's Pause

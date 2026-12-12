@@ -31,6 +31,7 @@ its plan against the journal and the index.
 """
 from __future__ import annotations
 
+import json
 import logging
 import re
 import sqlite3
@@ -220,8 +221,9 @@ async def record(db, event: JournalEvent) -> bool:
         # (its files' names once there are any, else what it was submitted as), read in
         # this same transaction. A media link is "watch" until its title is known, and
         # every event after that carries the title (operator, 2026-11-19). The
-        # lists' provisional "<site> Download — Name Pending" is a projection
-        # said in each reader's language, never recorded here.
+        # lists' provisional "<site> Download (Name Pending)" (or "(Name
+        # Unavailable)") is a projection said in each reader's language, never
+        # recorded here.
         from transfers.presentation_repository import transfer_display_names
         name = (await transfer_display_names(db, (int(event.transfer_id),), provisional=False)).get(
             int(event.transfer_id))
@@ -415,7 +417,8 @@ _EVENT_COLUMNS = """j.id, j.occurred_at, j.category, j.event_type, j.severity, j
 
 
 def _predicate(*, member: bool, category: str | None, severity: str | None, since: float | None,
-               search: SearchPlan | None, text: str | None, upper: int) -> tuple[list[str], list]:
+               search: SearchPlan | None, text: str | None, upper: int,
+               attributed: tuple = ()) -> tuple[list[str], list]:
     """THE filter predicate of a page, as SQL clauses over ``event_journal j``
     (the caller adds the id bounds), in one of two forms with one meaning:
 
@@ -433,7 +436,10 @@ def _predicate(*, member: bool, category: str | None, severity: str | None, sinc
 
     ``text`` is the index phrase (``_phrase``) when the plan's text is
     answerable; the walk form leaves an index-driven text search (no ``#id``)
-    to the caller."""
+    to the caller. ``attributed``: the transfers the plan's text names by
+    their original resource (``transfers.downloads_read_model
+    .original_resource_matches``), whose events -- as subject or related
+    transfer, exactly as ``#id`` correlates them -- match too."""
     plus = "+" if member else ""
     clauses: list[str] = []
     params: list = []
@@ -454,6 +460,11 @@ def _predicate(*, member: bool, category: str | None, severity: str | None, sinc
     if search is not None and search.transfer_id is not None:
         alternatives.append(f"{plus}j.transfer_id = ? OR {plus}j.related_transfer_id = ?")
         alternative_params.extend([search.transfer_id, search.transfer_id])
+    if attributed:
+        ids = json.dumps([int(ref) for ref in attributed])
+        alternatives.append(f"{plus}j.transfer_id IN (SELECT value FROM json_each(?)) "
+                            f"OR {plus}j.related_transfer_id IN (SELECT value FROM json_each(?))")
+        alternative_params.extend([ids, ids])
     if text is not None:
         if member:
             alternatives.append("j.id IN m")
@@ -496,14 +507,16 @@ async def _tally(db, refs, *, low: int, high: int, member: tuple[list[str], list
     return {int(row["ref"]): int(row["n"]) for row in rows}
 
 
-async def _grouped_walk(db, where, *, source: str, key: str, limit: int, before: int | None, snapshot: int,
-                        upper: int, member: tuple[list[str], list],
+async def _grouped_walk(db, walk, *, limit: int, before: int | None, snapshot: int, upper: int,
+                        member: tuple[list[str], list],
                         text: str | None) -> tuple[list[tuple[str, int, int]], bool]:
     """The By-item view's entries on one page: ``(kind, ref, newest_id)``,
     ``kind`` ``"transfer"`` (``ref`` its id) or ``"event"`` (``ref`` the id of
     an event that names no transfer), newest first, and whether more follow.
 
-    It walks the page's own newest-first predicate (``where``) from ``upper``
+    It walks the page's own newest-first predicate (``walk(bound)``: at most
+    ``GROUP_WALK_CHUNK`` matches at or below ``bound``, newest first, every
+    stream of the page merged by id) from the page's upper bound
     and keeps each entry the first time it is met, which is at its newest
     matching event: the walk IS the order. An event that names two transfers
     (subject and related) places both, together -- an event's entries are
@@ -524,10 +537,7 @@ async def _grouped_walk(db, where, *, source: str, key: str, limit: int, before:
     checked: set[int] = set()
     bound, more = upper, False
     while not more:
-        sql, values = where(("<=", bound))
-        chunk = await db.fetchall(
-            f"SELECT {key} AS id, j.transfer_id, j.related_transfer_id FROM {source} WHERE {sql} "
-            f"ORDER BY {key} DESC LIMIT ?", [*values, GROUP_WALK_CHUNK])
+        chunk = await walk(bound)
         referenced = [[int(ref) for ref in (row["transfer_id"], row["related_transfer_id"]) if ref is not None]
                       for row in chunk]
         if before is not None:
@@ -583,7 +593,8 @@ async def _grouped_items(db, entries, *, snapshot: int, member: tuple[list[str],
     for kind, ref, newest in entries:
         row = rows[newest]
         if kind == "event":
-            items.append({"kind": "event", "event": _public(row)})
+            # An event that names no transfer: no name of a transfer changed.
+            items.append({"kind": "event", "event": {**_public(row), "original_resource": None}})
             continue
         count = counts.get(ref, 0)
         head = heads.get(ref)
@@ -629,7 +640,7 @@ async def _page_result(db, items: list, *, limit: int, snapshot: int, since: flo
 async def page(db, *, limit: int, before: int | None, snapshot: int | None, category: str | None,
                severity: str | None, since: float | None, search: SearchPlan | None,
                after: int | None = None, last: bool = False, transfer: int | None = None,
-               grouped: bool = False) -> dict:
+               grouped: bool = False, attributed: tuple = ()) -> dict:
     """One newest-first page of the journal at or below ``snapshot``.
 
     Navigation is by the unique, commit-ordered id, so one frozen snapshot and
@@ -653,6 +664,12 @@ async def page(db, *, limit: int, before: int | None, snapshot: int | None, cate
     this a restriction). Its transfer's two indexes drive the walk whatever
     else is filtered (``_predicate``'s member form), so its cost follows the
     transfer's history, never the journal's.
+
+    ``attributed`` (with a text search): the transfers whose original
+    resource holds the text (``_predicate``); every event of theirs matches.
+    The text index still drives its own stream; the attributed transfers'
+    events are a second stream on their own indexes, and the two are merged
+    by id, each read no further than the page needs.
 
     ``grouped`` is the Activity Log's By-item view (``_grouped_page``): the
     same predicate, walked the same way, presented as one entry per transfer
@@ -679,7 +696,9 @@ async def page(db, *, limit: int, before: int | None, snapshot: int | None, cate
             pending = await pending_index_rows(db, INDEX_BATCH + 1)
             status = search_contract.COMPLETE if pending == 0 else search_contract.INDEX_INCOMPLETE
             text = _phrase(search.text)
-    filters = dict(category=category, severity=severity, since=since, search=search, text=text, upper=upper)
+    attributed = tuple(attributed or ()) if search is not None and search.text is not None else ()
+    filters = dict(category=category, severity=severity, since=since, search=search, text=text, upper=upper,
+                   attributed=attributed)
     match: list = []
     # A statement's leading common table (``_text_matches``), when it has one.
     lead, lead_params = "", []
@@ -696,45 +715,81 @@ async def page(db, *, limit: int, before: int | None, snapshot: int | None, cate
         # Text alone: the index drives the page, newest match first from the
         # cursor bound, and every other filter is checked per match -- the
         # walk stops at the page instead of first collecting every match the
-        # history holds.
+        # history holds. Transfers the text names by their original resource
+        # (``attributed``) do not change that: their events are a second
+        # stream, driven by the transfers' own two indexes, merged by id.
         text_driven = text is not None and search.transfer_id is None
         if text_driven:
             match = [text]
             filters["text"] = None
-        walk, walk_params = _predicate(member=False, **filters)
+        walk, walk_params = _predicate(member=False, **{**filters, "attributed": () if text_driven else attributed})
         clauses = ["j.id <= ?", *walk]
         params = [upper, *walk_params]
     source = f"{FTS_TABLE} f CROSS JOIN event_journal j ON j.id = f.rowid" if text_driven else "event_journal j"
     key = "f.rowid" if text_driven else "j.id"
+    # The attributed stream (text-driven pages only): every event of the
+    # attributed transfers, as subject or related transfer -- one seek of
+    # each transfer's own index (``idx_event_journal_transfer``,
+    # ``idx_event_journal_related``) -- with every other filter checked per
+    # event in the member form. Its cost follows those transfers' histories,
+    # never the journal's.
+    streams = [(source, key, clauses, params, match)]
+    if text_driven and attributed:
+        refs = json.dumps([int(ref) for ref in attributed])
+        others, other_params = _predicate(member=True, **{**filters, "search": None, "text": None, "attributed": ()})
+        streams.append((
+            "(SELECT id FROM event_journal WHERE transfer_id IN (SELECT value FROM json_each(?)) "
+            "UNION SELECT id FROM event_journal WHERE related_transfer_id IN (SELECT value FROM json_each(?))) a "
+            "CROSS JOIN event_journal j ON j.id = a.id",
+            "a.id", ["a.id <= ?", *others], [upper, *other_params], [refs, refs]))
 
-    def where(*bounds: tuple[str, int]) -> tuple[str, list]:
-        """The one filter predicate, plus id bounds on the walking key."""
-        extra = [f"{key} {op} ?" for op, _ in bounds]
-        values = [value for _, value in bounds]
-        if text_driven:
-            head = [f"f.{FTS_TABLE} MATCH ? AND f.rowid <= ?", *extra]
-            return " AND ".join(head + clauses), [*match, upper, *values, *params]
-        return " AND ".join(clauses + extra), [*params, *values]
+    def where(*bounds: tuple[str, int]) -> list[tuple[str, str, str, list]]:
+        """The one filter predicate, plus id bounds on the walking key: per
+        stream, ``(source, key, sql, values)``."""
+        found = []
+        for stream_source, stream_key, stream_clauses, stream_params, stream_head in streams:
+            extra = [f"{stream_key} {op} ?" for op, _ in bounds]
+            values = [value for _, value in bounds]
+            if stream_key == "f.rowid":
+                head = [f"f.{FTS_TABLE} MATCH ? AND f.rowid <= ?", *extra]
+                found.append((stream_source, stream_key, " AND ".join(head + stream_clauses),
+                              [*stream_head, upper, *values, *stream_params]))
+            else:
+                found.append((stream_source, stream_key, " AND ".join(stream_clauses + extra),
+                              [*stream_head, *stream_params, *values]))
+        return found
 
-    async def rows(predicate: tuple[str, list], direction: str, count: int) -> list:
-        sql, values = predicate
-        return await db.fetchall(
-            f"""{lead}SELECT {_EVENT_COLUMNS}
-                FROM {source} WHERE {sql}
-                ORDER BY {key} {direction} LIMIT ?""",
-            [*lead_params, *values, count],
-        )
+    async def rows(predicate: list, direction: str, count: int, columns: str = _EVENT_COLUMNS) -> list:
+        """The first ``count`` matches in ``direction`` by id: each stream
+        read no further than ``count`` on its own key, then merged by id
+        (an event two streams both match is one)."""
+        merged: dict[int, Any] = {}
+        for stream_source, stream_key, sql, values in predicate:
+            for row in await db.fetchall(
+                    f"""{lead}SELECT {stream_key} AS walk_id, {columns}
+                        FROM {stream_source} WHERE {sql}
+                        ORDER BY {stream_key} {direction} LIMIT ?""",
+                    [*lead_params, *values, count]):
+                merged.setdefault(int(row["walk_id"]), row)
+        ordered = sorted(merged, reverse=direction == "DESC")[:count]
+        return [merged[ref] for ref in ordered]
 
-    async def matches(predicate: tuple[str, list], bound: int) -> int:
-        sql, values = predicate
-        row = await db.fetchone(f"{lead}SELECT COUNT(*) AS n FROM (SELECT 1 FROM {source} WHERE {sql} LIMIT ?)",
+    async def matches(predicate: list, bound: int) -> int:
+        selects = [f"SELECT {stream_key} AS id FROM {stream_source} WHERE {sql}"
+                   for stream_source, stream_key, sql, _values in predicate]
+        values = [value for *_head, stream_values in predicate for value in stream_values]
+        row = await db.fetchone(f"{lead}SELECT COUNT(*) AS n FROM ({' UNION '.join(selects)} LIMIT ?)",
                                 [*lead_params, *values, bound])
         return int(row["n"]) if row else 0
 
     if grouped:
         member_form = _predicate(member=True, **{**filters, "text": text})
-        found, more = await _grouped_walk(db, where, source=source, key=key, limit=limit, before=before,
-                                          snapshot=int(snapshot), upper=upper, member=member_form, text=text)
+        async def walk(bound: int) -> list:
+            return await rows(where(("<=", bound)), "DESC", GROUP_WALK_CHUNK,
+                              columns="j.id AS id, j.transfer_id, j.related_transfer_id")
+
+        found, more = await _grouped_walk(db, walk, limit=limit, before=before, snapshot=int(snapshot),
+                                          upper=upper, member=member_form, text=text)
         items = await _grouped_items(db, found, snapshot=int(snapshot), member=member_form, text=text)
         oldest = found[-1][2] if found else None
         result = await _page_result(db, items, limit=limit, snapshot=snapshot, since=since, search=search,
@@ -775,7 +830,8 @@ async def page(db, *, limit: int, before: int | None, snapshot: int | None, cate
     older = 0
     if oldest is not None and not last and (after is not None or len(found) > limit):
         older = await matches(where(("<", oldest)), limit + 1)
-    result = await _page_result(db, [_public(row) for row in items], limit=limit, snapshot=snapshot, since=since,
+    result = await _page_result(db, await _name_provenance(db, [_public(row) for row in items]), limit=limit,
+                                snapshot=snapshot, since=since,
                                 search=search, status=status, pending=pending)
     result.update(has_more=older > 0, next_before=oldest if older > 0 else None,
                   # Whether a page lies beyond the next one: the older matches exceed one page.
@@ -785,6 +841,43 @@ async def page(db, *, limit: int, before: int | None, snapshot: int | None, cate
     if final_page is not None:
         result["page"] = final_page
     return result
+
+
+async def _name_provenance(db, events: list[dict]) -> list[dict]:
+    """Each public event's ``original_resource``: the complete safe original
+    resource (``core.presentation_safety.safe_original_resource_url``, the
+    one shared with Details and search) beneath a CHANGED transfer name --
+    an event whose recorded name (``subject_name``, written with the event
+    and never rewritten) differs from the name its transfer's previous event
+    recorded, as a media link's events read "watch" until its title is
+    known. Shown only where it is the one link that transfer was submitted
+    as; a group's or alternates' change, or a transfer whose submitted link
+    is no longer known or has no safe address, says none rather than choose
+    one. Read from immutable facts at read time: nothing is recorded or
+    backfilled. ``None`` everywhere else. One statement for the page's
+    previous names, each one seek of the transfer's own index, and one for
+    its submitted links."""
+    for event in events:
+        event["original_resource"] = None
+    named = [event for event in events if event["transfer_id"] is not None and event["name"]]
+    if not named:
+        return events
+    marks = ",".join("(?, ?)" for _ in named)
+    rows = await db.fetchall(
+        f"WITH p(id, ref) AS (VALUES {marks}) SELECT p.id AS id, (SELECT j.subject_name FROM event_journal j "
+        "WHERE j.transfer_id = p.ref AND j.id < p.id ORDER BY j.id DESC LIMIT 1) AS previous FROM p",
+        [value for event in named for value in (event["id"], int(event["transfer_id"]))])
+    previous = {int(row["id"]): row["previous"] for row in rows}
+    changed = [event for event in named
+               if previous.get(event["id"]) is not None and previous[event["id"]] != event["name"]]
+    if not changed:
+        return events
+    from transfers.downloads_read_model import single_root_original_resources
+
+    resources = await single_root_original_resources(db, {int(event["transfer_id"]) for event in changed})
+    for event in changed:
+        event["original_resource"] = resources.get(int(event["transfer_id"]))
+    return events
 
 
 def _public(row: dict) -> dict:

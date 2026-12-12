@@ -11,22 +11,27 @@ shapes the response; it never queries core's tables itself
 from that route.
 """
 import json
+import logging
+from typing import NamedTuple
 
 from core import search_contract
-from core.presentation_safety import safe_public_host
+from core.presentation_safety import safe_original_resource_url, safe_public_host
 from db.database import get_db
+from transfers import codec
 from transfers import file_selection as fs  # noqa: F401 -- the page statement's file-selection facts
 from transfers.display_name import normalized_transfer_display_name
 from transfers.manual_failover import switch_eligible_sql
 from transfers.models import BITTORRENT_REQUEST_KINDS
 from transfers.presentation_repository import (
-    candidate_inputs_sql, pending_request_failure_sql, public_source_identity,
+    SUBMITTED_ROOTS_SQL, candidate_inputs_sql, pending_request_failure_sql, public_source_identity,
 )
 from transfers.read_models import (
     ENDED_ROUTE_STATES as _ENDED_ROUTE_STATES, MUTATING_EXECUTION_STATES as _MUTATING_EXECUTION_STATES,
     QUEUE_MEMBER_SEEK_SQL as _QUEUE_MEMBER_SEEK_SQL, QUEUE_MEMBER_SQL as _QUEUE_MEMBER_SQL, active_execution_progress_sql, canonical_artifact_membership_sql,
     root_route_facts_by_root_in,
 )
+
+logger = logging.getLogger("downloadpulse.downloads_read_model")
 
 # The bounded list's remaining-work signal (Section 10 of the DP 1.0.12
 # presentation task) reuses the SAME cheap artifact-state classification the
@@ -63,6 +68,142 @@ _MUTATING_EXECUTION_STATES_SQL = ", ".join(f"'{state}'" for state in sorted(_MUT
 # so lifecycle aggregation and this bounded list's presentation-vote facts can
 # never again silently diverge onto different child sets.
 _CANONICAL_ARTIFACT_SQL = canonical_artifact_membership_sql("f")
+
+# The CTEs of a transfer's EFFECTIVE-STATUS facts: exactly the durable inputs
+# ``api.operational_downloads._row_presentation`` hands the one presentation
+# owner (``presentation_repository.effective_presentation``) -- its canonical
+# artifacts' recovery facts (with the operator-switch replacement hold), its
+# current root resource, the failure a reason may name and its input
+# challenge -- each over the statement's ``page`` (``id``) CTE. ONE definition,
+# used by both the full Downloads projection (``downloads_page``) and the
+# narrow status-search projection (``effective_status_facts``), so the two can
+# never feed the owner different facts. In dependency order.
+_EFFECTIVE_STATUS_CTES = {
+    "latest_root_switch": f"""
+        latest_root_switch AS (
+            SELECT p.request_id, MAX(p.ordinal) AS switch_ordinal
+            FROM route_attempt_provenance p
+            JOIN page ON page.id = p.transfer_id
+            WHERE p.operation = 'operator_switch'
+            GROUP BY p.request_id
+        )""",
+    "current_root_resource": f"""
+        current_root_resource AS (
+            SELECT rr.transfer_id, pr.state AS resource_state
+            FROM (
+                SELECT
+                    r.transfer_id,
+                    r.resource,
+                    ROW_NUMBER() OVER (
+                        PARTITION BY r.transfer_id
+                        ORDER BY r.ordinal, r.id
+                    ) AS row_number
+                FROM transfer_requests r
+                JOIN page
+                  ON page.id = r.transfer_id
+                WHERE r.parent_id IS NULL AND r.resource IS NOT NULL
+            ) rr
+            JOIN provider_resources pr
+              ON pr.transfer_id = rr.transfer_id
+             AND (pr.resource_key = json_extract(rr.resource, '$.id')
+                  OR (pr.resource_key IS NULL
+                      AND pr.id = json_extract(rr.resource, '$.id')))
+            WHERE rr.row_number = 1
+        )""",
+    "page_artifacts": f"""
+        page_artifacts AS (
+            SELECT f.id AS artifact_id, f.torrent_id AS transfer_id, f.status AS status,
+                   CASE WHEN json_valid(f.normalized_error) THEN json_extract(f.normalized_error, '$.category') END AS error_category
+            FROM download_files f
+            JOIN page ON page.id = f.torrent_id
+            WHERE {_CANONICAL_ARTIFACT_SQL}
+        )""",
+    "replacement_held": f"""
+        replacement_held AS (
+            SELECT f.id AS artifact_id
+            FROM download_files f
+            JOIN page ON page.id = f.torrent_id
+            JOIN transfer_requests fr ON fr.id = f.request_id AND fr.parent_id IS NULL
+            JOIN canonical_candidate_bindings b
+              ON b.canonical_artifact_id = f.id
+             AND b.candidate_order = COALESCE(f.selected_candidate, 0) + 1
+            JOIN canonical_candidate_origins o ON o.binding_id = b.id
+            JOIN transfer_requests r ON r.id = o.request_id
+            LEFT JOIN transfer_requests rp ON rp.id = r.parent_id
+            LEFT JOIN route_attempt_provenance op ON op.resolution_attempt_id = o.resolution_attempt_id
+            LEFT JOIN latest_root_switch sw ON sw.request_id = COALESCE(r.parent_id, r.id)
+            WHERE f.status NOT IN ('completed', 'deleted')
+            GROUP BY f.id
+            HAVING COUNT(*) = SUM(CASE
+                WHEN (rp.id IS NULL
+                      OR LOWER(TRIM(COALESCE(json_extract(rp.payload, '$.kind'), '')))
+                         NOT IN ('magnet', 'torrent', 'torrent_file', 'file'))
+                 AND r.transfer_id = f.torrent_id
+                 AND sw.switch_ordinal > op.ordinal
+                THEN 1 ELSE 0 END)
+        )""",
+    "artifact_presentation_facts": f"""
+        artifact_presentation_facts AS (
+            SELECT
+                pa.transfer_id AS transfer_id,
+                json_group_array(json_object(
+                    'artifact_id', pa.artifact_id,
+                    'status', pa.status,
+                    'quiescence_reason', ars.quiescence_reason,
+                    'decision_action', ars.decision_action,
+                    'last_applied_action', ars.last_applied_action,
+                    'decision_reason', ars.decision_reason,
+                    'last_applied_reason', ars.last_applied_reason,
+                    'wake_condition', ars.wake_condition,
+                    'recovery_claim_token', ars.recovery_claim_token,
+                    'awaiting_switched_provider', CASE WHEN replacement_held.artifact_id IS NULL THEN 0 ELSE 1 END,
+                    'error_category', pa.error_category
+                )) AS artifacts
+            FROM page_artifacts pa
+            LEFT JOIN artifact_recovery_state ars
+              ON ars.artifact_id = pa.artifact_id
+            LEFT JOIN replacement_held
+              ON replacement_held.artifact_id = pa.artifact_id
+            GROUP BY pa.transfer_id
+        )""",
+    "page_request_failure": f"""
+        page_request_failure AS (
+            {pending_request_failure_sql('SELECT id FROM page')}
+        )""",
+    "input_challenge": f"""
+        input_challenge AS (
+            SELECT c.transfer_id,
+                   json_object(
+                       'challenge_id', c.challenge_id, 'transfer_id', c.transfer_id,
+                       'generation', c.generation, 'reason', c.reason, 'origin', c.origin,
+                       'integration_id', c.integration_id, 'operation_id', c.operation_id,
+                       'request_id', c.request_id, 'artifact_id', c.artifact_id,
+                       'methods', c.methods, 'facts', c.facts
+                   ) AS challenge
+            FROM transfer_input_challenges c JOIN page ON page.id = c.transfer_id
+        )""",
+}
+
+# Their columns and joins, over ``torrents t`` and those CTEs: what the
+# projection row carries into ``_presentation_inputs``.
+_EFFECTIVE_STATUS_COLUMNS = """current_root_resource.resource_state AS _current_root_resource_state,
+            artifact_presentation_facts.artifacts AS _artifact_presentation_facts,
+            CASE WHEN json_valid(t.normalized_error) THEN json_extract(t.normalized_error, '$.category') END AS _transfer_error_category,
+            page_request_failure.state AS _request_failure_state,
+            page_request_failure.error_category AS _request_failure_category,
+            page_request_failure.retry_at AS _request_failure_retry_at,
+            input_challenge.challenge AS _input_challenge,
+            COALESCE(pause_intent.paused, 0) AS _paused_intent"""
+_EFFECTIVE_STATUS_JOINS = """LEFT JOIN current_root_resource
+          ON current_root_resource.transfer_id = t.id
+        LEFT JOIN artifact_presentation_facts
+          ON artifact_presentation_facts.transfer_id = t.id
+        LEFT JOIN page_request_failure
+          ON page_request_failure.transfer_id = t.id
+        LEFT JOIN input_challenge
+          ON input_challenge.transfer_id = t.id
+        LEFT JOIN transfer_pause_intents pause_intent
+          ON pause_intent.torrent_id = t.id"""
 
 # Dashboard Download Activity (``order=activity``): operational activity
 # first. Its rows are the transfers actively downloading now, in their
@@ -132,10 +273,16 @@ async def activity_downloading_candidates(after, limit: int) -> list[tuple[int, 
 # request's kind and name, the canonical artifacts' file names (from which the
 # displayed name is derived, by the same owner the list uses), the label, the
 # hash as displayed, the current error message, the canonical artifacts' source
-# hosts and the names of transfers consolidated into this one. Never a request
-# URL or payload, a credential or a provider's native detail. It runs ONCE per
-# request, into a table private to the request's own connection, which the
-# page and its total then both read.
+# hosts, the names of transfers consolidated into this one -- and, beside
+# them, the complete SAFE original resource of every root request -- each link
+# as submitted, a group's every member and alternate -- exactly as Details
+# says it (``core.presentation_safety.safe_original_resource_url``: no
+# userinfo, and only an integration's declared public identifier of the query,
+# so a credential or a signed component can never match), answered by the
+# original-resource index (``_resource_matches_on``), never by decoding a
+# payload per row. Never a raw request payload, a credential or a provider's
+# native detail. It runs ONCE per request, into a table private to the
+# request's own connection, which the page and its total then both read.
 _DOWNLOADS_MATCH = "dp_downloads_search_match"
 
 _DOWNLOADS_HITS = "dp_downloads_search_hits"
@@ -170,6 +317,115 @@ def _json_strings(value) -> list[str]:
         return []
     return [str(item) for item in decoded if item] if isinstance(decoded, list) else []
 
+def original_resources(payloads) -> list[str]:
+    """The complete safe original resource of each request ``payloads``
+    names (JSON request payloads), skipping any that has none."""
+    found = []
+    for payload in payloads:
+        try:
+            request = codec.request(codec.load(payload))
+        except (TypeError, ValueError, KeyError):
+            continue
+        url = safe_original_resource_url(request.kind, request.payload)
+        if url:
+            found.append(url)
+    return found
+
+async def single_root_original_resources(db, transfer_ids) -> dict[int, str]:
+    """Of ``transfer_ids``, each one submitted as exactly ONE link (one root
+    request, no group and no alternates) that has a complete safe original
+    resource: that resource. Any other transfer is absent, never given one
+    of several links."""
+    ids = sorted({int(item) for item in transfer_ids})
+    if not ids:
+        return {}
+    rows = await db.fetchall(
+        "SELECT transfer_id, COUNT(*) AS roots, MIN(payload) AS payload FROM transfer_requests "
+        f"WHERE parent_id IS NULL AND transfer_id IN ({','.join('?' for _ in ids)}) GROUP BY transfer_id", ids)
+    found = {}
+    for row in rows:
+        if int(row["roots"]) == 1:
+            urls = original_resources([row["payload"]])
+            if urls:
+                found[int(row["transfer_id"])] = urls[0]
+    return found
+
+class _IndexFault(Exception):
+    """The original-resource index failed a read (``__cause__``); the answer
+    came from the full read instead (``matches``)."""
+
+    def __init__(self, matches: set[int]):
+        super().__init__("original-resource index read failed")
+        self.matches = matches
+
+
+async def _resource_matches_on(db, needle: str) -> set[int]:
+    """On ``db``: the transfers whose complete safe original resource -- any
+    root request's, as Details says it (``original_resources``) -- holds
+    ``needle`` (already folded). Answered by the derived original-resource
+    index (``db.resource_search``, which holds only these safe addresses,
+    folded) plus the root requests not yet indexed, read directly, so the
+    answer is always complete; never a raw payload match, so a credential or
+    signed component can never match. Without the index (no FTS5 trigram
+    runtime, or written under another sanitizer contract) every root request
+    is read. An index that fails a read raises ``_IndexFault`` carrying the
+    full read's answer.
+
+    Complete under a concurrent catch-up: the contract, the indexed matches,
+    the watermark and the unindexed tail are read in ONE read transaction (a
+    WAL snapshot), so a catch-up committing between them -- which moves a
+    request from the tail into the index -- is either wholly seen or wholly
+    unseen. A caller already inside a transaction already holds that
+    snapshot; otherwise the reader opens a read-only transaction and always
+    ends it before returning or raising, so a caller's later writes (the
+    Downloads search's private table) or an index reset (the Activity
+    search's, on its own connection) never run inside it."""
+    import sqlite3
+
+    from db import resource_search
+
+    def matching(rows) -> set[int]:
+        return {int(row["transfer_id"]) for row in rows
+                if any(needle in search_contract.fold(url) for url in original_resources([row["payload"]]))}
+
+    async def everything() -> set[int]:
+        return matching(await db.fetchall(
+            "SELECT transfer_id, payload FROM transfer_requests WHERE parent_id IS NULL ORDER BY transfer_id"))
+
+    owned = not db.in_transaction
+    if owned:
+        await db.execute("BEGIN")          # deferred: its snapshot starts at the first read below
+    try:
+        try:
+            indexed = await resource_search.indexed_matches(db, needle)
+            if indexed is None:
+                return await everything()
+            return indexed | matching(await resource_search.unindexed_roots(db))
+        except sqlite3.DatabaseError as exc:
+            raise _IndexFault(await everything()) from exc
+    finally:
+        if owned and db.in_transaction:
+            await db.rollback()            # read only: nothing to keep
+
+
+async def original_resource_matches(text: str) -> list[int]:
+    """The transfers whose complete safe original resource holds the search
+    ``text``, folded as every search field is (``_resource_matches_on``):
+    the Activity Log search's attribution of a link to the transfers it was
+    submitted as. An index found unreadable is dropped for a rebuild."""
+    from db import resource_search
+
+    async with get_db() as db:
+        try:
+            return sorted(await _resource_matches_on(db, search_contract.fold(text)))
+        except _IndexFault as fault:
+            found = fault.matches
+            logger.warning("Original-resource search index failed and will be rebuilt: %s",
+                           type(fault.__cause__).__name__)
+    await resource_search.reset_index()
+    return sorted(found)
+
+
 def _downloads_search_match(needle, root_name, request_kind, filenames, label, display_hash, error_message,
                             hosts, contributors) -> int:
     names = _json_strings(filenames)
@@ -196,6 +452,30 @@ def _downloads_search_match(needle, root_name, request_kind, filenames, label, d
         root_is_canonical_identity=public_source_identity(request_kind).get("kind") in {"magnet", "torrent_file"})
     return int(needle in search_contract.fold(displayed))
 
+class StatusMatch(NamedTuple):
+    """A Downloads search's matches by effective status, decided by the
+    presentation owner before the page is cut (``api.operational_downloads``):
+    ``raw`` -- raw statuses whose effective status the raw status alone
+    decides (``presentation_repository.RAW_DECIDED_PRESENTATION``) and whose
+    words match -- and ``ids``, the other transfers whose presented status
+    matched."""
+    raw: tuple = ()
+    ids: tuple = ()
+
+async def status_search_candidates(status, exclude_raw) -> list[int]:
+    """The transfers a Downloads search by status must classify: every one
+    the list's status filter ``status`` admits (else the collection the list
+    shows) except those whose raw status alone decides their effective status
+    (``exclude_raw``). Ids only, in id order; the classification is the
+    presentation owner's."""
+    clauses, params = (["t.status = ?"], [status]) if status else (["t.status NOT IN ('deleted', 'consolidated')"], [])
+    if exclude_raw:
+        clauses.append(f"t.status NOT IN ({','.join('?' for _ in exclude_raw)})")
+        params.extend(exclude_raw)
+    async with get_db() as db:
+        rows = await db.fetchall(f"SELECT t.id FROM torrents t WHERE {' AND '.join(clauses)} ORDER BY t.id", params)
+    return [int(row["id"]) for row in rows]
+
 def _downloads_search_clause(plan) -> tuple[str, list]:
     """The plan as one predicate over ``torrents t``: the exact id alone, or
     membership in the request's evaluated text search (which includes the
@@ -205,20 +485,39 @@ def _downloads_search_clause(plan) -> tuple[str, list]:
         return "t.id = ?", [plan.transfer_id]
     return f"t.id IN (SELECT id FROM temp.{_DOWNLOADS_HITS})", []
 
-async def _prepare_search(db, plan, scope: tuple[list, list]) -> None:
+async def _prepare_search(db, plan, scope: tuple[list, list], status_match: StatusMatch | None = None) -> None:
     """Evaluate a text search once on ``db``, over the collection ``scope``
-    (the list's other filters) admits."""
+    (the list's other filters) admits: its text, or the exact id of a bare
+    number, or (``status_match``) the effective status a transfer is shown
+    with."""
     if plan is None or plan.text is None:
         return
+    needle = search_contract.fold(plan.text)
+    try:
+        linked = await _resource_matches_on(db, needle)
+    except _IndexFault as fault:
+        # Answered by the full read; the scheduler's integrity check
+        # (``resource_search.verify_index``) rebuilds the index.
+        linked = fault.matches
+        logger.warning("Original-resource search index read failed: %s", type(fault.__cause__).__name__)
     await db.create_function(_DOWNLOADS_MATCH, 9, _downloads_search_match)
     await db.execute(f"CREATE TEMP TABLE IF NOT EXISTS {_DOWNLOADS_HITS}(id INTEGER PRIMARY KEY)")
     await db.execute(f"DELETE FROM temp.{_DOWNLOADS_HITS}")
     clauses, params = scope
     match = [_DOWNLOADS_MATCH_SQL]
-    values = [search_contract.fold(plan.text)]
+    values = [needle]
+    if linked:
+        match.insert(0, "t.id IN (SELECT value FROM json_each(?))")
+        values.insert(0, json.dumps(sorted(linked)))
     if plan.transfer_id is not None:
         match.insert(0, "t.id = ?")
         values.insert(0, plan.transfer_id)
+    if status_match is not None and status_match.raw:
+        match.insert(0, f"t.status IN ({','.join('?' for _ in status_match.raw)})")
+        values[:0] = list(status_match.raw)
+    if status_match is not None and status_match.ids:
+        match.insert(0, "t.id IN (SELECT value FROM json_each(?))")
+        values.insert(0, json.dumps([int(item) for item in status_match.ids]))
     where = " AND ".join([*clauses, "(" + " OR ".join(match) + ")"])
     await db.execute(f"INSERT INTO temp.{_DOWNLOADS_HITS}(id) SELECT t.id FROM torrents t WHERE {where}",
                      [*params, *values])
@@ -280,7 +579,8 @@ _QUEUE_ORDER_SQL = f"""CASE WHEN {_QUEUE_MEMBER} THEN 0 ELSE 1 END,
             CASE WHEN {_QUEUE_MEMBER} THEN NULL ELSE {_SETTLED_AT_SQL} END DESC, t.id DESC"""
 
 async def downloads_page(repository, *, status, plan, limit: int, offset: int, order, disabled_provider_ids,
-                         routes_judged: bool, ids: list[int] | None = None) -> dict:
+                         routes_judged: bool, ids: list[int] | None = None,
+                         status_match: StatusMatch | None = None) -> dict:
     """The Downloads collection's page, read once: the filtered, ordered, bounded rows
     with every list-only enrichment in one statement, their total, and each routed
     root's committed route facts. ``plan``: the search plan (``core.search_contract``);
@@ -292,7 +592,11 @@ async def downloads_page(repository, *, status, plan, limit: int, offset: int, o
 
     ``ids``: project exactly these transfers, in this order, through the same
     statement (Download Activity's candidates, ``activity_downloading_candidates``);
-    no total is counted for them (``total`` is ``None``)."""
+    no total is counted for them (``total`` is ``None``).
+
+    ``status_match``: a text search's matches by effective status
+    (``StatusMatch``), which join its text matches before the page and its
+    total are cut."""
     clauses = []
     params = []
 
@@ -341,7 +645,7 @@ async def downloads_page(repository, *, status, plan, limit: int, offset: int, o
     # presentation semantics while keeping the default/current list bounded.
     if status == "consolidated":
         async with get_db() as db:
-            await _prepare_search(db, plan, search_scope)
+            await _prepare_search(db, plan, search_scope, status_match)
             history_rows = await db.fetchall(page_sql, query_params)
             total_row = await db.fetchone(
                 f"SELECT COUNT(*) AS cnt FROM torrents t {where}", params
@@ -454,13 +758,7 @@ async def downloads_page(repository, *, status, plan, limit: int, offset: int, o
         -- Each root an operator switched: its latest switch, and the provider
         -- of its committed route now (its latest route attempt not declined)
         -- -- transfers._repository_base._switched_route_providers.
-        latest_root_switch AS (
-            SELECT p.request_id, MAX(p.ordinal) AS switch_ordinal
-            FROM route_attempt_provenance p
-            JOIN page ON page.id = p.transfer_id
-            WHERE p.operation = 'operator_switch'
-            GROUP BY p.request_id
-        ),
+        {_EFFECTIVE_STATUS_CTES['latest_root_switch']},
         switched_root_route AS (
             SELECT sw.request_id, sw.switch_ordinal, cr.provider_id
             FROM latest_root_switch sw
@@ -770,6 +1068,16 @@ async def downloads_page(repository, *, status, plan, limit: int, offset: int, o
             )
             WHERE row_number = 1
         ),
+        -- Every ROOT request of the page's transfers, for the provisional
+        -- title (``presentation_repository.submitted_roots``): the members
+        -- the submission was named by and whether resolving has stopped.
+        page_submitted_roots AS (
+            SELECT r.transfer_id, {SUBMITTED_ROOTS_SQL} AS roots
+            FROM transfer_requests r
+            JOIN page ON page.id = r.transfer_id
+            WHERE r.parent_id IS NULL
+            GROUP BY r.transfer_id
+        ),
         -- The number of independent links the transfer includes (Tyler second
         -- pass, D04): its submission's members and, for a root that is a
         -- collection of independent members (``FileManifest
@@ -849,28 +1157,7 @@ async def downloads_page(repository, *, status, plan, limit: int, offset: int, o
         -- root request points only at the current resource. ``resource_key``
         -- NULL is the pre-split historical form (primary key IS the canonical
         -- id). Consumed only as a presentation override, never a status mutation.
-        current_root_resource AS (
-            SELECT rr.transfer_id, pr.state AS resource_state
-            FROM (
-                SELECT
-                    r.transfer_id,
-                    r.resource,
-                    ROW_NUMBER() OVER (
-                        PARTITION BY r.transfer_id
-                        ORDER BY r.ordinal, r.id
-                    ) AS row_number
-                FROM transfer_requests r
-                JOIN page
-                  ON page.id = r.transfer_id
-                WHERE r.parent_id IS NULL AND r.resource IS NOT NULL
-            ) rr
-            JOIN provider_resources pr
-              ON pr.transfer_id = rr.transfer_id
-             AND (pr.resource_key = json_extract(rr.resource, '$.id')
-                  OR (pr.resource_key IS NULL
-                      AND pr.id = json_extract(rr.resource, '$.id')))
-            WHERE rr.row_number = 1
-        ),
+        {_EFFECTIVE_STATUS_CTES['current_root_resource']},
         -- Every current CANONICAL artifact on the page: the exact same
         -- membership predicate transfers._repository_base.TransferRepository
         -- .artifacts() uses for lifecycle aggregation (DP 1.0.12 recovery
@@ -883,13 +1170,7 @@ async def downloads_page(repository, *, status, plan, limit: int, offset: int, o
         -- a second definition of current-artifact membership, and never used
         -- for Details' historical/provenance file listing, which still shows
         -- every row.
-        page_artifacts AS (
-            SELECT f.id AS artifact_id, f.torrent_id AS transfer_id, f.status AS status,
-                   CASE WHEN json_valid(f.normalized_error) THEN json_extract(f.normalized_error, '$.category') END AS error_category
-            FROM download_files f
-            JOIN page ON page.id = f.torrent_id
-            WHERE {_CANONICAL_ARTIFACT_SQL}
-        ),
+        {_EFFECTIVE_STATUS_CTES['page_artifacts']},
         -- Per-artifact presentation facts for the page, folded into the one
         -- bounded read as a JSON array per transfer (one row per transfer, no
         -- per-row query, no comprehensive presentation call). ONLY raw durable
@@ -919,52 +1200,8 @@ async def downloads_page(repository, *, status, plan, limit: int, offset: int, o
         -- not a BitTorrent root) switched after that origin's attempt -- the
         -- same predicate as transfers._repository_base
         -- ._route_replacement_admission, as joins.
-        replacement_held AS (
-            SELECT f.id AS artifact_id
-            FROM download_files f
-            JOIN page ON page.id = f.torrent_id
-            JOIN transfer_requests fr ON fr.id = f.request_id AND fr.parent_id IS NULL
-            JOIN canonical_candidate_bindings b
-              ON b.canonical_artifact_id = f.id
-             AND b.candidate_order = COALESCE(f.selected_candidate, 0) + 1
-            JOIN canonical_candidate_origins o ON o.binding_id = b.id
-            JOIN transfer_requests r ON r.id = o.request_id
-            LEFT JOIN transfer_requests rp ON rp.id = r.parent_id
-            LEFT JOIN route_attempt_provenance op ON op.resolution_attempt_id = o.resolution_attempt_id
-            LEFT JOIN latest_root_switch sw ON sw.request_id = COALESCE(r.parent_id, r.id)
-            WHERE f.status NOT IN ('completed', 'deleted')
-            GROUP BY f.id
-            HAVING COUNT(*) = SUM(CASE
-                WHEN (rp.id IS NULL
-                      OR LOWER(TRIM(COALESCE(json_extract(rp.payload, '$.kind'), '')))
-                         NOT IN ('magnet', 'torrent', 'torrent_file', 'file'))
-                 AND r.transfer_id = f.torrent_id
-                 AND sw.switch_ordinal > op.ordinal
-                THEN 1 ELSE 0 END)
-        ),
-        artifact_presentation_facts AS (
-            SELECT
-                pa.transfer_id AS transfer_id,
-                json_group_array(json_object(
-                    'artifact_id', pa.artifact_id,
-                    'status', pa.status,
-                    'quiescence_reason', ars.quiescence_reason,
-                    'decision_action', ars.decision_action,
-                    'last_applied_action', ars.last_applied_action,
-                    'decision_reason', ars.decision_reason,
-                    'last_applied_reason', ars.last_applied_reason,
-                    'wake_condition', ars.wake_condition,
-                    'recovery_claim_token', ars.recovery_claim_token,
-                    'awaiting_switched_provider', CASE WHEN replacement_held.artifact_id IS NULL THEN 0 ELSE 1 END,
-                    'error_category', pa.error_category
-                )) AS artifacts
-            FROM page_artifacts pa
-            LEFT JOIN artifact_recovery_state ars
-              ON ars.artifact_id = pa.artifact_id
-            LEFT JOIN replacement_held
-              ON replacement_held.artifact_id = pa.artifact_id
-            GROUP BY pa.transfer_id
-        ),
+        {_EFFECTIVE_STATUS_CTES['replacement_held']},
+        {_EFFECTIVE_STATUS_CTES['artifact_presentation_facts']},
         -- The transfer's one current challenge row (unique per transfer), for
         -- page transfers only; ``transfers.input_required.public_challenge``
         -- projects it exactly as the single-transfer API does.
@@ -975,20 +1212,8 @@ async def downloads_page(repository, *, status, plan, limit: int, offset: int, o
         ),
         -- The source whose scheduled resolution retry a reason may name
         -- (presentation_repository.failure_selection): only its category.
-        page_request_failure AS (
-            {pending_request_failure_sql("SELECT id FROM page")}
-        ),
-        input_challenge AS (
-            SELECT c.transfer_id,
-                   json_object(
-                       'challenge_id', c.challenge_id, 'transfer_id', c.transfer_id,
-                       'generation', c.generation, 'reason', c.reason, 'origin', c.origin,
-                       'integration_id', c.integration_id, 'operation_id', c.operation_id,
-                       'request_id', c.request_id, 'artifact_id', c.artifact_id,
-                       'methods', c.methods, 'facts', c.facts
-                   ) AS challenge
-            FROM transfer_input_challenges c JOIN page ON page.id = c.transfer_id
-        ),
+        {_EFFECTIVE_STATUS_CTES['page_request_failure']},
+        {_EFFECTIVE_STATUS_CTES['input_challenge']},
         -- DP 1.0.12 Workstream B: bounded file-selection affordance hint.
         -- The transfer's CURRENT selection generation only (newest by
         -- created_at/id — the exact same "newest wins" rule
@@ -1371,14 +1596,7 @@ async def downloads_page(repository, *, status, plan, limit: int, offset: int, o
                 WHEN t.status = 'completed' THEN 'unknown_legacy'
                 ELSE 'pending'
             END AS provider_provenance_status,
-            current_root_resource.resource_state AS _current_root_resource_state,
-            artifact_presentation_facts.artifacts AS _artifact_presentation_facts,
-            CASE WHEN json_valid(t.normalized_error) THEN json_extract(t.normalized_error, '$.category') END AS _transfer_error_category,
-            page_request_failure.state AS _request_failure_state,
-            page_request_failure.error_category AS _request_failure_category,
-            page_request_failure.retry_at AS _request_failure_retry_at,
-            input_challenge.challenge AS _input_challenge,
-            COALESCE(pause_intent.paused, 0) AS _paused_intent,
+            {_EFFECTIVE_STATUS_COLUMNS},
             page_active_execution.execution_completed AS _execution_completed,
             page_active_execution.execution_total AS _execution_total,
             page_active_execution.execution_writers AS _execution_writers,
@@ -1390,6 +1608,7 @@ async def downloads_page(repository, *, status, plan, limit: int, offset: int, o
             page_active_execution.execution_estimates_known AS _execution_estimates_known,
             page_active_execution.execution_estimated AS _execution_estimated,
             root_request.payload AS _source_request_payload,
+            page_submitted_roots.roots AS _submitted_roots,
             root_request_kinds.kinds AS _root_request_kinds,
             delivered_source.candidate_source AS _delivered_candidate_source,
             active_source.candidate_source AS _active_candidate_source,
@@ -1416,16 +1635,7 @@ async def downloads_page(repository, *, status, plan, limit: int, offset: int, o
           ON t.id = page.id
         LEFT JOIN queue_rank
           ON queue_rank.transfer_id = t.id
-        LEFT JOIN current_root_resource
-          ON current_root_resource.transfer_id = t.id
-        LEFT JOIN artifact_presentation_facts
-          ON artifact_presentation_facts.transfer_id = t.id
-        LEFT JOIN page_request_failure
-          ON page_request_failure.transfer_id = t.id
-        LEFT JOIN input_challenge
-          ON input_challenge.transfer_id = t.id
-        LEFT JOIN transfer_pause_intents pause_intent
-          ON pause_intent.torrent_id = t.id
+        {_EFFECTIVE_STATUS_JOINS}
         LEFT JOIN page_active_execution
           ON page_active_execution.transfer_id = t.id
         LEFT JOIN latest_route
@@ -1448,6 +1658,8 @@ async def downloads_page(repository, *, status, plan, limit: int, offset: int, o
           ON deferred_source.transfer_id = t.id
         LEFT JOIN root_request
           ON root_request.transfer_id = t.id
+        LEFT JOIN page_submitted_roots
+          ON page_submitted_roots.transfer_id = t.id
         LEFT JOIN root_request_kinds
           ON root_request_kinds.transfer_id = t.id
         LEFT JOIN page_link_members
@@ -1476,7 +1688,7 @@ async def downloads_page(repository, *, status, plan, limit: int, offset: int, o
     """
 
     async with get_db() as db:
-        await _prepare_search(db, plan, search_scope)
+        await _prepare_search(db, plan, search_scope, status_match)
         rows = await db.fetchall(query, query_params)
         total = None
         if ids is None:
@@ -1493,17 +1705,53 @@ async def downloads_page(repository, *, status, plan, limit: int, offset: int, o
             len(kinds := _bounded_request_kinds(row)) == 1 and kinds[0] in BITTORRENT_REQUEST_KINDS)]
         route_roots = await root_route_facts_by_root_in(repository, db, routed) if routed else {}
     for row in rows:
-        facts = _artifact_facts(row.get("_artifact_presentation_facts"))
-        row["_artifact_presentation_facts"] = facts
-        # The failure a reason names is selected by the presentation owner
-        # (``effective_presentation`` / ``failure_selection``) from these
-        # inputs -- the same candidates, reduced by the same SQL, that the
-        # Details projection passes -- each error its category.
-        request = (row.pop("_request_failure_state", None), row.pop("_request_failure_category", None),
-                   row.pop("_request_failure_retry_at", None))
-        row["_presentation_failure"] = (row.pop("_transfer_error_category", None), [request] if request[0] else [],
-                                        [(fact.get("status"), fact.get("error_category")) for fact in facts])
+        _presentation_inputs(row)
     return {"rows": rows, "total": total, "route_roots": route_roots, "routed": routed}
+
+
+def _presentation_inputs(row: dict) -> dict:
+    """Shape a row's effective-status facts (``_EFFECTIVE_STATUS_COLUMNS``) as
+    ``api.operational_downloads._row_presentation`` reads them, in place: the
+    artifact facts decoded, and the failure a reason names -- selected by the
+    presentation owner (``effective_presentation`` / ``failure_selection``)
+    from these inputs, the same candidates, reduced by the same SQL, that the
+    Details projection passes, each error its category."""
+    facts = _artifact_facts(row.get("_artifact_presentation_facts"))
+    row["_artifact_presentation_facts"] = facts
+    request = (row.pop("_request_failure_state", None), row.pop("_request_failure_category", None),
+               row.pop("_request_failure_retry_at", None))
+    row["_presentation_failure"] = (row.pop("_transfer_error_category", None), [request] if request[0] else [],
+                                    [(fact.get("status"), fact.get("error_category")) for fact in facts])
+    return row
+
+
+async def effective_status_facts(ids) -> list[dict]:
+    """The narrow effective-status projection for a Downloads search by
+    status: for each of ``ids``, only ``id``, ``status`` and the facts the one
+    presentation owner classifies from (``_EFFECTIVE_STATUS_CTES``, the same
+    definition the full projection uses), shaped by ``_presentation_inputs``.
+    No queue ranking, naming, route, candidate control or list enrichment:
+    its work is bounded by ``ids`` alone. Unknown ids are absent."""
+    ids = [int(item) for item in ids]
+    if not ids:
+        return []
+    values = ", ".join("(?)" for _ in ids)
+    ctes = ",\n".join(_EFFECTIVE_STATUS_CTES.values())
+    query = f"""
+        WITH page(id) AS (VALUES {values}),
+{ctes}
+        SELECT t.id AS id, t.status AS status,
+            {_EFFECTIVE_STATUS_COLUMNS}
+        FROM page
+        -- The batch drives (CROSS JOIN keeps its order): one seek per id,
+        -- never a scan of every transfer probing the batch.
+        CROSS JOIN torrents t ON t.id = page.id
+        {_EFFECTIVE_STATUS_JOINS}
+        ORDER BY t.id
+    """
+    async with get_db() as db:
+        rows = await db.fetchall(query, ids)
+    return [_presentation_inputs(dict(row)) for row in rows]
 
 
 def _artifact_facts(raw_facts) -> list[dict]:

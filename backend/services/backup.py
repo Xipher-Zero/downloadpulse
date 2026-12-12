@@ -147,7 +147,13 @@ _COPY_CHUNK = 1024 * 1024
 #   (40e567fd), which it extends with the ``installation_setup`` and
 #   ``account_setup_rerun`` tables, empty: an installation from before the
 #   wizard has finished its setup, and no Admin has a rerun -- likewise both
-#   as a fresh installation and as one holding those four retained tables.
+#   as a fresh installation and as one holding those four retained tables;
+# * the released v1.0.14 schema, which 1.0.15 extends with the derived
+#   original-resource search index (``db.resource_search``: its watermark
+#   table and its FTS5 table, both empty until its catch-up rebuilds them
+#   from the restored requests; only where the runtime has FTS5 trigram) --
+#   no row of the backup is added, changed or removed -- likewise both as a
+#   fresh installation and as one holding those four retained tables.
 _UPGRADABLE_SCHEMAS = frozenset({
     "sha256:a4d2f83098507bdf25863ca99a69111511929143094b395d67e94da0cf94767d",
     "sha256:4877a1c666288a4fbef8d6b8fdf9c92165cf7c153a246ce3cfbf3dd2727c7078",
@@ -170,6 +176,8 @@ _UPGRADABLE_SCHEMAS = frozenset({
     "sha256:1ac4feef1e70c047d148a7d74d8e44cad0ce107625f99b4118fa0de2007ca9d6",
     "sha256:fbc82a9d04158ac5807eb13ab779000e23a4160dd8273decaad17edc68277a98",
     "sha256:c4d356a4890a2596040d5bfb256c1e7275c547686aa1c1582af60ae9292ce9b4",
+    "sha256:97e0b56cf3122e9c11ab01bfa56d25c125cea461f7372a19b129569e4f777f0e",
+    "sha256:7951d94cbe30b63e62864e146016fb0aa731ec8498fb3df9894752517525f4ea",
 })
 _MAX_MANIFEST_BYTES = 64 * 1024
 CONTENTS_LABEL = "DP State"

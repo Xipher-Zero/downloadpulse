@@ -24813,7 +24813,7 @@
   },
   "transfer.name.pending_site": {
    "category": "label",
-   "context": "A media download's provisional title (a video or audio link) while its real title has not been read yet, e.g. 'YouTube Download — Name Pending'. SITE is the website's own name, never translated. Replaced by the real title when it is known.",
+   "context": "A media download's provisional title (a video or audio link) while its real title has not been read yet, e.g. 'YouTube Download (Name Pending)'. SITE is the website's own name, never translated. The state is in parentheses, never after a dash. Replaced by the real title when it is known.",
    "owner": "frontend/static/app.js",
    "criticality": "normal",
    "args": {
@@ -24822,7 +24822,22 @@
   },
   "transfer.name.pending": {
    "category": "label",
-   "context": "A media download's provisional title (a video or audio link) while its real title has not been read yet and its website has no known name: 'Media' as in audio or video media, not a particular kind. Replaced by the real title when it is known.",
+   "context": "A media download's provisional title while its real title has not been read yet and no website name is known: 'Media Download (Name Pending)'. The state is in parentheses, never after a dash. Replaced by the real title when it is known.",
+   "owner": "frontend/static/app.js",
+   "criticality": "normal"
+  },
+  "transfer.name.unavailable_site": {
+   "category": "label",
+   "context": "A media download's title once reading its real title has definitively stopped without one (it failed, or the download was cancelled), e.g. 'YouTube Download (Name Unavailable)'. SITE is the website's own name, never translated. A Retry that reads the title again shows (Name Pending) instead. The state is in parentheses, never after a dash.",
+   "owner": "frontend/static/app.js",
+   "criticality": "normal",
+   "args": {
+    "site": "string: a website's name, as given (YouTube, Vimeo, X (Twitter)…)"
+   }
+  },
+  "transfer.name.unavailable": {
+   "category": "label",
+   "context": "A media download's title once reading its real title has definitively stopped without one and no website name is known: 'Media Download (Name Unavailable)'. A Retry that reads the title again shows (Name Pending) instead. The state is in parentheses, never after a dash.",
    "owner": "frontend/static/app.js",
    "criticality": "normal"
   },

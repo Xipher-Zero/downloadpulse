@@ -1461,14 +1461,20 @@ class ExternalClients:
             # list's derived display name: a media download's resolved title
             # replaces its link's placeholder). In the projection, so a change
             # of title is a change the browser's cursor sees. A provisional
-            # title ("YouTube Download — Name Pending") also says its site
+            # title ("YouTube Download (Name Pending)") also says its site
             # (``name_pending``), so an extension says it in its own
-            # language; ``name`` stays the English text older ones show.
+            # language; ``name`` stays the English text older ones show. Once
+            # resolving it has definitively stopped without a title ("YouTube
+            # Download (Name Unavailable)"), ``name_unavailable`` says so
+            # instead: an extension that predates it shows ``name``, which
+            # already says Unavailable.
             title = (await self.repository.display_name_records((transfer_id,))).get(transfer_id)
             projection["name"] = title.text if title is not None else None
+            # Only while it is provisional: a job whose title never was is unchanged.
             if title is not None and title.pending is not None:
-                # Only while it is provisional: a job whose title never was is unchanged.
                 projection["name_pending"] = title.pending
+            if title is not None and title.unavailable is not None:
+                projection["name_unavailable"] = title.unavailable
         if demand["withdrawn_at"] is not None:
             by = str(demand["withdrawn_by"] or "")
             projection.update(phase="withdrawn", actionability="none", reason=(
@@ -1903,6 +1909,7 @@ class ExternalClients:
                 "updated_at": _iso(job["updated_at"]),
                 "display_name": job["display_name"], "client_reference": job["client_reference"],
                 "name": projection.get("name"), "name_pending": projection.get("name_pending"),
+                "name_unavailable": projection.get("name_unavailable"),
                 "source": json.loads(job["source_summary"]),
                 "phase": projection.get("phase", "accepted"), "reason": projection.get("reason"),
                 "actionability": projection.get("actionability", "wait"),

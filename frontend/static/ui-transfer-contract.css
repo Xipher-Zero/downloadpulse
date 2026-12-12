@@ -431,6 +431,33 @@ body.light #view-torrents .dp-downloads-bulk-action--resume {
 /* The compact value; the complete safe URL is its tooltip (ui-tooltip.js). */
 .dp-detail-resource { border-radius:var(--dp-radius-xs); cursor:default; }
 .dp-detail-resource:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+/* The chevron's unbreakable end (a word joiner and the chevron): it brings
+   the value's last characters along, never a line alone. The value breaks
+   between any characters, so no line ever needs a forced break, which would
+   ignore the joiner. */
+.dp-detail-original-resource .dv .dp-detail-resource { word-break:break-all; }
+.dp-detail-resource-end { white-space:nowrap; }
+.dp-detail-resource-end::before { content:"\2060"; }
+/* DP's disclosure chevron right after the compact value, on its last line:
+   the shared ghost icon button, its line box kept (negative block margins), so
+   the collapsed row is the compact row it always was. */
+.dp-detail-resource-toggle { display:inline-flex; vertical-align:middle; width:24px; height:24px; margin-block:-4px;
+  margin-inline-start:2px; color:var(--dp-text-muted, var(--text2)); }
+.dp-detail-resource-toggle:hover { color:var(--dp-text-primary, var(--text)); }
+.dp-detail-resource-chevron { display:inline-flex; }
+.dp-detail-resource-chevron .dp-utility-icon { width:16px; height:16px; transition:transform .15s ease; }
+.dp-detail-resource-toggle[aria-expanded="true"] .dp-detail-resource-chevron .dp-utility-icon { transform:rotate(90deg); }
+[dir="rtl"] .dp-detail-resource-toggle[aria-expanded="false"] .dp-detail-resource-chevron .dp-utility-icon { transform:scaleX(-1); }
+/* Expanded: the complete safe URL beneath the row, wrapped inside it (never
+   widening Details), with Copy URL beside it where copying is allowed. */
+.dp-detail-resource-expanded { display:flex; align-items:flex-start; gap:4px; min-width:0; margin-top:var(--dp-space-2);
+  color:var(--dp-text-secondary, var(--text2)); font-family:var(--dp-font-mono); font-size:12.5px; line-height:1.45; }
+.dp-detail-resource-expanded[hidden] { display:none; }
+.dp-detail-resource-expanded-url { flex:1 1 auto; min-width:0; overflow-wrap:anywhere; word-break:break-all;
+  unicode-bidi:plaintext; text-align:start; }
+.dp-detail-resource-copy { flex:0 0 auto; width:28px; height:28px; margin-block:-4px; color:var(--dp-text-secondary, var(--text2)); }
+.dp-detail-resource-copy:hover { color:var(--dp-text-primary, var(--text)); }
+.dp-detail-resource-copy svg { width:15px; height:15px; }
 /* Usenet Server(s) (dpUsenetServersCell, app.js): names from the transfer's
    own execution evidence; prose that wraps, and an unknown state in the
    muted text of every other absent fact. */

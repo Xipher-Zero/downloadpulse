@@ -4,8 +4,8 @@ While a transfer has no artifact filename and its stored name is still
 exactly the placeholder its link was given at submission
 (``direct_link_filename``), and an integration names the link's site
 (``IntegrationPresentation.pending_site``: Media Downloads, from the explicit
-yt-dlp extractor that recognizes it), the title is "<site> Download — Name
-Pending" ("Media Download — Name Pending" for a recognized site with no
+yt-dlp extractor that recognizes it), the title is "<site> Download (Name
+Pending)" ("Media Download (Name Pending)" for a recognized site with no
 curated name). The stored name, filenames and identity never change; a real
 name -- a resolved file or a renamed root -- wins; the journal keeps the
 name the transfer has. Both projections (the Downloads list and the
@@ -48,11 +48,11 @@ def _title(url, name=None, files=()):
 
 async def test_each_curated_site_and_the_generic_fallback():
     for url, site in SITES.items():
-        assert _title(url) == (f"{site} Download — Name Pending", {"form": "pending", "site": site}), url
+        assert _title(url) == (f"{site} Download (Name Pending)", {"form": "pending", "site": site}), url
         assert _title(url).pending == {"site": site}
     # Recognized by an explicit extractor, on no curated site: the generic title.
     generic = _title("https://www.ted.com/talks/some_talk")
-    assert generic == ("Media Download — Name Pending", {"form": "pending", "site": None})
+    assert generic == ("Media Download (Name Pending)", {"form": "pending", "site": None})
     assert generic.pending == {"site": None} and pending_name("", "Media Download") == generic
 
 
@@ -77,16 +77,32 @@ async def _list_row(core, transfer_id):
 
 async def test_both_projections_agree_never_store_it_and_the_journal_keeps_the_real_name(tmp_path, monkeypatch):
     core = await queue_lab(tmp_path, monkeypatch)
-    # No provider here claims the link: resolution fails without a title (a
-    # failed or retried media read keeps the provisional title the same way).
     transfer = await core.engine.submit((TransferRequest("https", WATCH, name="watch"),), name="watch",
                                         deduplicate=False)
+    # First publication, before any resolution: the title is pending.
+    pending = ("YouTube Download (Name Pending)", {"form": "pending", "site": "YouTube"})
+    row = await _list_row(core, transfer.id)
+    assert (row["display_name"], row["display_name_parts"]) == pending
+    # No provider here claims the link: resolving it definitively stops without
+    # a title (its root request failed, no retry pending), so the title says
+    # the name is unavailable (C04) -- from that durable fact, not any words.
     for _ in range(3):
         await core.engine.tick()
-    expected = ("YouTube Download — Name Pending", {"form": "pending", "site": "YouTube"})
+    async with database.get_db() as db:
+        root = await db.fetchone("SELECT state, retry_at FROM transfer_requests WHERE transfer_id=? AND parent_id IS NULL",
+                                 (transfer.id,))
+    assert (root["state"], int(root["retry_at"] or 0)) == ("failed", 0)
+    expected = ("YouTube Download (Name Unavailable)", {"form": "unavailable", "site": "YouTube"})
     row = await _list_row(core, transfer.id)
     assert (row["display_name"], row["display_name_parts"]) == expected
     assert tuple((await core.repository.display_name_records((transfer.id,)))[transfer.id]) == expected
+    # A genuine Retry restarts reading the title: pending again in both projections.
+    await core.repository.retry_requests(transfer.id, reset_budget=True)
+    row = await _list_row(core, transfer.id)
+    assert (row["display_name"], row["display_name_parts"]) == pending
+    assert tuple((await core.repository.display_name_records((transfer.id,)))[transfer.id]) == pending
+    for _ in range(3):
+        await core.engine.tick()
     async with database.get_db() as db:
         stored = await db.fetchone("SELECT name FROM torrents WHERE id=?", (transfer.id,))
         named = await db.fetchall("SELECT DISTINCT subject_name FROM event_journal WHERE transfer_id=?",
@@ -135,11 +151,19 @@ async def test_the_extension_job_view_says_the_site_beside_the_english_name():
         return projection, await ExternalClients._view(SimpleNamespace(_acquisition=nothing, _latest_control=none), job)
 
     projection, shown = await view(pending_name("YouTube", "Media Download"))
-    assert (shown["name"], shown["name_pending"]) == ("YouTube Download — Name Pending", {"site": "YouTube"})
+    assert (shown["name"], shown["name_pending"]) == ("YouTube Download (Name Pending)", {"site": "YouTube"})
     projection, shown = await view(pending_name(None, "Media Download"))
     assert shown["name_pending"] == {"site": None}
+    assert shown["name_unavailable"] is None
+    # Resolution definitively stopped (1.0.15): ``name_unavailable`` in its
+    # place, ``name`` the English an older extension shows.
+    from transfers.display_name import unavailable_name
+    projection, shown = await view(unavailable_name("YouTube", "Media Download"))
+    assert (shown["name"], shown["name_pending"], shown["name_unavailable"]) == (
+        "YouTube Download (Name Unavailable)", None, {"site": "YouTube"})
     projection, shown = await view(transfer_display_name(["The Real Title.webm"]))
-    assert "name_pending" not in projection and (shown["name"], shown["name_pending"]) == ("The Real Title.webm", None)
+    assert "name_pending" not in projection and "name_unavailable" not in projection
+    assert (shown["name"], shown["name_pending"], shown["name_unavailable"]) == ("The Real Title.webm", None, None)
 
 
 async def test_replacement_test_the_pending_wording_is_the_declaring_integrations(monkeypatch):
@@ -162,10 +186,10 @@ async def test_replacement_test_the_pending_wording_is_the_declaring_integration
     monkeypatch.setattr(catalog, "definitions", (other, unlabelled))
 
     assert _title("https://archive.example/item/1") == (
-        "Archive Fetch — Name Pending", {"form": "pending", "site": None})
+        "Archive Fetch (Name Pending)", {"form": "pending", "site": None})
     assert _title("https://archive.example/named/2") == (
-        "Example Archive Download — Name Pending", {"form": "pending", "site": "Example Archive"})
-    assert _title("https://vault.example/x") == ("Vault Fetches — Name Pending", {"form": "pending", "site": None})
+        "Example Archive Download (Name Pending)", {"form": "pending", "site": "Example Archive"})
+    assert _title("https://vault.example/x") == ("Vault Fetches (Name Pending)", {"form": "pending", "site": None})
     # Media Downloads gone: its links get no provisional title from core.
     assert _title(WATCH) == (direct_link_filename(WATCH), None)
 
@@ -175,3 +199,96 @@ async def test_replacement_test_the_pending_wording_is_the_declaring_integration
     code = "\n".join(line for line in code.splitlines() if not line.strip().startswith(('"', "'", "#"))
                      and '"""' not in line)
     assert "Media" not in code
+
+
+# ── C03/C04 (1.0.15): one title for one link or a group, pending or definitively unavailable ──
+
+def _roots(*rows):
+    """Root request rows as the projections read them: ``(ordinal, id,
+    payload, alternative_group, state)``, from ``(url, state[, group])``."""
+    from transfers import codec
+    return [(index, f"r{index}", codec.dump(TransferRequest("https", row[0], name=direct_link_filename(row[0]))),
+             row[2] if len(row) > 2 else None, row[1]) for index, row in enumerate(rows)]
+
+
+def _grouped(rows, status="queued", name=None):
+    from transfers.presentation_repository import submitted_roots
+    from transfers.requests import direct_link_collection_name
+
+    submitted = submitted_roots(rows, status)
+    root_name = direct_link_collection_name([], list(submitted.members)) if name is None else name
+    return transfer_display_name([], root_name=root_name, root_source=submitted)
+
+
+YT = [f"https://www.youtube.com/watch?v=vid{index}" for index in range(5)]
+
+
+async def test_a_group_of_unresolved_links_has_the_provisional_title_never_its_placeholder():
+    rows = _roots(*((url, "pending") for url in YT))
+    title = _grouped(rows)
+    # The admission placeholder ("watch + 4 more") is never the title, and a
+    # provisional title has no "+ N more": the link count says how many.
+    assert tuple(title) == ("YouTube Download (Name Pending)", {"form": "pending", "site": "YouTube"})
+    assert "watch" not in title.text and "more" not in title.text
+    # Members in submission order whatever order the rows are read in.
+    assert tuple(_grouped(list(reversed(rows)))) == tuple(title)
+    # Links on different sites name no one site: the integration's own label.
+    mixed = _roots((YT[0], "pending"), ("https://vimeo.com/76979871", "pending"))
+    assert tuple(_grouped(mixed)) == ("Media Download (Name Pending)", {"form": "pending", "site": None})
+    # A row of alternates is one member, said by its first link.
+    alternates = _roots((YT[0], "pending", 1), ("https://vimeo.com/76979871", "pending", 1))
+    assert tuple(_grouped(alternates)) == ("YouTube Download (Name Pending)", {"form": "pending", "site": "YouTube"})
+    # A name anyone gave it (a resolved collection title, an operator's) wins,
+    # even one that reads like a placeholder of other links.
+    assert _grouped(rows, name="My Playlist").text == "My Playlist"
+    assert _grouped(rows, name="watch + 3 more").text == "watch + 3 more"
+
+
+@pytest.mark.parametrize("states, status, form", [
+    (("pending",), "queued", "pending"),                     # not resolved yet
+    (("resolving",), "processing", "pending"),
+    (("waiting",), "processing", "pending"),                 # an autonomous wait: still outstanding
+    (("failed",), "failed", "unavailable"),                  # definitively stopped
+    (("failed", "skipped"), "failed", "unavailable"),
+    (("failed", "pending"), "processing", "pending"),         # one member still resolving
+    (("skipped",), "failed", "pending"),                     # nothing failed: not a resolution failure
+    (("pending",), "cancelled", "unavailable"),              # cancelled: nothing will read it
+])
+async def test_pending_or_unavailable_follows_the_durable_resolution_facts(states, status, form):
+    rows = _roots(*((YT[index], state) for index, state in enumerate(states)))
+    title = _grouped(rows, status)
+    assert title.parts == {"form": form, "site": "YouTube"}
+    assert (title.pending, title.unavailable) == (({"site": "YouTube"}, None) if form == "pending"
+                                                  else (None, {"site": "YouTube"}))
+    assert "—" not in title.text
+
+
+async def test_a_real_name_is_kept_when_acquisition_later_fails():
+    from transfers.presentation_repository import submitted_roots
+
+    stopped = submitted_roots(_roots((WATCH, "failed")), "failed")
+    # A file read for it, or a title the provider gave its root: never provisional again.
+    assert transfer_display_name(["The Real Title.webm"], root_name="watch", root_source=stopped).text == \
+        "The Real Title.webm"
+    assert transfer_display_name([], root_name="The Real Title", root_source=stopped).text == "The Real Title"
+    # A link no integration names a site for keeps its ordinary fallback.
+    plain = submitted_roots(_roots(("https://files.example/archive.zip", "failed")), "failed")
+    assert transfer_display_name([], root_name="archive.zip", root_source=plain) == ("archive.zip", None)
+
+
+async def test_a_submitted_group_is_pending_from_its_admission_answer_in_every_projection(tmp_path, monkeypatch):
+    # C03 first publication: Quick Add's five YouTube links are ONE transfer
+    # admitted as "watch + 4 more"; its admission answer, the Downloads list,
+    # the repository's records (Details, the extension's job) and the stored
+    # name each say what they say from the first read.
+    core = await queue_lab(tmp_path, monkeypatch)
+    answer = await core.application.submit_links(list(YT))
+    transfer_id = int(answer["id"])
+    pending = ("YouTube Download (Name Pending)", {"form": "pending", "site": "YouTube"})
+    assert (answer["display_name"], answer["display_name_parts"]) == pending
+    row = await _list_row(core, transfer_id)
+    assert (row["display_name"], row["display_name_parts"]) == pending
+    assert tuple((await core.repository.display_name_records((transfer_id,)))[transfer_id]) == pending
+    async with database.get_db() as db:
+        stored = await db.fetchone("SELECT name FROM torrents WHERE id=?", (transfer_id,))
+    assert stored["name"] == "watch + 4 more"                         # the placeholder, stored, never shown

@@ -7,7 +7,7 @@ sanitization remains free to redact long URLs wholesale.
 from __future__ import annotations
 
 import re
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import unquote_plus, urlsplit, urlunsplit
 
 
 def _middle_ellipsis(value: str, max_length: int | None) -> str:
@@ -129,12 +129,119 @@ def safe_original_remote_file_resource(value: object, *, max_length: int | None 
     return _middle_ellipsis(origin + suffix, max_length)
 
 
-def safe_original_http_resource(value: object, *, max_length: int | None = 180) -> str | None:
+# The canonical safe-resource contract's version. Anything derived from
+# ``safe_original_resource_url`` and kept (the rebuildable search projection)
+# records it and is rebuilt when it changes; no schema change is needed.
+# 2: declared public resource identifiers (``resource_identifiers``).
+SAFE_RESOURCE_CONTRACT_VERSION = 2
+
+# Core's own grammar for a declared public identifier, on top of the
+# declaring integration's contract: a short opaque token, never an encoded,
+# structured or long value.
+_IDENTIFIER_VALUE_RE = re.compile(r"[A-Za-z0-9_-]{1,64}")
+_IDENTIFIER_NAME_RE = re.compile(r"[A-Za-z][A-Za-z0-9_]{0,31}")
+_MAX_DECLARED_IDENTIFIERS = 2
+# Names that carry credentials or signatures somewhere: never kept, whatever
+# a declaration says.
+_CREDENTIAL_NAMES = frozenset({
+    "token", "access_token", "id_token", "refresh_token", "auth", "authorization", "key", "api_key", "apikey",
+    "sig", "signature", "expires", "expiry", "policy", "credential", "credentials", "password", "pass",
+    "passwd", "secret", "session", "sid", "se", "sp", "sv", "st", "sr", "skoid", "sktid", "code", "state",
+})
+_CREDENTIAL_PREFIXES = ("x-amz-", "x-goog-", "x_amz_", "x_goog_")
+
+
+def _admissible_declaration(declared) -> dict:
+    """The declared identifiers core accepts: at most two, each a plain name
+    that is no credential name, with a compiled pattern. Anything else
+    declares nothing."""
+    if not isinstance(declared, dict) or not 0 < len(declared) <= _MAX_DECLARED_IDENTIFIERS:
+        return {}
+    accepted = {}
+    for name, pattern in declared.items():
+        if not isinstance(name, str) or not isinstance(pattern, re.Pattern) \
+                or _IDENTIFIER_NAME_RE.fullmatch(name) is None:
+            return {}
+        folded = name.casefold()
+        if folded in _CREDENTIAL_NAMES or folded.startswith(_CREDENTIAL_PREFIXES):
+            return {}
+        accepted[name] = pattern
+    return accepted
+
+
+# The catalog last read and its declaring integrations' callables, so a
+# presentation or a search row never walks every integration again.
+_DECLARERS: tuple = (None, ())
+
+
+def _declarers() -> tuple:
+    global _DECLARERS
+    try:
+        from integrations.catalog import definitions
+    except Exception:  # noqa: BLE001 -- no catalog: nothing is declared
+        return ()
+    if _DECLARERS[0] is not definitions:
+        _DECLARERS = (definitions, tuple(
+            declare for declare in (getattr(definition.presentation, "resource_identifiers", None)
+                                    for definition in definitions) if declare is not None))
+    return _DECLARERS[1]
+
+
+def declared_resource_identifiers(raw: str) -> dict:
+    """The public resource identifiers the integration that claims ``raw``
+    declares for it (``IntegrationPresentation.resource_identifiers``), as
+    core admits them; ``{}`` when none does, when more than one does, or when
+    the declaration is not admissible. Core never names a provider here."""
+    found = []
+    for declare in _declarers():
+        try:
+            declared = declare(raw)
+        except Exception:  # noqa: BLE001 -- a declaration that cannot judge declares nothing
+            declared = None
+        if declared is not None:
+            found.append(declared)
+    return _admissible_declaration(found[0]) if len(found) == 1 else {}
+
+
+def _safe_query(query: str, identifiers: dict) -> str:
+    """The query part of a safe resource: each declared identifier present
+    exactly once, unencoded, its value matching its own contract and core's
+    grammar, in the order submitted; ``&…`` when anything else was there;
+    ``?…`` alone when nothing is kept. ``""`` without a query."""
+    if not query:
+        return ""
+    segments = query.split("&")
+    kept: list[str] = []
+    redacted = False
+    folded = {name.casefold(): name for name in identifiers}
+    counts: dict[str, int] = {}
+    for segment in segments:
+        name = unquote_plus(segment.partition("=")[0]).casefold()
+        if name in folded:
+            counts[name] = counts.get(name, 0) + 1
+    for segment in segments:
+        raw_name, separator, value = segment.partition("=")
+        name = folded.get(unquote_plus(raw_name).casefold())
+        if (name is not None and counts.get(name.casefold()) == 1 and raw_name == name and separator == "="
+                and _IDENTIFIER_VALUE_RE.fullmatch(value) and identifiers[name].fullmatch(value)):
+            kept.append(f"{name}={value}")
+        else:
+            redacted = True
+    if not kept:
+        return "?…"
+    return "?" + "&".join(kept) + ("&…" if redacted else "")
+
+
+def safe_original_http_resource(value: object, *, max_length: int | None = 180,
+                                identifiers: dict | None = None) -> str | None:
     """Return a useful HTTP(S) source label without userinfo, query values, or fragments.
 
     The caller must supply the durable original user request, never a resolved or
     provider-issued capability. Query presence is retained only as an ellipsis so
-    signed/token-bearing values cannot enter browser-facing provenance.
+    signed/token-bearing values cannot enter browser-facing provenance. The one
+    exception is a public resource identifier the claiming integration declares
+    (``identifiers``, from ``declared_resource_identifiers``): kept only when
+    it is unambiguous and valid, every other query component still redacted.
     """
     raw = str(value or "").strip()
     if not raw or any(ord(char) < 32 or ord(char) == 127 for char in raw):
@@ -155,5 +262,31 @@ def safe_original_http_resource(value: object, *, max_length: int | None = 180) 
     path = parsed.path or "/"
     safe = urlunsplit((scheme, host, path, "", ""))
     if parsed.query:
-        safe += "?…"
+        safe += _safe_query(parsed.query, identifiers or {})
     return _middle_ellipsis(safe, max_length)
+
+
+# The remote-file request kinds whose original resource is said as an address
+# (``safe_original_remote_file_resource``), beside HTTP(S).
+REMOTE_FILE_KINDS = frozenset({"ftp", "sftp", "scp", "ssh", "rsync", "rsync+ssh", "webdav", "webdavs", "dav", "davs"})
+
+
+def safe_original_resource_url(kind: object, raw: object) -> str | None:
+    """THE complete safe representation of a request's original resource: the
+    link as submitted, by its request ``kind``, through the canonical
+    sanitizer, never shortened -- what Details' Original Resource says in
+    full and what the Downloads and Activity Log searches match. ``None`` for
+    a kind that has no address (a torrent file, a magnet) or a value the
+    sanitizer refuses. Userinfo, query and fragment are never part of it,
+    except a public identifier the claiming integration declares
+    (``declared_resource_identifiers``)."""
+    kind = str(kind or "").strip().lower()
+    if not isinstance(raw, str):
+        return None
+    if kind in {"http", "https"}:
+        # Only a query can carry a declared identifier: nothing to ask without one.
+        declared = declared_resource_identifiers(raw) if "?" in raw else None
+        return safe_original_http_resource(raw, max_length=None, identifiers=declared)
+    if kind in REMOTE_FILE_KINDS:
+        return safe_original_remote_file_resource(raw, max_length=None)
+    return None

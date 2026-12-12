@@ -31,9 +31,10 @@ from application.manual_route_switch import (
 )
 from transfers.manual_route_switch import route_switch_offer, switch_available, torrent_root
 from application.service import ApplicationService
-from core import search_contract
+from core import localization, search_contract
+from core.config import get_settings
 from core.presentation_safety import safe_public_host
-from db import event_journal
+from db import event_journal, resource_search
 from db.database import get_db
 from transfers import codec
 from transfers import file_selection as fs
@@ -45,18 +46,23 @@ from transfers.input_required import public_challenge
 from transfers.manual_failover import DiscardConfirmationRequired
 from transfers.presentation_repository import (
     ARTIFACT_PRESENTATION_SNAPSHOT_KEYS,
+    PRESENTATION_LABELS,
+    RAW_DECIDED_PRESENTATION,
     effective_presentation,
     public_source_identity,
     request_kind_of,
     recovery_presentation,
+    submitted_roots,
 )
 from auth.permissions import require_destruction, transfer_access
 from core.display_errors import DisplayError
 from core.localization import UNCLASSIFIED, code_of, disclosed
+from services import account_appearance
 
 from transfers.downloads_read_model import (  # noqa: E402 -- core's Downloads read model
-    ACTIVITY_ORDER as _ACTIVITY_ORDER, activity_downloading_candidates, bounded_request_kinds as _bounded_request_kinds,
-    downloads_page,
+    ACTIVITY_ORDER as _ACTIVITY_ORDER, StatusMatch, activity_downloading_candidates,
+    bounded_request_kinds as _bounded_request_kinds, downloads_page, effective_status_facts,
+    original_resource_matches, status_search_candidates,
 )
 
 logger = logging.getLogger("downloadpulse.api.operational_downloads")
@@ -107,6 +113,7 @@ EventCategory = Literal[event_journal.CATEGORIES]
 EventView = Literal["events", "grouped"]
 _SOURCE_PROJECTION_FIELDS = (
     "_source_request_payload",
+    "_submitted_roots",
     "_root_request_kinds",
     "_delivered_candidate_source",
     "_active_candidate_source",
@@ -146,18 +153,12 @@ def _search_plan(raw: Optional[str]):
 
 
 
-def _root_link(row) -> str | None:
-    """The root request's link (its payload when that is text), for the
-    provisional title (``transfers.display_name.provisional_name``): the
-    same root ``transfer_display_name_records`` reads. Never shown."""
-    request_payload = _decode_projection_value(row.get("_source_request_payload"), None)
-    if not isinstance(request_payload, dict):
-        return None
-    try:
-        payload = codec.request(request_payload).payload
-    except (TypeError, ValueError, KeyError):
-        return None
-    return payload if isinstance(payload, str) else None
+def _submitted_roots(row):
+    """The transfer's ``SubmittedRoots`` (``presentation_repository
+    .submitted_roots``) from its page-scoped root facts, for the provisional
+    title: the same roots ``transfer_display_name_records`` reads. Never shown."""
+    roots = _decode_projection_value(row.get("_submitted_roots"), None)
+    return submitted_roots(roots, row.get("status")) if isinstance(roots, list) else None
 
 
 def _bounded_source_identity(row) -> dict[str, str]:
@@ -448,8 +449,10 @@ async def list_activity_events(
     freezes the newest edge, so events recorded meanwhile never shift an
     investigation (``newer_available`` reports them). ``search`` is the one
     search language (``core.search_contract``), answered over message, detail
-    and transfer name through the derived FTS5 index and over the event's
-    transfer and related transfer ids; ``search.status`` is
+    and transfer name through the derived FTS5 index, over the event's
+    transfer and related transfer ids, and -- every event of each one -- over
+    the transfers whose complete safe original resource holds the text
+    (``original_resource_matches``); ``search.status`` is
     ``index_incomplete`` while the index has not yet caught up with every
     event, never silently.
 
@@ -490,12 +493,21 @@ async def list_activity_events(
             await event_journal.catch_up()
         except Exception as exc:
             logger.warning("Event index catch-up before search failed: %s", type(exc).__name__)
+        try:
+            # Likewise the original-resource index (``db.resource_search``);
+            # its unindexed tail is read directly, so nothing is missed.
+            await resource_search.catch_up()
+        except Exception as exc:
+            logger.warning("Original-resource index catch-up before search failed: %s", type(exc).__name__)
     severity = "warning" if level == "warn" else level
+    # A link, or part of one, also finds every event of the transfers it was
+    # submitted as (their complete safe original resource; never a raw URL).
+    attributed = tuple(await original_resource_matches(plan.text)) if plan is not None and plan.text else ()
     async with get_db() as db:
         try:
             return await event_journal.page(db, limit=limit, before=before, snapshot=snapshot, category=category,
                                             severity=severity, since=since, search=plan, after=after, last=last,
-                                            transfer=transfer, grouped=view == "grouped")
+                                            transfer=transfer, grouped=view == "grouped", attributed=attributed)
         except event_journal.LastPageUnavailable as exc:
             raise HTTPException(status_code=409, detail={"code": "last_page_unavailable",
                                                          "message": str(exc), **_message_code(exc)}) from None
@@ -588,6 +600,57 @@ async def _activity_rows(page: dict, limit: int, project, capacity_only_blocked_
     return (active + rest)[:limit], route_roots
 
 
+# How many transfers one classification statement of a search by status
+# reads (``_status_match``): the narrow effective-status projection over a
+# bounded batch.
+_STATUS_BATCH = 200
+
+
+async def _reader_locale(request: Request | None) -> str:
+    """The language the caller reads the list in: its presentation account's
+    (``services.account_appearance``), else the installation's default -- a
+    token or an anonymous caller has no account of its own. Words only:
+    it decides no state and no authorization."""
+    principal = getattr(getattr(request, "state", None), "principal", None)
+    account_id = account_appearance.presentation_owner(principal, get_settings()) if principal is not None else None
+    if account_id is None:
+        return account_appearance.default_locale()["locale"]
+    return (await account_appearance.load_locale(account_id))["locale"]
+
+
+async def _status_match(plan, status, words: dict, capacity_only_blocked_ids) -> StatusMatch | None:
+    """A Downloads text search's matches by EFFECTIVE status: every transfer
+    the list's status filter admits whose status, as the row shows it in the
+    reader's language (``words``, ``core.localization.status_words``, else
+    the owner's English label), holds the search text -- the same literal
+    folded substring as every other field. Decided by the presentation owner
+    alone, through the row's own classification (``_row_presentation``),
+    before the page is cut: never from the raw lifecycle, a badge or the
+    words. Its facts come from the read model's narrow effective-status
+    projection (``effective_status_facts``: the very facts the list row
+    carries, from the same definition), never the whole list projection, so
+    no queue ranking, naming or list enrichment is computed to classify. A
+    transfer whose raw status alone decides its status
+    (``RAW_DECIDED_PRESENTATION``: settled history) is matched by that raw
+    status and never read. ``None`` when the text can be no status's words,
+    so a search by name costs nothing more."""
+    needle = search_contract.fold(plan.text)
+    shown = {state: words.get(state, label) for state, label in PRESENTATION_LABELS.items()}
+    if not any(needle in search_contract.fold(text) for text in shown.values()):
+        return None
+    decided = tuple(raw for raw, state in RAW_DECIDED_PRESENTATION.items()
+                    if needle in search_contract.fold(shown[state]))
+    matched = []
+    candidates = await status_search_candidates(status, tuple(RAW_DECIDED_PRESENTATION))
+    for start in range(0, len(candidates), _STATUS_BATCH):
+        for row in await effective_status_facts(candidates[start:start + _STATUS_BATCH]):
+            presentation = _row_presentation(row, capacity_only_blocked_ids)
+            state = presentation["presentation_status"]
+            if needle in search_contract.fold(words.get(state, presentation["presentation_label"])):
+                matched.append(int(row["id"]))
+    return StatusMatch(decided, tuple(matched))
+
+
 async def _with_access(request: Request | None, application, items: list) -> list:
     """Each row's caller-specific ``access`` (``auth.permissions.transfer_access``),
     for the whole page in one read, and whether Show in folder is offered on it
@@ -621,9 +684,22 @@ async def list_operational_torrents(
         order == _ACTIVITY_ORDER and status is None and plan is None and offset == 0 and limit > 0
     )
     registry = getattr(getattr(application, "engine", None), "registry", None)
+
+    # Section 9: read once for the whole request, never per row. This is a
+    # plain passthrough to the execution-admission owner's own positive
+    # record (transfers.convergence_engine.TransferEngine
+    # .capacity_only_blocked_ids) -- the same live fact the comprehensive
+    # Details path reads via api.routes.get_torrent -- never a
+    # presentation-side reconstruction from durable columns.
+    capacity_only_blocked_ids = live_admission.capacity_only_blocked_ids(getattr(application, "engine", None))
+    status_match = None
+    if plan is not None and plan.text is not None and status != "consolidated":
+        status_match = await _status_match(
+            plan, status, localization.status_words(await _reader_locale(request)), capacity_only_blocked_ids)
     page = await downloads_page(
         getattr(application, "repository", None), status=status, plan=plan, limit=limit, offset=offset, order=order,
-        disabled_provider_ids=_disabled_provider_ids(application), routes_judged=registry is not None)
+        disabled_provider_ids=_disabled_provider_ids(application), routes_judged=registry is not None,
+        status_match=status_match)
     if "history" in page:
         presentations = await asyncio.gather(
             *(application.repository.presentation(transfer_id) for transfer_id in page["history"]))
@@ -638,14 +714,6 @@ async def list_operational_torrents(
         return {"items": await _with_access(request, application, items), "total": page["total"],
                 "search": search_contract.describe(plan)}
     rows, total, route_roots = page["rows"], page["total"], page["route_roots"]
-
-    # Section 9: read once for the whole page, never per row. This is a
-    # plain passthrough to the execution-admission owner's own positive
-    # record (transfers.convergence_engine.TransferEngine
-    # .capacity_only_blocked_ids) -- the same live fact the comprehensive
-    # Details path reads via api.routes.get_torrent -- never a
-    # presentation-side reconstruction from durable columns.
-    capacity_only_blocked_ids = live_admission.capacity_only_blocked_ids(getattr(application, "engine", None))
     if activity_mode:
         async def project(transfer_ids):
             return await downloads_page(
@@ -708,7 +776,7 @@ async def list_operational_torrents(
             artifact_filenames,
             root_name=projected.get("name"),
             root_is_canonical_identity=source_identity.get("kind") in {"magnet", "torrent_file"},
-            root_source=_root_link(projected),
+            root_source=_submitted_roots(projected),
         )
         # Candidate-action scope classifier (DP 1.0.12 Contextual Candidate
         # Action Scope task, §4/§10): orthogonal to common_candidate_count/

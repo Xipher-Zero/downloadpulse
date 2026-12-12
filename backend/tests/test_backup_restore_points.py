@@ -2686,3 +2686,73 @@ async def test_a_new_backup_brings_back_the_setup_and_each_rerun_and_a_wipe_keep
     await db_maintenance.wipe_database(verified_quiesced=True)
     assert backup.schema_version(database.DB_PATH) == live
     assert _setup_rows(database.DB_PATH) == rows
+
+
+# ── the derived original-resource search index: absent from 1.0.14 backups ──
+
+# Written by the released v1.0.14 build (5762742f) with its own backup
+# service: three synthetic transfers admitted through its repository -- a
+# plain link, one carrying inert fake userinfo and a fake token query, and a
+# YouTube watch page with a further query component.
+PRE_RESOURCE_INDEX_BACKUP = Path(__file__).parent / "fixtures" / "backup-1.0.14-5762742f.zip"
+# The same build and backup service on an installation that still holds the
+# four tables a migration from before 1.0.12 keeps.
+PRE_RESOURCE_INDEX_RETAINED_BACKUP = (Path(__file__).parent / "fixtures"
+                                      / "backup-1.0.14-5762742f-retained-legacy-tables.zip")
+
+
+@pytest.mark.parametrize("fixture", [PRE_RESOURCE_INDEX_BACKUP, PRE_RESOURCE_INDEX_RETAINED_BACKUP],
+                         ids=["fresh", "retained_legacy_tables"])
+async def test_a_released_backup_restores_and_rebuilds_its_original_resource_index_from_safe_addresses(served, fixture):
+    """Upgraded on the private staged copy only: the index arrives empty and
+    is rebuilt from the restored requests by its own catch-up, holding only
+    the canonical sanitizer's output; no row of the backup changes."""
+    from db import resource_search
+    from transfers.downloads_read_model import original_resource_matches
+
+    _app, client, _composed, _calls = served
+    if fixture is PRE_RESOURCE_INDEX_RETAINED_BACKUP:
+        with zipfile.ZipFile(fixture) as package, closing(sqlite3.connect(":memory:")) as scratch:
+            scratch.deserialize(package.read("downloadpulse.db"))
+            kept = [row[0] for row in scratch.execute(
+                "SELECT sql FROM sqlite_master WHERE type='table' AND name IN (?,?,?,?) ORDER BY name",
+                RETAINED_LEGACY_TABLES)]
+        assert len(kept) == 4
+        with closing(sqlite3.connect(database.DB_PATH)) as conn:
+            for ddl in kept:
+                conn.execute(ddl)
+            conn.commit()
+    live = backup.schema_version(database.DB_PATH)
+    added = await client.post("/api/admin/backups", content=fixture.read_bytes(), headers={"Content-Type": "application/zip"})
+    assert added.status_code == 200, added.text
+    point = backup.restore_point(added.json()["backup"]["id"])
+    managed = _managed_database(point)
+    before = _digest(managed)
+    with backup._open_frozen(managed) as conn:
+        recorded = backup._fingerprint(conn)
+        assert recorded in backup._UPGRADABLE_SCHEMAS and recorded != live
+        tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        assert not {resource_search.INDEX_TABLE, resource_search.FTS_TABLE} & tables
+        requests = conn.execute("SELECT id, transfer_id, payload FROM transfer_requests ORDER BY rowid").fetchall()
+    assert len(requests) == 3
+
+    restored = await client.post("/api/admin/backups/restore", json={"id": point.id})
+
+    assert restored.status_code == 200, restored.text
+    assert _digest(managed) == before
+    assert backup.schema_version(database.DB_PATH) == live
+    with closing(sqlite3.connect(database.DB_PATH)) as conn:
+        assert conn.execute("SELECT id, transfer_id, payload FROM transfer_requests ORDER BY rowid").fetchall() == requests
+        assert conn.execute(f"SELECT COUNT(*) FROM {resource_search.FTS_TABLE}").fetchone() == (0,)
+    # Complete before any catch-up (the unindexed tail is read directly) ...
+    assert len(await original_resource_matches("files.example/restored")) == 2
+    assert await resource_search.catch_up() == 3
+    with closing(sqlite3.connect(database.DB_PATH)) as conn:
+        indexed = sorted(row[0] for row in conn.execute(f"SELECT url FROM {resource_search.FTS_TABLE}"))
+    # ... and after it, from safe addresses only.
+    assert indexed == ["https://files.example/restored/one.bin", "https://files.example/restored/two.bin?…",
+                       "https://www.youtube.com/watch?v=fixture_0-a&…"]
+    assert len(await original_resource_matches("files.example/restored")) == 2
+    assert len(await original_resource_matches("Fixture_0-a")) == 1
+    for hidden in ("fixture-token", "fixture-pass", "token=", "t=7"):
+        assert await original_resource_matches(hidden) == []

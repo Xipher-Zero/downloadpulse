@@ -4,7 +4,7 @@ The interface's messages live in one place, the catalogs under
 ``frontend/static/i18n`` (``manifest.json`` names every locale; ``en.json`` is
 the canonical English source, with each key's translator context). The
 browser formats them (``ui-i18n.js``, ICU MessageFormat through the vendored
-FormatJS formatter). The server reads the same files for three things only:
+FormatJS formatter). The server reads the same files for these things only:
 
 * which locale an account may hold (``locale_tags``, the one admission rule
   ``services.account_appearance`` checks every choice and every stored value
@@ -26,6 +26,11 @@ FormatJS formatter). The server reads the same files for three things only:
   enforces it), so ``message`` needs no general formatter. Before sign-in
   there is no account and so no account language: those pages are English
   unless a caller states a locale explicitly (``pre_sign_in_locale``);
+* the words a transfer's effective status is shown in (``status_words``),
+  so the Downloads search can match a status as the reader sees it: the
+  same ``status.<state>`` keys, per-key English fallback and pseudo forms the
+  browser uses. Words only: which status a transfer has stays the
+  presentation owner's, and the words never decide it;
 * the error codes an error the interface shows carries beside its unchanged
   English ``detail`` (the HTTP error itself, ``DisplayError``, and the
   boundary's ``refusal`` are ``core.display_errors``'s: this module imports no
@@ -225,6 +230,21 @@ def message(key: str, tag: str = DEFAULT_LOCALE, **params) -> str:
     else:
         text = catalog(tag).get(key, english)
     return _ARGUMENT.sub(lambda m: str(params.get(m.group(1), m.group(0))), text)
+
+
+def status_words(tag: str) -> dict:
+    """``{state: words}``: how each effective status (``status.<state>``) is
+    shown in ``tag`` -- its current translation, else English, key by key, or
+    the pseudo form for a test locale -- exactly as the interface says it. A
+    locale this installation does not hold reads as English."""
+    english = catalog(DEFAULT_LOCALE)
+    keys = [key for key in english if key.startswith("status.") and "." not in key[len("status."):]]
+    try:
+        fake = locale_info(tag)["status"] == "pseudo"
+    except KeyError:
+        tag, fake = DEFAULT_LOCALE, False
+    words = {} if fake else catalog(tag)
+    return {key[len("status."):]: pseudo(english[key], tag) if fake else words.get(key, english[key]) for key in keys}
 
 
 def pre_sign_in_locale(explicit: str | None = None) -> str:

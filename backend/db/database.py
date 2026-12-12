@@ -178,6 +178,11 @@ class _DbConnection:
         cur = await self._raw.execute(sql, params)
         return cur.lastrowid
 
+    @property
+    def in_transaction(self) -> bool:
+        """Whether a transaction is open on this connection."""
+        return self._raw.in_transaction
+
     async def commit(self):
         await self._raw.commit()
 
@@ -1569,9 +1574,10 @@ async def _init_db_sqlite(path: Path):
         )
 
         await backfill_decomposition_generations(db)
-        from db import event_journal
+        from db import event_journal, resource_search
 
         await event_journal.ensure_schema(db)
+        await resource_search.ensure_schema(db)
         from auth import accounts
 
         await accounts.ensure_schema(db)

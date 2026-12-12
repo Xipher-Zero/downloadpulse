@@ -329,6 +329,18 @@ class IntegrationPresentation:
     # name) + " — Name Pending". Presentation only: never persisted, never a
     # filename, identity or routing input.
     pending_site: Optional[Callable[[str], Optional[str]]] = None
+    # The public resource identifiers an address this integration claims
+    # carries in its query (``core.presentation_safety
+    # .safe_original_resource_url``): ``resource_identifiers(address)`` is
+    # ``{parameter name: compiled pattern of that identifier's own
+    # contract}``, or ``None`` when this integration does not declare the
+    # address. Core keeps a declared parameter only when it occurs exactly
+    # once, unencoded, its value matching both the declared pattern and
+    # core's own identifier grammar, and its name is no credential name;
+    # every other query component stays redacted. Pure and cheap: it runs
+    # wherever an original resource is presented or indexed. Each
+    # declaration is an operator-reviewed exception, never a blanket one.
+    resource_identifiers: Optional[Callable[[str], Optional[dict]]] = None
 
     def error_reason(self, native_code: str | None) -> tuple[str, str] | None:
         """``(reason, explanation)`` declared for ``native_code``, or ``None``."""

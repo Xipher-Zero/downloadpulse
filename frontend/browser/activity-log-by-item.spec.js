@@ -250,3 +250,53 @@ for (const [width, locale] of [[320, 'en'], [780, 'en'], [390, 'ar'], [1280, 'ar
     await page.screenshot({path: test.info().outputPath(`by-item-${width}-${locale}.png`)});
   });
 }
+
+// E07 (1.0.15): the safe original link beneath a changed name, only on the
+// events the server attributes it to (``original_resource``).
+const LINK = 'https://media.example/v/clip-30';
+const e07 = (id, extra) => ({id, severity: 'info', category: 'transfer', type: 'transfer.synthetic', message: `Event ${id}`,
+  transfer_id: 30, related_transfer_id: null, name: 'Real Title 30', occurred_at: '2026-12-07T12:00:00Z',
+  transfer_available: true, original_resource: null, ...extra});
+const e07Page = items => ({items, limit: 50, snapshot: 9, has_more: false, next_before: null, more_after_next: false,
+  newer_available: false, window_start: null, search: {text: 'none', pending: 0, complete: true}});
+
+for (const [label, viewport, locale] of [['desktop', {width: 1280, height: 800}, 'en'], ['320px', {width: 320, height: 700}, 'en'],
+                                         ['320px RTL', {width: 320, height: 700}, 'ar']]) {
+  test(`a changed name shows its own safe link beneath it, slightly inset, and no other event does (${label})`, async ({page}) => {
+    await page.setViewportSize(viewport);
+    await page.route('https://fonts.googleapis.com/**', route => route.fulfill({status: 200, contentType: 'text/css', body: ''}));
+    await page.route('**/api/events/stream', route => route.abort());
+    const events = [e07(3, {message: 'Progress'}), e07(2, {message: 'Download started', original_resource: LINK}),
+                    e07(1, {message: 'Route resolved', name: 'watch'})];
+    await page.route('**/api/events?**', route => route.fulfill({status: 200, contentType: 'application/json',
+      body: JSON.stringify(e07Page(events))}));
+    await page.goto('/');
+    if (locale !== 'en') await page.evaluate(code => window.DPI18n.setLocale(code, {catalog: `/i18n/${code}.js`, dir: 'rtl'}), locale);
+    await page.evaluate(() => nav(document.querySelector('#sidebar .nav-item[data-view="events"]')));
+    const rows = page.locator('#event-list .dp-activity-row');
+    await expect(rows).toHaveCount(3);
+    const origin = page.locator('#event-list .dp-activity-provenance');
+    await expect(origin).toHaveCount(1);
+    await expect(origin).toHaveText(LINK);
+    await expect(origin).toHaveAttribute('data-tooltip', LINK);
+    // Directly beneath that event's name line, as its secondary metadata.
+    const changed = rows.nth(1);
+    await expect(changed.locator('.dp-activity-provenance')).toHaveCount(1);
+    const geometry = await changed.evaluate(row => {
+      const name = row.querySelector('.dp-activity-transfer'), link = row.querySelector('.dp-activity-provenance');
+      const n = name.getBoundingClientRect(), l = link.getBoundingClientRect(), s = getComputedStyle(link), ns = getComputedStyle(name);
+      return {below: l.top >= n.bottom - 0.5, next: name.nextElementSibling === link, inset: parseFloat(s.paddingInlineStart),
+              size: parseFloat(s.fontSize), nameSize: parseFloat(ns.fontSize), color: s.color, nameColor: ns.color,
+              overflow: s.textOverflow, nowrap: s.whiteSpace, within: l.right <= row.getBoundingClientRect().right + 0.5
+              && l.left >= row.getBoundingClientRect().left - 0.5, dir: getComputedStyle(row).direction};
+    });
+    expect(geometry).toMatchObject({below: true, next: true, inset: 6, overflow: 'ellipsis', nowrap: 'nowrap', within: true});
+    expect(geometry.size).toBe(geometry.nameSize);
+    expect(geometry.color).toBe(geometry.nameColor);
+    expect(geometry.dir).toBe(locale === 'ar' ? 'rtl' : 'ltr');
+    // No copy control here, and the event's own words are unchanged.
+    await expect(changed.locator('button, [role="button"]').filter({hasText: /copy/i})).toHaveCount(0);
+    await expect(changed.locator('.dp-activity-message')).toHaveText('Download started');
+    await page.screenshot({path: test.info().outputPath(`provenance-${label.replace(/\W+/g, '-')}.png`)});
+  });
+}

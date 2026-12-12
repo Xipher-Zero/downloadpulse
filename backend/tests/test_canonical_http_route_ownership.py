@@ -202,10 +202,16 @@ def _torrent_row(transfer_id):
     }
 
 
-async def _list_torrents(monkeypatch, **kwargs):
+async def _list_torrents(monkeypatch, linked=(), **kwargs):
     db = _FakeDb([_torrent_row(1)])
     monkeypatch.setattr(downloads, "get_db", lambda: _fake_db(db))
     monkeypatch.setattr(downloads_read_model, "get_db", lambda: _fake_db(db))   # the page is read in core
+    # The original-resource matches are the index owner's (proven on a real
+    # database in test_unified_search_contract); here, only how they enter.
+    async def resource_matches(_db, needle):
+        db.calls.append(("resource_matches", needle, []))
+        return set(linked)
+    monkeypatch.setattr(downloads_read_model, "_resource_matches_on", resource_matches)
     application = SimpleNamespace(repository=object(), definitions=[])
     result = await downloads.list_operational_torrents(application=application, **kwargs)
     return db, result
@@ -234,7 +240,12 @@ async def test_torrents_search_is_one_parameterized_plan_predicate(monkeypatch):
     db, _ = await _list_torrents(
         monkeypatch, status=None, search="Ex%_ample 580", limit=0, offset=0
     )
-    assert db.calls[0] == ("create_function", downloads_read_model._DOWNLOADS_MATCH, 9)
+    # The root requests' complete safe original resources are answered by
+    # the index owner, once, with the folded text (1.0.15 B01) -- never
+    # decoded per row -- and the other fields by the match function.
+    assert db.calls[0] == ("resource_matches", "ex%_ample 580", [])
+    assert db.calls[1] == ("create_function", downloads_read_model._DOWNLOADS_MATCH, 9)
+    assert "json_group_array(r.payload)" not in downloads_read_model._DOWNLOADS_MATCH_SQL
     evaluate_sql, evaluate_params = next((sql, values) for kind, sql, values in db.calls[1:]
                                          if kind == "execute" and sql.startswith("INSERT"))
     # The text is a bound, folded parameter -- never SQL text, never a LIKE pattern.
@@ -244,6 +255,12 @@ async def test_torrents_search_is_one_parameterized_plan_predicate(monkeypatch):
     reads = [sql for kind, sql, _values in db.calls if kind in ("fetchall", "fetchone")]
     assert len(reads) == 2 and all(f"temp.{downloads_read_model._DOWNLOADS_HITS}" in sql for sql in reads)
     assert not any(downloads_read_model._DOWNLOADS_MATCH in sql for sql in reads)
+    # Matching links join as one bound id set beside the match function.
+    db, _ = await _list_torrents(monkeypatch, linked={7, 3}, status=None, search="files.example", limit=0, offset=0)
+    evaluate_sql, evaluate_params = next((sql, values) for kind, sql, values in db.calls
+                                         if kind == "execute" and sql.startswith("INSERT"))
+    assert "t.id IN (SELECT value FROM json_each(?))" in evaluate_sql and "[3, 7]" in evaluate_params
+    assert "files.example" not in evaluate_sql and evaluate_params[-1] == "files.example"
 
 
 @pytest.mark.asyncio

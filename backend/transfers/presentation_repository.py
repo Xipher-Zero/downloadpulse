@@ -19,7 +19,7 @@ from transfers._repository_base import (
     is_canonical_artifact_row,
 )
 from transfers.cohorts import unverified_association_count
-from transfers.display_name import TransferDisplayName, transfer_display_name
+from transfers.display_name import SubmittedRoots, TransferDisplayName, transfer_display_name
 from transfers.manual_failover import switch_eligible
 from transfers.models import BITTORRENT_REQUEST_KINDS, TORRENT_FILE_REQUEST_KINDS, SizeKnowledge, TransferState
 from transfers.repository import TransferRepository as _CanonicalTransferRepository
@@ -109,6 +109,9 @@ def waiting_for_provider_override(presentation_status, current_resource_state):
 
 
 _UNVERIFIED_CONSOLIDATION_LABEL = "Consolidated · Unverified"
+_INPUT_REQUIRED = ("input_required", "Input Required", "input_required")
+_REQUIRES_ATTENTION = ("requires_attention", "Requires attention", "error")
+_RECOVERING = ("recovering", "Recovering", "processing")
 
 _RAW_PRESENTATION = {
     "completed": ("completed", "Done", "completed"),
@@ -265,7 +268,7 @@ def recovery_presentation(status, context=None, *, paused=False, input_required=
     elif paused or raw == "paused":
         state, label, badge = _RAW_PRESENTATION["paused"]
     elif input_required or quiescence == "input_required" or wake == "operator_input":
-        state, label, badge = "input_required", "Input Required", "input_required"
+        state, label, badge = _INPUT_REQUIRED
     else:
         attention = bool(
             action == "wait_for_operator"
@@ -273,11 +276,11 @@ def recovery_presentation(status, context=None, *, paused=False, input_required=
             and wake in _OPERATOR_WAKES
         )
         if attention:
-            state, label, badge = "requires_attention", "Requires attention", "error"
+            state, label, badge = _REQUIRES_ATTENTION
         elif quiescence in _WAIT_PRESENTATION:
             state, label, badge = _WAIT_PRESENTATION[quiescence]
         elif raw in {"refresh_pending", "recovery_wait"} or context.get("recovery_claim_token"):
-            state, label, badge = "recovering", "Recovering", "processing"
+            state, label, badge = _RECOVERING
         elif action == "fail_permanently" and raw in {"error", "failed", "lost"}:
             state, label, badge = "failed", "Failed", "error"
         elif raw == "queued" and not quiescence and awaiting_switched_provider:
@@ -314,6 +317,26 @@ ARTIFACT_PRESENTATION_SNAPSHOT_KEYS = (
     "wake_condition",
     "recovery_claim_token",
 )
+
+
+# Every effective status the owner presents by name, with its English label
+# (the frontend says ``status.<state>`` in the reader's language, else this
+# label): the raw table's, and those recovery truth alone gives. A raw status
+# the table does not know is presented as itself, title-cased.
+PRESENTATION_LABELS = {
+    state: label for state, label, _badge in (
+        *_RAW_PRESENTATION.values(), *_WAIT_PRESENTATION.values(), _CAPACITY_WAIT_PRESENTATION,
+        _WAITING_FOR_PROVIDER, _INPUT_REQUIRED, _REQUIRES_ATTENTION, _RECOVERING)
+}
+
+# Raw statuses whose effective status is decided by the raw status alone,
+# whatever else is true of the transfer: a completed transfer is presented
+# Done before any other fact is read (``recovery_presentation`` and
+# ``_aggregate_presentation`` both decide it first, and no later override
+# refines it). Anything else needs the transfer's facts. Lets a search by
+# status (``api.operational_downloads``) leave settled history unprojected
+# without ever deciding a status itself.
+RAW_DECIDED_PRESENTATION = {"completed": _RAW_PRESENTATION["completed"][0]}
 
 
 def _aggregate_presentation(raw_status, file_presentations, *, paused=False, input_required=False):
@@ -1230,6 +1253,48 @@ async def transfer_group_heads(db, transfer_ids) -> dict[int, dict]:
     return heads
 
 
+# A root request's states once resolving it is over without a title: failed
+# for good (``retry_at`` 0) or skipped for an alternate. Anything else --
+# pending (a retry it will make on its own included), resolving, waiting,
+# materializing, resolved -- is still on its way to one.
+_ROOT_RESOLUTION_STOPPED = frozenset({"failed", "skipped"})
+
+# Each transfer's ROOT requests, as ``submitted_roots`` reads them: one JSON
+# array per root, ``[ordinal, id, payload, alternative_group, state]``, in no
+# particular order (``submitted_roots`` orders them).
+SUBMITTED_ROOTS_SQL = """json_group_array(json_array(r.ordinal, r.id, r.payload, r.alternative_group, r.state))"""
+
+
+def submitted_roots(roots, transfer_status) -> SubmittedRoots:
+    """What a transfer's submission says about its title
+    (``transfers.display_name.SubmittedRoots``), from its ROOT requests
+    ``roots`` -- ``(ordinal, id, payload, alternative_group, state)`` each,
+    any order -- and its raw ``transfer_status``. Members are the links in
+    submission order, a row of alternates said once by its first link,
+    exactly as admission named the transfer (``submit_links``). Resolution
+    has definitively stopped when the transfer was cancelled, or every root
+    has stopped and at least one failed: an operator's Retry puts a failed
+    root back to pending, so the title is pending again. Facts only; the
+    raw error or effective status never decides it."""
+    ordered = sorted((tuple(root) for root in roots or () if root and len(root) >= 5),
+                     key=lambda root: (int(root[0] or 0), str(root[1] or "")))
+    members, groups = [], set()
+    for _ordinal, _id, payload, group, _state in ordered:
+        if group is not None:
+            if group in groups:
+                continue
+            groups.add(group)
+        try:
+            link = codec.request(codec.load(payload)).payload
+        except (TypeError, ValueError, KeyError):
+            link = None
+        members.append(link if isinstance(link, str) else "")
+    states = [str(root[4] or "") for root in ordered]
+    stopped = str(transfer_status or "").strip().lower() == "cancelled" or bool(
+        states and all(state in _ROOT_RESOLUTION_STOPPED for state in states) and "failed" in states)
+    return SubmittedRoots(tuple(members), stopped)
+
+
 async def transfer_display_name_records(db, transfer_ids, *,
                                         provisional: bool = True) -> dict[int, TransferDisplayName]:
     """Each transfer's human-facing title, as the Downloads list derives it
@@ -1237,8 +1302,9 @@ async def transfer_display_name_records(db, transfer_ids, *,
     the filenames of its current canonical artifacts in artifact order, its
     root request kind deciding whether a torrent/magnet root name is its
     identity, and its durable ``name`` the fallback (while that name is still
-    its root link's placeholder, the link's provisional title,
-    ``transfers.display_name.provisional_name``). Read on the caller's open
+    its submission's placeholder, the provisional title over its root
+    requests, ``submitted_roots`` and ``transfers.display_name
+    .provisional_name``). Read on the caller's open
     connection ``db`` (the event journal names an event inside the transaction
     that records it). Read only -- the submitted name, requests and files are
     never rewritten. ``provisional=False`` (the journal, which records the
@@ -1248,7 +1314,10 @@ async def transfer_display_name_records(db, transfer_ids, *,
     if not ids:
         return {}
     marks = ",".join("?" for _ in ids)
-    names = await db.fetchall(f"SELECT id, name FROM torrents WHERE id IN ({marks})", ids)
+    names = await db.fetchall(f"SELECT id, name, status FROM torrents WHERE id IN ({marks})", ids)
+    submitted = {int(row["transfer_id"]): row["roots"] for row in await db.fetchall(
+        f"""SELECT r.transfer_id, {SUBMITTED_ROOTS_SQL} AS roots FROM transfer_requests r
+            WHERE r.transfer_id IN ({marks}) AND r.parent_id IS NULL GROUP BY r.transfer_id""", ids)} if provisional else {}
     roots = await db.fetchall(
         f"""SELECT transfer_id, payload FROM (
                 SELECT transfer_id, payload, ROW_NUMBER() OVER (
@@ -1260,12 +1329,11 @@ async def transfer_display_name_records(db, transfer_ids, *,
         f"""SELECT f.torrent_id, f.filename FROM download_files f
             WHERE f.torrent_id IN ({marks}) AND {canonical_artifact_membership_sql("f")}
             ORDER BY f.torrent_id, f.id""", ids)
-    kinds, sources = {}, {}
+    kinds = {}
     for row in roots:
         try:
             request = codec.request(codec.load(row["payload"]))
             kinds[int(row["transfer_id"])] = str(request.kind or "").strip().lower()
-            sources[int(row["transfer_id"])] = request.payload if isinstance(request.payload, str) else None
         except (TypeError, ValueError, KeyError):
             kinds[int(row["transfer_id"])] = ""
     filenames: dict[int, list[str]] = {}
@@ -1275,5 +1343,6 @@ async def transfer_display_name_records(db, transfer_ids, *,
                 filenames.get(int(row["id"]), []), root_name=row["name"],
                 root_is_canonical_identity=public_source_identity(
                     kinds.get(int(row["id"]), "")).get("kind") in {"magnet", "torrent_file"},
-                root_source=sources.get(int(row["id"])) if provisional else None)
+                root_source=submitted_roots(codec.load(submitted[int(row["id"])]), row["status"])
+                if int(row["id"]) in submitted else None)
             for row in names}

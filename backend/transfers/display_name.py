@@ -35,18 +35,22 @@ ways. A derived collection base, itself none of the files, counts every file:
 reader's language (``transfer.name.more`` / ``transfer.name.files``); the
 English text stays the API's and the journal's.
 
-It is also the one owner of a PROVISIONAL title (``pending_name``): a
+It is also the one owner of a PROVISIONAL title (``provisional_name``): a
 transfer with no artifact filename yet, whose stored name is still exactly
-the placeholder its link was given at submission
-(``transfers.requests.direct_link_filename`` of its root link) and whose link
-an integration declares it names a site for (``IntegrationPresentation
-.pending_site``), is titled "<site> Download — Name Pending", or, when the
-site has no curated name, "<label> — Name Pending" with the label that
-integration declares for one transfer (``IntegrationPresentation
-.transfer_label``, else its name): Media Downloads' "Media Download — Name
-Pending". Core composes; it names no integration. Projected only: the
-stored name, filenames and identity are never touched, and the first real
-name -- a resolved file, or a root the provider renamed -- replaces it.
+the placeholder its submission was given (``transfers.requests
+.direct_link_collection_name`` of its members: one link's
+``direct_link_filename``, or a group's "<first> + N more") and whose first
+link an integration declares it names a site for (``IntegrationPresentation
+.pending_site``), is titled "<site> Download (Name Pending)", or, when the
+site has no curated name or a group's links are not all on it, "<label>
+(Name Pending)" with the label that integration declares for one transfer
+(``IntegrationPresentation.transfer_label``, else its name): Media
+Downloads' "Media Download (Name Pending)". Once resolving the title has
+definitively stopped without one (``SubmittedRoots.stopped``), "(Name
+Unavailable)" in place of "(Name Pending)"; a Retry that resolves again
+says Pending again. Core composes; it names no integration. Projected only:
+the stored name, filenames and identity are never touched, and the first
+real name -- a resolved file, or a root the provider renamed -- replaces it.
 """
 from __future__ import annotations
 
@@ -65,25 +69,63 @@ class TransferDisplayName(NamedTuple):
     text: str
     parts: Optional[dict] = None
 
+    def _provisional(self, form: str) -> Optional[dict]:
+        parts = self.parts
+        return {"site": parts.get("site")} if isinstance(parts, dict) and parts.get("form") == form else None
+
     @property
     def pending(self) -> Optional[dict]:
-        """``{"site"}`` while this title is provisional (``pending_name``),
-        else ``None``: what the browser extension's job view says beside
-        ``name`` (``name_pending``) so it can say the title in its language."""
-        parts = self.parts
-        return {"site": parts.get("site")} if isinstance(parts, dict) and parts.get("form") == "pending" else None
+        """``{"site"}`` while this title is provisional and its resolution is
+        still under way (``provisional_title``), else ``None``: what the
+        browser extension's job view says beside ``name`` (``name_pending``)
+        so it can say the title in its language."""
+        return self._provisional("pending")
+
+    @property
+    def unavailable(self) -> Optional[dict]:
+        """``{"site"}`` while this title is provisional and its resolution has
+        definitively stopped without a real title (``provisional_title``),
+        else ``None``: the job view's ``name_unavailable``."""
+        return self._provisional("unavailable")
+
+
+class SubmittedRoots(NamedTuple):
+    """What a transfer's submission says about its title, from its ROOT
+    requests (``presentation_repository.submitted_roots``): ``members`` --
+    the link of each submitted member, in submission order (a row of
+    alternate sources is one member, said by its first link), exactly the
+    ``source_urls`` admission named the transfer from
+    (``direct_link_collection_name``) -- and ``stopped``: whether resolving
+    the title has definitively stopped (every root failed or was skipped,
+    or the transfer was cancelled). A root waiting to retry on its own, or
+    put back by Retry, is still resolving."""
+    members: tuple
+    stopped: bool = False
+
+
+def _provisional_title(form: str, site: Optional[str], label: str) -> TransferDisplayName:
+    site = str(site or "").strip() or None
+    state = "Name Pending" if form == "pending" else "Name Unavailable"
+    text = f"{site} Download ({state})" if site else f"{str(label).strip()} ({state})"
+    return TransferDisplayName(text, {"form": form, "site": site})
 
 
 def pending_name(site: Optional[str], label: str) -> TransferDisplayName:
-    """A provisional title: "<site> Download — Name Pending" for the ``site``
-    a medium is on, else "<label> — Name Pending" with the declaring
-    integration's own ``label`` for one transfer; its parts ``{"form":
-    "pending", "site"}`` let the browser and the browser extension say it in
-    the reader's language (``transfer.name.pending_site`` /
-    ``transfer.name.pending``)."""
-    site = str(site or "").strip() or None
-    text = f"{site} Download — Name Pending" if site else f"{str(label).strip()} — Name Pending"
-    return TransferDisplayName(text, {"form": "pending", "site": site})
+    """A provisional title while its resolution is under way: "<site>
+    Download (Name Pending)" for the ``site`` a medium is on, else "<label>
+    (Name Pending)" with the declaring integration's own ``label`` for one
+    transfer; its parts ``{"form": "pending", "site"}`` let the browser and
+    the browser extension say it in the reader's language
+    (``transfer.name.pending_site`` / ``transfer.name.pending``)."""
+    return _provisional_title("pending", site, label)
+
+
+def unavailable_name(site: Optional[str], label: str) -> TransferDisplayName:
+    """A provisional title whose resolution has definitively stopped without
+    a real title: "<site> Download (Name Unavailable)", else "<label> (Name
+    Unavailable)"; parts ``{"form": "unavailable", "site"}``
+    (``transfer.name.unavailable_site`` / ``transfer.name.unavailable``)."""
+    return _provisional_title("unavailable", site, label)
 
 
 def _declared_pending_site(address: str) -> Optional[tuple[str, str]]:
@@ -102,20 +144,37 @@ def _declared_pending_site(address: str) -> Optional[tuple[str, str]]:
     return None
 
 
-def provisional_name(root_source: Optional[str], root_name: Optional[str]) -> Optional[TransferDisplayName]:
+def provisional_name(submitted, root_name: Optional[str]) -> Optional[TransferDisplayName]:
     """The provisional title of a transfer that has no artifact filename,
-    or ``None``. Only while its stored name is still exactly its root link's
-    submission placeholder: a name anyone or anything else gave it -- a
-    provider's resolved title, an operator's -- is never replaced."""
-    from transfers.requests import direct_link_filename
+    or ``None``. Only while its stored name is still exactly the placeholder
+    its submission was admitted with (``direct_link_collection_name`` over
+    its members, the one function admission names it by): a name anyone or
+    anything else gave it -- a provider's resolved title, an operator's -- is
+    never replaced. One link or several alike: a group's placeholder
+    ("watch + 4 more") is never its title either.
 
-    source = str(root_source or "").strip()
-    if not source.lower().startswith(("http://", "https://")):
+    ``submitted``: the transfer's ``SubmittedRoots`` (a bare link is one
+    member still resolving). Its first member must be a link an integration
+    names a site for (``IntegrationPresentation.pending_site``): that names
+    the title. Several members say the site only when every one is on that
+    same site, else the integration's own label. Pending while resolution
+    is under way, Unavailable once it has definitively stopped."""
+    from transfers.requests import direct_link_collection_name
+
+    if isinstance(submitted, str) or submitted is None:
+        submitted = SubmittedRoots((submitted,) if submitted else ())
+    members = tuple(str(member or "").strip() for member in submitted.members)
+    if not members or not all(member.lower().startswith(("http://", "https://")) for member in members[:1]):
         return None
-    if str(root_name or "").strip() != direct_link_filename(source):
+    if str(root_name or "").strip() != direct_link_collection_name([], list(members)):
         return None
-    declared = _declared_pending_site(source)
-    return None if declared is None else pending_name(*declared)
+    declared = _declared_pending_site(members[0])
+    if declared is None:
+        return None
+    site, label = declared
+    if len(members) > 1 and any(_declared_pending_site(member) != declared for member in members[1:]):
+        site = None
+    return (unavailable_name if submitted.stopped else pending_name)(site, label)
 
 
 def multi_file_name(name: str, count: int) -> TransferDisplayName:
@@ -166,7 +225,7 @@ def transfer_display_name(
     root_name: Optional[str] = None,
     *,
     root_is_canonical_identity: bool = False,
-    root_source: Optional[str] = None,
+    root_source=None,
 ) -> TransferDisplayName:
     """Derive the canonical human-facing transfer title.
 
@@ -185,8 +244,10 @@ def transfer_display_name(
        no safe common base can be derived without over-normalizing;
     3. the root/request ``name`` fallback, only when no artifact filenames
        are available at all -- or, while that name is still the placeholder
-       of the root link ``root_source`` and an integration names the link's
-       site, the provisional title (``provisional_name``);
+       its submission ``root_source`` (``SubmittedRoots``, or one link) was
+       admitted with and an integration names the link's site, the
+       provisional title (``provisional_name``): Name Pending, or Name
+       Unavailable once its resolution has definitively stopped;
     4. a final generic "(unnamed)" fallback.
 
     ``root_is_canonical_identity`` is the only caller-supplied policy input;

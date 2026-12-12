@@ -24934,8 +24934,8 @@
    ]
   },
   "help.using.downloads_page.filters": {
-   "source": "b61721b7c34502c6",
-   "translation": "c37d4fa5f267da00",
+   "source": "8b695679ba342e1a",
+   "translation": "523be6fd48e3ae79",
    "provenance": [
     "ai-generated",
     "ai-review"
@@ -25152,8 +25152,8 @@
    ]
   },
   "help.using.activity_log_admin.activity_log_full": {
-   "source": "20d30362982e3d75",
-   "translation": "9e93e42268b02972",
+   "source": "b3bac22b734cb92e",
+   "translation": "331474cecc217118",
    "provenance": [
     "ai-generated",
     "ai-review"
@@ -35231,16 +35231,32 @@
    ]
   },
   "transfer.name.pending_site": {
-   "source": "39096200260a52c9",
-   "translation": "aad30d411e214f7c",
+   "source": "ac5d30c3cba82e45",
+   "translation": "1e794a16ab268922",
    "provenance": [
     "ai-generated",
     "ai-review"
    ]
   },
   "transfer.name.pending": {
-   "source": "a169dbed6cdc9872",
-   "translation": "b6127ba6c81d7584",
+   "source": "bd62407cae199b11",
+   "translation": "b92ac8db1170a441",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "transfer.name.unavailable_site": {
+   "source": "94ecdcc412e691f0",
+   "translation": "ed2e44e9dd334fff",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "transfer.name.unavailable": {
+   "source": "597589322cd5835e",
+   "translation": "f4960bd1112c9e9c",
    "provenance": [
     "ai-generated",
     "ai-review"

@@ -293,7 +293,7 @@ async def event_index_loop() -> None:
     a durable watermark (``db.event_journal.catch_up``). A pass that fails
     leaves the watermark where it was and is simply repeated; nothing waits on
     it, and a search reports any rows it does not yet cover."""
-    from db import event_journal
+    from db import event_journal, resource_search
 
     await asyncio.sleep(15)  # let startup settle; startup never waits on indexing
     verified_at = None
@@ -304,8 +304,13 @@ async def event_index_loop() -> None:
                 # a corrupt index is dropped and rebuilt below, never trusted.
                 if verified_at is None or time.monotonic() - verified_at >= 86400:
                     await event_journal.verify_index()
+                    await resource_search.verify_index()
                     verified_at = time.monotonic()
                 while await event_journal.catch_up() >= event_journal.INDEX_BATCH:
+                    await asyncio.sleep(0)
+                # The original-resource search index (``db.resource_search``),
+                # kept the same way.
+                while await resource_search.catch_up() >= resource_search.INDEX_BATCH:
                     await asyncio.sleep(0)
             except asyncio.CancelledError:
                 return

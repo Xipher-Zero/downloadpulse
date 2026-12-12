@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import logging
 
-from db import event_journal
+from db import event_journal, resource_search
 from db.database import get_db
 from core.localization import CodedRuntimeError
 
@@ -33,6 +33,16 @@ TABLES = [
     "event_journal_fts_idx",
     "event_journal_fts_docsize",
     "event_journal_fts_config",
+    # The derived original-resource search index (``db.resource_search``,
+    # present when the runtime supports FTS5 trigram): its watermark is kept
+    # and returned to zero, its rows cleared with the requests.
+    "transfer_resource_index",
+    "transfer_resource_fts",
+    "transfer_resource_fts_data",
+    "transfer_resource_fts_idx",
+    "transfer_resource_fts_content",
+    "transfer_resource_fts_docsize",
+    "transfer_resource_fts_config",
     "stats_snapshots",
     "transfer_pause_intents",
     "deferred_provider_submissions",
@@ -89,7 +99,7 @@ TABLES = [
     "installation_setup",
     "account_setup_rerun",
 ]
-_KEPT = frozenset({"transfer_controls", "schema_migrations", "event_journal_index",
+_KEPT = frozenset({"transfer_controls", "schema_migrations", "event_journal_index", "transfer_resource_index",
                    "accounts", "account_local_credentials", "account_oidc_bindings", "account_tokens",
                    "account_notifications", "account_appearance", "login_appearance",
                    "installation_setup", "account_setup_rerun"})
@@ -147,6 +157,7 @@ async def wipe_database(*, verified_quiesced: bool = False) -> dict:
             await db.execute(f"DELETE FROM {table}")
         await db.execute("DELETE FROM transfer_requests WHERE parent_id IS NOT NULL")
         await db.execute("DELETE FROM transfer_requests")
+        await resource_search.clear(db)
         await db.execute("DELETE FROM transfer_pause_intents")
         await db.execute("DELETE FROM deferred_provider_submissions")
         await db.execute("DELETE FROM download_files")
