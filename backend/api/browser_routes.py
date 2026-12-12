@@ -41,6 +41,8 @@ from services import setup_lifecycle
 
 # The browser's submission-intent protocol (session ``capabilities``).
 SUBMISSION_INTENT_VERSION = 1
+# The browser's live-telemetry read (session ``capabilities``).
+TELEMETRY_VERSION = 1
 
 router = APIRouter()
 
@@ -252,7 +254,11 @@ async def browser_session(request: Request, application: ApplicationService = De
                     # ``POST /browser/v1/links/intent`` and a links job's ``acquisition_scopes``: the
                     # extension asks its person everything before it submits, and sends Individual
                     # transfers as one job per member. Without it, the extension never offers them.
-                    "submission_intent": SUBMISSION_INTENT_VERSION}
+                    "submission_intent": SUBMISSION_INTENT_VERSION,
+                    # ``GET /browser/v1/telemetry`` (1.0.15): the live figures of this browser's
+                    # downloading jobs, which its open popup reads every 500 ms. Without it, the
+                    # popup shows what its job listing says.
+                    "telemetry": TELEMETRY_VERSION}
     capabilities.update(_request_context_capabilities())
     return {"protocol": BROWSER_PROTOCOL, "token": {"id": principal.credential_id, "label": label},
             "account": {"display_name": principal.display_name},
@@ -323,6 +329,14 @@ async def list_browser_jobs(request: Request, application: ApplicationService = 
     """This browser's own downloads, by change cursor."""
     return await _call(ExternalClients(application).jobs(request.state.principal, after=after, limit=limit,
                                                          phase=phase))
+
+
+@router.get("/browser/v1/telemetry", dependencies=[Depends(_through_local_port)])
+async def browser_telemetry(request: Request, application: ApplicationService = Depends(get_application)):
+    """The live progress, estimate and rate of this browser's downloads that
+    are downloading now (``ExternalClients.telemetry``): read-only, its own
+    jobs only, nothing refreshed or written."""
+    return await _call(ExternalClients(application).telemetry(request.state.principal))
 
 
 @router.get("/browser/v1/jobs/{job_id}", dependencies=[Depends(_through_local_port)])

@@ -92,6 +92,7 @@ withdrawal and the per-client limits. Its pause and resume are its person's own 
 | `POST /api/browser/v1/jobs` `{idempotency_key, source, display_name?, client_reference?, cookies?, referrer?}` | Submit. `201` new, `200` the same key and intent again; another intent under that key is `409 idempotency_conflict`. `cookies` and `referrer` (links only) are the submission's request context (below); neither is part of the intent. |
 | `GET /api/browser/v1/jobs?after&limit&phase` | This browser's jobs by change cursor. |
 | `GET /api/browser/v1/jobs/{id}` | One of them; another client's is `404`. |
+| `GET /api/browser/v1/telemetry` | The live figures of this browser's jobs that are downloading now (1.0.15, below). Read-only. |
 | `POST /api/browser/v1/jobs/{id}/withdraw` | Remove: withdraw this browser's request. The download stops only if nobody else needs it; finished files are kept. |
 | `POST /api/browser/v1/jobs/{id}/controls` `{kind: pause\|resume, request_key}` | The person's own Pause and Resume of the download this job is served by (a joined job's shared transfer), as in DownloadPulse: honoured whoever else's request shares it and whoever paused it (operator, 2026-11-22). Declined only while everything is paused (`globally_paused`), once settled (`already_settled`) or withdrawn (`job_withdrawn`). The pause is an operator pause, not a client hold; `paused_by` is `client` while the standing pause is still the one this browser applied. |
 
@@ -149,6 +150,20 @@ withdrawal and the per-client limits. Its pause and resume are its person's own 
   the projection while downloading, so a stall, its end or a lapse moves the
   cursor once and the next listing shows the owner's 0 or `null`; older
   extensions ignore it; added in 1.0.13). A completed download is settled.
+- **Live telemetry (1.0.15).** `GET /api/browser/v1/telemetry` answers `{jobs: [{id, progress,
+  estimate, bytes_per_second}]}` for this browser's own jobs (its accounts' only, as the
+  listing) whose projection says they are downloading (`reason`): every one, bounded only by the
+  client's active-job limit (2000), never by transfer concurrency (one transfer may serve any
+  number of a client's jobs). Each figure is the job view's own, from the same owners, read now:
+  `progress` the projection's with its `effective` read again (the figure the live sampler
+  persists every 0.5 s; `null` where the view has none), `estimate` and `bytes_per_second` from
+  one `TransferEngine.acquisition_progress` call. Its work follows the distinct serving
+  transfers, not the jobs: one query for the jobs and their transfers, then each serving
+  transfer's answer, facts and progress once, shared by every job it serves. It refreshes no job, writes
+  nothing and moves no cursor: status changes are still the listing's. The session's
+  `capabilities.telemetry` (`1`) says it is answered; the extension's open popup reads it every
+  500 ms while one of its downloads is downloading, and an older server, without the
+  capability, is never asked.
 
 ## 2b. Open DownloadPulse (the desktop application)
 `POST /api/browser/v1/application/show` (a browser token; nothing else is

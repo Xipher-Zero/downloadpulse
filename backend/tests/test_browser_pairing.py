@@ -181,6 +181,7 @@ def test_a_browser_token_holds_the_browser_client_and_nothing_else_whatever_its_
                         "api.browser_routes.show_application",
                         "api.browser_routes.submit_browser_job",
                         "api.browser_routes.list_browser_jobs", "api.browser_routes.get_browser_job",
+                        "api.browser_routes.browser_telemetry", "api.browser_routes.browser_links_intent",
                         "api.browser_routes.withdraw_browser_job", "api.browser_routes.request_browser_control"}
 
 
@@ -228,7 +229,7 @@ async def test_a_browser_pairs_on_approval_and_collects_its_token_exactly_once(w
                 "account": {"display_name": "Administrator"},
                 "capabilities": {"sources": ["links", "magnet", "metalink", "nzb", "nzb_link", "torrent"],
                                  "controls": ["pause", "resume"], "withdraw": True, "estimate": True,
-                                 "identity": 1,
+                                 "identity": 1, "submission_intent": 1, "telemetry": 1,
                                  "cookies": {"max_count": 300, "max_bytes": 32768, "sources": ["links"]},
                                  "referrer": {"max_length": MAX_REFERRER, "sources": ["links"]}},
                 "appearance": {"mode": "dark", "dark_palette": "downloadpulse-dark", "light_palette": "downloadpulse-light"}}

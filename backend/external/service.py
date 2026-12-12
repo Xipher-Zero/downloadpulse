@@ -962,6 +962,59 @@ class ExternalClients:
                 "next_cursor": int(rows[-1]["change_seq"]) if rows else int(after),
                 "more": more, "high_water": int(high["n"])}
 
+    async def telemetry(self, principal: Principal) -> dict:
+        """The live figures of this client's downloads that are downloading now
+        (the browser's open popup, ~2 Hz): each one's current progress, estimate
+        and rate, as its job view shows them, read from their one owners now --
+        ``_effective_progress`` for the progress (the figure the live sampler
+        persists every 0.5 s), ``TransferEngine.acquisition_progress`` for the
+        estimate and rate. A read only: no job is refreshed, nothing is written
+        and no cursor moves; which jobs are downloading is the projection's own
+        answer (``reason``), so a job that stops downloading leaves this answer
+        at the next listing's refresh. The same isolation as ``jobs``: this
+        client's jobs of its own accounts, nothing of anyone else's.
+
+        Complete, not truncated: every such job is answered, bounded by the
+        client's own active-job limit (``MAX_ACTIVE_JOBS_PER_CLIENT``, which no
+        client's unfinished jobs can exceed) -- never by transfer concurrency,
+        since any number of a client's jobs may be served by one transfer (a
+        repeated send, a consolidation). Its work follows the transfers, not
+        the jobs: one query for the jobs and their transfers, then once per
+        distinct serving transfer its serving answer, facts, progress and
+        (one call for all) estimate and rate, shared by every job it serves."""
+        client_id = client_of(principal)
+        owners = await owned_account_ids(principal.account_id)
+        marks = ",".join("?" * len(owners))
+        async with get_db() as db:
+            rows = await db.fetchall(
+                f"""SELECT j.id, j.projection, d.transfer_id FROM external_jobs j
+                        JOIN transfer_demands d ON d.id=j.demand_id
+                    WHERE j.client_id=? AND j.account_id IN ({marks})
+                      AND json_extract(j.projection,'$.reason')='downloading'
+                      AND COALESCE(json_extract(j.projection,'$.settled'),0)=0
+                    ORDER BY j.change_seq LIMIT ?""", (client_id, *owners, MAX_ACTIVE_JOBS_PER_CLIENT))
+        serving: dict[int, int] = {}
+        for transfer_id in dict.fromkeys(int(row["transfer_id"]) for row in rows):
+            serving[transfer_id] = await self._control_target(transfer_id)
+        targets = list(dict.fromkeys(serving.values()))
+        engine = getattr(self.application, "engine", None)
+        etas, rates = await engine.acquisition_progress(targets) if engine is not None and targets else ({}, {})
+        projections = [(row, json.loads(row["projection"]) if row["projection"] else {}) for row in rows]
+        # Progress only for the transfers whose jobs say one (as their job view does), each read once.
+        wanted = list(dict.fromkeys(serving[int(row["transfer_id"])] for row, projection in projections
+                                    if projection.get("progress") is not None))
+        facts = await fulfilled.transfer_facts(wanted)
+        effective = {target: await self._effective_progress(facts[target]) for target in wanted if target in facts}
+        jobs = []
+        for row, projection in projections:
+            target = serving[int(row["transfer_id"])]
+            stored = projection.get("progress")
+            progress = {**stored, "effective": effective[target]} if stored is not None and target in effective else stored
+            jobs.append({"id": row["id"], "progress": progress,
+                         "estimate": acquisition_eta_payload(etas.get(target)),
+                         "bytes_per_second": rates.get(target)})
+        return {"jobs": jobs}
+
     async def visible(self, principal: Principal, *, settled: bool, category: str | None = None, start: int = 0,
                       limit: int = MAX_ACTIVE_JOBS_PER_CLIENT, kinds: tuple[str, ...] | None = None) -> dict:
         """The client's jobs still in its view (``_visible``), for a client
