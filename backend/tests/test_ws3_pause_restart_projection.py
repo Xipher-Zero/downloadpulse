@@ -153,6 +153,18 @@ async def test_bulk_pause_without_the_consent_field_pauses_as_before(tmp_path, m
     assert (await core.repository.get(video)).paused
 
 
+async def test_a_stopped_restart_only_download_restarts_however_little_it_had_acquired():
+    """Operator, 2026-12-12: a video stopped before anything arrived is still
+    stopped (Restart), never paused: its executor keeps nothing, so there is
+    nothing to resume. A resumable one stays paused; no executor, no claim."""
+    from transfers.manual_queue_move import resume_restarts
+    for progress in ({}, {"completed_bytes": 0, "estimated_percentage": 0}, {"completed_bytes": 5_000_000}):
+        attempt = {"progress": progress, "continuation": {}}
+        assert resume_restarts(attempt, RESTART_ONLY) is True, progress
+        assert resume_restarts(attempt, RESUMABLE) is False, progress
+        assert resume_restarts(attempt, None) is False, progress
+
+
 async def test_after_a_stop_the_paused_row_says_its_resume_restarts(tmp_path, monkeypatch):
     """V5 (1.0.12 validation): a Stop discards the restart-only download's
     progress, so the paused row projects ``resume_restarts`` (its Resume

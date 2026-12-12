@@ -139,19 +139,18 @@ def pause_discards_progress(writer: dict, executor) -> bool:
 
 def resume_restarts(attempt: dict, executor) -> bool:
     """Whether Resume, now, starts a paused transfer's unfinished artifact
-    over from the beginning because what ``attempt`` -- its last writer, ended
-    without succeeding, no writer since -- had acquired was discarded: it had
-    acquired something, and its executor's declared capabilities keep nothing
-    a writer retires with (``retirement_keeps_progress``). The paused side of
-    ``pause_discards_progress``: after a Stop, the row's Resume is Restart.
-    Decided from durable facts and declared capabilities only."""
+    over from the beginning: ``attempt`` -- its last writer, ended without
+    succeeding, no writer since -- ran under an executor whose declared
+    capabilities keep nothing a writer retires with
+    (``retirement_keeps_progress``). However much it had acquired, even
+    nothing, there is nothing to resume: such a download is stopped, not
+    paused, and its Resume is Restart (operator, 2026-12-12). The paused side
+    of ``pause_discards_progress``. A transfer paused before any writer ran
+    has no such attempt and stays paused. Decided from durable facts and
+    declared capabilities only."""
     if executor is None:
         return False
-    progress = attempt.get("progress") or {}
-    acquired = any(isinstance(progress.get(field), (int, float)) and progress[field] > 0
-                   for field in ("completed_bytes", "completed_units", "estimated_percentage"))
-    return acquired and not retirement_keeps_progress(
-        executor.capabilities, (attempt.get("continuation") or {}).get("strategy"))
+    return not retirement_keeps_progress(executor.capabilities, (attempt.get("continuation") or {}).get("strategy"))
 
 
 def affected_transfers(victims: list[dict], names: dict[int, str]) -> tuple[dict, ...]:
