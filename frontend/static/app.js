@@ -1662,6 +1662,21 @@ function transferTitle(t) {
   }
   return String((t && (t.display_name || t.name)) || '');
 }
+
+/* The grouped link count (one shared component for Download Activity and
+ * Downloads): immediately before the name, in its own line, a small rounded
+ * square with the number of independent links the transfer includes -- the
+ * server's ``link_count`` (submitted links and the collection members chosen,
+ * alternates once), never files, artifacts or candidates -- shown only above
+ * one. Informational: no action of its own; the row's click passes through.
+ * The name truncates first; the count keeps its whole figure. */
+function transferNameLine(t, nameMarkup) {
+  const count = Number(t && t.link_count);
+  if (!Number.isInteger(count) || count < 2) return nameMarkup;
+  const label = esc(DPI18n.t('transfer.link_count', {count}));
+  return '<div class="dp-transfer-name-line"><span class="dp-link-count" role="img" aria-label="' + label +
+    '" data-tooltip="' + label + '">' + esc(DPI18n.number(count)) + '</span>' + nameMarkup + '</div>';
+}
 function fmtTransferRate(bps, rollover) {
   const speed = Number(bps);
   const units = ['KB', 'MB', 'GB', 'TB'];
@@ -1870,6 +1885,37 @@ function progress(pct, status, activePct, basis, eta, rate = null) {
   const parts = progressParts(pct, status, activePct, basis, eta, rate);
   return parts.track + parts.lane + parts.line + parts.activity;
 }
+
+/* Help's illustrations of progress ("Understanding download progress", in
+ * the status-words Help and the Field Manual): drawn by this one progress
+ * owner from fixed illustrative figures, so each looks and reads exactly as a
+ * row does -- never a second drawing of a bar. Each is a picture with its own
+ * caption; its bars are hidden from assistive technology (the caption and the
+ * surrounding text say what it shows). A language change draws them again. */
+const PROGRESS_EXAMPLES = Object.freeze({
+  // Verified material, and in-flight activity beside it in its own lane.
+  verified_in_flight: {args: [40, 'downloading', 72, 'bytes'], caption: 'help.progress.example.verified_in_flight'},
+  // Nothing verified yet: the activity is the main bar, said not yet verified.
+  in_flight_only: {args: [0, 'downloading', 35, 'bytes'], caption: 'help.progress.example.in_flight_only'},
+  // A method that reports only a best-effort estimate.
+  estimated: {args: [0, 'downloading', 20, 'estimated'], caption: 'help.progress.example.estimated'},
+});
+function paintProgressExample(figure) {
+  const example = PROGRESS_EXAMPLES[figure.dataset.dpProgressExample];
+  if (!example) return;
+  figure.innerHTML = '<div class="dp-help-progress-example-bar" aria-hidden="true">' + progress(...example.args) + '</div>'
+    + '<figcaption>' + esc(DPI18n.t(example.caption)) + '</figcaption>';
+}
+function progressExamplesMarkup() {
+  return '<div class="dp-help-progress-examples">' + Object.keys(PROGRESS_EXAMPLES).map(name =>
+    '<figure class="dp-help-progress-example" data-dp-progress-example="' + name + '"></figure>').join('') + '</div>';
+}
+// Fills every example not yet drawn inside ``root`` (a Help body just built).
+function paintProgressExamples(root) {
+  root?.querySelectorAll?.('[data-dp-progress-example]').forEach(paintProgressExample);
+}
+document.addEventListener('downloadpulse:locale-changed', () => paintProgressExamples(document));
+window.DPProgressExamples = Object.freeze({markup: progressExamplesMarkup, paint: paintProgressExamples});
 
 /* The Transfer Summary's projection of the same one progress authority (a
  * handheld table's Name cell, below 780px): only its primary value, for the
@@ -4755,6 +4801,9 @@ window.DPActions.delegate(document.body, 'click', {
   toggleSpeedCapMenu: (el, event) => toggleSpeedCapMenu(event),
   applyTopbarSpeedCap: el => applyTopbarSpeedCap(Number(el.dataset.capBps)),
   applyTopbarCustomSpeedCap: () => applyTopbarCustomSpeedCap(),
+  stepSpeedCap: el => stepSpeedCap(Number(el.dataset.step)),
+  toggleConcurrencyMenu: (el, event) => toggleConcurrencyMenu(event),
+  stepConcurrency: el => stepConcurrency(Number(el.dataset.step)),
   resumeProcessing: () => resumeProcessing(),
   resumePausedDownloads: () => resumePausedDownloads(),
   pauseProcessing: () => pauseProcessing(),
@@ -4770,6 +4819,7 @@ window.DPActions.delegate(document.body, 'click', {
 });
 window.DPActions.delegate(document.body, 'keydown', {
   applyCustomSpeedCapOnEnter: (el, event) => { if (event.key === 'Enter') applyTopbarCustomSpeedCap(); },
+  concurrencyKey: (el, event) => concurrencyKey(event),
   addDashboardEntriesOnModEnter: (el, event) => {
     if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') addDashboardEntries();
   },
@@ -5053,7 +5103,15 @@ document.addEventListener('DOMContentLoaded', () => {
   }, RUNTIME_STATUS_INTERVAL_MS);
   document.addEventListener('click', function(event) {
     if (!event.target.closest('.runtime-cap-control')) closeSpeedCapMenu();
+    if (!event.target.closest('.runtime-concurrency-control')) closeConcurrencyMenu();
   });
+  document.getElementById('runtime-concurrency-menu')?.addEventListener('click', function(event) {
+    if (_shellHandheld.matches && event.target === event.currentTarget) closeConcurrencyMenu();
+  });
+  // Direct entry commits where it ends (focus leaves the field, or Enter:
+  // concurrencyKey), never on each keystroke.
+  document.getElementById('runtime-concurrency-value')?.addEventListener('change', commitConcurrencyEntry);
+  document.getElementById('runtime-concurrency-value')?.addEventListener('input', syncConcurrencySteps);
   // Below 780px the cap menu is the page's own scrim with its panel at the
   // top (ui-shell-mobile.css), so a press beside the panel lands on the menu
   // itself, never on the page: it closes it.
@@ -5064,10 +5122,11 @@ document.addEventListener('DOMContentLoaded', () => {
   // stay over a presentation that is gone.
   _shellHandheld.addEventListener('change', function() {
     closeSpeedCapMenu({immediate: true});
+    closeConcurrencyMenu({immediate: true});
     closeShellMore({immediate: true});
   });
   document.addEventListener('keydown', function(event) {
-    if (event.key === 'Escape') closeSpeedCapMenu();
+    if (event.key === 'Escape') { closeSpeedCapMenu(); closeConcurrencyMenu(); }
   });
   window.addEventListener('resize', function() {
     clearTimeout(_dashboardRecentResizeTimer);
@@ -5680,6 +5739,13 @@ function updateRuntimeStatusBadge(patch) {
   var maxDl = window.DPProcessingPresentation
     ? window.DPProcessingPresentation.configuredMaxConcurrency() : null;
   if (elMax)    elMax.textContent    = maxDl || '—';
+  // An open concurrency menu follows the accepted value (a Settings change
+  // included) while nobody is editing it, none of its writes is on its way and
+  // no newer draft is held.
+  var concurrencyMenu = document.getElementById('runtime-concurrency-menu');
+  if (maxDl && concurrencyMenu && DPShellSheet.isOpen(concurrencyMenu) && !_concurrencyWrite.inFlight
+      && _concurrencyWrite.desired === null && !concurrencyDraftIsNewer()
+      && document.activeElement !== concurrencyField()) paintConcurrencyField(maxDl);
   if (elSpeed)  elSpeed.textContent  = fmtSpeed(s.liveBps || 0);
 
   if (elLimit) { elLimit.removeAttribute('data-i18n'); elLimit.textContent = fmtSpeedCap(s.limitBps); }
@@ -5746,6 +5812,183 @@ function closeSpeedCapMenu(options) {
 async function applyTopbarSpeedCap(bps) {
   var applied = await _setDownloadSpeedCap(Math.max(0, Number(bps) || 0));
   if (applied) closeSpeedCapMenu();
+}
+
+// The custom cap's minus and plus move its draft by the field's own step
+// (stepDown/stepUp, as its arrow keys do); the cap is applied only as before,
+// by Set Custom or Enter.
+function stepSpeedCap(delta) {
+  var input = document.getElementById('runtime-cap-custom-mbps');
+  if (!input) return;
+  if (input.value.trim() === '') input.value = '0';
+  try { if (delta > 0) input.stepUp(); else input.stepDown(); } catch (_) { return; }
+  input.focus({preventScroll: true});
+}
+
+/* ── Maximum concurrent downloads (the chevron after an Admin's active/max) ──
+ * The same popover lifetime as the speed cap (DPShellSheet). Its one value is
+ * transfer_policy.max_concurrent_executions, written only through the
+ * canonical surface (PATCH /transfer-policy) on the Settings persistence
+ * owner's own transfer-policy lane (DPSettingsPersistence.perform), so it
+ * and a Settings edit are one serialized sequence, and adopted from what the
+ * server accepted: never optimistically, never past a refusal. Lowering it
+ * below the downloads running now is admission only (they finish; no new one
+ * starts until a slot is free), exactly as from Settings, which asks nothing
+ * first: so neither does this. Its bounds are the namespace's
+ * (transfers/settings.py, 1-20), the same as the Settings field's. */
+var CONCURRENCY_MIN = 1, CONCURRENCY_MAX = 20;
+/* Three values, never confused: the ACCEPTED value (the server's, adopted
+ * into settingsData from each answer: configuredMaxConcurrency()), the
+ * PENDING submission (``submitted``, the value of the write on its way, and
+ * ``desired``, the newest value coalesced behind it), and the operator's
+ * DRAFT (the field's text). ``shown`` is the text this control itself last
+ * put in the field (painted, or submitted from it): a draft is NEWER exactly
+ * when the field no longer shows it. An answer, a refusal or a Settings
+ * change repaints the field only while no newer draft exists; a newer draft
+ * stays as typed and commits at its own Enter or focus loss. */
+var _concurrencyWrite = {inFlight: false, submitted: null, desired: null, shown: null};
+
+function concurrencyField() { return document.getElementById('runtime-concurrency-value'); }
+function concurrencyDraft() {
+  var input = concurrencyField();
+  var value = input ? Number(input.value.trim()) : NaN;
+  return input && input.value.trim() !== '' && Number.isInteger(value) ? value : null;
+}
+function syncConcurrencySteps() {
+  var menu = document.getElementById('runtime-concurrency-menu');
+  if (!menu) return;
+  var value = concurrencyDraft();
+  menu.querySelector('.runtime-cap-step[data-step="-1"]').disabled = value !== null && value <= CONCURRENCY_MIN;
+  menu.querySelector('.runtime-cap-step[data-step="1"]').disabled = value !== null && value >= CONCURRENCY_MAX;
+}
+function paintConcurrencyField(value) {
+  var input = concurrencyField();
+  if (input && value !== null && value !== undefined) input.value = String(value);
+  if (input) _concurrencyWrite.shown = input.value;
+  syncConcurrencySteps();
+}
+// The value a write on its way (or queued behind it) asks for, else null.
+function pendingConcurrency() {
+  if (_concurrencyWrite.desired !== null) return _concurrencyWrite.desired;
+  return _concurrencyWrite.inFlight ? _concurrencyWrite.submitted : null;
+}
+function concurrencyDraftIsNewer() {
+  var input = concurrencyField();
+  return !!input && input.value !== _concurrencyWrite.shown;
+}
+
+function toggleConcurrencyMenu(event) {
+  if (event) event.stopPropagation();
+  var menu = document.getElementById('runtime-concurrency-menu');
+  var toggle = document.getElementById('runtime-concurrency-toggle');
+  if (!menu || !toggle) return;
+  if (DPShellSheet.isOpen(menu)) {
+    closeConcurrencyMenu();
+    return;
+  }
+  DPShellSheet.open(menu, {opener: toggle, panel: menu.querySelector('.runtime-cap-panel'), shown: function() {
+    // The value a write still on its way asked for, else the accepted one.
+    var pending = pendingConcurrency();
+    paintConcurrencyField(pending !== null ? pending : window.DPProcessingPresentation.configuredMaxConcurrency());
+    if (_shellHandheld.matches) concurrencyField()?.focus();
+  }});
+}
+
+function closeConcurrencyMenu(options) {
+  var menu = document.getElementById('runtime-concurrency-menu');
+  if (!menu) return;
+  DPShellSheet.close(menu, Object.assign({restoreFocus: _shellHandheld.matches}, options));
+}
+
+// Minus and plus (and the field's Up and Down keys) submit at once; the menu
+// stays open for the next one.
+function stepConcurrency(delta) {
+  var base = concurrencyDraft();
+  if (base === null || base < CONCURRENCY_MIN || base > CONCURRENCY_MAX) {
+    base = window.DPProcessingPresentation.configuredMaxConcurrency();
+  }
+  if (base === null) return;
+  var next = Math.min(CONCURRENCY_MAX, Math.max(CONCURRENCY_MIN, base + (delta > 0 ? 1 : -1)));
+  paintConcurrencyField(next);
+  if (next !== base) requestConcurrency(next);
+}
+
+function concurrencyKey(event) {
+  if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+    event.preventDefault();
+    stepConcurrency(event.key === 'ArrowUp' ? 1 : -1);
+  } else if (event.key === 'Enter') {
+    event.preventDefault();
+    commitConcurrencyEntry();
+  }
+}
+
+function commitConcurrencyEntry() {
+  var input = concurrencyField();
+  // Enter and the change event the browser raises for the same entry: once.
+  if (!input || !concurrencyDraftIsNewer()) return;
+  _concurrencyWrite.shown = input.value;
+  var value = concurrencyDraft();
+  var accepted = window.DPProcessingPresentation.configuredMaxConcurrency();
+  var pending = pendingConcurrency();
+  if (value === null || value < CONCURRENCY_MIN || value > CONCURRENCY_MAX) {
+    toast(DPI18n.t('concurrency.invalid', {min: CONCURRENCY_MIN, max: CONCURRENCY_MAX}), 'error');
+    paintConcurrencyField(pending !== null ? pending : accepted);
+    return;
+  }
+  if (value === (pending !== null ? pending : accepted)) return;
+  requestConcurrency(value);
+}
+
+// One write at a time, the newest value last: clicks made while a write is on
+// its way coalesce into the one value written after it, so an older answer can
+// never land after a newer one.
+function requestConcurrency(value) {
+  _concurrencyWrite.desired = value;
+  if (_concurrencyWrite.inFlight) return;
+  _concurrencyWrite.inFlight = true;
+  (async function() {
+    try {
+      while (_concurrencyWrite.desired !== null) {
+        var next = _concurrencyWrite.desired;
+        _concurrencyWrite.desired = null;
+        _concurrencyWrite.submitted = next;
+        if (!(await writeConcurrency(next))) { _concurrencyWrite.desired = null; break; }
+      }
+    } finally {
+      _concurrencyWrite.inFlight = false;
+      _concurrencyWrite.submitted = null;
+    }
+  })();
+}
+
+async function writeConcurrency(value) {
+  var run = function() { return api('PATCH', '/transfer-policy', {max_concurrent_executions: value}); };
+  try {
+    var persistence = window.DPSettingsPersistence;
+    var result = persistence ? await persistence.perform('transfer-policy', '', run) : await run();
+    var accepted = Number(result && result.max_concurrent_executions);
+    if (!Number.isInteger(accepted)) throw new Error(DPI18n.t('concurrency.not_confirmed'));
+    var policy = Object.assign({}, result);
+    delete policy.ok;
+    delete policy.last_apply_error;
+    if (settingsData) settingsData.transfer_policy = Object.assign({}, settingsData.transfer_policy, policy);
+    // Settings (ui-settings-page.js) adopts it as its own accepted value.
+    document.dispatchEvent(new CustomEvent('downloadpulse:transfer-policy-accepted', {detail: result}));
+    updateRuntimeStatusBadge({});
+    // The answer is shown only when it is the last word: no newer value is
+    // queued behind it and the operator holds no newer draft.
+    if (_concurrencyWrite.desired === null && !concurrencyDraftIsNewer()) paintConcurrencyField(accepted);
+    return true;
+  } catch (e) {
+    // Refused or lost: the field shows what the server holds, never the value
+    // asked for -- unless the operator has typed a newer draft since, which
+    // stays as typed. Anything queued behind the refused value is dropped.
+    toast(e && e.status === 400 ? sanitizeErrorMsg(e.message)
+      : DPI18n.t('concurrency.not_changed', {reason: sanitizeErrorMsg(e && e.message)}), 'error');
+    if (!concurrencyDraftIsNewer()) paintConcurrencyField(window.DPProcessingPresentation.configuredMaxConcurrency());
+    return false;
+  }
 }
 
 async function applyTopbarCustomSpeedCap() {

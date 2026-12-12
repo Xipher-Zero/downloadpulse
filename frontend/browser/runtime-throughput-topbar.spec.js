@@ -103,3 +103,119 @@ test('the speed cap menu still writes through the neutral runtime-limit surface'
   await page.locator('#runtime-cap-menu [data-cap-bps="1048576"]').click();
   await expect.poll(() => writes).toContain('PATCH');
 });
+
+/* Tyler second pass, E05: the Maximum concurrent downloads quick control.
+ * Three values are never confused: the ACCEPTED value (the server's answer),
+ * the PENDING submission, and the operator's DRAFT. Every write is held here
+ * until the test answers it, so delayed answers, refusals and the order of
+ * events are the test's to choose; the server's own value is set first. */
+async function holdPolicyWrites(page) {
+  const writes = [];
+  await page.route(url => url.pathname === '/api/transfer-policy', async route => {
+    if (route.request().method() !== 'PATCH') return route.fallback();
+    const asked = JSON.parse(route.request().postData() || '{}').max_concurrent_executions;
+    const answer = await new Promise(resolve => writes.push({asked, answer: resolve}));
+    if (answer.refuse) {
+      return route.fulfill({status: 400, contentType: 'application/json',
+        body: JSON.stringify({detail: 'Refused by the server.'})});
+    }
+    return route.fulfill({status: 200, contentType: 'application/json',
+      body: JSON.stringify({ok: true, max_concurrent_executions: answer.value ?? asked})});
+  });
+  return writes;
+}
+
+async function openConcurrency(page, start = 3) {
+  const seeded = await page.request.patch('/api/transfer-policy', {data: {max_concurrent_executions: start}});
+  expect(seeded.ok()).toBe(true);
+  await isolateExternalFonts(page);
+  const writes = await holdPolicyWrites(page);
+  await page.goto('/');
+  await page.locator('#runtime-concurrency-toggle').click();
+  const field = page.locator('#runtime-concurrency-value');
+  await expect(field).toHaveValue(String(start));
+  return {writes, field};
+}
+
+const accepted = page => page.evaluate(() => DPProcessingPresentation.configuredMaxConcurrency());
+
+test('a delayed answer never overwrites a newer draft, which commits at its own Enter', async ({page}) => {
+  const {writes, field} = await openConcurrency(page);
+  await page.locator('#runtime-concurrency-menu [data-step="1"]').click();
+  await expect.poll(() => writes.map(write => write.asked)).toEqual([4]);
+  await field.fill('9');                       // a newer draft while 4 is on its way
+  writes[0].answer({});
+  await expect.poll(() => accepted(page)).toBe(4);
+  await expect(field).toHaveValue('9');        // the draft stays as typed
+  await expect(page.locator('#runtime-badge-max')).toHaveText('4');
+  await field.press('Enter');
+  await expect.poll(() => writes.map(write => write.asked)).toEqual([4, 9]);
+  writes[1].answer({});
+  await expect.poll(() => accepted(page)).toBe(9);
+  await expect(field).toHaveValue('9');
+  await expect(page.locator('#runtime-badge-max')).toHaveText('9');
+  await expect(page.locator('#runtime-concurrency-menu')).toBeVisible();   // no Apply; it stays open
+});
+
+test('rapid adjustments write one value at a time, the newest last', async ({page}) => {
+  const {writes, field} = await openConcurrency(page);
+  const plus = page.locator('#runtime-concurrency-menu [data-step="1"]');
+  await plus.click();
+  await plus.click();
+  await plus.click();
+  await expect(field).toHaveValue('6');
+  await expect.poll(() => writes.length).toBe(1);   // never a second write in flight
+  writes[0].answer({});
+  await expect.poll(() => writes.map(write => write.asked)).toEqual([4, 6]);
+  await expect(field).toHaveValue('6');             // the older answer did not land over it
+  writes[1].answer({});
+  await expect.poll(() => accepted(page)).toBe(6);
+  await expect(field).toHaveValue('6');
+});
+
+test('a refusal shows the server value, never the value asked for, but keeps a newer draft', async ({page}) => {
+  const {writes, field} = await openConcurrency(page);
+  const plus = page.locator('#runtime-concurrency-menu [data-step="1"]');
+  await plus.click();
+  await expect.poll(() => writes.length).toBe(1);
+  writes[0].answer({refuse: true});
+  await expect(page.locator('.toast').last()).toContainText('Refused by the server.');
+  await expect(field).toHaveValue('3');
+  expect(await accepted(page)).toBe(3);
+  await expect(page.locator('#runtime-badge-max')).toHaveText('3');
+
+  await plus.click();
+  await expect.poll(() => writes.length).toBe(2);
+  await field.fill('7');
+  writes[1].answer({refuse: true});
+  await expect(page.locator('.toast').last()).toContainText('Refused by the server.');
+  await expect(field).toHaveValue('7');
+  expect(await accepted(page)).toBe(3);
+});
+
+test('the quick control and the Settings field stay one accepted value', async ({page}) => {
+  const {writes, field} = await openConcurrency(page);
+  await page.keyboard.press('Escape');
+  await page.locator('#sidebar .nav-item[data-view="settings"]').click();
+  await page.locator('#view-settings [data-tab="downloads"]:not(.dp-motion-still *)').click();
+  const setting = page.locator('[data-commit-key="aria2_max_active_downloads"]');
+  await expect(setting).toHaveValue('3');
+
+  // Topbar -> Settings: the accepted answer reaches the clean Settings field.
+  await page.locator('#runtime-concurrency-toggle').click();
+  await page.locator('#runtime-concurrency-menu [data-step="1"]').click();
+  await expect.poll(() => writes.length).toBe(1);
+  writes[0].answer({});
+  await expect(setting).toHaveValue('4');
+
+  // Settings -> topbar: a Settings commit is what the reopened control shows.
+  await page.keyboard.press('Escape');
+  await setting.fill('6');
+  await setting.blur();
+  await expect.poll(() => writes.map(write => write.asked)).toEqual([4, 6]);
+  writes[1].answer({});
+  await expect.poll(() => accepted(page)).toBe(6);
+  await page.locator('#runtime-concurrency-toggle').click();
+  await expect(field).toHaveValue('6');
+  await expect(page.locator('#runtime-badge-max')).toHaveText('6');
+});

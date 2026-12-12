@@ -1230,7 +1230,10 @@ body.light .theme-toggle {
    transformation is permitted in either theme. */
 #runtime-cap-toggle,
 #runtime-cap-toggle:hover,
-#runtime-cap-toggle[aria-expanded="true"] {
+#runtime-cap-toggle[aria-expanded="true"],
+#runtime-concurrency-toggle,
+#runtime-concurrency-toggle:hover,
+#runtime-concurrency-toggle[aria-expanded="true"] {
   background: transparent !important;
   border-color: transparent !important;
   color: inherit !important;
@@ -1239,7 +1242,9 @@ body.light .theme-toggle {
   transform: none !important;
 }
 #runtime-cap-toggle:hover,
-#runtime-cap-toggle[aria-expanded="true"] {
+#runtime-cap-toggle[aria-expanded="true"],
+#runtime-concurrency-toggle:hover,
+#runtime-concurrency-toggle[aria-expanded="true"] {
   font-weight: 800 !important;
 }
 

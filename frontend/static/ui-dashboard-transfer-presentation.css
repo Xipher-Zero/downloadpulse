@@ -20,6 +20,8 @@
 :is(#dash-tbody,#t-tbody,.dp-downloads-styled-tbody) :is(.dp-transfer-summary-value,.dp-transfer-summary-track,.dp-status-glyph,.dp-queue-consent-action){display:none}
 @media (max-width:779px){
   :is(#dash-tbody,#t-tbody,.dp-downloads-styled-tbody) .t-name{max-width:none;contain:inline-size}
+  /* Contained, the name has no width of its own: beside the link count it takes the line's rest. */
+  :is(#dash-tbody,#t-tbody,.dp-downloads-styled-tbody) .dp-transfer-name-line>.t-name{flex:1 1 0}
   :is(#dash-tbody,#t-tbody,.dp-downloads-styled-tbody) .dp-transfer-summary-value{display:block;float:right;margin-left:8px;color:var(--text2);font-family:var(--mono);font-size:11px;font-weight:600;line-height:14px;white-space:nowrap}
   :is(#dash-tbody,#t-tbody,.dp-downloads-styled-tbody) .dp-transfer-summary-value .prog-words{display:none}
   :is(#dash-tbody,#t-tbody,.dp-downloads-styled-tbody) .dash-row-bar-slot>.dash-row-bar{display:none}

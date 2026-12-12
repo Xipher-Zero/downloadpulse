@@ -2685,6 +2685,70 @@
     "ai-review"
    ]
   },
+  "concurrency.title": {
+   "source": "1977f415d4b8f882",
+   "translation": "4f8f32c97f93447e",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "concurrency.hint": {
+   "source": "053fa3a9a43c2038",
+   "translation": "a4550f2679a8bd9e",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "concurrency.set_tooltip": {
+   "source": "a162b05060870686",
+   "translation": "ca48f4cd1a8ee2e0",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "concurrency.decrease": {
+   "source": "d5409cfd091ed122",
+   "translation": "a7ab72a3374aeb17",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "concurrency.increase": {
+   "source": "5bf6642582b93ae5",
+   "translation": "94f0621cf3c9d7db",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "concurrency.invalid": {
+   "source": "8f6f4fd1fa4290c9",
+   "translation": "1dc3db0cf41ce40d",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "concurrency.not_changed": {
+   "source": "960c404a59ac0411",
+   "translation": "3a004d7baeef16b2",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "concurrency.not_confirmed": {
+   "source": "cbc801a267e4d497",
+   "translation": "3160f2d87b7f78d2",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
   "speed_cap.not_changed": {
    "source": "ff75538158282593",
    "translation": "f7c891a8e3ea37f4",
@@ -4125,6 +4189,14 @@
     "ai-review"
    ]
   },
+  "transfer.link_count": {
+   "source": "da326c43d3748797",
+   "translation": "b374dd64304e8f0d",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
   "provider_status.heading": {
    "source": "618b7067f5c6fd16",
    "translation": "321b53e36b5454cd",
@@ -4252,6 +4324,22 @@
     "ai-review"
    ],
    "identical": "Unit/number literal (MB/s) used unchanged in zh-TW software."
+  },
+  "speed_cap.decrease": {
+   "source": "787e141f69397825",
+   "translation": "675afe70553c26e7",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "speed_cap.increase": {
+   "source": "7378925f20156c1b",
+   "translation": "cc7ecb5b3bd564ae",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
   },
   "speed_cap.set_custom": {
    "source": "ef1cad49895a4f41",
@@ -25152,6 +25240,78 @@
   "help.howitworks.what_status_words.failed_requires_attention_cancelled": {
    "source": "1e0bdc9a640a9437",
    "translation": "5b9b16fbec8f5acb",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "help.progress.title": {
+   "source": "30414abe50bdc6b5",
+   "translation": "a73128cdb55dcf95",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "help.progress.verified": {
+   "source": "8aa7dd74070e45a2",
+   "translation": "f0682af1e992c644",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "help.progress.in_flight": {
+   "source": "28231efe6d58fbac",
+   "translation": "5ef3d2776da969c2",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "help.progress.estimated": {
+   "source": "dda84e26b5e31786",
+   "translation": "5244d02b9a1a6b31",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "help.progress.nothing_verified": {
+   "source": "2af35183a4598279",
+   "translation": "6716223fad9a75c5",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "help.progress.not_comparable": {
+   "source": "0c5570c018dfe07a",
+   "translation": "8266dd83e58dede0",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "help.progress.example.verified_in_flight": {
+   "source": "3afd7023e489044b",
+   "translation": "9dde1644082cdcac",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "help.progress.example.in_flight_only": {
+   "source": "4b482b14f0e7d076",
+   "translation": "da6570b82870ba8e",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "help.progress.example.estimated": {
+   "source": "9341fcbf84380301",
+   "translation": "b36a2d70267a640d",
    "provenance": [
     "ai-generated",
     "ai-review"

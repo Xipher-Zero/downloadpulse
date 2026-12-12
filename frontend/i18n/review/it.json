@@ -2863,6 +2863,70 @@
     "ai-review"
    ]
   },
+  "concurrency.title": {
+   "source": "1977f415d4b8f882",
+   "translation": "c89ba6e3b93641ee",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "concurrency.hint": {
+   "source": "053fa3a9a43c2038",
+   "translation": "6ead55d3ad473729",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "concurrency.set_tooltip": {
+   "source": "a162b05060870686",
+   "translation": "f5c36b77d9dae8f9",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "concurrency.decrease": {
+   "source": "d5409cfd091ed122",
+   "translation": "3d5c361da7649904",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "concurrency.increase": {
+   "source": "5bf6642582b93ae5",
+   "translation": "d8c8326a753f901c",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "concurrency.invalid": {
+   "source": "8f6f4fd1fa4290c9",
+   "translation": "af69a60daf287307",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "concurrency.not_changed": {
+   "source": "960c404a59ac0411",
+   "translation": "6a708cdec8d7733e",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "concurrency.not_confirmed": {
+   "source": "cbc801a267e4d497",
+   "translation": "b79e7f4c6a7b5a61",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
   "speed_cap.not_changed": {
    "source": "ff75538158282593",
    "translation": "745c585a1a058c09",
@@ -4371,6 +4435,14 @@
     "ai-review"
    ]
   },
+  "transfer.link_count": {
+   "source": "da326c43d3748797",
+   "translation": "6e607d413ffedbd9",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
   "provider_status.heading": {
    "source": "618b7067f5c6fd16",
    "translation": "52b4f95eb0fa0307",
@@ -4498,6 +4570,22 @@
     "ai-review"
    ],
    "identical": "Unit literal MB/s (never translated)"
+  },
+  "speed_cap.decrease": {
+   "source": "787e141f69397825",
+   "translation": "8eaf4b4083d67539",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "speed_cap.increase": {
+   "source": "7378925f20156c1b",
+   "translation": "9f2516520b5d59ba",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
   },
   "speed_cap.set_custom": {
    "source": "ef1cad49895a4f41",
@@ -25401,6 +25489,78 @@
   "help.howitworks.what_status_words.failed_requires_attention_cancelled": {
    "source": "1e0bdc9a640a9437",
    "translation": "d734a76ed4b6383d",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "help.progress.title": {
+   "source": "30414abe50bdc6b5",
+   "translation": "e99f774a4846995b",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "help.progress.verified": {
+   "source": "8aa7dd74070e45a2",
+   "translation": "3e3bc72daef1477b",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "help.progress.in_flight": {
+   "source": "28231efe6d58fbac",
+   "translation": "009d03281ef721d4",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "help.progress.estimated": {
+   "source": "dda84e26b5e31786",
+   "translation": "0530d79b66caf316",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "help.progress.nothing_verified": {
+   "source": "2af35183a4598279",
+   "translation": "2872f84305e108c4",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "help.progress.not_comparable": {
+   "source": "0c5570c018dfe07a",
+   "translation": "2ca6ef05fbd5bf76",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "help.progress.example.verified_in_flight": {
+   "source": "3afd7023e489044b",
+   "translation": "f03bb8a5fc6e896a",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "help.progress.example.in_flight_only": {
+   "source": "4b482b14f0e7d076",
+   "translation": "f0e6fc091f1f4163",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "help.progress.example.estimated": {
+   "source": "9341fcbf84380301",
+   "translation": "cf97988f3a3f665a",
    "provenance": [
     "ai-generated",
     "ai-review"

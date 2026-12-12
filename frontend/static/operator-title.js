@@ -22,6 +22,9 @@
     // Lucide "square": a row's Stop (a Pause that discards progress).
     stop: '<rect width="18" height="18" x="3" y="3" rx="2"/>',
     chevronDown: '<path d="m6 9 6 6 6-6"/>',
+    // Lucide "minus" / "plus": the topbar menus' number field steps.
+    minus: '<path d="M5 12h14"/>',
+    plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
     chevronLeft: '<path d="m15 18-6-6 6-6"/>',
     chevronRight: '<path d="m9 18 6-6-6-6"/>',
     chevronFirst: '<path d="m17 18-6-6 6-6"/><path d="M7 6v12"/>',

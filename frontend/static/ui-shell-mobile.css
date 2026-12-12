@@ -201,7 +201,8 @@
     min-height: calc(var(--dp-shell-control) + 2px);
     margin: 0;
   }
-  #runtime-speed-badge .runtime-cap-control { align-self: stretch; }
+  #runtime-speed-badge :is(.runtime-cap-control, .runtime-concurrency-control) { align-self: stretch; }
+  #runtime-concurrency-toggle { height: 100%; padding: 0 2px; touch-action: manipulation; }
   #runtime-cap-toggle {
     height: 100%;
     min-width: var(--dp-shell-control);
@@ -264,6 +265,8 @@
   .runtime-cap-options button { min-height: 44px; }
   .runtime-cap-custom input,
   .runtime-cap-custom .btn { min-height: 44px; }
+  .runtime-cap-custom input { padding-inline: 46px; }
+  .runtime-cap-step { width: 36px; height: 36px; }
 
   /* ── The page: the one scrolling workspace ────────────────────────────
      It ends at the dock's edge, so its own even inset is all the page needs
@@ -585,7 +588,7 @@
    and its polling are unchanged. */
 @media (max-width: 779px) {
   #topbar[data-shell-yield~="occupancy"] :is(#runtime-badge-active, #runtime-badge-active + span,
-    #runtime-badge-max, #runtime-badge-max + span) { display: none; }
+    #runtime-badge-max, .runtime-concurrency-control, .runtime-concurrency-control + span) { display: none; }
   #topbar[data-shell-yield~="art"] #page-title::after { display: none; }
   #topbar[data-shell-yield~="cap"] #runtime-badge-limit {
     position: absolute;

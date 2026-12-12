@@ -37,11 +37,7 @@ from db import event_journal
 from db.database import get_db
 from transfers import codec
 from transfers import file_selection as fs
-from transfers.read_models import (
-    CAPACITY_WAIT_PRESENTATION as _CAPACITY_WAIT_PRESENTATION,
-    RAW_PRESENTATION as _RAW_PRESENTATION, TERMINAL_PRESENTATION as _TERMINAL_PRESENTATION,
-    WAIT_PRESENTATION as _WAIT_PRESENTATION, active_execution_projection,
-)
+from transfers.read_models import active_execution_projection
 from transfers.display_name import transfer_display_name
 from transfers.runtime_telemetry import acquisition_eta_payload
 from transfers.errors import Category, TransferError
@@ -59,56 +55,14 @@ from core.display_errors import DisplayError
 from core.localization import UNCLASSIFIED, code_of, disclosed
 
 from transfers.downloads_read_model import (  # noqa: E402 -- core's Downloads read model
-    ACTIVITY_ORDER as _ACTIVITY_ORDER, bounded_request_kinds as _bounded_request_kinds, downloads_page,
+    ACTIVITY_ORDER as _ACTIVITY_ORDER, activity_downloading_candidates, bounded_request_kinds as _bounded_request_kinds,
+    downloads_page,
 )
 
 logger = logging.getLogger("downloadpulse.api.operational_downloads")
 router = APIRouter()
 
 
-
-
-# Priority-ordering classification of the real EFFECTIVE presentation output
-# (never raw status, never badge color). Reuses presentation_repository's own
-# canonical vocabulary instead of a hand-copied duplicate table, so this
-# never drifts into a second parallel taxonomy:
-#
-# - _SETTLED_PRESENTATION_STATUSES reuses presentation_repository's own
-#   _TERMINAL_PRESENTATION set (imported, not re-derived) plus "failed".
-#   presentation_repository deliberately excludes "failed" from
-#   _TERMINAL_PRESENTATION because a failed transfer remains operator-
-#   actionable (manual retry/switch); this ordering nonetheless places it in
-#   settled/history per the explicit product requirement: "Failed must not
-#   outrank active/current work merely because it has an error badge."
-# - _KNOWN_LIVE_PRESENTATION_STATUSES is derived from every state
-#   presentation_repository._RAW_PRESENTATION / _WAIT_PRESENTATION /
-#   _CAPACITY_WAIT_PRESENTATION can itself emit, minus the settled ones,
-#   plus "input_required"/"requires_attention" (operator-gated overrides
-#   _RAW_PRESENTATION never enumerates) and "extracting" (the durable
-#   TransferState.POST_PROCESSING raw value, echoed as-is by
-#   recovery_presentation's fallback since _RAW_PRESENTATION has no explicit
-#   entry for it).
-# - A presentation_status in NEITHER set -- something this ordering has
-#   genuinely never seen -- gets its own middle tier: it can never outrank a
-#   KNOWN live/actionable item (the literal product requirement), but it is
-#   not assumed to be settled either. See _activity_priority_tier.
-_SETTLED_PRESENTATION_STATUSES = frozenset(_TERMINAL_PRESENTATION) | {"failed"}
-_KNOWN_LIVE_PRESENTATION_STATUSES = (
-    frozenset(state for state, _label, _badge in _RAW_PRESENTATION.values())
-    | frozenset(state for state, _label, _badge in _WAIT_PRESENTATION.values())
-    | {_CAPACITY_WAIT_PRESENTATION[0], "input_required", "requires_attention", "extracting"}
-) - _SETTLED_PRESENTATION_STATUSES
-
-
-def _activity_priority_tier(presentation_status) -> int:
-    """0 = known live/actionable, 1 = unrecognized (never outranks tier 0,
-    never assumed settled), 2 = known settled/history."""
-    status = str(presentation_status or "").strip().lower()
-    if status in _SETTLED_PRESENTATION_STATUSES:
-        return 2
-    if status in _KNOWN_LIVE_PRESENTATION_STATUSES:
-        return 0
-    return 1
 
 
 def _disabled_provider_ids(application) -> frozenset[str]:
@@ -569,21 +523,69 @@ async def list_activity_events(
 
 
 
-def _apply_activity_priority_order(items: list) -> list:
-    """Stable-sort an already recency-ordered candidate page into three tiers
-    -- known live/actionable, unrecognized, known settled/history (see
-    ``_activity_priority_tier``) -- preserving recency inside each tier
-    (Python's ``sorted`` is stable). Classification uses the real
-    ``effective_presentation()`` output already computed per item by the
-    caller -- never badge color, never ``presentation_badge_status``, never a
-    re-derived raw-status guess. A presentation status this ordering has
-    never seen before can never outrank a known live/actionable item, and is
-    never assumed to be settled either.
-    """
-    return sorted(
-        items,
-        key=lambda item: _activity_priority_tier(item.get("presentation_status")),
+def _row_presentation(row: dict, capacity_only_blocked_ids) -> dict:
+    """A projection row's effective presentation, from the one owner
+    (``effective_presentation``): its durable status, its canonical artifacts'
+    child presentations, its pause intent and input challenge, its current
+    root resource and its failure inputs. The one path for both an item's
+    presentation and Download Activity's selection, so the two can never
+    classify a row differently. The row is only read, never changed."""
+    paused = bool(int(row.get("_paused_intent", 0) or 0))
+    input_required = isinstance(_decode_projection_value(row.get("_input_challenge"), None), dict)
+    return effective_presentation(
+        str(row.get("status") or ""),
+        _bounded_child_presentations(row.get("_artifact_presentation_facts") or [], paused=paused,
+                                     input_required=input_required,
+                                     capacity_only_blocked_ids=capacity_only_blocked_ids),
+        paused=paused, input_required=input_required,
+        current_resource_state=row.get("_current_root_resource_state"),
+        failure=row.get("_presentation_failure"),
     )
+
+
+def _actively_downloading(row: dict, capacity_only_blocked_ids) -> bool:
+    """A queue member the one owner presents ``downloading`` now."""
+    return bool(row.get("queue_member")) and \
+        _row_presentation(row, capacity_only_blocked_ids).get("presentation_status") == "downloading"
+
+
+async def _activity_rows(page: dict, limit: int, project, capacity_only_blocked_ids) -> tuple[list, dict]:
+    """Dashboard Download Activity's rows, selected before the limit: every
+    queue member actively downloading (the one owner's effective
+    presentation of this projection's own rows), in queue order, then the
+    rest of the queue-order ``page`` in its order, cut to ``limit``.
+
+    The actively downloading are found wherever they stand in the queue:
+    beyond the page, the read model lists, ``limit`` at a time in queue order,
+    the queue members that MAY be downloading
+    (``activity_downloading_candidates``, a superset); ``project`` projects
+    them through the same statement, and each is classified exactly like a
+    page row. A candidate presented otherwise (a wait, a recovery claim,
+    operator attention, an input wake, a held switch) is not counted, so the
+    search continues past any number of them until ``limit`` actively
+    downloading rows are held or no candidate remains. Never a Details read.
+    Returns the rows and their routed roots' facts."""
+    rows, route_roots = list(page["rows"]), dict(page["route_roots"])
+    seen = {int(row["id"]) for row in rows}
+    active = [row for row in rows if _actively_downloading(row, capacity_only_blocked_ids)]
+    after = None
+    while len(active) < limit:
+        batch = await activity_downloading_candidates(after, limit)
+        if not batch:
+            break
+        after = batch[-1]
+        fresh = [transfer_id for transfer_id, _priority in batch if transfer_id not in seen]
+        if fresh:
+            seen.update(fresh)
+            found = await project(fresh)
+            route_roots.update(found["route_roots"])
+            active.extend(row for row in found["rows"] if _actively_downloading(row, capacity_only_blocked_ids))
+        if len(batch) < limit:
+            break
+    active.sort(key=lambda row: (int(row.get("queue_position") or 0), int(row["id"])))
+    active_ids = {int(row["id"]) for row in active}
+    rest = [row for row in rows if int(row["id"]) not in active_ids]
+    return (active + rest)[:limit], route_roots
 
 
 async def _with_access(request: Request | None, application, items: list) -> list:
@@ -644,6 +646,13 @@ async def list_operational_torrents(
     # Details path reads via api.routes.get_torrent -- never a
     # presentation-side reconstruction from durable columns.
     capacity_only_blocked_ids = live_admission.capacity_only_blocked_ids(getattr(application, "engine", None))
+    if activity_mode:
+        async def project(transfer_ids):
+            return await downloads_page(
+                getattr(application, "repository", None), status=None, plan=None, limit=len(transfer_ids), offset=0,
+                order=None, disabled_provider_ids=_disabled_provider_ids(application),
+                routes_judged=registry is not None, ids=transfer_ids)
+        rows, route_roots = await _activity_rows(page, limit, project, capacity_only_blocked_ids)
     # Likewise the admission owner's record of promoted transfers waiting
     # only on a restart nobody confirmed: the row offers the reaffirmation.
     restart_consent_ids = live_admission.restart_consent_ids(getattr(application, "engine", None))
@@ -667,8 +676,10 @@ async def list_operational_torrents(
         projected["queue_restart_consent"] = projected["queue_member"] and int(projected["id"]) in restart_consent_ids
         projected["pause_discards_progress"] = int(projected["id"]) in pause_restart_ids
         projected["resume_restarts"] = int(projected["id"]) in resume_restart_ids
-        current_root_resource_state = projected.pop("_current_root_resource_state", None)
-        paused = bool(int(projected.pop("_paused_intent", 0) or 0))
+        # Its effective presentation, before its inputs leave the row.
+        presentation = _row_presentation(projected, capacity_only_blocked_ids)
+        projected.pop("_current_root_resource_state", None)
+        projected.pop("_paused_intent", None)
         challenge_row = _decode_projection_value(projected.pop("_input_challenge", None), None)
         input_required = isinstance(challenge_row, dict)
         # The modal acts on this: the same canonical public projection the
@@ -679,14 +690,8 @@ async def list_operational_torrents(
         for name in ("completed", "total", "writers", "acquiring", "bytes_known", "units_known",
                      "units_completed", "units_total", "estimates_known", "estimated"):
             projected.pop(f"_execution_{name}", None)
-        artifact_facts = projected.pop("_artifact_presentation_facts", None) or []
-        file_presentations = _bounded_child_presentations(
-            artifact_facts,
-            paused=paused, input_required=input_required,
-            capacity_only_blocked_ids=capacity_only_blocked_ids,
-        )
-        # The failure inputs core's read model built for this row.
-        failure = projected.pop("_presentation_failure", None)
+        projected.pop("_artifact_presentation_facts", None)
+        projected.pop("_presentation_failure", None)
         source_identity = _bounded_source_identity(projected)
         deferred_provider_id = projected.pop("_deferred_provider_id", None)
         deferred_source = _decode_projection_value(projected.pop("_deferred_source", None), None)
@@ -830,14 +835,7 @@ async def list_operational_torrents(
         # input-required signals, and the state of the CURRENT authoritative root
         # provider-resource binding. The durable ``status`` is never mutated;
         # Dashboard, Downloads and Details cannot disagree for the same facts.
-        item.update(effective_presentation(
-            str(projected.get("status") or ""),
-            file_presentations,
-            paused=paused,
-            input_required=input_required,
-            current_resource_state=current_root_resource_state,
-            failure=failure,
-        ))
+        item.update(presentation)
         items.append(item)
     # The estimated time remaining and current download rate of each row
     # acquiring now, from the one owner (``TransferEngine.acquisition_progress``):
@@ -850,7 +848,5 @@ async def list_operational_torrents(
     for item in items:
         item["acquisition_eta"] = acquisition_eta_payload(etas.get(int(item["id"])))
         item["acquisition_bytes_per_second"] = rates.get(int(item["id"]))
-    if activity_mode:
-        items = _apply_activity_priority_order(items)
     return {"items": await _with_access(request, application, items), "total": total,
                 "search": search_contract.describe(plan)}

@@ -2156,6 +2156,61 @@
    "owner": "frontend/static/app.js",
    "criticality": "normal"
   },
+  "concurrency.title": {
+   "category": "card-title",
+   "context": "Title of the topbar menu opened from the chevron after the active/max figures; also the accessible name of its number field.",
+   "owner": "frontend/static/index.html",
+   "criticality": "normal"
+  },
+  "concurrency.hint": {
+   "category": "hint",
+   "context": "Hint beneath the number field of the topbar's Maximum concurrent downloads menu.",
+   "owner": "frontend/static/index.html",
+   "criticality": "normal"
+  },
+  "concurrency.set_tooltip": {
+   "category": "tooltip/aria",
+   "context": "Accessible name and tooltip of the chevron after the topbar's active/max figures, which opens the Maximum concurrent downloads menu.",
+   "owner": "frontend/static/index.html",
+   "criticality": "normal"
+  },
+  "concurrency.decrease": {
+   "category": "tooltip/aria",
+   "context": "Accessible name of the minus button inside the number field of the topbar's Maximum concurrent downloads menu; it saves the lower value at once.",
+   "owner": "frontend/static/index.html",
+   "criticality": "normal"
+  },
+  "concurrency.increase": {
+   "category": "tooltip/aria",
+   "context": "Accessible name of the plus button inside the number field of the topbar's Maximum concurrent downloads menu; it saves the higher value at once.",
+   "owner": "frontend/static/index.html",
+   "criticality": "normal"
+  },
+  "concurrency.invalid": {
+   "category": "error",
+   "context": "Toast when the topbar's Maximum concurrent downloads field holds something that is not a whole number in range; nothing was saved.",
+   "owner": "frontend/static/app.js",
+   "criticality": "normal",
+   "args": {
+    "min": "number: the lowest allowed value",
+    "max": "number: the highest allowed value"
+   }
+  },
+  "concurrency.not_changed": {
+   "category": "error",
+   "context": "Toast when saving the topbar's Maximum concurrent downloads failed (a lost connection or a timeout); the field shows the saved value again.",
+   "owner": "frontend/static/app.js",
+   "criticality": "normal",
+   "args": {
+    "reason": "string: what failed, already said"
+   }
+  },
+  "concurrency.not_confirmed": {
+   "category": "error",
+   "context": "The reason inside concurrency.not_changed when the server's answer did not state the saved value.",
+   "owner": "frontend/static/app.js",
+   "criticality": "normal"
+  },
   "speed_cap.not_changed": {
    "category": "toast",
    "context": "Toast: the speed cap change failed for a technical reason.",
@@ -3333,6 +3388,15 @@
    "owner": "frontend/static/ui-dashboard-transfer-presentation.js",
    "criticality": "normal"
   },
+  "transfer.link_count": {
+   "category": "tooltip/aria",
+   "context": "Accessible name and tooltip of the small square before a transfer's name on Download Activity and Downloads: how many independent links (submitted links, or the chosen members of a playlist or other collection) the one transfer includes. Not files.",
+   "owner": "frontend/static/app.js",
+   "criticality": "normal",
+   "args": {
+    "count": "plural: independent links the transfer includes (always 2 or more where shown)"
+   }
+  },
   "provider_status.heading": {
    "category": "card-title",
    "context": "Sidebar heading (Admin) above the premium services' and sources' health rows.",
@@ -3420,6 +3484,18 @@
   "speed_cap.custom_placeholder": {
    "category": "placeholder",
    "context": "Placeholder of that field: the unit.",
+   "owner": "frontend/static/index.html",
+   "criticality": "normal"
+  },
+  "speed_cap.decrease": {
+   "category": "tooltip/aria",
+   "context": "Accessible name of the minus button inside the speed-cap menu's own-value field; it lowers the value shown, and Set Custom applies it.",
+   "owner": "frontend/static/index.html",
+   "criticality": "normal"
+  },
+  "speed_cap.increase": {
+   "category": "tooltip/aria",
+   "context": "Accessible name of the plus button inside the speed-cap menu's own-value field; it raises the value shown, and Set Custom applies it.",
    "owner": "frontend/static/index.html",
    "criticality": "normal"
   },
@@ -18675,6 +18751,60 @@
    "category": "long-form-help",
    "context": "Field Manual (the Help page), How It Works → What the status words mean: a list item. Bold words name the interface's own labels and places; use the words the interface itself shows. Some passages have several wordings, each shown only to the readers it fits; translate each as a whole.",
    "owner": "frontend/static/ui-help-page.js",
+   "criticality": "normal"
+  },
+  "help.progress.title": {
+   "category": "long-form-help",
+   "context": "Help -> \"Understanding download progress\": shown both in the status-words Help that Dashboard's Download Activity and Downloads open from their help chip and in the Field Manual, How It Works. The section's heading.",
+   "owner": "frontend/static/ui-help-page.js",
+   "criticality": "normal"
+  },
+  "help.progress.verified": {
+   "category": "long-form-help",
+   "context": "Help -> \"Understanding download progress\": shown both in the status-words Help that Dashboard's Download Activity and Downloads open from their help chip and in the Field Manual, How It Works. A list item.",
+   "owner": "frontend/static/ui-help-page.js",
+   "criticality": "normal"
+  },
+  "help.progress.in_flight": {
+   "category": "long-form-help",
+   "context": "Help -> \"Understanding download progress\": shown both in the status-words Help that Dashboard's Download Activity and Downloads open from their help chip and in the Field Manual, How It Works. A list item.",
+   "owner": "frontend/static/ui-help-page.js",
+   "criticality": "normal"
+  },
+  "help.progress.estimated": {
+   "category": "long-form-help",
+   "context": "Help -> \"Understanding download progress\": shown both in the status-words Help that Dashboard's Download Activity and Downloads open from their help chip and in the Field Manual, How It Works. A list item.",
+   "owner": "frontend/static/ui-help-page.js",
+   "criticality": "normal"
+  },
+  "help.progress.nothing_verified": {
+   "category": "long-form-help",
+   "context": "Help -> \"Understanding download progress\": shown both in the status-words Help that Dashboard's Download Activity and Downloads open from their help chip and in the Field Manual, How It Works. A list item.",
+   "owner": "frontend/static/ui-help-page.js",
+   "criticality": "normal"
+  },
+  "help.progress.not_comparable": {
+   "category": "long-form-help",
+   "context": "Help -> \"Understanding download progress\": shown both in the status-words Help that Dashboard's Download Activity and Downloads open from their help chip and in the Field Manual, How It Works. A list item.",
+   "owner": "frontend/static/ui-help-page.js",
+   "criticality": "normal"
+  },
+  "help.progress.example.verified_in_flight": {
+   "category": "long-form-help",
+   "context": "Help -> \"Understanding download progress\": shown both in the status-words Help that Dashboard's Download Activity and Downloads open from their help chip and in the Field Manual, How It Works. Caption of an illustration: a row's progress bar with verified progress and the in-flight lane beneath it.",
+   "owner": "frontend/static/app.js",
+   "criticality": "normal"
+  },
+  "help.progress.example.in_flight_only": {
+   "category": "long-form-help",
+   "context": "Help -> \"Understanding download progress\": shown both in the status-words Help that Dashboard's Download Activity and Downloads open from their help chip and in the Field Manual, How It Works. Caption of an illustration: a row's progress where nothing is verified and the in-flight activity is the main bar.",
+   "owner": "frontend/static/app.js",
+   "criticality": "normal"
+  },
+  "help.progress.example.estimated": {
+   "category": "long-form-help",
+   "context": "Help -> \"Understanding download progress\": shown both in the status-words Help that Dashboard's Download Activity and Downloads open from their help chip and in the Field Manual, How It Works. Caption of an illustration: a row's progress showing a best-effort estimated percentage.",
+   "owner": "frontend/static/app.js",
    "criticality": "normal"
   },
   "help.howitworks.when_something_fails.downloadpulse_sorts_failures": {

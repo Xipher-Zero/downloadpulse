@@ -12,6 +12,7 @@ from transfers._repository_base import (  # noqa: F401 -- re-exported
     _ENDED_ROUTE_STATES as ENDED_ROUTE_STATES,
     _MUTATING_EXECUTION_STATES as MUTATING_EXECUTION_STATES,
     _QUEUE_MEMBER_SQL as QUEUE_MEMBER_SQL,
+    _QUEUE_MEMBER_SEEK_SQL as QUEUE_MEMBER_SEEK_SQL,
     DemandChanged,
     active_execution_bytes,
     active_execution_progress_sql,
@@ -20,10 +21,6 @@ from transfers._repository_base import (  # noqa: F401 -- re-exported
     effective_progress,
 )
 from transfers.presentation_repository import (  # noqa: F401 -- re-exported
-    _CAPACITY_WAIT_PRESENTATION as CAPACITY_WAIT_PRESENTATION,
-    _RAW_PRESENTATION as RAW_PRESENTATION,
-    _TERMINAL_PRESENTATION as TERMINAL_PRESENTATION,
-    _WAIT_PRESENTATION as WAIT_PRESENTATION,
     WorkStanding,
 )
 

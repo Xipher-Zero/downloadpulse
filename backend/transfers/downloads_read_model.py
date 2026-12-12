@@ -2,7 +2,7 @@
 
 One bounded page of transfers for the Downloads list and the Dashboard's Recent
 Activity: the filters, the text search (evaluated by SQLite once per request), the
-orderings (chronological, the operator queue, Recent Activity's bounded cohort) and
+orderings (chronological, the operator queue, Download Activity's activity-first order) and
 every list-only enrichment in one statement over core's tables. The Downloads route
 (``api.operational_downloads``) supplies what only the application holds -- the search
 plan, the disabled providers, whether a registry judges route alternatives -- and
@@ -24,7 +24,7 @@ from transfers.presentation_repository import (
 )
 from transfers.read_models import (
     ENDED_ROUTE_STATES as _ENDED_ROUTE_STATES, MUTATING_EXECUTION_STATES as _MUTATING_EXECUTION_STATES,
-    QUEUE_MEMBER_SQL as _QUEUE_MEMBER_SQL, active_execution_progress_sql, canonical_artifact_membership_sql,
+    QUEUE_MEMBER_SEEK_SQL as _QUEUE_MEMBER_SEEK_SQL, QUEUE_MEMBER_SQL as _QUEUE_MEMBER_SQL, active_execution_progress_sql, canonical_artifact_membership_sql,
     root_route_facts_by_root_in,
 )
 
@@ -64,33 +64,67 @@ _MUTATING_EXECUTION_STATES_SQL = ", ".join(f"'{state}'" for state in sorted(_MUT
 # never again silently diverge onto different child sets.
 _CANONICAL_ARTIFACT_SQL = canonical_artifact_membership_sql("f")
 
-# DP 1.0.12 UI Finishing (Correction 2 -- Dashboard Recent Activity priority).
+# Dashboard Download Activity (``order=activity``): operational activity
+# first. Its rows are the transfers actively downloading now, in their
+# relative queue order, then every other row of the queue-order page (queue
+# members in queue order, then the settled history). Whether a transfer is
+# actively downloading is its EFFECTIVE presentation, decided only by the one
+# owner (``presentation_repository.effective_presentation``) on this
+# projection's own rows (the route classifies them), never raw status, speed or
+# progress, and never derived from execution occupancy.
 #
-# Candidate ACQUISITION (which raw rows are even fetched) is split by raw
-# ``torrents.status`` into two small, closed, fixed sets -- every raw value
-# transfers.models.TransferState can persist, partitioned by the one
-# structural fact that actually determines the split: transfer_pause_intents
-# and transfer_input_challenges rows (the two facts that can make
-# effective_presentation diverge from raw status into "paused"/
-# "input_required") are only ever written against, and only ever read for,
-# a transfer while its lifecycle is still open -- see
-# transfers.engine/convergence_engine's terminal-transition paths, which
-# retire both before/at the same transition that raises torrents.status into
-# one of _SETTLED_RAW_STATUSES. A transfer already at a settled raw status
-# cannot carry a live pause intent or input challenge (regression-proven in
-# test_dashboard_recent_activity_priority.py::
-# test_settled_raw_status_transfer_cannot_carry_a_live_pause_or_input_challenge).
-# This is what makes the raw-status split below safe to use for candidate
-# ACQUISITION while effective_presentation() remains the sole authority for
-# priority CLASSIFICATION (see _activity_priority_tier below) -- acquisition
-# only ever needs to decide "is this row even worth fetching", never "which
-# cohort does it ultimately belong to".
-_ACTIVITY_LIVE_RAW_STATUSES = (
-    "pending", "processing", "input_required", "ready", "queued",
-    "downloading", "paused", "verifying", "extracting",
-)
+# The selection happens BEFORE the list's limit. The read model supplies two
+# things: the plain queue-order page (``downloads_page``), and, page by page in
+# queue order, the queue members that MAY be presented downloading
+# (``activity_downloading_candidates``), which the route projects through this
+# same statement (``downloads_page(ids=...)``) and classifies until it holds
+# ``limit`` effectively downloading rows or none remain. "May" is a necessary
+# condition only (a superset, never the classification): an effective
+# ``downloading`` aggregate needs no pause intent, no input challenge, and the
+# transfer itself or one of its canonical artifacts durably ``downloading``
+# (``_aggregate_presentation`` / ``recovery_presentation`` map nothing else to
+# ``downloading``). A candidate a recovery override presents otherwise (a wait,
+# a recovery claim, operator attention, an input wake, a held switch) is
+# simply not counted, so such false positives can never exhaust the selection.
+#
+# Its database work starts from the rows actually ``downloading`` -- an index
+# seek on ``torrents(status, ...)`` and on ``download_files(status, ...)`` --
+# never a scan of the transfer history: it grows with live downloading facts,
+# not with completed history (EXPLAIN-proven in
+# test_dashboard_recent_activity_priority.py).
+_ACTIVITY_DOWNLOADING_SQL = f"""WITH downloading AS (
+            SELECT t.id FROM torrents t WHERE t.status = 'downloading'
+            UNION
+            SELECT f.torrent_id AS id FROM download_files f
+            WHERE f.status = 'downloading' AND {canonical_artifact_membership_sql("f")}
+        )
+        SELECT t.id, COALESCE(t.priority, 0) AS priority
+        FROM downloading d
+        JOIN torrents t ON t.id = d.id
+        WHERE {_QUEUE_MEMBER_SQL.replace("status", "t.status")}
+          AND NOT EXISTS (SELECT 1 FROM transfer_pause_intents pi
+                          WHERE pi.torrent_id = t.id AND COALESCE(pi.paused, 0) != 0)
+          AND NOT EXISTS (SELECT 1 FROM transfer_input_challenges ic WHERE ic.transfer_id = t.id)
+          {{after}}
+        ORDER BY COALESCE(t.priority, 0) DESC, t.id
+        LIMIT ?"""
 
-_SETTLED_RAW_STATUSES = ("completed", "error", "failed", "lost", "cancelled", "deleted", "consolidated")
+
+async def activity_downloading_candidates(after, limit: int) -> list[tuple[int, int]]:
+    """The next ``limit`` queue members that may be presented downloading
+    (``_ACTIVITY_DOWNLOADING_SQL``), as ``(id, priority)`` in queue order
+    after ``after`` (the last ``(id, priority)`` returned; ``None`` from the
+    top). One bounded indexed statement per call."""
+    if after is None:
+        sql, params = _ACTIVITY_DOWNLOADING_SQL.format(after=""), [limit]
+    else:
+        last_id, last_priority = after
+        sql = _ACTIVITY_DOWNLOADING_SQL.format(
+            after="AND (COALESCE(t.priority, 0) < ? OR (COALESCE(t.priority, 0) = ? AND t.id > ?))")
+        params = [last_priority, last_priority, last_id, limit]
+    async with get_db() as db:
+        rows = await db.fetchall(sql, params)
+    return [(int(row["id"]), int(row["priority"])) for row in rows]
 
 # Downloads' text search, evaluated by SQLite on every row the list's other
 # filters admit, before the page is cut: the fields a Downloads row and its
@@ -218,8 +252,15 @@ _QUEUE_MEMBER = _QUEUE_MEMBER_SQL.replace("status", "t.status")
 # are withheld from another), so the caller's visible queue IS the whole
 # queue and this rank discloses nothing the list itself does not. One window
 # over the queue members, inside the page statement: no per-row query.
-_QUEUE_RANK_SQL = f"""SELECT id AS transfer_id, ROW_NUMBER() OVER (ORDER BY priority DESC, id) AS queue_position
-            FROM torrents WHERE {_QUEUE_MEMBER_SQL}"""
+# The members are SOUGHT (``_QUEUE_MEMBER_SEEK_SQL`` on
+# ``idx_torrents_status_priority``), never found by reading every transfer:
+# Download Activity projects its candidates through this statement once per
+# round, so the rank's work must grow with the queue, never with the settled
+# history. The unary ``+`` changes no order; it only keeps the planner from
+# walking ``idx_torrents_priority`` (every transfer) to skip a sort of the
+# few members.
+_QUEUE_RANK_SQL = f"""SELECT id AS transfer_id, ROW_NUMBER() OVER (ORDER BY +priority DESC, +id) AS queue_position
+            FROM torrents WHERE {_QUEUE_MEMBER_SEEK_SQL}"""
 
 # A settled transfer's place in the history is the latest moment it satisfied
 # a submission: its own completion (else its admission), or a later submission
@@ -238,88 +279,8 @@ _QUEUE_ORDER_SQL = f"""CASE WHEN {_QUEUE_MEMBER} THEN 0 ELSE 1 END,
             CASE WHEN {_QUEUE_MEMBER} THEN t.id END,
             CASE WHEN {_QUEUE_MEMBER} THEN NULL ELSE {_SETTLED_AT_SQL} END DESC, t.id DESC"""
 
-async def _bounded_status_candidates(db, base_where: str, params: list, statuses: tuple, limit: int) -> list:
-    """One indexed SEEK per raw status value, via ``idx_torrents_status_created
-    (status, created_at)`` -- never a scan across the whole excluded/included
-    status set. Each of the ``len(statuses)`` queries SEEKs directly to that
-    status's slice of the index and walks it in ``created_at`` DESC order,
-    stopping at ``LIMIT`` -- work bounded by ``len(statuses) x limit``, a
-    small fixed constant, never by total table size. ``len(statuses)`` is
-    itself fixed (9 live raw statuses or 7 settled raw statuses -- see
-    ``_ACTIVITY_LIVE_RAW_STATUSES`` / ``_SETTLED_RAW_STATUSES`` above), so
-    this is still a bounded, fixed number of SQL statements regardless of
-    history size. Returns ``(id, created_at)`` pairs (not yet re-sorted
-    across statuses or truncated -- the caller merges/truncates once all
-    cohort sources are collected).
-    """
-    rows = []
-    for status in statuses:
-        sql = f"""SELECT t.id, t.created_at
-            FROM torrents t INDEXED BY idx_torrents_status_created
-            WHERE {base_where} AND t.status = ?
-            ORDER BY t.created_at DESC LIMIT ?"""
-        found = await db.fetchall(sql, [*params, status, limit])
-        rows.extend((row["id"], row["created_at"]) for row in found)
-    return rows
-
-def _newest_first_unique_ids(pairs: list, limit: int) -> list:
-    """Merge ``(id, created_at)`` pairs from multiple bounded sources,
-    de-duplicate (a transfer can legitimately appear in more than one
-    source query), sort newest-first, and cap at ``limit``. Pure in-memory
-    work over an already-bounded input set -- no additional DB round trip.
-    """
-    by_id = {}
-    for transfer_id, created_at in pairs:
-        if transfer_id not in by_id or created_at > by_id[transfer_id]:
-            by_id[transfer_id] = created_at
-    ordered = sorted(by_id.items(), key=lambda pair: pair[1], reverse=True)
-    return [transfer_id for transfer_id, _created_at in ordered[:limit]]
-
-async def _activity_cohort_candidate_ids(where_clauses: list, params: list, limit: int) -> list:
-    """Bounded candidate-id acquisition for Dashboard Recent Activity
-    priority ordering (Correction 2). Every query below is a fixed, bounded
-    number of indexed SEEK-and-walk statements (never a scan/sort
-    proportional to total history size -- see the boundedness proof in the
-    finishing-pass report), and the total candidate id count returned is
-    always ``<= limit``.
-
-    1. One SEEK per known live raw status (``_bounded_status_candidates``
-       against ``_ACTIVITY_LIVE_RAW_STATUSES``).
-    2. Only if step 1 did not already reach ``limit``: one SEEK per settled
-       raw status (``_bounded_status_candidates`` against
-       ``_SETTLED_RAW_STATUSES``), to fill the remaining room with recent
-       settled/history rows.
-
-    DP 1.0.12 leveling remediation (FUNC-001): candidate ACQUISITION used to
-    also run a bounded "recovery net" query against ``transfer_pause_intents``
-    / ``transfer_input_challenges`` because a settled raw ``torrents.status``
-    was not guaranteed to have its pause intent / INPUT_REQUIRED challenge
-    retired. That engine-ownership defect is now fixed at the source --
-    ``transfers._repository_base.TransferRepository._write_lifecycle_transition``
-    (and every direct status-update path that settles a parent) transactionally
-    retires both tables -- so a settled raw status can no longer carry either
-    row and this bounded list can trust raw ``torrents.status`` again without
-    read-model compensation.
-    """
-    base_where = " AND ".join(where_clauses)
-    async with get_db() as db:
-        live_pairs = await _bounded_status_candidates(
-            db, base_where, params, _ACTIVITY_LIVE_RAW_STATUSES, limit
-        )
-        live_ids = _newest_first_unique_ids(live_pairs, limit)
-
-        remaining = limit - len(live_ids)
-        settled_ids = []
-        if remaining > 0:
-            settled_pairs = await _bounded_status_candidates(
-                db, base_where, params, _SETTLED_RAW_STATUSES, remaining
-            )
-            settled_ids = _newest_first_unique_ids(settled_pairs, remaining)
-
-    return live_ids + settled_ids
-
 async def downloads_page(repository, *, status, plan, limit: int, offset: int, order, disabled_provider_ids,
-                         routes_judged: bool) -> dict:
+                         routes_judged: bool, ids: list[int] | None = None) -> dict:
     """The Downloads collection's page, read once: the filtered, ordered, bounded rows
     with every list-only enrichment in one statement, their total, and each routed
     root's committed route facts. ``plan``: the search plan (``core.search_contract``);
@@ -327,7 +288,11 @@ async def downloads_page(repository, *, status, plan, limit: int, offset: int, o
     caller holds); ``routes_judged``: whether a registry can judge every root's route
     alternatives (else only torrent roots are routed). For the explicit
     ``consolidated`` history view: ``{"history": ids, "total": n}``, presented by the
-    caller per transfer."""
+    caller per transfer.
+
+    ``ids``: project exactly these transfers, in this order, through the same
+    statement (Download Activity's candidates, ``activity_downloading_candidates``);
+    no total is counted for them (``total`` is ``None``)."""
     clauses = []
     params = []
 
@@ -345,28 +310,24 @@ async def downloads_page(repository, *, status, plan, limit: int, offset: int, o
 
     where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
 
-    # DP 1.0.12 UI Finishing (Correction 2): a narrow, additive ordering mode
-    # for Dashboard Recent Activity. It only engages for the plain default
-    # bounded-page shape (no explicit status filter, first page, a positive
-    # limit) -- exactly what the Dashboard's own dynamic-capacity request
-    # always sends. Any other combination (explicit status filter, a nonzero
-    # offset, no limit) falls straight through to the unchanged ordinary
-    # page_sql below, so default Downloads/list behavior and pagination
-    # semantics are untouched.
+    # Dashboard Download Activity (``_ACTIVITY_DOWNLOADING_SQL``) engages only
+    # for the plain bounded first page (no status filter, no search, a positive
+    # limit) the Dashboard sends: its page is the queue-order page, the one the
+    # route lifts the actively downloading into. Anything else is the ordinary
+    # page below, so Downloads' orders and paging are untouched.
     activity_mode = bool(
         order == _ACTIVITY_ORDER and status is None and plan is None and offset == 0 and limit > 0
     )
 
-    if activity_mode:
-        candidate_ids = await _activity_cohort_candidate_ids(clauses, params, limit)
-        if candidate_ids:
-            values_sql = ", ".join(f"({int(cid)}, {ordinal})" for ordinal, cid in enumerate(candidate_ids))
+    if ids is not None:
+        if ids:
+            values_sql = ", ".join(f"({int(cid)}, {ordinal})" for ordinal, cid in enumerate(ids))
             page_sql = f"SELECT column1 AS id, column2 AS page_ordinal FROM (VALUES {values_sql})"
         else:
             page_sql = "SELECT NULL AS id, NULL AS page_ordinal WHERE 0"
         query_params = []
     else:
-        ordering = _QUEUE_ORDER_SQL if order == _QUEUE_ORDER else "t.created_at DESC, t.id DESC"
+        ordering = _QUEUE_ORDER_SQL if order == _QUEUE_ORDER or activity_mode else "t.created_at DESC, t.id DESC"
         page_sql = f"""SELECT t.id, ROW_NUMBER() OVER (ORDER BY {ordering}) AS page_ordinal
             FROM torrents t {where}
             ORDER BY {ordering}"""
@@ -808,6 +769,51 @@ async def downloads_page(repository, *, status, plan, limit: int, offset: int, o
                   ON page.id = r.transfer_id
             )
             WHERE row_number = 1
+        ),
+        -- The number of independent links the transfer includes (Tyler second
+        -- pass, D04): its submission's members and, for a root that is a
+        -- collection of independent members (``FileManifest
+        -- .independent_members``, a provider-declared durable fact), the
+        -- members the operator included (its file-selection intent). A
+        -- member's explicit alternate sources are one member (one
+        -- ``alternative_group``); a collection root not yet chosen from counts
+        -- as the one link submitted. Never files of one resource, artifacts,
+        -- manifest entries or candidates. Set-oriented joins bounded by the
+        -- page (no correlated subquery: the page's indexed-plan invariant).
+        page_link_roots AS (
+            SELECT r.id, r.transfer_id, r.alternative_group
+            FROM transfer_requests r
+            JOIN page
+              ON page.id = r.transfer_id
+            WHERE r.parent_id IS NULL
+        ),
+        page_link_collections AS (
+            SELECT DISTINCT m.request_id
+            FROM transfer_file_manifests m
+            JOIN page_link_roots plr
+              ON plr.id = m.request_id
+             AND plr.transfer_id = m.transfer_id
+            WHERE m.independent_members = 1
+        ),
+        page_link_selected AS (
+            SELECT si.request_id, COUNT(ie.relative_path) AS selected
+            FROM transfer_file_selection_intents si
+            JOIN page_link_collections plc
+              ON plc.request_id = si.request_id
+            LEFT JOIN transfer_file_selection_intent_entries ie
+              ON ie.request_id = si.request_id
+            GROUP BY si.request_id
+        ),
+        page_link_members AS (
+            SELECT plr.transfer_id,
+                   COUNT(DISTINCT plr.alternative_group)
+                   + COALESCE(SUM(CASE WHEN plr.alternative_group IS NOT NULL THEN 0
+                       WHEN pls.request_id IS NOT NULL THEN pls.selected
+                       ELSE 1 END), 0) AS link_count
+            FROM page_link_roots plr
+            LEFT JOIN page_link_selected pls
+              ON pls.request_id = plr.id
+            GROUP BY plr.transfer_id
         ),
         root_request_kinds AS (
             -- The canonical request kinds of each transfer's ROOT requests, as
@@ -1402,6 +1408,7 @@ async def downloads_page(repository, *, status, plan, limit: int, offset: int, o
             page_current_file_selection.manifest_committed_at AS _file_selection_committed_at,
             COALESCE(page_file_selection_manifest_counts.manifest_entry_count, 0) AS _file_selection_entry_count,
             COALESCE(page_file_selection_manifest_counts.independent_members, 0) AS _file_selection_explicit_only,
+            COALESCE(page_link_members.link_count, 0) AS link_count,
             CASE WHEN {_QUEUE_MEMBER} THEN 1 ELSE 0 END AS queue_member,
             queue_rank.queue_position AS queue_position
         FROM page
@@ -1443,6 +1450,8 @@ async def downloads_page(repository, *, status, plan, limit: int, offset: int, o
           ON root_request.transfer_id = t.id
         LEFT JOIN root_request_kinds
           ON root_request_kinds.transfer_id = t.id
+        LEFT JOIN page_link_members
+          ON page_link_members.transfer_id = t.id
         LEFT JOIN request_failures
           ON request_failures.transfer_id = t.id
         LEFT JOIN group_common_sources
@@ -1469,10 +1478,12 @@ async def downloads_page(repository, *, status, plan, limit: int, offset: int, o
     async with get_db() as db:
         await _prepare_search(db, plan, search_scope)
         rows = await db.fetchall(query, query_params)
-        total_row = await db.fetchone(
-            f"SELECT COUNT(*) AS cnt FROM torrents t {where}", params
-        )
-        total = total_row["cnt"] if total_row else 0
+        total = None
+        if ids is None:
+            total_row = await db.fetchone(
+                f"SELECT COUNT(*) AS cnt FROM torrents t {where}", params
+            )
+            total = total_row["cnt"] if total_row else 0
         # Every root's provider and whether it has a real alternative come
         # from the one committed-root-route owner and the one selectability
         # rule, read for the whole page in this session -- never per row:

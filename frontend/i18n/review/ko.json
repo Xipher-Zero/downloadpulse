@@ -2669,6 +2669,70 @@
     "ai-review"
    ]
   },
+  "concurrency.title": {
+   "source": "1977f415d4b8f882",
+   "translation": "d0e85d9e8d6c45bd",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "concurrency.hint": {
+   "source": "053fa3a9a43c2038",
+   "translation": "e7ba1be700cea57d",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "concurrency.set_tooltip": {
+   "source": "a162b05060870686",
+   "translation": "43e8996599541447",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "concurrency.decrease": {
+   "source": "d5409cfd091ed122",
+   "translation": "1b537fa30bdc8a5e",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "concurrency.increase": {
+   "source": "5bf6642582b93ae5",
+   "translation": "4ca29804e30693cd",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "concurrency.invalid": {
+   "source": "8f6f4fd1fa4290c9",
+   "translation": "8dce5402cdc0d3fe",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "concurrency.not_changed": {
+   "source": "960c404a59ac0411",
+   "translation": "ce8e3ec70371f955",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "concurrency.not_confirmed": {
+   "source": "cbc801a267e4d497",
+   "translation": "daca81def20bbe60",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
   "speed_cap.not_changed": {
    "source": "ff75538158282593",
    "translation": "8c7e779ec4886dde",
@@ -4029,6 +4093,14 @@
     "ai-review"
    ]
   },
+  "transfer.link_count": {
+   "source": "da326c43d3748797",
+   "translation": "2cf6b4361481df1c",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
   "provider_status.heading": {
    "source": "618b7067f5c6fd16",
    "translation": "bd7a79c014878c06",
@@ -4156,6 +4228,22 @@
     "ai-review"
    ],
    "identical": "The unit MB/s is written the same in Korean."
+  },
+  "speed_cap.decrease": {
+   "source": "787e141f69397825",
+   "translation": "f937db83accc830c",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "speed_cap.increase": {
+   "source": "7378925f20156c1b",
+   "translation": "e0d3a93e5cb9261c",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
   },
   "speed_cap.set_custom": {
    "source": "ef1cad49895a4f41",
@@ -24769,6 +24857,78 @@
   "help.howitworks.what_status_words.failed_requires_attention_cancelled": {
    "source": "1e0bdc9a640a9437",
    "translation": "938bec60139b62a6",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "help.progress.title": {
+   "source": "30414abe50bdc6b5",
+   "translation": "4e5bc7a5208d7271",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "help.progress.verified": {
+   "source": "8aa7dd74070e45a2",
+   "translation": "0ca165a0db2d169e",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "help.progress.in_flight": {
+   "source": "28231efe6d58fbac",
+   "translation": "7fd1f7731a0d82af",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "help.progress.estimated": {
+   "source": "dda84e26b5e31786",
+   "translation": "6bc39c8994aaad69",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "help.progress.nothing_verified": {
+   "source": "2af35183a4598279",
+   "translation": "22d01fa413a81bdd",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "help.progress.not_comparable": {
+   "source": "0c5570c018dfe07a",
+   "translation": "f66b9d891cf4e391",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "help.progress.example.verified_in_flight": {
+   "source": "3afd7023e489044b",
+   "translation": "41012999d38407b5",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "help.progress.example.in_flight_only": {
+   "source": "4b482b14f0e7d076",
+   "translation": "3fb8952f1752ac3e",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "help.progress.example.estimated": {
+   "source": "9341fcbf84380301",
+   "translation": "35314577fa9a2b8d",
    "provenance": [
     "ai-generated",
     "ai-review"

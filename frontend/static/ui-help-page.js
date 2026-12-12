@@ -380,6 +380,16 @@ ${c.submit ? `<p ${keyed('help.using.dashboard_quick_add.quick_add')}></p>
               <li ${keyed('help.howitworks.what_status_words.failed_requires_attention_cancelled')}></li>
             </ul>`)}
 
+          ${accordion('help.progress.title', `
+            ${window.DPProgressExamples.markup()}
+            <ul>
+              <li ${keyed('help.progress.verified')}></li>
+              <li ${keyed('help.progress.in_flight')}></li>
+              <li ${keyed('help.progress.estimated')}></li>
+              <li ${keyed('help.progress.nothing_verified')}></li>
+              <li ${keyed('help.progress.not_comparable')}></li>
+            </ul>`)}
+
           ${accordion('help.howitworks.when_something_fails.title', `
             <p ${keyed('help.howitworks.when_something_fails.downloadpulse_sorts_failures')}></p>
             <ul>
@@ -1187,8 +1197,10 @@ ${adminSees('download-behavior-advanced') ? `<p ${keyed('help.trouble.download_s
         </div>
       </section>`;
 
-    // The composed manual says its words (ui-i18n.js).
+    // The composed manual says its words (ui-i18n.js), and draws its progress
+    // illustrations from the one progress owner (app.js DPProgressExamples).
     window.DPI18n.render(view);
+    window.DPProgressExamples.paint(view);
     view.dataset.dpHelpRendered = signature(c);
     bindEvents(view);
     activateTab(state.activeTab);

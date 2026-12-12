@@ -211,7 +211,7 @@ class DashboardContractTests(unittest.TestCase):
             repo_root / "frontend/static/ui-dashboard-transfer-presentation.js"
         ).read_text()
         # 1.0.14: a handheld limit of 0 draws no row but still asks for one.
-        self.assertIn("api('GET',`/torrents?limit=${Math.max(1,recentLimit)}&order=queue`)", owner)
+        self.assertIn("api('GET',`/torrents?limit=${Math.max(1,recentLimit)}&order=activity`)", owner)
         self.assertIn("items=recentLimit===0?[]:", owner)
         # 1.0.8 (WS-D1): one structure block. The view is the content box
         # (never a 100vh recomputation), Download Activity the flexible member

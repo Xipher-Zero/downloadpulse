@@ -418,9 +418,9 @@ body.light .dot.idle { color: var(--blue); }
   width: 64px;
   text-align: right;
 }
-#runtime-cap-toggle { font-size: 10.5px; }
-#runtime-cap-toggle svg { width: 13px; height: 13px; }
-#runtime-cap-toggle .dp-speedcap-arrow {
+#runtime-cap-toggle, #runtime-concurrency-toggle { font-size: 10.5px; }
+:is(#runtime-cap-toggle, #runtime-concurrency-toggle) svg { width: 13px; height: 13px; }
+:is(#runtime-cap-toggle, #runtime-concurrency-toggle) .dp-speedcap-arrow {
   display: inline-block;
   color: var(--green);
   font-size: 9px;

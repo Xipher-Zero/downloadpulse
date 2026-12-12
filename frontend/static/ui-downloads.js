@@ -788,7 +788,12 @@ function rowMarkup(t) {
   const groupMarkup = window.DPGroupCandidates?.launcherMarkup?.(t, 'compact', 'downloads') || '';
   const T = (key, values) => esc(window.DPI18n.t(key, values));
   const name = esc(transferTitle(t)) || T('transfer.unnamed');
-  const movable = operable && queueEditable() && t.queue_member === true;
+  // An effectively Failed transfer (its presentation, never its raw status or
+  // badge colour) keeps its queue membership, priority and place -- other
+  // rows still move before or after it -- but shows no place and no drag
+  // handle until a Retry the server accepts makes it actionable again.
+  const failed = presentation === 'failed';
+  const movable = operable && queueEditable() && t.queue_member === true && !failed;
   // Admission found this promoted transfer waiting only on restarts nobody
   // confirmed: the operator may reaffirm its place (reaffirmQueue).
   const consent = operable && t.queue_member === true && t.queue_restart_consent === true
@@ -807,8 +812,9 @@ function rowMarkup(t) {
   // order, whatever this view's filter, search, order or page), in the grip's
   // own footprint -- above its dots where the row drags, alone where it does
   // not; settled history has none. Drawn only from the server's answer, so a
-  // move shows its new places once the list is read again.
-  const place = Number.isInteger(t.queue_position) && t.queue_position > 0 && t.queue_member === true
+  // move shows its new places once the list is read again. A failed
+  // transfer shows none (above): its place is kept, not shown.
+  const place = Number.isInteger(t.queue_position) && t.queue_position > 0 && t.queue_member === true && !failed
     ? window.DPI18n.number(t.queue_position) : '';      // the shown language's digits, said and drawn alike
   const placeId = `dp-queue-position-${rowKey ?? esc(t.id)}`;
   const placeMarkup = place
@@ -826,7 +832,7 @@ function rowMarkup(t) {
   return `<tr class="dp-downloads-detail-row" data-torrent-id="${t.id}" data-queue-member="${t.queue_member === true}" data-status="${esc(t.status)}" data-presentation-status="${esc(presentation)}" tabindex="0" data-dp-click="openRow" data-dp-keydown="openRowOnKey">
     ${nameCell}
       <div class="dp-downloads-name-copy">
-        ${summary.value}<div class="t-name" data-tooltip="${name}">${name}</div>
+        ${summary.value}${transferNameLine(t, `<div class="t-name" data-tooltip="${name}">${name}</div>`)}
         <div class="dash-row-bar-slot" aria-hidden="true"><div class="dash-row-bar${bar ? '' : ' is-empty'}"><div class="dash-row-bar-fill" style="width:${Math.max(0, Math.min(100, pct))}%;background:var(--blue)"></div></div>${summary.track}</div>
         <div class="dp-transfer-provider-meta"><span class="dp-transfer-meta-main">${statusGlyph(transferDisplayStatus(t), t)}${sourceMarkup}${providerChip(t, 'downloads')}${fileSelectionMarkup}${groupMarkup}${t.label ? `<span class="lbl-badge">🏷 ${esc(t.label)}</span>` : ''}</span><span class="dp-downloads-size">${fmtSize(t.size_bytes)}</span></div>
       </div>

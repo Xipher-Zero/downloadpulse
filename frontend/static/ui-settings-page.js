@@ -8031,6 +8031,30 @@
     projectPrivateLanDependency();
   }
 
+  /* A transfer-policy value another surface wrote and the server accepted
+   * (the topbar's concurrency control, app.js, which announces it as
+   * ``downloadpulse:transfer-policy-accepted``): this page adopts it as it
+   * adopts its own commits, and a rendered control converges to it -- its
+   * accepted baseline moves, and a clean control shows it; a control holding
+   * the operator's newer draft keeps it, dirty, as any older answer would. */
+  function adoptExternalTransferPolicy(result) {
+    // A page never loaded holds nothing to adopt into (the caller keeps the
+    // shell's own settingsData); its next load reads the server anyway.
+    if (!result || typeof result !== 'object' || !state.settings) return;
+    adoptTransferPolicy(result);
+    const policy = policyOf(state.settings);
+    for (const [key, field] of Object.entries(COMMIT_FIELDS)) {
+      if (field.scope !== 'transfer-policy' || !(field.option in result)) continue;
+      const control = root()?.querySelector(`[data-commit-key="${key}"]`);
+      if (!control) continue;
+      const persistence = window.DPSettingsPersistence;
+      const clean = !persistence.dirty(control);
+      persistence.accept(control, acceptedValue(key, policy[field.option], control.value));
+      if (clean && document.activeElement !== control) control.value = String(acceptedValue(key, policy[field.option], control.value));
+    }
+  }
+  document.addEventListener('downloadpulse:transfer-policy-accepted', event => adoptExternalTransferPolicy(event.detail));
+
   /* A control's committed value, in the shape its canonical namespace holds.
    *
    * A checkbox holds a boolean; a number control holds a number -- including a

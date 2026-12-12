@@ -55,7 +55,19 @@ _ROUTE_REPLACEMENT_OPERATIONS = frozenset({"operator_switch", "readiness_promoti
 # THE queue membership predicate over ``torrents``: an unfinished transfer.
 # Settled history (completed, cancelled) and the absorbed/deleted are never
 # queue entries.
-_QUEUE_MEMBER_SQL = "status NOT IN ('completed','consolidated','deleted','cancelled')"
+_NON_QUEUE_STATUSES = ("completed", "consolidated", "deleted", "cancelled")
+_QUEUE_MEMBER_SQL = "status NOT IN ({})".format(",".join(f"'{s}'" for s in _NON_QUEUE_STATUSES))
+# The same membership, written as the ranges of ``status`` between the
+# excluded values, so ``idx_torrents_status_priority`` can seek the queue
+# members instead of reading every transfer: ``NOT IN`` cannot seek, and the
+# settled history is most of the table. Derived from the one list above, so
+# the two can never select different rows (NULL is a member of neither).
+_SORTED_NON_QUEUE = sorted(_NON_QUEUE_STATUSES)
+_QUEUE_MEMBER_SEEK_SQL = "({})".format(" OR ".join(
+    [f"status < '{_SORTED_NON_QUEUE[0]}'"]
+    + [f"(status > '{low}' AND status < '{high}')" for low, high in zip(_SORTED_NON_QUEUE, _SORTED_NON_QUEUE[1:])]
+    + [f"status > '{_SORTED_NON_QUEUE[-1]}'"]
+))
 # The application event recording that a root request is exactly the resource
 # the admission boundary received (``TransferRepository.admit``).
 REQUEST_ADMITTED_VERBATIM = "request_admitted_verbatim"

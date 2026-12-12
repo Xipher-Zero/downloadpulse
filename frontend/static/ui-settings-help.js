@@ -858,6 +858,15 @@
           'help.howitworks.what_status_words.done',
           'help.howitworks.what_status_words.failed_requires_attention_cancelled',
         ]},
+        // The Field Manual's "Understanding download progress", the same keys
+        // and the same illustrations (app.js DPProgressExamples).
+        {headingKey: 'help.progress.title', progressExamples: true, list: [
+          'help.progress.verified',
+          'help.progress.in_flight',
+          'help.progress.estimated',
+          'help.progress.nothing_verified',
+          'help.progress.not_comparable',
+        ]},
       ],
     },
 
@@ -1062,6 +1071,10 @@
         block.appendChild(list);
       }
       if (section.table) block.appendChild(table(section.table));
+      if (section.progressExamples && window.DPProgressExamples) {
+        block.insertAdjacentHTML('beforeend', window.DPProgressExamples.markup());
+        window.DPProgressExamples.paint(block);
+      }
       content.appendChild(block);
     });
     body.appendChild(content);

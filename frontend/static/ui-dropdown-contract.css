@@ -317,6 +317,9 @@ body.light .dp-dropdown-menu {
 #runtime-speed-badge .runtime-cap-control {
   position: static;
 }
+/* The concurrency control (the chevron after an Admin's active/max) is the
+   same popover, anchored the same way: to the whole reading's right edge. */
+.runtime-concurrency-control { position: static; display: inline-flex; align-items: center; }
 .runtime-cap-toggle {
   display: inline-flex; align-items: center; gap: 4px;
   padding: 1px 3px; border: 0; border-radius: 4px;
@@ -329,9 +332,13 @@ body.light .dp-dropdown-menu {
 .runtime-cap-title {
   margin-bottom: 9px; font-size: 11px; font-weight: 700;
   color: var(--text2); text-transform: uppercase; letter-spacing: .06em;
+  text-align: center;
 }
-.runtime-cap-options { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+/* Two equal columns that never grow past the panel: a longer translated preset
+   label wraps inside its own button instead of widening the grid. */
+.runtime-cap-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
 .runtime-cap-options button {
+  min-width: 0; overflow-wrap: anywhere;
   padding: 7px 8px; border: 1px solid var(--border);
   border-radius: 7px; background: var(--surface2); color: var(--text2);
   font: inherit; cursor: pointer;
@@ -341,16 +348,42 @@ body.light .dp-dropdown-menu {
 }
 .runtime-cap-custom {
   margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border);
-  text-align: left;
+  text-align: center;
 }
+/* A menu whose number field is its only content has no rule above it. */
+.runtime-cap-custom--only { margin-top: 0; padding-top: 0; border-top: 0; }
 .runtime-cap-custom label { display: block; margin-bottom: 5px; color: var(--text2); font-size: 11px; }
-.runtime-cap-custom > div { display: flex; gap: 6px; }
+/* The number field: its value centred, its minus and plus inside its two
+   ends, vertically centred (inline-start and inline-end, so a right-to-left
+   page mirrors them); no native spinner. */
+.runtime-cap-stepper { position: relative; display: flex; align-items: center; }
 .runtime-cap-custom input {
-  min-width: 0; flex: 1; padding: 6px 7px;
+  min-width: 0; flex: 1; padding: 6px 32px;
   border: 1px solid var(--border); border-radius: 7px;
   background: var(--surface2); color: var(--text); font: inherit;
+  text-align: center; font-variant-numeric: tabular-nums;
+  appearance: textfield; -moz-appearance: textfield;
 }
+.runtime-cap-custom input::-webkit-inner-spin-button,
+.runtime-cap-custom input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.runtime-cap-step {
+  position: absolute; top: 50%; transform: translateY(-50%);
+  display: inline-grid; place-items: center;
+  width: 24px; height: 24px; padding: 0;
+  border: 0; border-radius: 5px;
+  background: transparent; color: var(--text2); cursor: pointer;
+}
+.runtime-cap-step[data-step="-1"] { inset-inline-start: 4px; }
+.runtime-cap-step[data-step="1"] { inset-inline-end: 4px; }
+.runtime-cap-step svg { width: 14px; height: 14px; }
+.runtime-cap-step:hover:not(:disabled),
+.runtime-cap-step:focus-visible { background: var(--surface3); color: var(--accent); }
+.runtime-cap-step:disabled { opacity: .4; cursor: default; }
+.runtime-cap-custom > .btn { display: block; margin: 8px auto 0; }
 .runtime-cap-custom small { display: block; margin-top: 5px; color: var(--text3); font-size: 10px; }
+/* The panel sits inside the badge's one-line reading: its label and hint
+   wrap within the panel instead of running past its edge. */
+.runtime-cap-custom :is(label, small), .runtime-cap-title { white-space: normal; overflow-wrap: anywhere; }
 
 .runtime-cap-menu {
   position: absolute;

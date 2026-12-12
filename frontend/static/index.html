@@ -141,6 +141,24 @@
     <template data-requires="administer"><div id="topbar-actions"></div></template>
     <div id="runtime-speed-badge" style="display:flex;align-items:center;gap:6px;background:var(--surface2);border:1px solid var(--border);border-radius:20px;padding:3px 10px;font-size:11px;color:var(--text2);cursor:default" data-tooltip="Active / max — live speed — download speed cap" data-i18n-attr="data-tooltip:runtime_badge.tooltip_admin">
       <span style="color:var(--green)">&#9660;</span><template data-requires="administer"><span id="runtime-badge-active">0</span><span style="color:var(--text3)">/</span><span id="runtime-badge-max">0</span>
+      <div class="runtime-concurrency-control">
+        <button id="runtime-concurrency-toggle" class="runtime-cap-toggle" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="runtime-concurrency-menu" data-dp-click="toggleConcurrencyMenu" aria-label="Set maximum concurrent downloads" data-tooltip="Set maximum concurrent downloads" data-i18n-attr="aria-label:concurrency.set_tooltip;data-tooltip:concurrency.set_tooltip">
+          <span class="dp-speedcap-arrow" aria-hidden="true"><svg class="lucide dp-utility-icon" data-dp-lucide="chevronDown" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg></span>
+        </button>
+        <div id="runtime-concurrency-menu" class="runtime-cap-menu" role="dialog" aria-labelledby="runtime-concurrency-title" hidden>
+          <div class="runtime-cap-panel">
+          <div class="runtime-cap-title" id="runtime-concurrency-title" data-i18n="concurrency.title">Maximum concurrent downloads</div>
+          <div class="runtime-cap-custom runtime-cap-custom--only">
+            <div class="runtime-cap-stepper">
+              <button type="button" class="runtime-cap-step" data-step="-1" data-dp-click="stepConcurrency" aria-label="Decrease" aria-controls="runtime-concurrency-value" data-i18n-attr="aria-label:concurrency.decrease"><svg class="lucide dp-utility-icon" data-dp-lucide="minus" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 12h14"/></svg></button>
+              <input id="runtime-concurrency-value" type="number" min="1" max="20" step="1" inputmode="numeric" aria-labelledby="runtime-concurrency-title" aria-describedby="runtime-concurrency-hint" data-dp-keydown="concurrencyKey">
+              <button type="button" class="runtime-cap-step" data-step="1" data-dp-click="stepConcurrency" aria-label="Increase" aria-controls="runtime-concurrency-value" data-i18n-attr="aria-label:concurrency.increase"><svg class="lucide dp-utility-icon" data-dp-lucide="plus" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 12h14"/><path d="M12 5v14"/></svg></button>
+            </div>
+            <small id="runtime-concurrency-hint" data-i18n="concurrency.hint">Controls how many downloads can run simultaneously.</small>
+          </div>
+          </div>
+        </div>
+      </div>
       <span style="color:var(--border);margin:0 2px">|</span></template><span id="runtime-badge-speed" style="color:var(--green)" data-i18n="format.rate.zero">0 KB/s</span>
       <template data-requires="administer"><span style="color:var(--border);margin:0 2px">|</span>
       <div class="runtime-cap-control">
@@ -162,10 +180,12 @@
           </div>
           <div class="runtime-cap-custom">
             <label for="runtime-cap-custom-mbps" data-i18n="speed_cap.custom_label">Custom cap (MB/s)</label>
-            <div>
+            <div class="runtime-cap-stepper">
+              <button type="button" class="runtime-cap-step" data-step="-1" data-dp-click="stepSpeedCap" aria-label="Decrease" aria-controls="runtime-cap-custom-mbps" data-i18n-attr="aria-label:speed_cap.decrease"><svg class="lucide dp-utility-icon" data-dp-lucide="minus" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 12h14"/></svg></button>
               <input id="runtime-cap-custom-mbps" type="number" min="0" step="0.1" inputmode="decimal" placeholder="MB/s" data-i18n-attr="placeholder:speed_cap.custom_placeholder" data-dp-keydown="applyCustomSpeedCapOnEnter">
-              <button type="button" class="btn btn-primary btn-sm" data-dp-click="applyTopbarCustomSpeedCap" data-i18n="speed_cap.set_custom">Set Custom</button>
+              <button type="button" class="runtime-cap-step" data-step="1" data-dp-click="stepSpeedCap" aria-label="Increase" aria-controls="runtime-cap-custom-mbps" data-i18n-attr="aria-label:speed_cap.increase"><svg class="lucide dp-utility-icon" data-dp-lucide="plus" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 12h14"/><path d="M12 5v14"/></svg></button>
             </div>
+            <button type="button" class="btn btn-primary btn-sm" data-dp-click="applyTopbarCustomSpeedCap" data-i18n="speed_cap.set_custom">Set Custom</button>
           </div>
           </div>
         </div>
@@ -638,7 +658,7 @@
 <!-- Localization: the formatter (a module, in document order with the deferred scripts) and the
      canonical English catalog, both in place before the application script. -->
 <script type="module" src="/ui-i18n-formatter.js?v=1"></script>
-<script src="/i18n/en.js?v=d41fd00c9e12b5ac" defer></script>
+<script src="/i18n/en.js?v=e92218fde05c7c1c" defer></script>
 <script src="/ui-error-semantics.js?v=3" defer></script>
 <script src="/operator-title.js?v=31" defer></script>
 <!-- The control wiring every renderer delegates through (DPActions): before them all. -->

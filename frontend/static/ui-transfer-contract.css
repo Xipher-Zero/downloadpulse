@@ -91,6 +91,30 @@
 }
 
 .t-name { font-weight: 600; max-width: clamp(140px, 30vw, 380px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The grouped link count before a transfer's name (app.js transferNameLine):
+   the source icon slot's rounded square and theme mix, at the name's line
+   height; it widens for a longer figure and never shrinks, so the name
+   truncates first and the line never wraps. */
+.dp-transfer-name-line { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.dp-transfer-name-line > .t-name { flex: 0 1 auto; min-width: 0; }
+.dp-link-count {
+  flex: 0 0 auto;
+  box-sizing: border-box;
+  display: inline-grid;
+  place-items: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 3px;
+  border-radius: 4px;
+  color: var(--text2);
+  background: color-mix(in srgb, var(--surface2) 86%, var(--text) 14%);
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
 .t-hash { font-family: var(--mono); font-size: 10px; color: var(--text2); margin-top: 2px; }
 .actions { display: flex; gap: 5px; align-items: center; }
 .sz { font-family: var(--mono); font-size: 11px; color: var(--text2); }
