@@ -112,7 +112,12 @@ test('L14/L16-WS4b: every topic, for every reader, is said whole in en-XA with t
       const left = [];
       const walker = document.createTreeWalker(node.querySelector('.dp-modal-body'), NodeFilter.SHOW_TEXT);
       for (let text = walker.nextNode(); text; text = walker.nextNode()) {
-        if (text.textContent.trim() && !text.parentElement.closest('[data-i18n], svg')) left.push(text.textContent.trim());
+        const said = text.textContent.trim();
+        // 1.0.15 WS1 (D02): the progress owner's illustrations (app.js DPProgressExamples) say their
+        // bar wording and caption through DPI18n.t, keyed in the catalog but not on the node: their
+        // words count as said only when they are the catalog's own (pseudo-localized here).
+        const illustrated = text.parentElement.closest('.dp-help-progress-example') && /^⟦[\s\S]*⟧$/.test(said);
+        if (said && !illustrated && !text.parentElement.closest('[data-i18n], svg')) left.push(said);
       }
       const keyed = [...node.querySelectorAll('[data-i18n]')];
       found[topic] = {parts: [...node.querySelectorAll('.dp-modal-body [data-i18n]')].map(each => each.dataset.i18n),

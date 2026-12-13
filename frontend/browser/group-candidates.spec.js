@@ -534,7 +534,8 @@ async function parkOwnerRead(page, isOwnerRead, refresh) {
   await parked;
   return async () => { open(); await page.unroute(isOwnerRead, hold).catch(() => {}); };
 }
-const isDashboardRecentRead = url => url.pathname === '/api/torrents' && url.searchParams.get('order') === 'queue' && !url.searchParams.has('offset');
+// The Dashboard owner's read (1.0.15 WS1 C01: operational activity, order=activity).
+const isDashboardRecentRead = url => url.pathname === '/api/torrents' && url.searchParams.get('order') === 'activity' && !url.searchParams.has('offset');
 const isDownloadsListRead = url => url.pathname === '/api/torrents' && url.searchParams.has('offset');
 
 test('keyboard: Enter on either list launcher opens only the chooser, never Details; Enter on the Downloads row itself still opens Details', async ({ page }) => {

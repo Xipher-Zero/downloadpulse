@@ -50,7 +50,10 @@ const unsaid = page => page.evaluate(() => {
   const walker = document.createTreeWalker(view.querySelector('.dp-help-panels'), NodeFilter.SHOW_TEXT);
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     const text = node.textContent.trim();
-    if (text && !node.parentElement.closest('[data-i18n], svg, .dp-help-step-number, .dp-help-pipeline-arrow')) left.push(text);
+    // 1.0.15 WS1 (D02): the progress owner's illustrations say their bar wording and caption through
+    // DPI18n.t, keyed in the catalog but not on the node: said only when they are the catalog's own (⟦…⟧).
+    const illustrated = node.parentElement.closest('.dp-help-progress-example') && /^⟦[\s\S]*⟧$/.test(text);
+    if (text && !illustrated && !node.parentElement.closest('[data-i18n], svg, .dp-help-step-number, .dp-help-pipeline-arrow')) left.push(text);
   }
   const keyed = [...view.querySelectorAll('[data-i18n]')];
   const keys = keyed.filter(node => node.textContent.trim() === node.dataset.i18n).map(node => node.dataset.i18n);

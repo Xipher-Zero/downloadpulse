@@ -3104,6 +3104,276 @@
           "note": "green on 0f1f10f (all 8 workflows)"
         }
       ]
+    },
+    {
+      "id": "br-1015-ws1-c01-dashboard-read-predicate",
+      "title": "Dashboard read identified as order=queue after C01 moved it to order=activity",
+      "status": "established-test-defect",
+      "kind": "deterministic",
+      "domain": "browser",
+      "members": [
+        {
+          "case_id": "group-candidates.spec.js › Recent: the chooser opens adjacent to the launcher, not at the viewport origin",
+          "signature_id": "sha256:b71d410c649ea1b0359b3b3b680a77e8d1fb463fcb89dd77277a1e388cd2348c"
+        },
+        {
+          "case_id": "group-candidates.spec.js › keyboard: Enter on either list launcher opens only the chooser, never Details; Enter on the Downloads row itself still opens Details",
+          "signature_id": "sha256:b71d410c649ea1b0359b3b3b680a77e8d1fb463fcb89dd77277a1e388cd2348c"
+        },
+        {
+          "case_id": "ui-regression-restoration.spec.js › Dashboard Download Activity mirrors the first fitted rows of the Downloads Priority queue, read-only",
+          "signature_id": "sha256:c9c84049f17275445ffbd214e09680fe3b906a572f6e1a4710433a14e7aa50fc"
+        },
+        {
+          "case_id": "ui-regression-restoration.spec.js › Dashboard Recent Activity table/rows reach the card's full right content edge without moving any column",
+          "signature_id": "sha256:b71d410c649ea1b0359b3b3b680a77e8d1fb463fcb89dd77277a1e388cd2348c"
+        },
+        {
+          "case_id": "ui-regression-restoration.spec.js › Dashboard shares one action centerline across Recover All and the row action button; Add sits inside Quick Add's field at its right, centred",
+          "signature_id": "sha256:b71d410c649ea1b0359b3b3b680a77e8d1fb463fcb89dd77277a1e388cd2348c"
+        }
+      ],
+      "design": "Valid invariants (chooser keyboard/anchoring, action centerline, Recent right edge, activity ordering) retained; only the read identity and the C01 ordering oracle corrected; Downloads queue order asserted in the same test.",
+      "cause": {
+        "classification": "obsolete oracle after approved change (abb3dcf C01, ui-dashboard-transfer-presentation.js:36)",
+        "confidence": "established"
+      },
+      "materiality": "blocks required Browser Runtime; no product defect",
+      "rationale": "Park predicates (group-candidates.spec.js:537, ui-regression-restoration.spec.js:341) and the mirror assertion keyed the Dashboard read on order=queue; the read is order=activity since abb3dcf, so parking never fired (45 s timeouts) and the mirror test asserted the superseded contract.",
+      "evidence": [
+        "AUDIT-1.0.15 R3 (release-1.0.15/audit/evidence/R3-browser-runtime.md); run 49058884118 traces/error-context (shards 2,3,4,5,7,10); TASK-1 qualification evidence G1-Q01*.md, C-9 (15 passed locally on the corrected specs, Playwright 1.65.2)"
+      ],
+      "correction": {
+        "commit": null,
+        "description": "Predicates match order=activity; Q01e asserts activity read, server-order rendering without re-sort, fit-limited, read-only, Downloads order=queue."
+      },
+      "closure": null,
+      "residual": "Closure needs the TASK 2 exact-source Browser Runtime run of the corrected specs; the correction commit is the TASK 1 Gate 10 core commit.",
+      "related": [
+        "br-group-candidates-enter-row-details"
+      ],
+      "history": [
+        {
+          "date": "2026-12-12",
+          "status": "established-test-defect",
+          "note": "Reviewed in TASK 1 (1.0.15 qualification/audit closure) Gate 1; corrected specs staged for Gate 9."
+        }
+      ]
+    },
+    {
+      "id": "br-1015-ws1-c02-failed-row-reorder-subject",
+      "title": "Reorder proofs used a Failed row, which has no grip or drag cell since C02",
+      "status": "established-test-defect",
+      "kind": "deterministic",
+      "domain": "browser",
+      "members": [
+        {
+          "case_id": "downloads-unified-table.spec.js › pressing a control in the Name cell never picks the row up; the Name and its grip still reorder, by pointer and keyboard",
+          "signature_id": "sha256:b71d410c649ea1b0359b3b3b680a77e8d1fb463fcb89dd77277a1e388cd2348c"
+        },
+        {
+          "case_id": "transfer-summary-mobile.spec.js › handheld transfer lists › the handheld queue: a drag from the grip and the keyboard reorder as on the desktop",
+          "signature_id": "sha256:c6fcf82606d98a6f02e95b841a63ebabc09882c9b28f6e5a21257d47bc4f4239"
+        }
+      ],
+      "design": "Pointer, keyboard and touch paths and the 'controls never pick the row up' negatives now run on movable rows; the Failed row's missing grip and its anchor role are asserted (C02).",
+      "cause": {
+        "classification": "obsolete oracle/fixture subject after approved change (abb3dcf C02, ui-downloads.js:795-796)",
+        "confidence": "established"
+      },
+      "materiality": "blocks required Browser Runtime; no product defect",
+      "rationale": "Row 9704 is presentation failed; C02 gives a Failed row its queue place but no grip/drag cell. The tests waited for that row's drag cell/grip (focus/predicate timeouts) and its negative controls became vacuous.",
+      "evidence": [
+        "AUDIT-1.0.15 R3 (release-1.0.15/audit/evidence/R3-browser-runtime.md); run 49058884118 traces/error-context (shards 2,3,4,5,7,10); TASK-1 qualification evidence G1-Q01*.md, C-9 (15 passed locally on the corrected specs, Playwright 1.65.2)"
+      ],
+      "correction": {
+        "commit": null,
+        "description": "Subjects moved to eligible rows 9703/9705; C02 assertions added; file-selection chip offered on 9705 with a server value ('choose')."
+      },
+      "closure": null,
+      "residual": "Closure needs the TASK 2 exact-source Browser Runtime run of the corrected specs; the correction commit is the TASK 1 Gate 10 core commit.",
+      "related": [],
+      "history": [
+        {
+          "date": "2026-12-12",
+          "status": "established-test-defect",
+          "note": "Reviewed in TASK 1 (1.0.15 qualification/audit closure) Gate 1; corrected specs staged for Gate 9."
+        }
+      ]
+    },
+    {
+      "id": "br-1015-ws1-d02-progress-help-oracles",
+      "title": "Help/status oracles counted or walked the D02 progress section as status words or unkeyed text",
+      "status": "established-test-defect",
+      "kind": "deterministic",
+      "domain": "browser",
+      "members": [
+        {
+          "case_id": "localization-help.spec.js › L14-WS4a: every reader's manual is said whole -- each role, deployment and presentation, in en-XA",
+          "signature_id": "sha256:98f30d9eb769ba0fa72cc51b7e7fdbc30efd8afa515cf58ba21ec6558d715f34"
+        },
+        {
+          "case_id": "localization-help.spec.js › L16-WS4a: the language never changes which sections or passages a reader has (Advanced and Easy)",
+          "signature_id": "sha256:960d157a8e7d596f9d4341fa35417ce94f473e612ef6a58350967c1392fd3770"
+        },
+        {
+          "case_id": "localization-help.spec.js › L24-WS4a: at 320 px the manual's header stays one row in en-XA and the navigator says its section",
+          "signature_id": "sha256:960d157a8e7d596f9d4341fa35417ce94f473e612ef6a58350967c1392fd3770"
+        },
+        {
+          "case_id": "localization-settings-help.spec.js › L14/L16-WS4b: every topic, for every reader, is said whole in en-XA with the same parts as in English",
+          "signature_id": "sha256:51f4a84279fe764755d9f370b8164016cda75820d4950c047c91669961cb1706"
+        },
+        {
+          "case_id": "status-explanations.spec.js › each list's help chip opens the status words and moves nothing at 1280px",
+          "signature_id": "sha256:41f2983fc7684f20c8c8ec39aacadc38a5be2854fb1f0713a0e0b79df89f5160"
+        },
+        {
+          "case_id": "status-explanations.spec.js › each list's help chip opens the status words and moves nothing at 320px",
+          "signature_id": "sha256:41f2983fc7684f20c8c8ec39aacadc38a5be2854fb1f0713a0e0b79df89f5160"
+        },
+        {
+          "case_id": "status-explanations.spec.js › each list's help chip opens the status words and moves nothing at 780px",
+          "signature_id": "sha256:41f2983fc7684f20c8c8ec39aacadc38a5be2854fb1f0713a0e0b79df89f5160"
+        }
+      ],
+      "design": "Status-word contract (10, READY/DONE) scoped to its section; the D02 section asserted; illustration text accepted only when it is the catalog's pseudo-localized form, so untranslated text still fails.",
+      "cause": {
+        "classification": "obsolete oracle after approved change (abb3dcf D02 'Understanding download progress')",
+        "confidence": "established"
+      },
+      "materiality": "blocks required Browser Runtime; no product defect",
+      "rationale": "The download-status topic gained a second list (5 items) and the progress owner's three illustrations (bar wording + caption via DPI18n.t, no data-i18n); a dialog-wide li count saw 15 and the en-XA walkers reported the 9 illustration strings although every one was pseudo-localized.",
+      "evidence": [
+        "AUDIT-1.0.15 R3 (release-1.0.15/audit/evidence/R3-browser-runtime.md); run 49058884118 traces/error-context (shards 2,3,4,5,7,10); TASK-1 qualification evidence G1-Q01*.md, C-9 (15 passed locally on the corrected specs, Playwright 1.65.2)"
+      ],
+      "correction": {
+        "commit": null,
+        "description": "status-explanations scoped + D02 assertions; walkers in localization-help/localization-settings-help accept .dp-help-progress-example text only when ⟦…⟧."
+      },
+      "closure": null,
+      "residual": "Closure needs the TASK 2 exact-source Browser Runtime run of the corrected specs; the correction commit is the TASK 1 Gate 10 core commit.",
+      "related": [],
+      "history": [
+        {
+          "date": "2026-12-12",
+          "status": "established-test-defect",
+          "note": "Reviewed in TASK 1 (1.0.15 qualification/audit closure) Gate 1; corrected specs staged for Gate 9."
+        }
+      ]
+    },
+    {
+      "id": "br-1015-ws1-e05-speed-cap-locator",
+      "title": "Set Custom located by '.runtime-cap-custom button', ambiguous after E05 steppers",
+      "status": "established-test-defect",
+      "kind": "deterministic",
+      "domain": "browser",
+      "members": [
+        {
+          "case_id": "ui-regression-restoration.spec.js › Download speed custom cap reads Set Custom and still applies on Enter and click",
+          "signature_id": "sha256:d5b749988478f3e4020011069796bce34c6aa5109e0eae4968b6caac2c3a8170"
+        }
+      ],
+      "design": "Label, Enter path, click path and presets retained; locator names the cap menu's apply action.",
+      "cause": {
+        "classification": "invalid locator after approved change (abb3dcf E05 index.html:148-188)",
+        "confidence": "established"
+      },
+      "materiality": "blocks required Browser Runtime; no product defect",
+      "rationale": "Strict-mode violation: five buttons matched (concurrency and cap steppers, Set Custom).",
+      "evidence": [
+        "AUDIT-1.0.15 R3 (release-1.0.15/audit/evidence/R3-browser-runtime.md); run 49058884118 traces/error-context (shards 2,3,4,5,7,10); TASK-1 qualification evidence G1-Q01*.md, C-9 (15 passed locally on the corrected specs, Playwright 1.65.2)"
+      ],
+      "correction": {
+        "commit": null,
+        "description": "Locator: #runtime-cap-menu [data-dp-click=applyTopbarCustomSpeedCap]."
+      },
+      "closure": null,
+      "residual": "Closure needs the TASK 2 exact-source Browser Runtime run of the corrected specs; the correction commit is the TASK 1 Gate 10 core commit.",
+      "related": [],
+      "history": [
+        {
+          "date": "2026-12-12",
+          "status": "established-test-defect",
+          "note": "Reviewed in TASK 1 (1.0.15 qualification/audit closure) Gate 1; corrected specs staged for Gate 9."
+        }
+      ]
+    },
+    {
+      "id": "py-1015-core-boundary-edge-reads",
+      "title": "Core boundary guard: external/service.py held 5 direct core-table reads (AUDIT-1.0.15 R1-D2/R3-D1)",
+      "status": "established-product-defect",
+      "kind": "deterministic",
+      "domain": "pytest",
+      "members": [
+        {
+          "case_id": "tests/test_v102_core_boundaries.py::test_no_edge_queries_a_core_table_beyond_its_recorded_debt",
+          "signature_id": "sha256:e66817f724477aec331f29c7c5f27699217bff036a56ab16c6537c257f14609a"
+        }
+      ],
+      "design": "valid test",
+      "cause": {
+        "classification": "product architecture drift (real), corrected by AUDIT-1.0.15 correctives B01",
+        "confidence": "established"
+      },
+      "materiality": "blocked Tests contract 4/8",
+      "rationale": "The guard was valid; the WS3 edge read core tables directly. Moved to the canonical read model in core 2493bcc23744c64dc4652f98f11b43a1aa8c4144 (approved G9-R round 2).",
+      "evidence": [
+        "AUDIT-1.0.15 R3-D1/R1-D2 (release-1.0.15/audit/evidence R3 contract 4/8 logs on 4 SHAs; R1 source count)",
+        "Audit correctives B01: corrective qualification C-1 and C-17 (test_v102_core_boundaries passes on tree 3288f8bd); G9-R rounds 1-2 APPROVED"
+      ],
+      "correction": {
+        "commit": "2493bcc23744c64dc4652f98f11b43a1aa8c4144",
+        "description": "Five direct core-table reads in external/service.py moved behind transfers/demand_fulfilment.py read-model predicates; the guard is unchanged."
+      },
+      "closure": null,
+      "residual": "Closure needs the TASK 2 exact-source Tests run with contract 4/8 (test_v102_core_boundaries) green; local passes do not close a family.",
+      "related": [],
+      "history": [
+        {
+          "date": "2026-12-12",
+          "status": "established-product-defect",
+          "note": "Reviewed in TASK 1 (1.0.15 qualification/audit closure): the guard was valid and caught real edge drift; corrected in 2493bcc (audit correctives B01). Awaiting TASK 2 exact-source Tests contract."
+        }
+      ]
+    },
+    {
+      "id": "job-1015-security-pip-audit-orjson",
+      "title": "Tests security job failed: pip-audit found orjson advisories (AUDIT-1.0.15 R3-1)",
+      "status": "established-product-defect",
+      "kind": "deterministic",
+      "domain": "job",
+      "members": [
+        {
+          "case_id": "job:tests.yml:security",
+          "signature_id": "sha256:ec0dc0d49f9538cef3bf0ef438b78182d254d512f4c7a89a5b7ae5815e5620c0"
+        }
+      ],
+      "design": "valid gate",
+      "cause": {
+        "classification": "real dependency advisory (orjson), corrected by removal in 2493bcc",
+        "confidence": "established"
+      },
+      "materiality": "blocked Tests security",
+      "rationale": "pip-audit stopped the job before Bandit on every 1.0.15 commit from abb3dcf to 080018d1; orjson removed from all four shipped locks in 2493bcc23744c64dc4652f98f11b43a1aa8c4144 (operator-approved), local pip-audit + Bandit clean (corrective C-13).",
+      "evidence": [
+        "AUDIT-1.0.15 R3-1 (release-1.0.15/audit/evidence R3 Tests security logs: pip-audit orjson advisories stop the job before Bandit)",
+        "Audit correctives B04: orjson removed from all four shipped locks; corrective C-9 (ujson fallback), C-13 (pip-audit no known vulnerabilities on the hashed lock; Bandit high/high exit 0); G9-R round 2 APPROVED"
+      ],
+      "correction": {
+        "commit": "2493bcc23744c64dc4652f98f11b43a1aa8c4144",
+        "description": "orjson removed from every shipped lock (operator-approved 2026-12-12); ujson fallback qualified."
+      },
+      "closure": null,
+      "residual": "Closure needs the TASK 2 exact-source Tests security job green (pip-audit, then Bandit actually running). The signature is generic ('job failed; no test case identified'), so any later security-job failure matches this family by signature only and must be judged on its own log.",
+      "related": [],
+      "history": [
+        {
+          "date": "2026-12-12",
+          "status": "established-product-defect",
+          "note": "Reviewed in TASK 1 (1.0.15 qualification/audit closure): real advisory, corrected in 2493bcc (audit correctives B04). Awaiting TASK 2 exact-source Tests security."
+        }
+      ]
     }
   ]
 }

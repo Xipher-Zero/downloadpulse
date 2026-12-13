@@ -24,6 +24,9 @@ const DONE_HELP = 'Done: finished. Completed with errors or Partial: finished, b
   + 'prove it is the same thing, so nothing was downloaded for it yet; Retry on its unverified source in the other '
   + 'download\'s details checks again.';
 const TITLE = 'What the status words mean';
+const PROGRESS_TITLE = 'Understanding download progress';
+const PROGRESS_CAPTIONS = ['Verified progress, with in-flight activity beneath it', 'In-flight activity, nothing verified yet',
+  'An estimated figure'];
 
 function row(id, status, label, extra = {}) {
   return {id, name: `Row ${id}`, status, presentation_status: status, presentation_label: label,
@@ -182,10 +185,19 @@ for (const width of [320, 780, 1280]) {
       const dialog = page.locator('.dp-settings-help-dialog');
       await expect(dialog).toBeVisible();
       await expect(dialog.locator('.dp-modal-title')).toHaveText(TITLE);
-      const items = await dialog.locator('.dp-settings-help-list li').allTextContents();
+      // The status words are the topic's first section: exactly the Field Manual's ten.
+      const sections = dialog.locator('.dp-settings-help-section');
+      const items = await sections.nth(0).locator('.dp-settings-help-list li').allTextContents();
       expect(items).toHaveLength(10);
       expect(items[1]).toBe(READY_HELP);
       expect(items[8]).toBe(DONE_HELP);
+      // 1.0.15 WS1 (D02): then "Understanding download progress", its own five
+      // explanations and the progress owner's three illustrations, never counted as status words.
+      const progress = sections.nth(1);
+      await expect(progress.locator('.dp-settings-help-heading')).toHaveText(PROGRESS_TITLE);
+      await expect(progress.locator('.dp-settings-help-list li')).toHaveCount(5);
+      await expect(progress.locator('figure.dp-help-progress-example figcaption')).toHaveText(PROGRESS_CAPTIONS);
+      await expect(sections).toHaveCount(2);
       await page.keyboard.press('Escape');
       await expect(dialog).toHaveCount(0);
       await expect(chip).toBeFocused();

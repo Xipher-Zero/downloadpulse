@@ -91,6 +91,10 @@ async def test_a_grouped_playlist_is_chosen_the_same_way(tmp_path, monkeypatch):
 
 
 async def test_a_person_who_may_not_choose_files_answers_nothing(tmp_path, monkeypatch):
+    """Defence in depth at the owner only (``ExternalClients._may_choose``): a principal whose role
+    holds no ``transfers.destroy``. No admitted browser token carries one -- the authentication
+    boundary admits only Admin and User browser tokens -- so this is not the production negative
+    control; that is ``test_through_the_route_a_person_who_may_not_choose_files_has_no_browser_to_answer_with``."""
     _repository, _engine, clients, _parent, job = await _held_playlist(tmp_path, monkeypatch)
     readonly = _person(role="readonly")
     view = await clients._selection_view(job, readonly)
@@ -125,3 +129,160 @@ async def test_a_removed_job_has_nothing_to_choose(tmp_path, monkeypatch):
     with pytest.raises(ExternalRefused) as refused:
         await clients._choose(job, _person(), view["manifest_id"], [view["entries"][0]["entry_id"]])
     assert refused.value.code == "job_withdrawn"
+
+
+# ── Through the browser route, as a connected browser reaches it (AUDIT-1.0.15 Q02) ──────────────
+#
+# The proofs above drive the external-client owner with a constructed principal. These go through the
+# real application object (``main.app``): its authentication boundary resolves each request's own
+# browser token (``auth.accounts.resolve_token``: only an active Admin or User account's browser token is
+# admitted), ``authorize_request`` admits the browser client, and the browser routes call the same
+# owner -- over the same synthetic held playlist (``_handoff_lab``). Each refusal is checked for what it
+# leaves unchanged, not only for its status.
+
+FIREFOX = "moz-extension://5b1f0c9e-2d55-4d5e-9b51-6a2f1d0c7e11"
+
+
+async def _served_playlist(tmp_path, monkeypatch):
+    import httpx
+    import main
+    from auth import accounts
+    repository, engine, service, _extraction = await _handoff_lab(tmp_path, monkeypatch)
+    monkeypatch.setitem(main.app.state._state, "application", service)
+    una = await accounts.create_local_account("una", "correct horse battery staple", role="user")
+    browsers = {"una": (await accounts.issue_browser_token(una.id, "Una's Firefox"))[1],
+                "una-second": (await accounts.issue_browser_token(una.id, "Una's other Firefox"))[1],
+                "owner": (await accounts.issue_browser_token(accounts.DEFAULT_ADMIN_ID, "Owner's Firefox"))[1]}
+    client = httpx.AsyncClient(transport=httpx.ASGITransport(app=main.app, raise_app_exceptions=False),
+                               base_url="http://127.0.0.1")
+
+    async def call(method, path, browser, **kwargs):
+        response = await client.request(method, path, headers={"Origin": FIREFOX, "Authorization": f"Bearer {browsers[browser]}"},
+                                        **kwargs)
+        return response.status_code, response.json()
+
+    status, job = await call("POST", "/api/browser/v1/jobs", "una", json={
+        "idempotency_key": "k-playlist", "grouping": "individual", "source": {"kind": "links", "links": [PLAYLIST]}})
+    assert status == 201, job
+    await drive(engine)
+    (row,) = await _rows("SELECT demand_id FROM external_jobs WHERE id=?", job["id"])
+    (demand,) = await _rows("SELECT transfer_id FROM transfer_demands WHERE id=?", row["demand_id"])
+    return repository, engine, client, call, job["id"], int(demand["transfer_id"]), una
+
+
+async def _untouched(repository, engine, parent):
+    """The choice is still pending, exactly as it was, and nothing was handed off."""
+    view = await repository.file_selection_presentation(parent, now=engine.clock())
+    return view["decision"] == "pending" and not await _rows("SELECT id FROM torrents WHERE hash LIKE 'handoff:%'")
+
+
+async def test_through_the_route_only_the_browser_that_sent_the_playlist_sees_or_answers_its_choice(tmp_path, monkeypatch):
+    repository, engine, client, call, job, parent, _una = await _served_playlist(tmp_path, monkeypatch)
+    try:
+        path = f"/api/browser/v1/jobs/{job}/selection"
+        status, view = await call("GET", path, "una")
+        assert status == 200 and view["awaiting"] is True and view["decidable"] is True
+        ids = [entry["entry_id"] for entry in view["entries"]]
+        # Another admitted browser -- another account's (an Admin's), or the same person's other browser
+        # (another client) -- neither sees nor answers it: the job is indistinguishable from none.
+        for other in ("owner", "una-second"):
+            assert (await call("GET", path, other))[0] == 404, other
+            status, refused = await call("POST", path, other, json={"manifest_id": view["manifest_id"], "entry_ids": ids[:1]})
+            assert status == 404 and refused["detail"]["code"] == "job_not_found", (other, refused)
+            assert await _untouched(repository, engine, parent), other
+        # A manifest that is not the one offered is refused and changes nothing.
+        status, refused = await call("POST", path, "una", json={"manifest_id": "not-the-offered-manifest", "entry_ids": ids[:1]})
+        assert status == 409 and refused["detail"]["code"] == "selection_not_pending", refused
+        assert await _untouched(repository, engine, parent)
+        # The positive control: the same browser, the same request, its own job's demand alone.
+        status, answered = await call("POST", path, "una", json={"manifest_id": view["manifest_id"], "entry_ids": [ids[0], ids[2]]})
+        assert status == 200 and answered["chosen"] == 2, answered
+        await drive(engine)
+        members = await _rows("SELECT id, name, status, hash FROM torrents WHERE hash LIKE 'handoff:%' ORDER BY id")
+        assert sorted(member["name"] for member in members) == sorted(
+            entry["name"] for entry in view["entries"] if entry["entry_id"] in {ids[0], ids[2]})
+        member_demands = await _rows("SELECT id, transfer_id, withdrawn_at FROM transfer_demands WHERE transfer_id IN "
+                                     f"({','.join('?' * len(members))}) ORDER BY id", *[m["id"] for m in members])
+        # The parent was handed off: a second answer (its old manifest, or every entry) is refused, and
+        # the independent members and their demands stay exactly as they are.
+        assert (await call("GET", path, "una"))[1] == {"awaiting": False}
+        for entry_ids in (ids, ids[1:2]):
+            status, refused = await call("POST", path, "una", json={"manifest_id": view["manifest_id"], "entry_ids": entry_ids})
+            assert status == 409 and refused["detail"]["code"] == "selection_not_pending", refused
+        assert await _rows("SELECT id, name, status, hash FROM torrents WHERE hash LIKE 'handoff:%' ORDER BY id") == members
+        assert await _rows("SELECT id, transfer_id, withdrawn_at FROM transfer_demands WHERE transfer_id IN "
+                           f"({','.join('?' * len(members))}) ORDER BY id", *[m["id"] for m in members]) == member_demands
+    finally:
+        await client.aclose()
+
+
+async def test_through_the_route_a_playlist_someone_else_also_needs_is_never_chosen_by_one_browser(tmp_path, monkeypatch):
+    repository, engine, client, call, job, parent, _una = await _served_playlist(tmp_path, monkeypatch)
+    try:
+        path = f"/api/browser/v1/jobs/{job}/selection"
+        _status, view = await call("GET", path, "una")
+        async with database.get_db() as db:
+            await db.execute("INSERT INTO transfer_demands(id,transfer_id,account_id,origin,created_at) "
+                             "VALUES(?,?,?,?,?)", ("other-demand", parent, "account-2", "submission", time.time()))
+            await db.commit()
+        status, shared = await call("GET", path, "una")
+        assert status == 200 and shared["awaiting"] is True and shared["decidable"] is False
+        status, refused = await call("POST", path, "una", json={"manifest_id": view["manifest_id"],
+                                                                "entry_ids": [view["entries"][0]["entry_id"]]})
+        assert status == 409 and refused["detail"]["code"] == "selection_elsewhere", refused
+        assert await _untouched(repository, engine, parent)
+    finally:
+        await client.aclose()
+
+
+async def test_through_the_route_a_demand_arriving_after_eligibility_is_refused_at_the_commit(tmp_path, monkeypatch):
+    """The browser's eligibility is decided (its job's demand is the transfer's only one); another
+    account's request for the same transfer arrives before the choice commits. The commit's own
+    transaction re-reads the outstanding demand (``expected_demand``) and refuses, changing nothing.
+    The arrival is placed deterministically, at the one call between the decision and the commit."""
+    import main
+    repository, engine, client, call, job, parent, _una = await _served_playlist(tmp_path, monkeypatch)
+    service = main.app.state.application
+    commit = service.confirm_file_selection
+    arrived = []
+
+    async def competing_then_commit(transfer_id, manifest_id, entry_ids, *, expected_demand=None):
+        assert expected_demand == frozenset({(await _rows("SELECT demand_id FROM external_jobs WHERE id=?", job))[0]["demand_id"]})
+        async with database.get_db() as db:
+            await db.execute("INSERT INTO transfer_demands(id,transfer_id,account_id,origin,created_at) "
+                             "VALUES(?,?,?,?,?)", ("late-demand", transfer_id, "account-2", "submission", time.time()))
+            await db.commit()
+        arrived.append(transfer_id)
+        return await commit(transfer_id, manifest_id, entry_ids, expected_demand=expected_demand)
+
+    monkeypatch.setattr(service, "confirm_file_selection", competing_then_commit)
+    try:
+        path = f"/api/browser/v1/jobs/{job}/selection"
+        _status, view = await call("GET", path, "una")
+        status, refused = await call("POST", path, "una", json={"manifest_id": view["manifest_id"],
+                                                                "entry_ids": [view["entries"][0]["entry_id"]]})
+        assert arrived == [parent]
+        assert status == 409 and refused["code"] == "transfer.demand_changed", refused
+        assert await _untouched(repository, engine, parent)
+    finally:
+        await client.aclose()
+
+
+async def test_through_the_route_a_person_who_may_not_choose_files_has_no_browser_to_answer_with(tmp_path, monkeypatch):
+    """A ReadOnly account cannot hold a browser (``BROWSER_ROLES``): a browser whose person becomes
+    ReadOnly is refused at the authentication boundary on its next request, before any route, and its
+    job's choice stays exactly as it was. (``test_a_person_who_may_not_choose_files_answers_nothing``
+    above is the owner's own defence in depth for such a principal, which no admitted token carries.)"""
+    from auth import accounts
+    repository, engine, client, call, job, parent, una = await _served_playlist(tmp_path, monkeypatch)
+    try:
+        path = f"/api/browser/v1/jobs/{job}/selection"
+        _status, view = await call("GET", path, "una")
+        await accounts.set_role(accounts.DEFAULT_ADMIN_ID, una.id, "readonly")
+        assert (await call("GET", path, "una"))[0] == 401
+        status, _ = await call("POST", path, "una", json={"manifest_id": view["manifest_id"],
+                                                          "entry_ids": [view["entries"][0]["entry_id"]]})
+        assert status == 401
+        assert await _untouched(repository, engine, parent)
+    finally:
+        await client.aclose()

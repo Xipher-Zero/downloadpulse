@@ -471,7 +471,11 @@ test.describe('handheld transfer lists', () => {
     for (const width of [390, 320]) {
       const log = await open(page, ITEMS, {width});
       const box = async selector => { let found = null; await expect.poll(async () => (found = await page.locator(selector).boundingBox()) !== null).toBe(true); return found; };
-      const start = await box('#t-tbody tr[data-torrent-id="9704"] .dp-queue-grip');
+      // 1.0.15 WS1 (C02): the Failed row (9704) keeps its place but offers no grip or drag cell; the
+      // movable Paused row (9705) is the one taken hold of, by mouse, keyboard and touch.
+      await expect(page.locator('#t-tbody tr[data-torrent-id="9704"] .dp-queue-grip, #t-tbody tr[data-torrent-id="9704"] td[data-queue-drag]'),
+        `${width}px failed row`).toHaveCount(0);
+      const start = await box('#t-tbody tr[data-torrent-id="9705"] .dp-queue-grip');
       await page.mouse.move(start.x + start.width / 2, start.y + start.height / 2);
       await page.mouse.down();
       await page.mouse.move(start.x + start.width / 2, start.y + start.height / 2 + 12, {steps: 4});
@@ -479,7 +483,7 @@ test.describe('handheld transfer lists', () => {
       await page.mouse.move(end.x + end.width / 2, end.y + end.height * 0.25, {steps: 12});
       await page.mouse.up();
       await expect.poll(() => log.moves.length, `${width}px drag`).toBe(1);
-      expect(log.moves[0], `${width}px drag`).toMatchObject({id: 9704, before_id: 9701});
+      expect(log.moves[0], `${width}px drag`).toMatchObject({id: 9705, before_id: 9701});
       await expect(page.locator('#transfer-detail-modal.show, .modal.show')).toHaveCount(0);
       const cell = page.locator('#t-tbody tr[data-torrent-id="9705"] td[data-queue-drag="true"]');
       await cell.focus();
@@ -498,12 +502,12 @@ test.describe('handheld transfer lists', () => {
         for (let k = 1; k <= 12; k++) fire(document, 'pointermove', x, y + (endY - y) * k / 12);
         fire(document, 'pointerup', x, endY);
       }, [from, to]);
-      await touch('#t-tbody tr[data-torrent-id="9704"] .t-name', '#t-tbody tr[data-torrent-id="9701"]');
+      await touch('#t-tbody tr[data-torrent-id="9705"] .t-name', '#t-tbody tr[data-torrent-id="9701"]');
       await page.waitForTimeout(300);
       expect(log.moves.length, `${width}px: a touch on the name moves nothing`).toBe(2);
-      await touch('#t-tbody tr[data-torrent-id="9704"] .dp-queue-grip', '#t-tbody tr[data-torrent-id="9701"]');
+      await touch('#t-tbody tr[data-torrent-id="9705"] .dp-queue-grip', '#t-tbody tr[data-torrent-id="9701"]');
       await expect.poll(() => log.moves.length, `${width}px touch on the grip`).toBe(3);
-      expect(log.moves[2], `${width}px touch on the grip`).toMatchObject({id: 9704, before_id: 9701});
+      expect(log.moves[2], `${width}px touch on the grip`).toMatchObject({id: 9705, before_id: 9701});
     }
     // The keyboard carries a held row across the page's lower edge, as on the desktop: past the last row, onto the next page.
     const log = await open(page, UNIFORM, {width: 390, height: 640});

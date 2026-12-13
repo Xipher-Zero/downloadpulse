@@ -286,18 +286,25 @@ test('Dashboard Recent Items renders host artwork on cold load without navigatio
  expect(state.delta).toBe(1);
 });
 
-test('Dashboard Download Activity mirrors the first fitted rows of the Downloads Priority queue, read-only',async({page})=>{
+// 1.0.15 WS1 (C01) supersedes the literal queue mirror: the Dashboard asks for operational activity
+// (order=activity) and draws the server's answer as it comes. The server's selection itself (active
+// downloads first even from far outside the fitted rows, then the queue in its order, history last,
+// no queue place changed) is proven at its owner: backend/tests/test_dashboard_recent_activity_priority.py.
+test('Dashboard Download Activity draws the server\'s activity-first rows within its fit, read-only; Downloads keeps queue order',async({page})=>{
  await page.setViewportSize({width:1440,height:900});
  const capturedUrls=[];
- // The server's queue order: an older queued transfer it ranks first, then a
- // newer download, then settled history -- never re-sorted in the browser.
- const items=[3,1,2].map((id,i)=>({
-  id,name:`Item ${id}`,status:i===1?'downloading':i===2?'completed':'queued',progress:i===2?100:10,size_bytes:1024,created_at:`2026-09-0${id}T17:00:00Z`,queue_member:i<2,
+ const row=(id,status,queued)=>({
+  id,name:`Item ${id}`,status,progress:status==='completed'?100:10,size_bytes:1024,created_at:`2026-09-0${id}T17:00:00Z`,queue_member:queued,
   current_source_identity:{kind:'link'},current_provider_id:'alldebrid',active_provider_id:null,active_provider_name:null,active_provider_basis:'ambiguous',provider_provenance_status:'known'
- }));
+ });
+ // The queue ranks an older queued transfer (3) ahead of a newer download (1); history (2) last.
+ const queue=[row(3,'queued',true),row(1,'downloading',true),row(2,'completed',false)];
+ // The server's activity answer for the same transfers: the active download first, then the queue, then history.
+ const activity=[queue[1],queue[0],queue[2]];
+ const answer=url=>new URL(url).searchParams.get('order')==='activity'?activity:queue;
  // List reads wait until the initial placeholder has been read.
  let release;const released=new Promise(resolve=>{release=resolve;});
- await page.route('**/api/torrents*',async route=>{capturedUrls.push(route.request().url());await released;return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({items,total:items.length})});});
+ await page.route('**/api/torrents*',async route=>{const url=route.request().url();capturedUrls.push(url);await released;const items=answer(url);return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({items,total:items.length})});});
  await page.goto('/');
  await expect(page.locator('#dash-activity-count')).toHaveText('Loading downloads…');
  release();
@@ -308,12 +315,13 @@ test('Dashboard Download Activity mirrors the first fitted rows of the Downloads
  const dashboardReads=capturedUrls.map(u=>new URL(u)).filter(isDashboardRead);
  expect(dashboardReads.length).toBeGreaterThan(0);
  for(const url of dashboardReads){
-  expect(url.searchParams.get('order')).toBe('queue');
+  expect(url.searchParams.get('order')).toBe('activity');
   expect(url.searchParams.has('status')||url.searchParams.has('search')).toBe(false);
  }
- // The first N of the whole queue, N being the Dashboard's own fitted row count.
+ // Bounded by the server, N being the Dashboard's own fitted row count.
  await expect.poll(async()=>Number(capturedUrls.map(u=>new URL(u)).filter(isDashboardRead).at(-1).searchParams.get('limit'))).toBe(await page.evaluate(()=>_dashboardRecentFitLimit));
- expect(await page.locator('#dash-tbody tr[data-torrent-id]').evaluateAll(rows=>rows.map(r=>Number(r.dataset.torrentId)))).toEqual([3,1,2]);
+ // Drawn exactly in the server's order: the download first, never re-sorted into queue order.
+ expect(await page.locator('#dash-tbody tr[data-torrent-id]').evaluateAll(rows=>rows.map(r=>Number(r.dataset.torrentId)))).toEqual([1,3,2]);
  // Read-only for priority: no grip, no drag cell, no queue menu.
  await expect(page.locator('#dash-tbody .dp-queue-grip, #dash-tbody [data-queue-drag]')).toHaveCount(0);
  await page.locator('#dash-tbody tr[data-torrent-id="1"] td').nth(3).click({button:'right'});
@@ -321,8 +329,18 @@ test('Dashboard Download Activity mirrors the first fitted rows of the Downloads
  // The card heading is Download Activity; its count line says how many rows it shows.
  await expect(page.locator('#dash-activity-card .card-title .dp-card-heading-copy > span').first()).toHaveText('Download Activity');
  await expect(page.locator('#dash-activity-count')).toHaveText('3 downloads shown');
+ // Downloads stays the authoritative Priority queue: its own paged queue-order read, drawn in queue order.
+ const before=capturedUrls.length;
+ await page.locator('#sidebar .nav-item[data-view="torrents"]').click();
+ await expect(page.locator('#t-tbody tr[data-torrent-id="1"]')).toHaveCount(1);
+ const downloadsReads=capturedUrls.slice(before).map(u=>new URL(u)).filter(u=>u.pathname==='/api/torrents'&&u.searchParams.has('offset'));
+ expect(downloadsReads.length).toBeGreaterThan(0);
+ for(const url of downloadsReads)expect(url.searchParams.get('order')).toBe('queue');
+ const listed=await page.locator('#t-tbody tr[data-torrent-id]').evaluateAll(rows=>rows.map(r=>Number(r.dataset.torrentId)));
+ expect(listed.indexOf(3)).toBeLessThan(listed.indexOf(1));
+ await page.locator('#sidebar .nav-item[data-view="dashboard"]').click();
  await page.unroute('**/api/torrents*');
- for(const [rows,text] of [[items.slice(0,1),'1 download shown'],[[],'No downloads to show']]){
+ for(const [rows,text] of [[activity.slice(0,1),'1 download shown'],[[],'No downloads to show']]){
   await page.route('**/api/torrents*',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({items:rows,total:rows.length})}));
   await page.evaluate(()=>loadRecent());
   await expect(page.locator('#dash-activity-count')).toHaveText(text);
@@ -338,7 +356,8 @@ const DASH_WIDE_WIDTHS=[1390,1440,1560,1600,1920,2200];
 // returned release() is called, so the probe measures a DOM no render can replace.
 async function parkDashboardRecent(page){
  let markParked,open;const parked=new Promise(resolve=>{markParked=resolve;}),gate=new Promise(resolve=>{open=resolve;});
- const isRecentRead=url=>url.pathname==='/api/torrents'&&url.searchParams.get('order')==='queue'&&!url.searchParams.has('offset');
+ // The Dashboard owner's read (1.0.15 WS1 C01: operational activity, order=activity).
+ const isRecentRead=url=>url.pathname==='/api/torrents'&&url.searchParams.get('order')==='activity'&&!url.searchParams.has('offset');
  const hold=async route=>{markParked();await gate;await route.continue().catch(()=>{});};
  await page.route(isRecentRead,hold);
  await page.evaluate(()=>{loadRecent().catch(()=>{});});
@@ -454,7 +473,9 @@ test('Download speed custom cap reads Set Custom and still applies on Enter and 
  });
  await ready(page);
  await page.evaluate(()=>{document.getElementById('runtime-cap-menu').hidden=false;});
- const button=page.locator('.runtime-cap-custom button');
+ // The speed-cap menu's own apply control: since 1.0.15 WS1 (E05) the concurrency menu and the cap's
+ // stepper hold buttons in the same custom row, so the control is named by its menu and its action.
+ const button=page.locator('#runtime-cap-menu [data-dp-click="applyTopbarCustomSpeedCap"]');
  await expect(button).toHaveText('Set Custom');
  const input=page.locator('#runtime-cap-custom-mbps');
  await input.fill('7');

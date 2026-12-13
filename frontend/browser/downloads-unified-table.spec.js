@@ -372,7 +372,11 @@ test('a state change re-renders its badge, tooltip and actions; a pending compac
 });
 
 test('pressing a control in the Name cell never picks the row up; the Name and its grip still reorder, by pointer and keyboard', async ({page}) => {
-  const log = await open(page, () => ITEMS);
+  // 1.0.15 WS1 (C02): a Failed row (9704) keeps its queue place but has no drag cell or grip, so the
+  // controls and the keyboard are proven on rows that can move; the file-selection chip is offered on the
+  // movable Paused row (9705) here, with a value the server sends ('choose').
+  const items = ITEMS.map(item => item.id === 9705 ? {...item, file_selection_affordance: 'choose'} : item);
+  const log = await open(page, () => items);
   for (const width of [1560, 1000]) {
     await resize(page, width);
     const launcher = page.locator('#t-tbody tr[data-torrent-id="9701"] .dp-root-provider-launcher');
@@ -385,7 +389,9 @@ test('pressing a control in the Name cell never picks the row up; the Name and i
     expect(log.moves, `${width}px`).toEqual([]);
     await page.keyboard.press('Escape');
     for (const control of ['.dp-candidate-chip', '.dp-file-selection-chip']) {
-      const node = page.locator(`#t-tbody tr[data-torrent-id="${control === '.dp-candidate-chip' ? 9701 : 9704}"] ${control}`);
+      const node = page.locator(`#t-tbody tr[data-torrent-id="${control === '.dp-candidate-chip' ? 9701 : 9705}"] ${control}`);
+      // The control sits in a Name cell that does drag, so its own guard is what keeps the row down.
+      await expect(node.locator('xpath=ancestor::td[@data-queue-drag="true"]')).toHaveCount(1);
       const box = await node.boundingBox();
       await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
       await page.mouse.down();
@@ -406,27 +412,37 @@ test('pressing a control in the Name cell never picks the row up; the Name and i
   await page.mouse.move(to.x + 40, to.y + to.height * 0.25, {steps: 12});
   await page.mouse.up();
   await expect.poll(() => log.moves).toEqual([{id: 9705, before_id: 9701, after_id: null}]);
+  // C02: the Failed row shows no place to take hold of, yet stays a place others move around.
+  await expect(page.locator('#t-tbody tr[data-torrent-id="9704"] td[data-queue-drag], #t-tbody tr[data-torrent-id="9704"] .dp-queue-grip')).toHaveCount(0);
+  await expect(page.locator('#t-tbody tr[data-torrent-id="9704"]')).toHaveAttribute('data-queue-member', 'true');
   // The keyboard: pick up, move, cancel -- nothing moves; then pick up, move, drop.
-  const cell = page.locator('#t-tbody tr[data-torrent-id="9704"] td[data-queue-drag="true"]');
+  const cell = page.locator('#t-tbody tr[data-torrent-id="9703"] td[data-queue-drag="true"]');
   await cell.focus();
   await page.keyboard.press('Space');
   await expect(page.locator('#dp-queue-status')).toContainText('Picked up');
   await page.keyboard.press('ArrowUp');
   // Cancelling reloads the list and then restores focus where the move had it
   // (the gap's row); that lands after this step, so wait for it before taking
-  // focus back to 9704, or the restore can take it away again.
+  // focus back to 9703, or the restore can take it away again.
   const reloaded = page.waitForResponse(response => new URL(response.url()).pathname === '/api/torrents');
   await page.keyboard.press('Escape');
   await expect(page.locator('#dp-queue-status')).toContainText('Nothing was moved');
   await reloaded;
   await page.waitForFunction(() => document.activeElement?.matches('#t-tbody td[data-queue-drag="true"]'));
   expect(log.moves.length).toBe(1);
-  await page.locator('#t-tbody tr[data-torrent-id="9704"] td[data-queue-drag="true"]').focus();
+  await page.locator('#t-tbody tr[data-torrent-id="9703"] td[data-queue-drag="true"]').focus();
   await page.keyboard.press('Enter');
   await page.keyboard.press('ArrowUp');
   await page.keyboard.press('Enter');
   await expect.poll(() => log.moves.length).toBe(2);
-  expect(log.moves[1]).toMatchObject({id: 9704, before_id: 9703});
+  expect(log.moves[1]).toMatchObject({id: 9703, before_id: 9702});
+  // The Paused row moves up past the Failed one: 9704 is the place it lands before.
+  await page.locator('#t-tbody tr[data-torrent-id="9705"] td[data-queue-drag="true"]').focus();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('Enter');
+  await expect.poll(() => log.moves.length).toBe(3);
+  expect(log.moves[2]).toMatchObject({id: 9705, before_id: 9704});
 });
 
 test('selection: each row, select all and its partial state, the bulk toolbar, in the compact table', async ({page}) => {
