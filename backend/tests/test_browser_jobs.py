@@ -309,3 +309,26 @@ async def test_the_sign_in_is_offered_for_links_whether_or_not_media_downloads_t
             assert (await owner.call("PATCH", "/api/integrations/media/configuration", json={"enabled": True}))[0] == 200
     finally:
         await owner.close()
+
+
+@pytest.mark.asyncio
+async def test_a_playlist_choice_is_read_and_answered_only_for_the_browsers_own_job(world):
+    """B3-3: the selection routes reach only this browser's own jobs, through the
+    same isolation as its other job routes; an ordinary link has nothing to choose."""
+    una, owner = world.tokens["una"], world.tokens["owner"]
+    status, job = await submit(world, una, {"kind": "links", "links": [PUBLIC_LINK]})
+    assert status in {200, 201}, job
+    status, view = await extension(world, "GET", f"/api/browser/v1/jobs/{job['id']}/selection", una)
+    assert (status, view) == (200, {"awaiting": False})
+    status, refused = await extension(world, "POST", f"/api/browser/v1/jobs/{job['id']}/selection", una,
+                                      json={"manifest_id": "m", "entry_ids": ["e"]})
+    assert status == 409 and refused["detail"]["code"] == "selection_not_pending", refused
+    # Only manifest_id and entry_ids: nothing else is ever taken from the browser.
+    status, refused = await extension(world, "POST", f"/api/browser/v1/jobs/{job['id']}/selection", una,
+                                      json={"manifest_id": "m", "entry_ids": ["e"], "path": "/etc"})
+    assert status == 422 and refused["detail"]["code"] == "invalid_request", refused
+    # Another person's browser: indistinguishable from no job at all.
+    for method, body in (("GET", None), ("POST", {"manifest_id": "m", "entry_ids": ["e"]})):
+        status, refused = await extension(world, method, f"/api/browser/v1/jobs/{job['id']}/selection", owner,
+                                          **({"json": body} if body else {}))
+        assert status == 404 and refused["detail"]["code"] == "job_not_found", refused

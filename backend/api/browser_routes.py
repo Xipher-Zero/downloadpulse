@@ -353,6 +353,22 @@ async def withdraw_browser_job(job_id: str, request: Request,
     return await _call(ExternalClients(application).withdraw(request.state.principal, job_id))
 
 
+@router.get("/browser/v1/jobs/{job_id}/selection", dependencies=[Depends(_through_local_port)])
+async def get_browser_job_selection(job_id: str, request: Request,
+                                    application: ApplicationService = Depends(get_application)):
+    """The playlist choice DownloadPulse holds this browser's job at (its Select
+    entries), or ``{"awaiting": false}``: this browser's own jobs only."""
+    return await _call(ExternalClients(application).selection(request.state.principal, job_id))
+
+
+@router.post("/browser/v1/jobs/{job_id}/selection", dependencies=[Depends(_through_local_port)])
+async def choose_browser_job_selection(job_id: str, request: Request, body: Annotated[dict, Body()],
+                                       application: ApplicationService = Depends(get_application)):
+    """Answer that choice (``{manifest_id, entry_ids}``) exactly as Select entries'
+    Confirm does, while this browser's request is the transfer's only one."""
+    return await _call(ExternalClients(application).choose(request.state.principal, job_id, body))
+
+
 @router.post("/browser/v1/jobs/{job_id}/controls", dependencies=[Depends(_through_local_port)])
 async def request_browser_control(job_id: str, request: Request, body: Annotated[dict, Body()],
                                   application: ApplicationService = Depends(get_application)):

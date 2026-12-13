@@ -49,6 +49,7 @@ from transfers.filesystem import member_payload
 from transfers.models import SubmissionDemand
 from transfers.runtime_telemetry import acquisition_eta_payload
 from transfers.requests import normalize_direct_links
+from transfers import file_selection as fs
 
 logger = logging.getLogger("downloadpulse.external")
 # Who withdrew a job's demand when an Admin retired a delivery profile (or the
@@ -85,6 +86,15 @@ _FOLDER_RETIREMENT_CURSOR: tuple[float, str, int] | None = None
 _RETIREMENT_SETTLEMENT_CURSOR: int | None = None
 _KEY_LIMIT = 200
 _TERMINAL = frozenset(fulfilled.SETTLED_TRANSFER_STATES)   # core's settled transfer states
+# Where a collection may be held for its person's choice (B3-3): not yet acquiring.
+_CHOOSABLE_STATUSES = frozenset({"pending", "queued", "ready", "processing", "input_required"})
+
+
+def _awaiting_choice(view: dict | None) -> bool:
+    """Whether DownloadPulse holds a transfer at its Select entries for a collection
+    of independent members (a playlist), still to be chosen."""
+    return bool(view and view.get("eligible") and view.get("mutable") and view.get("explicit_only")
+                and view.get("decision") == "pending")
 _PHASES = ("accepted", "queued", "processing", "completed", "failed", "withdrawn")
 
 # Mutations (submit, withdraw, control, acknowledge) per client per minute.
@@ -1095,6 +1105,106 @@ class ExternalClients:
         view = await self._view(await self._refresh(row["id"]))
         return {**view, "already_withdrawn": already}
 
+    # ── a playlist's choice of videos (B3-3, operator 2026-12-12) ───────────
+    #
+    # DownloadPulse holds a collection of independent members (a playlist) at its
+    # Select entries until its person chooses. The browser that sent it may show
+    # that same choice and answer it, within the boundaries the controls keep:
+    # only this browser's own job (``_owned``); only the pending choice DownloadPulse
+    # itself offers, its own entries by their own ids, with the dialog's public
+    # fields only; decided only while this browser's request is the transfer's one
+    # demand and the person's role may choose files (``TRANSFERS_DESTROY``, as the
+    # dialog's Confirm requires); committed through the dialog's own owner
+    # (``ApplicationService.confirm_file_selection``), fenced by that demand. Cancel
+    # is the job's own withdrawal. Nothing is admitted and no authority is added.
+
+    async def _choice_pending(self, transfer_id: int) -> bool:
+        return _awaiting_choice(await self._selection_presentation(transfer_id))
+
+    async def _selection_presentation(self, transfer_id: int) -> dict | None:
+        try:
+            return await self.application.file_selection(int(transfer_id))
+        except KeyError:
+            return None
+
+    async def _may_choose(self, job: dict, principal: Principal, transfer_id: int) -> tuple[bool, frozenset]:
+        """Whether this browser may answer the transfer's choice, and the demand the
+        commit must still find: its own job's alone."""
+        mine = frozenset({str(job["demand_id"])})
+        if not account_permits(principal, Capability.TRANSFERS_DESTROY):
+            return False, mine
+        outstanding = {str(row["id"]) for row in await self.repository.outstanding_demand(int(transfer_id))}
+        return outstanding == set(mine), mine
+
+    async def selection(self, principal: Principal, job_id: str) -> dict:
+        """The choice DownloadPulse holds this browser's job at, if any: ``{"awaiting":
+        false}`` otherwise. ``decidable``: whether this browser may answer it (else
+        it is answered in DownloadPulse)."""
+        row = await self._owned(principal, job_id)
+        return await self._selection_view(row, principal)
+
+    async def _selection_view(self, job: dict, principal: Principal) -> dict:
+        demand = await self.repository.demand(job["demand_id"])
+        if demand is None or demand["withdrawn_at"] is not None:
+            return {"awaiting": False}
+        transfer_id = int(demand["transfer_id"])
+        view = await self._selection_presentation(transfer_id)
+        if not _awaiting_choice(view):
+            return {"awaiting": False}
+        decidable, _expected = await self._may_choose(job, principal, transfer_id)
+        title = (await self.repository.display_name_records((transfer_id,))).get(transfer_id)
+        return {
+            "awaiting": True, "decidable": decidable, "manifest_id": str(view["manifest_id"]),
+            "title": title.text if title is not None else None,
+            "entries": [{"entry_id": str(entry["entry_id"]), "name": str(entry["name"]),
+                         "size_bytes": int(entry.get("size_bytes") or 0)} for entry in view.get("entries", [])],
+            "selected_entry_ids": [str(item) for item in view.get("selected_entry_ids") or []],
+            "source_truncated": bool(view.get("source_truncated")), "source_total": view.get("source_total"),
+        }
+
+    async def choose(self, principal: Principal, job_id: str, body: dict) -> dict:
+        """Answer the job's pending choice with DownloadPulse's own entries
+        (``{manifest_id, entry_ids}``), exactly as the Select entries dialog's
+        Confirm does."""
+        row = await self._owned(principal, job_id)
+        if not isinstance(body, dict) or set(body) - {"manifest_id", "entry_ids"}:
+            raise ExternalRefused("invalid_request", "Only manifest_id and entry_ids are accepted")
+        manifest_id, entry_ids = body.get("manifest_id"), body.get("entry_ids")
+        if not isinstance(manifest_id, str) or not 0 < len(manifest_id) <= 128 \
+                or not isinstance(entry_ids, list) or not 0 < len(entry_ids) <= fs.MAX_SELECTION_ENTRIES \
+                or not all(isinstance(item, str) and 0 < len(item) <= 128 for item in entry_ids):
+            raise ExternalRefused("invalid_request", "manifest_id and one or more entry_ids are required")
+        _admit_mutation(row["client_id"])
+        await self._choose(row, principal, manifest_id, entry_ids)
+        return {**await self._view(await self._refresh(row["id"])), "chosen": len(entry_ids)}
+
+    async def _choose(self, job: dict, principal: Principal, manifest_id: str, entry_ids: list) -> None:
+        demand = await self.repository.demand(job["demand_id"])
+        if demand is not None and demand["withdrawn_at"] is not None and demand["withdrawn_by"] == HANDED_OFF:
+            # Individual transfers: chosen, and each chosen video is its own job now.
+            raise ExternalRefused("selection_not_pending", "This choice was already made", status=409)
+        if demand is None or demand["withdrawn_at"] is not None:
+            raise ExternalRefused("job_withdrawn", "This download was removed", status=409)
+        transfer_id = int(demand["transfer_id"])
+        if not _awaiting_choice(await self._selection_presentation(transfer_id)):
+            raise ExternalRefused("selection_not_pending", "Nothing is waiting to be chosen", status=409)
+        decidable, expected = await self._may_choose(job, principal, transfer_id)
+        if not decidable:
+            raise ExternalRefused("selection_elsewhere", "Choose in DownloadPulse", status=409)
+        try:
+            result = await self.application.confirm_file_selection(
+                transfer_id, manifest_id, list(entry_ids), expected_demand=expected)
+        except KeyError:
+            raise ExternalRefused("selection_not_pending", "Nothing is waiting to be chosen", status=409) from None
+        if result.outcome == fs.SelectionOutcome.REFUSED:
+            raise ExternalRefused("client_job_limit" if result.code == "client_job_limit" else "selection_refused",
+                                  "These videos cannot be added right now", status=429 if
+                                  result.code == "client_job_limit" else 409, retryable=True)
+        if result.outcome in {fs.SelectionOutcome.CONFLICT, fs.SelectionOutcome.NOT_FOUND}:
+            raise ExternalRefused("selection_not_pending", "This choice was already made", status=409)
+        if result.outcome == fs.SelectionOutcome.INVALID:
+            raise ExternalRefused("invalid_request", "Those entries are not this playlist's")
+
     # ── advisory pause / resume ─────────────────────────────────────────────
 
     async def control(self, principal: Principal, job_id: str, body: dict) -> dict:
@@ -1793,6 +1903,10 @@ class ExternalClients:
         }
         phase, reason, actionability = mapping.get(status, ("processing", "processing", "wait"))
         projection.update(phase=phase, reason=reason, actionability=actionability)
+        if _kind(job) == BROWSER and status in _CHOOSABLE_STATUSES and await self._choice_pending(transfer_id):
+            # A playlist's videos wait for their person's choice (B3-3): DownloadPulse's own
+            # Select entries, which the browser may also answer (``selection``).
+            projection.update(reason="selection_required", actionability="operator")
         if _kind(job) == BROWSER:
             # Stop and Restart (1.0.12): the engine owners' facts for the transfer
             # its controls act on, in the projection like ``name``, so a change

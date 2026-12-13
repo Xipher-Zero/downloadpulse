@@ -229,6 +229,8 @@ ACTIONS: dict[str, Capability] = {
     "api.browser_routes.get_browser_job": _BCL,
     "api.browser_routes.withdraw_browser_job": _BCL,
     "api.browser_routes.request_browser_control": _BCL,
+    "api.browser_routes.get_browser_job_selection": _BCL,
+    "api.browser_routes.choose_browser_job_selection": _BCL,
     "api.external_routes.external_capabilities": _EXT,
     "api.external_routes.submit_external_job": _EXT,
     "api.external_routes.list_external_jobs": _EXT,

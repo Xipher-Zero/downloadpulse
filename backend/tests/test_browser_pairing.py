@@ -182,7 +182,10 @@ def test_a_browser_token_holds_the_browser_client_and_nothing_else_whatever_its_
                         "api.browser_routes.submit_browser_job",
                         "api.browser_routes.list_browser_jobs", "api.browser_routes.get_browser_job",
                         "api.browser_routes.browser_telemetry", "api.browser_routes.browser_links_intent",
-                        "api.browser_routes.withdraw_browser_job", "api.browser_routes.request_browser_control"}
+                        "api.browser_routes.withdraw_browser_job", "api.browser_routes.request_browser_control",
+                        # A playlist's choice of videos, answered as Select entries does (B3-3).
+                        "api.browser_routes.get_browser_job_selection",
+                        "api.browser_routes.choose_browser_job_selection"}
 
 
 @pytest.mark.parametrize("role", ["admin", "user", "readonly", "integration"])

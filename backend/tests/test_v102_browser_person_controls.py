@@ -53,6 +53,8 @@ def clients(world, tmp_path, monkeypatch):
     core.adjudicated_control = lambda transfer_id, decide: ApplicationService.adjudicated_control(
         core, transfer_id, decide)
     core.serving_transfer = lambda transfer_id: ApplicationService.serving_transfer(core, transfer_id)
+    # The Select entries read model, from its one owner (as ``ApplicationService.file_selection``).
+    core.file_selection = lambda transfer_id: repository.file_selection_presentation(transfer_id, now=engine.clock())
     return ExternalClients(core)
 
 
