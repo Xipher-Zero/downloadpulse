@@ -79,8 +79,12 @@ _REQUIREMENTS_IN = (ROOT / "backend" / "requirements.in").read_text()
 _SERVICE_RUNTIME_PACKAGES = (
     "sabctools", "cheroot", "cherrypy", "feedparser", "configobj", "apprise",
     "guessit", "rebulk", "babelfish", "rarfile", "puremagic", "portend",
-    "tempora", "zc-lockfile", "ct3", "sgmllib3k", "hachoir", "ujson", "orjson",
+    "tempora", "zc-lockfile", "ct3", "sgmllib3k", "hachoir", "ujson",
 )
+# The service's optional encoder it falls back from (sabnzbd/api.py: orjson, then ujson,
+# then json): not shipped, as every orjson release carries advisories with no fix
+# (docs/SUPPLY_CHAIN_POLICY.md 4d). The service then encodes with ujson, above.
+_SERVICE_EXCLUDED_OPTIONAL_PACKAGES = ("orjson",)
 _SERVICE_TEST_ONLY_PACKAGES = (
     "selenium", "tavern", "tavalidate", "pyfakefs", "flaky", "pytest-httpbin",
     "pytest-httpserver", "black", "flask", "werkzeug", "xmltodict",
@@ -109,6 +113,13 @@ def test_the_service_runtime_closure_is_in_the_shipped_lock():
     locked = _locked_packages(_REQUIREMENTS)
     missing = [name for name in _SERVICE_RUNTIME_PACKAGES if name not in locked]
     assert not missing, f"the bundled service needs these at runtime, unlocked: {missing}"
+
+
+def test_the_services_excluded_optional_encoder_is_in_no_shipped_lock():
+    for lock in (_REQUIREMENTS, *(ROOT.joinpath("packaging", "desktop", platform, "requirements.txt").read_text()
+                                  for platform in ("linux", "macos", "windows"))):
+        shipped = [name for name in _SERVICE_EXCLUDED_OPTIONAL_PACKAGES if name in _locked_packages(lock)]
+        assert not shipped, f"excluded optional packages are locked for shipping: {shipped}"
 
 
 def test_the_service_test_tooling_is_not_shipped_in_the_runtime_lock():

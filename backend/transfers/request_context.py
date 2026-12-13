@@ -33,8 +33,11 @@ Its lifetime is the submission's (``RequestContexts``):
   ``CEILING_SECONDS`` of the submission. Anything else -- an unknown transfer, a
   mixed or unattributed demand, a database error -- is "no context": it fails
   closed;
-* released by ``release`` only, driven from durable state by ``settle`` and,
-  eagerly, by a withdrawal or a refused admission.
+* released by ``release`` only, driven from durable state by ``settle``, eagerly
+  by a refused admission, and eagerly by a withdrawal through ``release_ended``:
+  only once durable state says the submission has ended, so withdrawing a
+  collection's job after its members were handed off leaves their context to
+  them (a revoked grant or the ceiling still ends it).
 
 Python cannot guarantee that released memory is overwritten: a released entry
 is only unreferenced.
@@ -307,6 +310,18 @@ class RequestContexts:
 
     def held(self, demand_id: str) -> bool:
         return str(demand_id) in self._entries
+
+    async def release_ended(self, demand_id: str) -> None:
+        """A withdrawal's eager release, by the same rule as ``settle``: the context
+        held for ``demand_id`` -- and, for a member a handoff carried
+        (``<source>:<ordinal>``), its source's -- is released only when durable state
+        says that submission has ended (``_live`` is False: withdrawn and not handed
+        off, every carried member ended, the grant revoked or the ceiling passed).
+        A read that fails decides nothing; ``settle`` asks again."""
+        source, _, ordinal = str(demand_id).rpartition(":")
+        for held in (str(demand_id), source if source and ordinal.isdigit() else None):
+            if held in self._entries and await self._live(held) is False:
+                self.release(held)
 
     async def settle(self) -> int:
         """Release every entry whose submission has ended, by durable state; how many."""

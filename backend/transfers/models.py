@@ -373,9 +373,12 @@ class TransferRequest:
     # Recorded at admission, never inferred; not identity. Written only when set.
     grouping: str = field(default="", metadata={"omit_empty": True})
     # A request handed off from a collection: the original resource the operator
-    # submitted (the collection root's own payload, sanitized at its admission),
-    # so the transfer it starts still says where it came from. Not identity;
-    # never fetched. Written only when set.
+    # submitted, as the collection root stored it (only user information is removed
+    # at admission; its query and fragment, which may hold access tokens, are kept),
+    # so the transfer it starts still says where it came from. Held internally and
+    # never presented raw: every display goes through
+    # ``core.presentation_safety.safe_original_resource_url``. Not identity; never
+    # fetched. Written only when set.
     origin: str = field(default="", metadata={"omit_empty": True})
     # Call-scoped facts core attaches to the copy of a request it hands a provider for
     # ONE call -- never persisted (``codec`` writes no field marked ``call_scoped``),

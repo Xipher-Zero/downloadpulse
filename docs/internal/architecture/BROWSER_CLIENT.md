@@ -90,19 +90,30 @@ withdrawal and the per-client limits. Its pause and resume are its person's own 
 | Route | Does |
 |---|---|
 | `POST /api/browser/v1/jobs` `{idempotency_key, source, display_name?, client_reference?, cookies?, referrer?}` | Submit. `201` new, `200` the same key and intent again; another intent under that key is `409 idempotency_conflict`. `cookies` and `referrer` (links only) are the submission's request context (below); neither is part of the intent. |
+| `POST /api/browser/v1/links/intent` `{links}` | The choices DownloadPulse would offer for these links, before anything is admitted (1.0.15): `{members, links: [{index, choices: [{scope, label}]}], collections: [index], groupings: ["grouped", "individual"]}`. Reads only. Route capability `browser.client`; the session advertises `capabilities.submission_intent: 1`, and an older server, without it, is never asked. |
 | `GET /api/browser/v1/jobs?after&limit&phase` | This browser's jobs by change cursor. |
 | `GET /api/browser/v1/jobs/{id}` | One of them; another client's is `404`. |
 | `GET /api/browser/v1/telemetry` | The live figures of this browser's jobs that are downloading now (1.0.15, below). Read-only. |
 | `POST /api/browser/v1/jobs/{id}/withdraw` | Remove: withdraw this browser's request. The download stops only if nobody else needs it; finished files are kept. |
 | `POST /api/browser/v1/jobs/{id}/controls` `{kind: pause\|resume, request_key}` | The person's own Pause and Resume of the download this job is served by (a joined job's shared transfer), as in DownloadPulse: honoured whoever else's request shares it and whoever paused it (operator, 2026-11-22). Declined only while everything is paused (`globally_paused`), once settled (`already_settled`) or withdrawn (`job_withdrawn`). The pause is an operator pause, not a client hold; `paused_by` is `client` while the standing pause is still the one this browser applied. |
 | `GET /api/browser/v1/jobs/{id}/selection` | The playlist choice DownloadPulse holds the job at (its Select entries for a collection of independent members), or `{awaiting: false}`: `{awaiting, decidable, manifest_id, title, entries: [{entry_id, name, size_bytes}], selected_entry_ids, source_truncated, source_total}`. Only the dialog's public facts; never a path, a member address or internal provenance. While it waits, the job's projection says `reason: selection_required`, `actionability: operator` (B3-3, operator 2026-12-12). |
-| `POST /api/browser/v1/jobs/{id}/selection` `{manifest_id, entry_ids}` | Answers that choice exactly as the dialog's Confirm does (`ApplicationService.confirm_file_selection`, fenced by the job's own demand), with DownloadPulse's own entry ids only. `decidable` (and accepted) only while this job's request is the transfer's one demand and the person's role may choose files (`TRANSFERS_DESTROY`, as the dialog requires); otherwise `selection_elsewhere` (409), and it is chosen in DownloadPulse. `selection_not_pending` (409) once decided anywhere; `client_job_limit` (429) / `selection_refused` (409) when the hand-off is refused, nothing recorded. Cancel is the job's own withdraw. |
+| `POST /api/browser/v1/jobs/{id}/selection` `{manifest_id, entry_ids}` | Answers that choice exactly as the dialog's Confirm does (`ApplicationService.confirm_file_selection`, fenced by the job's own demand), with DownloadPulse's own entry ids only. `decidable` (and accepted) only while this job's request is the transfer's one demand and the person's role may choose files (`TRANSFERS_DESTROY`, as the dialog requires); otherwise `selection_elsewhere` (409), and it is chosen in DownloadPulse. `selection_not_pending` (409) once decided anywhere; `client_job_limit` (429) / `selection_refused` (409) when the hand-off is refused, nothing recorded. Cancel is the job's own withdraw. The extension asks in a window it opens by itself (`src/confirm/choose.ts`), so that window starts on Close, and its Confirm and Cancel Transfer answer only once it has been in front for 600 ms; they disarm when it loses focus and wait again when it regains focus (`src/confirm/armed.ts`, the confirm window's one rule; AUDIT-1.0.15 R2-1). A keystroke or click meant for another window therefore never answers it. |
 
 - **Sources.** `links` (1–100), `magnet`, `nzb_link`, `nzb`, `torrent`,
   `metalink` (a `.meta4` file, as DownloadPulse's own upload takes it).
   - A media page is a link: core's routing decides, as for Quick Add.
   - A link that needs an item-or-collection answer is refused
     (`acquisition_scope_required`).
+  - `acquisition_scopes` (links only, 1.0.15): an object mapping each
+    submitted link to `"item"` or `"collection"`, no more entries than links:
+    the answer the intent route asked for.
+  - `grouping` (links only, 1.0.15): `"grouped"` (the same as leaving it out)
+    or `"individual"`, which needs exactly one link per job. A collection
+    sent `individual` is handed off at Confirm: each selected video becomes a
+    transfer of its own with a browser job of its own (`source.handed_off_from`
+    the parent job), and the parent job shows `withdrawn` / `handed_off`
+    (UNIVERSAL_TRANSFER_CORE.md, "Individual playlist handoff"). Both fields
+    are part of the idempotency digest.
 - **Private-LAN links** follow the installation's **Local Network Connections**
   and **Skip Local Connection Confirmation** settings, exactly as for any
   submitter that cannot answer the confirmation. Otherwise they are refused

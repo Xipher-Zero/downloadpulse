@@ -243,11 +243,6 @@
       "license": "Apache-2.0"
     },
     {
-      "name": "orjson",
-      "version": "3.11.9",
-      "license": "MPL-2.0 AND (Apache-2.0 OR MIT)"
-    },
-    {
       "name": "portend",
       "version": "3.2.1",
       "license": "MIT"

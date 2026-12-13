@@ -56,7 +56,6 @@ the lock file and `licenses/python-runtime.json`.
 | multidict | 6.9.1 | Apache-2.0 |
 | oauthlib | 4.0.1 | BSD-3-Clause |
 | opentelemetry-api | 1.45.2 | Apache-2.0 |
-| orjson | 3.11.9 | MPL-2.0 AND (Apache-2.0 OR MIT) |
 | portend | 3.2.1 | MIT |
 | prometheus-client | 0.26.0 | Apache-2.0 AND BSD-2-Clause |
 | propcache | 0.5.2 | Apache-2.0 |
@@ -333,15 +332,16 @@ not rewrite or replace its dependencies.
 This is a recorded project disposition, not a legal certification of the
 distribution as a whole, and no statement here is legal advice.
 
-Two further packages carry weak/file-level copyleft that imposes no obligation
-on the combined work: `orjson` (MPL-2.0 AND (Apache-2.0 OR MIT)) and `certifi`
-(MPL-2.0). Both ship unmodified.
+One further package carries weak/file-level copyleft that imposes no obligation
+on the combined work: `certifi` (MPL-2.0). It ships unmodified.
 
 Deliberately excluded from the shipped closure, and therefore absent from the
 table above: the service's own test tooling (pytest, selenium, black, tavern,
-flask, lxml and friends), its win32/darwin-only packages, and `notify2` — the
+flask, lxml and friends), its win32/darwin-only packages, `notify2` (the
 bundled service is headless and private, DownloadPulse owns notifications, and
-`notify2` publishes no licence expression.
+`notify2` publishes no licence expression), and `orjson`, the service's optional
+faster encoder, whose releases all carry advisories with no fix
+(`docs/SUPPLY_CHAIN_POLICY.md` §4d); the service then encodes with `ujson`.
 
 ## Container components
 

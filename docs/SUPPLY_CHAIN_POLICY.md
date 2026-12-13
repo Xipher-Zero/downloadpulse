@@ -432,6 +432,17 @@ has not fixed therefore does not fail the gate. Every HIGH or CRITICAL one the
 image carries is recorded here with how it is reached and what limits it, and
 it is removed from this list once the image ships the fix.
 
+This list is documentation, not a gate input: the scan job checks out no
+repository file, there is no `.trivyignore`, and nothing here suppresses a
+finding. An entry never makes an advisory acceptable to the gate; a fix in
+Debian makes the gate block until the image is rebuilt, whatever this list
+says. An entry whose disposition reads *pending operator* records the
+reachability evidence and awaits an explicit operator decision; it is not an
+acceptance. An *accepted* entry holds only under the conditions it states:
+it is re-evaluated when Debian publishes a fix (the gate then blocks anyway)
+or when its reachability assumptions change, and acceptance never extends to
+a newly found advisory or to materially changed exposure.
+
 ### 7zip: CVE-2026-14266 (HIGH, Debian status `affected`)
 
 - **What:** a heap buffer overflow in 7-Zip's XZ decompression (`C/XzDec.c`),
@@ -481,7 +492,144 @@ it is removed from this list once the image ships the fix.
   the repository at build time, so the next image build takes the fix. The
   gate then treats the advisory as fixable, so an older image is held back
   until it is rebuilt. Remove this entry in the same change; the parser pin
-  stays.
+  stays. Disposition: **Accepted** by the operator on 2026-12-12 (AUDIT-1.0.15 correctives), conditional on the parser pin
+  (server) and 7-Zip 26.06 (desktop).
+
+### 7zip: CVE-2026-48095 (HIGH, Debian status `affected`)
+
+- **What:** a heap overflow in 7-Zip's NTFS image handler, fixed upstream in
+  26.01. The handler is found by signature fallback ("NTFS " at offset 3)
+  whatever the file's name.
+- **Reach:** the same as CVE-2026-14266 above. 7-Zip receives only `.7z` and
+  verified RAR, and every call pins one parser (`-t7z`, `-trar5`, `-trar`),
+  so the signature fallback that would select the NTFS handler never runs.
+  **Server image: closed by the pin. Desktop packages:** 7-Zip 26.06 carries
+  the fix.
+- **Exit:** as for CVE-2026-14266. Disposition: **Accepted** by the operator on 2026-12-12 (AUDIT-1.0.15 correctives),
+  conditional on the parser pin (server) and 7-Zip 26.06 or later (desktop).
+
+### libxml2: CVE-2026-6653 (CRITICAL), CVE-2026-74860, -86138, -86140, -86142, -86143, -86144 (HIGH; Debian `affected`)
+
+- **What:** a use-after-free in internal-subset entity handling (6653), a
+  double free in the Python bindings (74860), an integer overflow in
+  `xmlDictAddQString` (86138), and flaws in DTD-validation error formatting
+  (86140), XPointer (86142), custom output callbacks (86143) and XInclude
+  option propagation (86144).
+- **Reach:** the image's only libxml2 consumer is `aria2c` (via
+  `libaria2`). No Python libxml2 binding or lxml is installed. aria2 uses
+  only a SAX push parser with default options (`xmlCreatePushParserCtxt`,
+  `xmlParseChunk`). It never validates, evaluates XPointer, processes
+  XInclude or writes XML, so **74860, 86140, 86142, 86143 and 86144 are
+  unreachable**. DownloadPulse never gives aria2 a Metalink
+  (`follow-metalink=false` globally and per job) and drives it over
+  JSON-RPC. aria2 still parses an XML-RPC body on its loopback RPC port
+  before it checks the secret, but neither remaining flaw is reachable
+  there, so **6653 and 86138 are also unreachable**:
+  - 6653 needs parameter-entity resolution, and aria2's SAX handler
+    provides none (`getParameterEntity` is NULL);
+  - 86138 needs a qualified name of about 1 GiB, against libxml2's
+    50,000-byte name limit and aria2's 2 MiB request limit (checked against
+    the image's own libxml2, AUDIT-1.0.15 corrective B05-V).
+- **Known limit (the parser itself):** that pre-authentication XML parse is
+  reachable by any process in the container. With host networking it is
+  also reachable by every local account on the host and by any web page in a
+  browser on that host: a `text/plain` POST needs no CORS preflight. On the
+  desktop, aria2 is built without libxml2, but its XML-RPC uses expat on the
+  same loopback as the person's browser. A future advisory in default SAX
+  namespace parsing (libxml2 on the server, expat on the desktop) is rated
+  against this reach.
+- **Exit:** Debian publishes a fixed `libxml2` (point release noted by the
+  tracker), or aria2's use of libxml2 or DownloadPulse's use of aria2
+  changes. Disposition: **Accepted** by the operator on 2026-12-12
+  (AUDIT-1.0.15 correctives), conditional on access to aria2's local RPC
+  listener (host networking included) and on the unreachability stated
+  above.
+
+### sqlite3: CVE-2026-119373, -119374, -119379 (HIGH; Debian `affected`)
+
+- **What:** FTS5 `fts5MergeRowidLists` (119373; needs a `detail=none` table
+  with negative rowids and a prefix MATCH), FTS5 secure-delete on a
+  corrupted index (119374; needs a crafted database file) and the session
+  extension's changeset apply (119379).
+- **Reach:** DownloadPulse's FTS5 indexes are default-detail tables keyed by
+  positive ids. A restored backup must carry a known schema fingerprint, so a
+  `detail=none` table is refused. **119373 is unreachable.** Python's
+  `sqlite3` has no changeset API, and aria2 links SQLite only for
+  `--load-cookies`, which DownloadPulse never passes. **119379 is
+  unreachable.** The only foreign database DownloadPulse opens is a backup
+  that an Admin restores (`ADMINISTER`, after `PRAGMA integrity_check`), so
+  **119374 needs an Admin**, who already holds the installation.
+- **Exit:** Debian publishes a fixed `sqlite3`, or DownloadPulse starts
+  opening another foreign database or uses `detail=none` FTS5 or changesets.
+  Disposition: **Accepted** by the operator on 2026-12-12 (AUDIT-1.0.15 correctives), conditional on 119374 needing an
+  Admin's restore of a crafted backup (with its FTS5 secure-delete
+  preconditions), and on 119373 and 119379 staying unreachable as stated.
+
+### curl: CVE-2026-12064, CVE-2026-8458 (HIGH; Debian `affected`)
+
+- **Reach:** only `/usr/bin/curl` links libcurl, and the image runs it only
+  as its `HEALTHCHECK` against `http://localhost:8095/api/health`. 12064
+  needs a schemeless URL with `--proto-default sftp`/`scp`. 8458 needs HTTP
+  Negotiate authentication with two service names. **Both are
+  unreachable.**
+- **Exit:** Debian publishes a fixed `curl`, or the image starts using
+  curl beyond its local healthcheck. Disposition: **Accepted** by the operator on 2026-12-12 (AUDIT-1.0.15 correctives),
+  conditional on that use.
+
+### util-linux: CVE-2026-76642, -78408, -78409, -78410; systemd: CVE-2026-16742; acl: CVE-2026-54369; ncurses: CVE-2025-69720; perl: CVE-2026-9538 (HIGH)
+
+- **Reach:** none is reachable by DownloadPulse's runtime.
+  - The util-linux flaws need setuid `mount`, a privileged `nsenter` or an
+    fstab user entry. The image has no setuid or setgid file, and DownloadPulse
+    runs as uid 99.
+  - The systemd flaw is in `systemd-homed`, which the image does not contain.
+  - The acl flaw needs a privileged caller on an attacker-controlled path. The
+    root phase of the entrypoint runs only `chown`, which does not use libacl.
+  - The ncurses flaw is in the `infocmp` CLI, which nothing runs.
+  - The perl flaw is in `Archive::Tar`, which the image does not install.
+    `perl-base` serves dpkg, and DownloadPulse reads TAR with Python.
+- **Exit:** Debian publishes each fix (perl's is `postponed` by Debian), or
+  any condition above changes (a setuid file, `systemd-homed`, a libacl
+  consumer run as root, `infocmp` use, or `Archive::Tar` installed).
+  Disposition: **Accepted** by the operator on 2026-12-12 (AUDIT-1.0.15
+  correctives), conditional on those absences.
+
+## 4d. Python dependencies with an advisory and no fixed release
+
+`pip-audit` runs over `backend/requirements.txt` in CI without ignores, and
+this section never adds one. A locked package with an advisory and no fixed
+release is handled like this:
+
+1. If DownloadPulse does not need the package, or only as an optional
+   accelerator of a bundled component that has a supported fallback, the
+   package leaves `requirements.in` and every generated lock (server and the
+   three desktop locks) by the normal regeneration (§5 and each desktop
+   lock's header). The removal is then proven against the component's own
+   import order, at runtime.
+2. Otherwise the advisory is recorded here with: its ID (and aliases), the
+   package and locked version, the affected function, its reachability in
+   DownloadPulse and the conditions that limit it, the evidence level, the
+   operator's risk decision (who, when, and on what terms; *pending operator*
+   until one is given), and its reevaluation and exit criterion (a fixed
+   release, or a named date or event). Recording it changes nothing in the
+   gate: `pip-audit` keeps failing and the release stays held until a fixed
+   version is locked or the package is removed. The only exception is a
+   per-ID ignore for that one advisory, which the operator approves
+   specifically, in the same change that adds it to the CI command, with
+   this record cited. There is no blanket suppression.
+
+**orjson (PYSEC-2026-4403, -4405, -4406; no fixed release):** removed under
+rule 1 in 1.0.15. It was in the closure only as the bundled SABnzbd's
+optional faster encoder (`sabnzbd/api.py`: orjson, then ujson, then
+`json`), and no DownloadPulse code imports it. Without it SABnzbd encodes
+its API answers with `ujson`, which is locked. DownloadPulse's Usenet client
+reads those answers unchanged: version, add, queue, history and config were
+checked against the bundled service with and without orjson.
+Removal approved by the operator on 2026-12-12 as the remedy for AUDIT-1.0.15
+R3-1. Releases up to and including 1.0.14 still ship orjson 3.11.9 and remain
+affected until replaced. The built image and desktop artifacts of the first
+release without it are confirmed by release qualification (Container Security
+on both architectures, Desktop Artifacts).
 
 ## 5. Python dependency lock and hash refresh procedure
 

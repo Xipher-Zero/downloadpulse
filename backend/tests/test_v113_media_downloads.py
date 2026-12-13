@@ -1448,6 +1448,91 @@ async def test_a_handed_off_member_uses_its_submissions_sign_in_under_the_same_o
 
 
 @pytest.mark.asyncio
+async def test_removing_the_handed_off_parent_job_leaves_the_members_their_sign_in_until_the_last_one_ends(
+        tmp_path, monkeypatch):
+    """AUDIT-1.0.15 corrective (operator 2026-12-12): the members a playlist handed off are
+    independent. Removing the collection's now-obsolete browser job must not end the sign-in
+    they still use; a revoked grant, the 24-hour ceiling, another account and another site
+    still get nothing, and the context is released when the last member ends. An ordinary
+    job's removal still releases its own at once."""
+    import dataclasses
+    from auth.models import AuthMechanism, Principal
+    from external.service import ExternalClients
+    from transfers.request_context import CEILING_SECONDS, RequestContext, request_contexts
+    repository, engine, service, _extraction = await _handoff_lab(
+        tmp_path, monkeypatch, extraction=_SignedInExtraction(_playlist_answer))
+    clients = ExternalClients(service)
+    una = Principal(authenticated=True, mechanism=AuthMechanism.API_TOKEN, account_id="una", role="user",
+                    credential_id="t-una", client_id="c-una", credential_kind="browser")
+    cookie = {"name": "SID", "value": "synthetic", "domain": ".youtube.com", "path": "/", "secure": True,
+              "host_only": False}
+    grant = {"valid": True}
+
+    async def valid():
+        return grant["valid"]
+
+    job, _ = await clients.submit(una, {"idempotency_key": "k-signed", "grouping": "individual",
+                                        "source": {"kind": "links", "links": [PLAYLIST]}})
+    (row,) = await _rows("SELECT demand_id FROM external_jobs WHERE id=?", job["id"])
+    demand = row["demand_id"]
+    (parent,) = await _rows("SELECT transfer_id FROM transfer_demands WHERE id=?", demand)
+    request_contexts.register(demand, RequestContext.from_submission([cookie], None, [PLAYLIST]),
+                              owner="una", valid=valid)
+    try:
+        await drive(engine)
+        await _confirm(repository, engine, parent["transfer_id"], {"Song 0 [m0].mp4", "Song 1 [m1].mp4"})
+        await drive(engine)
+        listing = {item["id"]: item for item in (await clients.jobs(una))["jobs"]}
+        assert listing[job["id"]]["reason"] == "handed_off"
+        member_jobs = sorted(item["id"] for item in listing.values() if item["source"].get("handed_off_from") == job["id"])
+        members = [r["id"] for r in await _rows("SELECT id FROM torrents WHERE hash LIKE 'handoff:%' ORDER BY id")]
+        assert len(member_jobs) == len(members) == 2
+
+        # The obsolete parent job is removed: the members keep their sign-in.
+        await clients.withdraw(una, job["id"])
+        assert request_contexts.held(demand)
+        for member in members:
+            context = await request_contexts.for_transfer(member)
+            assert context is not None and [c.name for c in context.cookie_jar(MEMBERS[0])] == ["SID"]
+            assert context.cookie_jar("https://files.example.org/x.bin") == ()       # another site: nothing
+        assert await request_contexts.settle() == 0
+        # A revoked grant ends it for every member, as before.
+        grant["valid"] = False
+        assert all([await request_contexts.for_transfer(member) is None for member in members])
+        grant["valid"] = True
+        # Another account's member is never served this owner's context.
+        (carried,) = await _rows("SELECT demand_id FROM external_jobs WHERE id=?", member_jobs[0])
+        (moved,) = await _rows("SELECT transfer_id FROM transfer_demands WHERE id=?", carried["demand_id"])
+        await _sql("UPDATE transfer_demands SET account_id='account-2' WHERE id=?", carried["demand_id"])
+        assert await request_contexts.for_transfer(moved["transfer_id"]) is None
+        await _sql("UPDATE transfer_demands SET account_id='una' WHERE id=?", carried["demand_id"])
+        # Past the 24-hour ceiling: nothing, whoever asks.
+        entry = request_contexts._entries[demand]
+        request_contexts._entries[demand] = dataclasses.replace(
+            entry, registered_at=entry.registered_at - CEILING_SECONDS - 1)
+        assert all([await request_contexts.for_transfer(member) is None for member in members])
+        request_contexts._entries[demand] = entry
+
+        # The members end one by one: kept while one still needs it, released with the last.
+        await clients.withdraw(una, member_jobs[0])
+        assert request_contexts.held(demand)
+        await clients.withdraw(una, member_jobs[1])
+        assert not request_contexts.held(demand)
+
+        # An ordinary job's removal still releases its own context at once.
+        plain, _ = await clients.submit(una, {"idempotency_key": "k-plain",
+                                              "source": {"kind": "links", "links": ["https://files.example.org/a.bin"]}})
+        (plain_row,) = await _rows("SELECT demand_id FROM external_jobs WHERE id=?", plain["id"])
+        request_contexts.register(plain_row["demand_id"], RequestContext.from_submission(
+            [{**cookie, "domain": "files.example.org", "host_only": True}], None, ["https://files.example.org/a.bin"]),
+            owner="una", valid=valid)
+        await clients.withdraw(una, plain["id"])
+        assert not request_contexts.held(plain_row["demand_id"])
+    finally:
+        request_contexts.release(demand)
+
+
+@pytest.mark.asyncio
 async def test_grouped_stays_one_transfer_and_individual_is_recorded_only_on_a_collection(tmp_path, monkeypatch):
     repository, engine, service, _extraction = await _handoff_lab(tmp_path, monkeypatch)
     plain = "https://files.example.org/a.bin"

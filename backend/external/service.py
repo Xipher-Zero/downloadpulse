@@ -997,9 +997,10 @@ class ExternalClients:
         marks = ",".join("?" * len(owners))
         async with get_db() as db:
             rows = await db.fetchall(
-                f"""SELECT j.id, j.projection, d.transfer_id FROM external_jobs j
-                        JOIN transfer_demands d ON d.id=j.demand_id
+                f"""SELECT j.id, j.projection, {fulfilled.demand_transfer_sql("j.demand_id")} AS transfer_id
+                    FROM external_jobs j
                     WHERE j.client_id=? AND j.account_id IN ({marks})
+                      AND {fulfilled.demand_registered_sql("j.demand_id")}
                       AND json_extract(j.projection,'$.reason')='downloading'
                       AND COALESCE(json_extract(j.projection,'$.settled'),0)=0
                     ORDER BY j.change_seq LIMIT ?""", (client_id, *owners, MAX_ACTIVE_JOBS_PER_CLIENT))
@@ -1100,7 +1101,7 @@ class ExternalClients:
                 await _audit(db, "external_job_withdrawn", "External job withdrawn by its client", row,
                              transfer_id=int(demand["transfer_id"]) if demand else None, outcome="withdrawn")
                 await db.commit()
-        request_contexts.release(row["demand_id"])   # eagerly; settle() is the authority
+        await request_contexts.release_ended(row["demand_id"])   # eagerly, by settle()'s own rule
         await self._reconcile_controls(job_id=row["id"])
         view = await self._view(await self._refresh(row["id"]))
         return {**view, "already_withdrawn": already}
@@ -1784,18 +1785,12 @@ class ExternalClients:
         refresh) and the member demands left unfollowed."""
         if _kind(job) != BROWSER or not job["demand_id"]:
             return [], []
-        prefix = f"{job['demand_id']}:"
         async with get_db() as db:
-            demand = await db.fetchone("SELECT withdrawn_by FROM transfer_demands WHERE id=?", (job["demand_id"],))
-            if demand is None or demand["withdrawn_by"] != HANDED_OFF:
+            members = await fulfilled.handed_off_members(db, job["demand_id"])
+            if members is None:
                 return [], []
-            members = await db.fetchall(
-                "SELECT id,account_id,credential_id FROM transfer_demands WHERE substr(id,1,?)=? ORDER BY created_at,id",
-                (len(prefix), prefix))
             followed, conflicts = [], []
             for member in members:
-                if not str(member["id"])[len(prefix):].isdigit():
-                    continue
                 row = await db.fetchone("SELECT * FROM external_jobs WHERE demand_id=?", (member["id"],))
                 if _member_job_of(row, job, member["id"]) and (member["account_id"], member["credential_id"]) == (
                         job["account_id"], job["credential_id"]):
@@ -2131,11 +2126,7 @@ class ExternalClients:
                    AND substr(idempotency_key,1,?)=?""", (len(HANDOFF_KEY), HANDOFF_KEY))
             for row in held:
                 collection = str(row["reserved_demand_id"]).rpartition(":")[0]
-                live = await db.fetchone(
-                    f"""SELECT 1 FROM transfer_demands d JOIN torrents t ON t.id=d.transfer_id
-                       WHERE d.id=? AND d.withdrawn_at IS NULL
-                         AND t.status NOT IN ({','.join('?' * len(_TERMINAL))})""",
-                    (collection, *sorted(_TERMINAL)))
+                live = await db.fetchone(f"SELECT 1 WHERE {fulfilled.demand_live_sql('?')}", (collection,))
                 if live is None:
                     cursor = await db.execute(
                         f"""DELETE FROM external_jobs WHERE id=? AND demand_id IS NULL

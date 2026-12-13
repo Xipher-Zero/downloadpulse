@@ -108,8 +108,8 @@ SHA-256. It holds:
   desktop applications install, hash-checked against the locks
   (`packaging/desktop/python-sources.py`; `PYTHON-SOURCES.txt` lists them):
   the sdists of asyncssh (used under GPL-2.0-or-later), certifi (MPL-2.0),
-  guessit (LGPL-3.0-or-later), hachoir (GPL-2.0-only), orjson (MPL-2.0 parts)
-  and sabctools (GPL-2.0-or-later), and, for Windows, adodbapi
+  guessit (LGPL-3.0-or-later), hachoir (GPL-2.0-only) and sabctools
+  (GPL-2.0-or-later), and, for Windows, adodbapi
   (LGPL-2.1-or-later) exactly as pywin32 ships it.
 
 The other Python packages, the bundled Python runtime (python-build-standalone)

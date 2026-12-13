@@ -17,6 +17,7 @@ import json
 
 from db.database import get_db
 from transfers._repository_base import canonical_artifact_membership_sql
+from transfers.request_context import HANDED_OFF
 
 # The transfer states in which a transfer's work is settled: nothing further will be
 # acquired for it unless an operator reopens it.
@@ -53,6 +54,20 @@ def demand_work_open_sql(demand: str) -> str:
             f"WHERE core_d.id={demand} AND core_t.status NOT IN ({settled}))")
 
 
+def demand_live_sql(demand: str) -> str:
+    """The demand named by ``demand`` is registered, not withdrawn, and its transfer's
+    work is still open. Binds no parameter."""
+    settled = ",".join(f"'{state}'" for state in SETTLED_TRANSFER_STATES)
+    return (f"EXISTS (SELECT 1 FROM transfer_demands core_d JOIN torrents core_t ON core_t.id=core_d.transfer_id "
+            f"WHERE core_d.id={demand} AND core_d.withdrawn_at IS NULL AND core_t.status NOT IN ({settled}))")
+
+
+def demand_transfer_sql(demand: str) -> str:
+    """The transfer the demand named by ``demand`` serves, as a value in the caller's
+    statement (NULL for a demand not registered). Binds no parameter."""
+    return f"(SELECT core_d.transfer_id FROM transfer_demands core_d WHERE core_d.id={demand})"
+
+
 # ── reads ──────────────────────────────────────────────────────────────────────
 
 async def transfer_facts(transfer_ids) -> dict[int, dict]:
@@ -71,6 +86,23 @@ async def transfer_facts(transfer_ids) -> dict[int, dict]:
 
 async def transfer_fact(transfer_id: int) -> dict | None:
     return (await transfer_facts((transfer_id,))).get(int(transfer_id))
+
+
+async def handed_off_members(db, demand_id: str) -> list[dict] | None:
+    """The members a demand was handed off to (``TransferRepository.hand_off_members``:
+    the demand withdrawn as ``handed_off``, each member carrying it as
+    ``<demand>:<ordinal>``), each ``{id, account_id, credential_id}`` in the order they
+    were carried -- or None when the demand was not handed off. Read on the caller's
+    connection ``db``, so it sees what the caller's own statements see."""
+    handed = await db.fetchone(
+        "SELECT 1 FROM transfer_demands WHERE id=? AND withdrawn_by=?", (demand_id, HANDED_OFF))
+    if handed is None:
+        return None
+    prefix = f"{demand_id}:"
+    rows = await db.fetchall(
+        "SELECT id,account_id,credential_id FROM transfer_demands WHERE substr(id,1,?)=? ORDER BY created_at,id",
+        (len(prefix), prefix))
+    return [dict(row) for row in rows if str(row["id"])[len(prefix):].isdigit()]
 
 
 async def fulfilment(transfer_id: int, status: str) -> dict:

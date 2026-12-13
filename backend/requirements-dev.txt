@@ -156,8 +156,6 @@ oauthlib==4.0.1
     # via requests-oauthlib
 opentelemetry-api==1.45.2
     # via fastapi
-orjson==3.11.9
-    # via -r requirements.in
 packaging==26.2
     # via pytest
 pluggy==1.6.0

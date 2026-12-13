@@ -2,7 +2,7 @@
 applications install, exactly as the hash locks pin them.
 
 * Every package licences/python-runtime.json records under a GPL, LGPL, MPL or
-  EPL licence (asyncssh, certifi, guessit, hachoir, orjson, sabctools, ...):
+  EPL licence (asyncssh, certifi, guessit, hachoir, sabctools, ...):
   its sdist from PyPI, refused unless its SHA-256 is one the lock
   (backend/requirements.txt) pins for that version.
 * pywin32 (Windows only) bundles adodbapi under the LGPL; pywin32 publishes no

@@ -445,8 +445,101 @@ input challenge, and integrations never reach for it:
 - **Lifetime.** Process memory only: never the database, a file, a log, an attempt record,
   identity, a fingerprint, the idempotency digest or a replay. Handed out only for a transfer
   that is not finished and whose every outstanding demand is the owner's, while the grant
-  stands and within 24 hours; released by `settle` (from durable state), a withdrawal or a
-  refused admission. A restart loses it: the transfer proceeds without.
+  stands and within 24 hours of registration (`CEILING_SECONDS`, checked whenever it is handed
+  out or settled). It is released by `settle` (from durable state), a withdrawal or a refused
+  admission. A restart loses it: the transfer proceeds without.
+- **Handed-off members (1.0.15).** When a collection is handed off (below), the core
+  `handed_off` withdrawal of its demand does not end the context. It stays registered under
+  the original demand and is handed out for a member's transfer only while that member's demand
+  belongs to the same account, subject to the same grant, 24-hour bound and outstanding-demand
+  ownership checks. A member of another account gets nothing. The address scope still applies,
+  so a member on another site gets no cookie, and its referrer is cut to its origin (none from
+  HTTPS to HTTP). The context is released once no same-account member is still outstanding (a
+  `failed` member still counts), the grant is revoked, or the 24-hour bound passes.
+- **Three ends, kept apart.**
+  - *Withdrawing a job* (a browser's Remove, `ExternalClients.withdraw`) releases eagerly only
+    through `request_contexts.release_ended`, which applies `settle`'s own rule (`_live`). The
+    context held for that job's demand (and, for a carried member, its source's) is released
+    only once durable state says the submission has ended. Removing a handed-off collection's
+    now-obsolete job therefore leaves its members their sign-in, and removing the last member
+    releases it at once. An ordinary job's removal still releases its own context at once,
+    because its demand is now withdrawn and was not handed off.
+  - *Revocation* (the registrant's grant, e.g. a browser token revoked) ends it on the next
+    hand-out for every member, and `settle` releases it.
+  - *Settlement* of the members (each withdrawn or its transfer terminal) ends it.
+
+  A read that fails decides nothing (no context is handed out; `settle` asks again). Corrected
+  in 1.0.15 (AUDIT-1.0.15 corrective, operator 2026-12-12): before, a parent job's removal
+  released the context for every member.
+
+## Individual playlist handoff (1.0.15)
+
+A collection submitted with `grouping: "individual"` (one link per job) is held at its
+Select entries like any collection. Confirm hands each selected member to a transfer of
+its own, in ONE transaction (`TransferRepository.hand_off_members`):
+
+- **Members.** Each member is a new ordinary transfer, hash `handoff:` plus the manifest
+  child identity, with its own root request carrying `origin` (the collection root's stored
+  payload). Each gets one demand, id `<parent demand>:<ordinal>`, with the parent demand's
+  account, credential and origin. The journal says `transfer.handed_off_from` ("Handed off
+  from transfer N").
+- **Parent.** Every outstanding demand is withdrawn with `withdrawn_by='handed_off'`. The
+  transfer becomes `deleted` with a tombstone hash (the original stays in
+  `source_fingerprint`), and the journal says `transfer.handed_off` ("Each selected item is
+  its own transfer (N)"): the history says handed off, never completed, cancelled or deleted
+  by someone. A browser parent job shows `withdrawn` / `handed_off`. A later choice is
+  `selection_not_pending`.
+- **Browser jobs and capacity** (`transfers/handoff_admission.py`, run inside core's
+  transactions by the external owner). Confirm reserves one job per selected member under the
+  client's existing unsettled-job limit (idempotency prefix `HANDOFF_KEY`); a refusal
+  (`client_job_limit`, 429) leaves the selection open. Handoff converts each reservation into
+  the member's browser job atomically with member admission (key `\x1fhandoff:` plus the member
+  demand, `source.handed_off_from` the parent job). A member whose server-derived job identity
+  already exists with other ownership refuses the whole handoff (`handoff_conflict`). Only
+  browser-kind jobs get member jobs: an Integration cannot send `grouping`, and a
+  `POST /api/links/add` handoff creates none.
+- **Following members.** `ExternalClients._follow_handoff` reads the members from core
+  (`demand_fulfilment.handed_off_members`) and keeps the parent unsettled
+  (`handoff_incomplete`) until each has its job. A member job that is missing or owned
+  differently after the handoff is never created or rebound. Instead it is audited
+  (`transfer.external_job_handoff_conflict`, logged at ERROR).
+- **Cleanup and recovery.** `ExternalClients.maintain()` runs every 15 s from the scheduler,
+  refreshing at most 200 jobs per pass, and also runs on listings and single-job reads. It
+  settles parents and deletes the handoff reservations of a collection whose demand is no
+  longer live (`demand_live_sql`: withdrawn, or its transfer cancelled, completed,
+  consolidated or deleted) and that no registered demand uses. A member is an ordinary
+  transfer: retry, Retry and recovery are its own.
+
+**Known limits** (accepted). WS3 closeout reported 2026-12-12 19:35 UTC (core `88c7dd4e`,
+extension `00f018b0`). The acceptance was renewed by explicit operator decision on 2026-12-12
+(AUDIT-1.0.15 correctives), with the conditions below verified against source. These are
+bounded behavior, not room to widen it:
+
+1. *Conservative parent overcount.* Until its next refresh, a handed-off parent counts next
+   to its reservations or members, so the client's count can read one over. The only effect
+   is a retryable refusal of ordinary admissions or of a Confirm (`client_job_limit`, 429);
+   capacity is never exceeded. `maintain()` settles it on its next pass, unless a member is
+   unresolved (limit 4).
+2. *Reservation loss.* `maintain()` deletes a handoff reservation only once its collection's
+   demand is no longer live. A member without a reservation is still created at handoff,
+   under the same limit. A full client or a conflict refuses the handoff, which is an
+   ordinary retryable failure; after retries run out it needs an operator Retry. There is no
+   alternative provider, executor or source.
+3. *Non-browser integration handoff.* No member jobs and no browser capacity accounting.
+   Members keep the parent's account and credential, and no new authority is created for
+   browser-owned requests: a request context registers only from a browser, for its own
+   account.
+4. *Unresolved member job ownership.* Each refresh repeats the conflict audit entry (it has
+   no de-duplication key). The parent stays unsettled, and ownership is never moved.
+5. *Fewer members handed off than reserved.* The leftover reservations are deleted on the
+   next `maintain()` pass after the handoff.
+6. *A failed playlist keeps its reservations* (accepted by the operator 2026-12-12). Before any
+   handoff, reservations are held with no age limit while the collection is live, and a
+   `failed` collection, which is still actionable through Retry, counts as live. They are
+   bounded by the client's job limit and belong to that client. To get the capacity back,
+   Retry the playlist (its handoff then converts or releases them), or remove it: withdraw the
+   browser job, or cancel or delete the transfer. `maintain()` then releases them on its next
+   pass.
 
 ## What core lends integrations
 
@@ -476,7 +569,14 @@ own read models and the application service; it never queries core's tables
 * ``transfers.demand_fulfilment`` -- what fulfils a demand: whether it is registered or
   withdrawn, whether its transfer's work is open, the artifacts that fulfil it, and the
   facts a delivery is proven from. Predicates are composed into the edge's own statement
-  on its own table; core defines what they mean.
+  on its own table; core defines what they mean. For the browser jobs of a playlist
+  handoff (1.0.15, AUDIT-1.0.15 R3-D1) it also answers which transfer a demand serves
+  (`demand_transfer_sql`), whether a demand is still live, meaning registered, not
+  withdrawn and with its transfer's work open (`demand_live_sql`, read inside the
+  external owner's own `BEGIN IMMEDIATE` when it sweeps reservations), and a handed-off
+  demand's members (`handed_off_members`: `{id, account_id, credential_id}` in the order
+  they were carried, or `None` when the demand was not handed off). Each is read on the
+  caller's connection, so it sees the caller's own transaction.
 * ``ApplicationService.serving_transfer`` -- the transfer whose work serves another now
   (itself, or the shared transfer it was consolidated onto while that file is unfinished):
   what a consolidated job shows and what its pause and resume act on.

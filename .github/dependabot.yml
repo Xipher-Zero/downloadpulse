@@ -51,7 +51,6 @@ updates:
       - dependency-name: "rebulk"
       - dependency-name: "hachoir"
       - dependency-name: "ujson"
-      - dependency-name: "orjson"
     groups:
       # Group all non-breaking minor/patch updates into a single PR
       minor-and-patch:
