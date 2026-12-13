@@ -5,8 +5,8 @@
 ### Added
 
 - **Choose How to Add.** When you add more than one link in Quick Add, a playlist, or a video that
-  is part of a playlist, DownloadPulse asks how to add it. It replaces the question "Download the item or its
-  collection?".
+  is part of a playlist, DownloadPulse asks how to add it. It replaces the question "Download the
+  item or its collection?".
   - For a video in a playlist, choose **Single video** (the default) or **Entire playlist**.
   - When you add more than one item or a playlist, choose **Grouped transfer** (the default: one
     transfer for everything) or **Individual transfers** (a separate transfer for each item).
@@ -20,9 +20,8 @@
   DownloadPulse asked for the choice (extension 1.0.17 or later). Only the person who sent it, from
   that browser, can choose, and only with an account that may choose files. If someone else has
   also asked DownloadPulse for the same playlist, the extension says to choose in DownloadPulse
-  instead. If the choice is made
-  in another window, an open Select entries or Select files dialog closes and says "The
-  selection was made in another window."
+  instead. If the choice is made in another window, an open Select entries or Select files dialog
+  closes and says "The selection was made in another window."
 - **Search by status or by link.** Search in Downloads matches a name, a transfer ID, a status as
   the download shows it (such as Failed or Waiting for retry), or a link a download was added
   from, whole or in part. The Activity Log search finds a name, a transfer ID or a link, and shows
@@ -32,8 +31,8 @@
   known yet reads "Media Download (Name Pending)", and one whose name cannot be read reads "Media
   Download (Name Unavailable)".
 - **Maximum concurrent downloads in the top bar.** For administrators, a new control beside the
-  running count sets how many downloads run at the same time, with − and + buttons. It says so when the server did not
-  confirm a new value. The custom speed cap gets the same buttons.
+  running count sets how many downloads run at the same time, with − and + buttons. It says so
+  when the server did not confirm a new value. The custom speed cap gets the same buttons.
 - **Link count.** A download added from several links shows how many, in Downloads and on the
   Dashboard.
 - **Live progress in the browser extension.** The extension's popup shows each download's speed,
@@ -49,17 +48,18 @@
   then the queue.
 - **A failed download keeps its place in the queue.**
 - **Details shows a download's Original Resource on one line**, shortened, with an arrow that shows
-  the complete link. **Copy URL** copies exactly the complete link shown, for a web address (HTTP
-  or HTTPS) on the public internet. Anything DownloadPulse removes from a link for safety, such as
-  a sign-in token, is never shown or copied, so a copied link may not work on its own if the site
-  needs what was removed.
+  the complete link. For a web address (HTTP or HTTPS) with a host name or IPv4 address, **Copy
+  URL** copies that link, without the … mark that shows where something was removed. Anything
+  DownloadPulse removes from a link for safety, such as a sign-in token, is never shown or copied,
+  so a copied link may not work on its own if the site needs what was removed.
 - **Quick Add says which items were not added**, and whether an item may already have been added,
   so you can check Downloads before adding it again.
 
 ### Fixed
 
-- **A stopped download that cannot resume reads Stopped, with Restart**, even when it had
-  downloaded nothing yet. Before, a video stopped at 0% read Paused, with Resume.
+- **A stopped download that cannot resume offers Restart**, even when it had downloaded nothing
+  yet. Before, a video stopped at 0% offered Resume. The browser extension shows such a download as
+  Stopped (extension 1.0.17 or later).
 - **A YouTube "My Mix" link is downloaded as its one video** and no longer offers "Entire
   playlist", which could not be read. A playlist that cannot be read now fails, instead of
   downloading one video in its place.

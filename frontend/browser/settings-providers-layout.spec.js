@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { settingsAtRest } = require('./settings-at-rest');
 
 /* DP 1.0.13 Settings interaction foundation -- items 2, 4 and 5.
  *
@@ -328,10 +329,15 @@ test.describe('the Downloads tuning collections share one cell grammar', () => {
     await expect(page.locator('#view-settings')).toHaveClass(/\bactive\b/);
     await page.locator('#view-settings [data-tab="downloads"]:not(.dp-motion-still *)').click();
     await expect(page.locator('#view-settings [data-panel="downloads"]')).toBeVisible();
+    // The tab slides in; a press while it is still moving can land beside the
+    // control it aimed at (CI 6a5985c7: Network Sources stayed closed). Press
+    // once the page is at rest, and know each card opened.
+    await settingsAtRest(page);
     // The two executor tuning cards render collapsed; open them.
     for (const id of ['direct', 'usenet']) {
       const disclosure = page.locator(`[data-executor-tuning="${id}"] .dp-settings-disclosure`);
       if ((await disclosure.getAttribute('aria-expanded')) !== 'true') await disclosure.click();
+      await expect(disclosure, `${id} tuning opened`).toHaveAttribute('aria-expanded', 'true');
     }
   });
 

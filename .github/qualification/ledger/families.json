@@ -3374,6 +3374,86 @@
           "note": "Reviewed in TASK 1 (1.0.15 qualification/audit closure): real advisory, corrected in 2493bcc (audit correctives B04). Awaiting TASK 2 exact-source Tests security."
         }
       ]
+    },
+    {
+      "id": "br-1015-tuning-disclosure-pressed-mid-slide",
+      "title": "Tuning cards opened by a press while the Downloads tab was still sliding in",
+      "status": "established-test-defect",
+      "kind": "intermittent",
+      "domain": "browser",
+      "members": [
+        {
+          "case_id": "settings-providers-layout.spec.js › the Downloads tuning collections share one cell grammar › Network Sources keeps all three relationship outlines across a multi-row layout",
+          "signature_id": "sha256:3bee524398ef53e8995fd49f6efcb3ba66b40d52b6203907a46ba1773f7e78a1"
+        }
+      ],
+      "design": "defective synchronization (press on a moving surface; no check that the card opened)",
+      "cause": {
+        "classification": "The describe's beforeEach pressed the Network Sources disclosure while the Downloads tab slide was under way; the press landed beside the control (aria-expanded false before and after the click: trace 293974 ms and 294127 ms; the tab click needed four 'not stable' retries and the next disclosure was 'not stable'). The card stayed closed, its hidden cells all report top 0, so the multi-row precondition read one row. The app's disclosure handler toggles unconditionally (ui-settings-page.js view click handler).",
+        "confidence": "established"
+      },
+      "materiality": "required Browser Runtime failure on 6a5985c7 (job browser-runtime 8/11, INCONCLUSIVE, 0/8 isolated on candidate and anchor)",
+      "rationale": "The describe waits for the Settings page at rest (settings-at-rest.js, the suite's helper for this) before pressing, and asserts each tuning card opened; every assertion of the cases is kept.",
+      "evidence": [
+        "ledger: 49081365774 job \"browser-runtime 8/11\" (job 150976904929; artifacts shard-7)",
+        "trace: release-1.0.15/evidence/br-6a5985c7/cls-7 (error-context: 'Expand Network Sources tuning' at failure)",
+        "local: corrected describe, 8 cases passed once, on sha-6a5985c7 (release-1.0.15/logs/br-corrected-r1.log)"
+      ],
+      "correction": {
+        "commit": null,
+        "description": "settings-providers-layout.spec.js: the tuning-grammar beforeEach waits settingsAtRest before opening the tuning cards and expects each opened."
+      },
+      "closure": null,
+      "residual": "Closure needs the Browser Runtime run of the next 1.0.15 candidate.",
+      "related": [],
+      "history": [
+        {
+          "date": "2026-12-13",
+          "status": "established-test-defect",
+          "note": "TASK 2 release CI on 6a5985c7; correction staged with the next candidate."
+        }
+      ]
+    },
+    {
+      "id": "br-1015-sheet-handoff-frame-floor",
+      "title": "Sheet handoff counted the leaving sheet's sampled frames (floor of four) on a loaded runner",
+      "status": "established-test-defect",
+      "kind": "intermittent",
+      "domain": "browser",
+      "members": [
+        {
+          "case_id": "mobile-sheet-exit.spec.js › handheld sheets present their whole exit › one sheet drawn at a time: asking for another lets the open one finish its exit first, then the other slides in; quick switches end on the last request, nothing else drawn",
+          "signature_id": "sha256:f6ad6e82a29b2101ba03a26e88916edb032e1f0d0401722e94ceebef2150f61b"
+        }
+      ],
+      "design": "defective oracle (frame count)",
+      "cause": {
+        "classification": "expectHandoff required the leaving sheet in at least four sampled frames; the runner drew frames 147 ms and 99 ms apart (42, 77, 224, 323 ms), so three were sampled. Two of the three (42 and 77 ms, at rest) preceded the exit; the floor counted frames from before the press. No sampled frame broke the handoff order (one sheet per frame, theme last at 0.96, More first at its bar). The file's frame-independent exit proof (the roll-back transition seen while the sheet is drawn and closing, ending at its bar, run to its end before the hide) is asserted next.",
+        "confidence": "established"
+      },
+      "materiality": "required Browser Runtime failure on 6a5985c7 (job browser-runtime 11/11, INCONCLUSIVE, 0/8 isolated on candidate and anchor)",
+      "rationale": "Drawn while leaving is carried by the exit record, which no frame count decides; the count only requires the sheet drawn. Same class as br-mobile-sheet-open-frame-window.",
+      "evidence": [
+        "ledger: 49081365774 job \"browser-runtime 11/11\" (job 150976904294; artifacts shard-10)",
+        "signature: Expected >= 4, Received 3",
+        "local: corrected case passed on sha-6a5985c7 (release-1.0.15/logs/br-corrected-r2.log)"
+      ],
+      "correction": {
+        "commit": null,
+        "description": "mobile-sheet-exit.spec.js expectHandoff: the leaving sheet drawn in at least one frame; drawn while leaving asserted by its exit transition record."
+      },
+      "closure": null,
+      "residual": "Closure needs the Browser Runtime run of the next 1.0.15 candidate.",
+      "related": [
+        "br-mobile-sheet-open-frame-window"
+      ],
+      "history": [
+        {
+          "date": "2026-12-13",
+          "status": "established-test-defect",
+          "note": "TASK 2 release CI on 6a5985c7; correction staged with the next candidate."
+        }
+      ]
     }
   ]
 }
