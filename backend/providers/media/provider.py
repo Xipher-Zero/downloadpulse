@@ -150,6 +150,10 @@ class MediaProvider:
         elif planning.names_item_in_collection(address):
             if scope not in set(AcquisitionScope):
                 raise _failure("scope_choice_required")
+        elif planning.names_item_in_personal_mix(address) and not scope:
+            # A video in a personal mix is that video: the mix has no members a
+            # reader can list, so nothing is asked and it is never expanded.
+            scope = AcquisitionScope.ITEM
         elif scope:
             # An answer to a question this link never asked is not an answer.
             raise _failure("unsupported", "no acquisition scope applies to this link")
@@ -160,6 +164,11 @@ class MediaProvider:
             if single:
                 raise _failure("unsupported", "nested collection")
             return self._collection(facts)
+        if scope == AcquisitionScope.COLLECTION:
+            # The playlist was asked for and only one medium was read (yt-dlp
+            # falls back to the video when it cannot read the playlist): never
+            # that video in the playlist's place (B3-2).
+            raise _failure("unavailable", "the playlist could not be read")
         if single and not member:
             # The chosen item is planned at its own page address: the executor's
             # later re-read names that medium alone, never the playlist.

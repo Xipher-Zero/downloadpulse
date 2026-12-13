@@ -557,6 +557,39 @@ async def test_playlist_reads_the_collection_and_a_member_is_always_read_as_itse
     assert member.extract.calls[0][3] is True
 
 
+MY_MIX = "https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=RDMM&start_radio=1&rv=jolaO2Z6xCM"
+
+
+@pytest.mark.asyncio
+async def test_a_video_in_a_personal_mix_is_that_video_and_never_asked_about_a_playlist():
+    """B3-2 (operator, 2026-12-12): YouTube's personal "My Mix" (``list=RDMM``)
+    has no members a reader can list. Its link asks nothing and is read as the
+    one video; a video's own radio (``RD<video>``) is still a playlist."""
+    provider = MediaProvider(Extraction())
+    assert provider.applicability_for(TransferRequest("https", MY_MIX)).acquisition_scopes == ()
+    assert provider.applicability_for(TransferRequest("https", MIX)).acquisition_scopes == (
+        ("item", "Current Video"), ("collection", "Playlist"))
+    extraction = Extraction(media_facts(webpage_url=VIDEO))
+    (candidate,) = (await MediaProvider(extraction).resolve(TransferRequest("https", MY_MIX))).candidates
+    (url, _selection, _bound, single), = extraction.calls
+    assert (url, single) == (MY_MIX, True) and candidate.context[PLAN_KEY]["url"] == VIDEO
+    # An answer to a question it never asked is no answer.
+    with pytest.raises(TransferError) as raised:
+        await MediaProvider(Extraction()).resolve(TransferRequest("https", MY_MIX, acquisition_scope="collection"))
+    assert raised.value.error.native_code == "unsupported"
+
+
+@pytest.mark.asyncio
+async def test_a_playlist_asked_for_and_read_as_one_video_fails_and_is_never_that_video():
+    """B3-2: yt-dlp falls back to the one video when it cannot read the
+    playlist. The playlist was asked for, so that video never stands in its
+    place: the request fails, truthfully, with nothing planned."""
+    extraction = Extraction(media_facts(webpage_url=VIDEO))
+    with pytest.raises(TransferError) as raised:
+        await MediaProvider(extraction).resolve(TransferRequest("https", MIX, acquisition_scope="collection"))
+    assert raised.value.error.native_code == "unavailable" and extraction.calls[0][3] is False
+
+
 @pytest.mark.parametrize("observed,stated,shown,truncated,total", [
     (0, None, 0, False, None),
     (1, None, 1, False, None),

@@ -149,20 +149,47 @@ def resource_identifiers(address: str) -> dict | None:
     return dict(_WATCH_IDENTIFIERS)
 
 
-def names_item_in_collection(address: str) -> bool:
-    """Pure: whether ``address`` names one explicit video AND the playlist
-    enclosing it, each by exactly one stable id. Never guesses: a missing,
-    repeated or malformed id is no such pair."""
+def _item_and_list(address: str) -> str | None:
+    """The list id of an ``address`` that names one explicit video AND a list
+    enclosing it, each by exactly one stable id; ``None`` otherwise. Never
+    guesses: a missing, repeated or malformed id is no such pair."""
     extractor = explicit_extractor(address)
     if extractor not in _ITEM_IN_COLLECTION:
-        return False
+        return None
     parts = urlsplit(address)
     query = parse_qs(parts.query, keep_blank_values=True)
     lists = query.get("list") or []
     # A short link carries the video in its path; every other form in ``v``.
     items = [parts.path.strip("/")] if extractor == "YoutubeYtBe" else query.get("v") or []
-    return (len(lists) == 1 and len(items) == 1 and _LIST_ID.fullmatch(lists[0]) is not None
-            and _VIDEO_ID.fullmatch(items[0]) is not None)
+    if (len(lists) == 1 and len(items) == 1 and _LIST_ID.fullmatch(lists[0]) is not None
+            and _VIDEO_ID.fullmatch(items[0]) is not None):
+        return lists[0]
+    return None
+
+
+def is_personal_mix(list_id: str) -> bool:
+    """Pure: whether ``list_id`` is YouTube's personal "My Mix" (``RDMM…``):
+    endless, generated for the signed-in viewer, with no members a reader
+    without that account can list (yt-dlp falls back to the one video). A
+    video's own radio (``RD<video>``) is readable and stays a playlist
+    (B3-2, operator 2026-12-12; checked against yt-dlp 2026.11.23)."""
+    return list_id.startswith("RDMM")
+
+
+def names_item_in_collection(address: str) -> bool:
+    """Pure: whether ``address`` names one explicit video AND the playlist
+    enclosing it, each by exactly one stable id. A personal mix
+    (``is_personal_mix``) is no playlist: its link names the one video."""
+    list_id = _item_and_list(address)
+    return list_id is not None and not is_personal_mix(list_id)
+
+
+def names_item_in_personal_mix(address: str) -> bool:
+    """Pure: whether ``address`` names one explicit video playing in a
+    personal mix (``is_personal_mix``): read as that video alone, never asked
+    about a playlist (B3-2: "Entire playlist" of ``list=RDMM`` was one video)."""
+    list_id = _item_and_list(address)
+    return list_id is not None and is_personal_mix(list_id)
 
 
 def names_collection(address: str) -> bool:
