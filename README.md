@@ -33,7 +33,7 @@ Optional, when you want them (each is off until you turn it on, and none is requ
 - Sonarr and Radarr, which can use DownloadPulse as their download client;
 - Discord notifications and Prometheus metrics.
 
-This README describes `v1.0.14`. Check [GHCR](https://github.com/Xipher-Zero/downloadpulse/pkgs/container/downloadpulse) for the published image tags, and [`CHANGELOG.md`](CHANGELOG.md) for what is included and the **known limitations** of each release. The website, with guides for the desktop app, the server and the browser extension, is [downloadpulse.net](https://downloadpulse.net).
+This README describes `v1.0.15`. Check [GHCR](https://github.com/Xipher-Zero/downloadpulse/pkgs/container/downloadpulse) for the published image tags, and [`CHANGELOG.md`](CHANGELOG.md) for what is included and the **known limitations** of each release. The website, with guides for the desktop app, the server and the browser extension, is [downloadpulse.net](https://downloadpulse.net).
 
 ---
 
@@ -53,7 +53,7 @@ Download the current release from [downloadpulse.net/desktop](https://downloadpu
 flatpak install --user https://downloadpulse.net/flatpak/downloadpulse.flatpakref
 ```
 
-Flatpak checks every version against the repository's key (fingerprint `2D31 A7BD 46F6 CB6E 55B1 2597 F428 5BF6 B1FE 4E5A`), and `flatpak update` brings new releases. The Windows and macOS installers are not signed yet: the desktop page explains what to do when Windows or macOS warns you.
+Flatpak checks every version against the repository's key (fingerprint `2D31 A7BD 46F6 CB6E 55B1 2597 F428 5BF6 B1FE 4E5A`), and `flatpak update` brings new releases. The Windows installer is not code-signed, and the macOS app is ad hoc signed and not notarized: the desktop page explains what to do when Windows or macOS warns you.
 
 ### Code signing
 
@@ -134,9 +134,9 @@ DownloadPulse's aria2 is built without BitTorrent and never joins a swarm. The p
 
 ---
 
-## v1.0.14 provider and executor support matrix
+## v1.0.15 provider and executor support matrix
 
-This matrix is the **implemented and qualified v1.0.14 provider/executor set**. Anything not listed here is not supported.
+This matrix is the **implemented and qualified v1.0.15 provider/executor set**. Anything not listed here is not supported.
 
 | Integration | Kind | Enabled on a new installation |
 |---|---|---|
@@ -215,7 +215,7 @@ DownloadPulse runs as a server application with a browser interface; images are 
 Versioned images use the release tag:
 
 ```text
-ghcr.io/xipher-zero/downloadpulse:v1.0.14
+ghcr.io/xipher-zero/downloadpulse:v1.0.15
 ```
 
 Example:
@@ -233,7 +233,7 @@ docker run -d \
   -v /path/to/downloadpulse/config:/app/config \
   -v /path/to/downloadpulse/data:/app/data \
   -v /path/to/downloads:/download \
-  ghcr.io/xipher-zero/downloadpulse:v1.0.14
+  ghcr.io/xipher-zero/downloadpulse:v1.0.15
 ```
 
 Adjust the paths and UID/GID for your system. `CORS_ORIGINS=*` prevents startup: list explicit origins, or leave it unset.
@@ -441,7 +441,7 @@ DownloadPulse favors a focused responsibility:
 
 > **Resolve sources, transfer files reliably, and make delivery observable and recoverable.**
 
-Features that improve that workflow belong naturally in DownloadPulse. Providers and download engines are independent implementations of canonical contracts; the ones included in 1.0.14 are listed in the support matrix above.
+Features that improve that workflow belong naturally in DownloadPulse. Providers and download engines are independent implementations of canonical contracts; the ones included in 1.0.15 are listed in the support matrix above.
 
 Recreating an entire media-management or indexer ecosystem inside the download client does not.
 
