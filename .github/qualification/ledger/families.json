@@ -2823,8 +2823,8 @@
     },
     {
       "id": "br-downloads-status-menu-after-enter",
-      "title": "Downloads mobile Status menu still visible after Enter",
-      "status": "unresolved",
+      "title": "Downloads mobile Status menu still visible after Tab out of it",
+      "status": "established-test-defect",
       "kind": "intermittent",
       "domain": "browser",
       "members": [
@@ -2833,26 +2833,38 @@
           "signature_id": "sha256:6686279da71598ad25968418b4258df535c69ffda8e63ce645b5f15ed4932207"
         }
       ],
-      "design": "not established",
+      "design": "defective synchronization (Tab pressed before focus was in the menu)",
       "cause": {
-        "classification": "unknown",
-        "confidence": "unknown"
+        "classification": "The menu is a popover: drawn at once on Enter, while its toggle handler (a task after) moves focus to the chosen option (ui-downloads.js bindStatusFilterControl). The spec pressed Tab once the menu was visible (CI 77618755: 9 ms later); a Tab handled before the toggle task leaves the menu open with focus on an option. Negative control: the toggle task deferred 300 ms, the old step leaves the menu open, focus on an option; the corrected step closes it, focus on Search. Not reachable by a person (one task).",
+        "confidence": "established"
       },
-      "materiality": "1 independent executions across 1 group(s)",
-      "rationale": "Single observation; trace of run 45885083598 not read.",
+      "materiality": "required Browser Runtime failures on 7b775676 (run 45885083598) and 77618755 (run 49085112253, job browser-runtime 3/11, INCONCLUSIVE, 0/8 isolated on candidate and anchor)",
+      "rationale": "Before Tab, the spec waits until focus is on a menu option, the precondition of 'Tab out of the menu'; every assertion kept.",
       "evidence": [
         "audit: 1.0.15 residual sweep, browser group audit (G22)",
-        "ledger: 45885083598/1"
+        "ledger: 45885083598/1",
+        "log: run 45885083598 (7b775676) job browser-runtime 9/9 failed at spec :284, the Tab step",
+        "ledger: 49085112253 job browser-runtime 3/11 (job 150988648883; artifacts shard-2)",
+        "trace: release-1.0.15/evidence/br-77618755 (Enter 64201 ms, visible 64219, Tab 64228, menu visible to 72242)",
+        "negative control and corrected case: release-1.0.15/STATE.md, logs/br-corrected-r3.log"
       ],
-      "correction": null,
+      "correction": {
+        "commit": null,
+        "description": "downloads-mobile-header-bulk-filters.spec.js: before Tab out of the menu, expect a menu option focused."
+      },
       "closure": null,
-      "residual": null,
+      "residual": "Closure needs the Browser Runtime run of the next 1.0.15 candidate.",
       "related": [],
       "history": [
         {
           "date": "2026-12-09",
           "status": "unresolved",
           "note": "1.0.15 residual sweep (uncommitted; correction commit recorded on closure, after its CI)"
+        },
+        {
+          "date": "2026-12-13",
+          "status": "established-test-defect",
+          "note": "TASK 2: recurred on 77618755; mechanism established by negative control; correction staged with the next candidate."
         }
       ]
     },
@@ -3378,7 +3390,7 @@
     {
       "id": "br-1015-tuning-disclosure-pressed-mid-slide",
       "title": "Tuning cards opened by a press while the Downloads tab was still sliding in",
-      "status": "established-test-defect",
+      "status": "corrected",
       "kind": "intermittent",
       "domain": "browser",
       "members": [
@@ -3400,24 +3412,35 @@
         "local: corrected describe, 8 cases passed once, on sha-6a5985c7 (release-1.0.15/logs/br-corrected-r1.log)"
       ],
       "correction": {
-        "commit": null,
+        "commit": "77618755f7be8e99573cd2f4fd62075d80df15d9",
         "description": "settings-providers-layout.spec.js: the tuning-grammar beforeEach waits settingsAtRest before opening the tuning cards and expects each opened."
       },
-      "closure": null,
-      "residual": "Closure needs the Browser Runtime run of the next 1.0.15 candidate.",
+      "closure": {
+        "qualification_runs": [
+          "browser-runtime 49085112253 (77618755; the case passed in job browser-runtime 8/11 150988648807, 152 passed; the run failed only on br-downloads-status-menu-after-enter, shard 3/11)"
+        ],
+        "rationale": "Corrected at its mechanism; passed in the first full execution on the correction commit.",
+        "closed_at": "2026-12-13T08:47:00Z"
+      },
+      "residual": null,
       "related": [],
       "history": [
         {
           "date": "2026-12-13",
           "status": "established-test-defect",
           "note": "TASK 2 release CI on 6a5985c7; correction staged with the next candidate."
+        },
+        {
+          "date": "2026-12-13",
+          "status": "corrected",
+          "note": "correction 77618755; passed in its first full execution (run 49085112253)"
         }
       ]
     },
     {
       "id": "br-1015-sheet-handoff-frame-floor",
       "title": "Sheet handoff counted the leaving sheet's sampled frames (floor of four) on a loaded runner",
-      "status": "established-test-defect",
+      "status": "corrected",
       "kind": "intermittent",
       "domain": "browser",
       "members": [
@@ -3439,11 +3462,17 @@
         "local: corrected case passed on sha-6a5985c7 (release-1.0.15/logs/br-corrected-r2.log)"
       ],
       "correction": {
-        "commit": null,
+        "commit": "77618755f7be8e99573cd2f4fd62075d80df15d9",
         "description": "mobile-sheet-exit.spec.js expectHandoff: the leaving sheet drawn in at least one frame; drawn while leaving asserted by its exit transition record."
       },
-      "closure": null,
-      "residual": "Closure needs the Browser Runtime run of the next 1.0.15 candidate.",
+      "closure": {
+        "qualification_runs": [
+          "browser-runtime 49085112253 (77618755; the case passed in job browser-runtime 11/11 150988648892, 135 passed; the run failed only on br-downloads-status-menu-after-enter, shard 3/11)"
+        ],
+        "rationale": "Corrected at its mechanism; passed in the first full execution on the correction commit.",
+        "closed_at": "2026-12-13T08:47:00Z"
+      },
+      "residual": null,
       "related": [
         "br-mobile-sheet-open-frame-window"
       ],
@@ -3452,6 +3481,11 @@
           "date": "2026-12-13",
           "status": "established-test-defect",
           "note": "TASK 2 release CI on 6a5985c7; correction staged with the next candidate."
+        },
+        {
+          "date": "2026-12-13",
+          "status": "corrected",
+          "note": "correction 77618755; passed in its first full execution (run 49085112253)"
         }
       ]
     }

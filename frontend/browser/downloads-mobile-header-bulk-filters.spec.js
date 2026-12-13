@@ -280,6 +280,12 @@ test('Status opens the filters\' own choices; a choice is the filter transition,
   // Tab out of the menu closes it (never a trap): focus goes on to Search.
   await trigger.press('Enter');
   await expect(menu).toBeVisible();
+  // Out of the menu means from inside it: the popover is drawn at once, and its
+  // toggle handler (a task after) moves focus to the chosen option. A Tab
+  // handled before that starts from the control, not the menu (CI 77618755:
+  // 9 ms after the menu was drawn), and leaves the menu open with focus on an
+  // option.
+  await expect(menu.locator('.dp-dropdown__option:focus')).toHaveCount(1);
   await page.keyboard.press('Tab');
   await expect(menu).toBeHidden();
   await expect(page.locator('#torrent-search')).toBeFocused();
