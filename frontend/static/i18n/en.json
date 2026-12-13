@@ -1176,6 +1176,7 @@
   "file_selection.close_entries": "Cancel transfer",
   "file_selection.close_files": "Close file selection",
   "file_selection.expired": "The file-selection window closed. All files will download.",
+  "file_selection.decided_elsewhere": "The selection was made in another window.",
   "file_selection.superseded": "The file list changed. Reopen file selection from Details to choose again.",
   "file_selection.confirmed_entries": "{count, plural, one {{count} entry selected for download} other {{count} entries selected for download}}",
   "file_selection.confirmed_files": "{count, plural, one {{count} file selected for download} other {{count} files selected for download}}",

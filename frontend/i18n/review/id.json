@@ -9593,6 +9593,14 @@
     "ai-review"
    ]
   },
+  "file_selection.decided_elsewhere": {
+   "source": "e269aaba50aec78a",
+   "translation": "7dcb1e559e7fe012",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
   "file_selection.superseded": {
    "source": "c42c26fcb6a3a08f",
    "translation": "48d45aa53cfe1673",

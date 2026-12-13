@@ -385,16 +385,16 @@ async def _error_reason(repository, transfer_id: int, presented, definitions) ->
     return {"reason": words[0], "explanation": words[1], "scheduled_retry_at": retry_at}
 
 
-def _original_resource_url(request_payload, admitted_verbatim: bool = False) -> tuple[str | None, bool]:
+def _original_resource_url(request_payload) -> tuple[str | None, bool]:
     """``(complete safe URL, copy allowed)`` for Details' Original Resource.
 
     The URL is the same canonical sanitizer's output as the compact label,
-    only never shortened; ``None`` when that sanitizer yields no URL. Copy is
-    allowed only for an HTTP(S) request the admission boundary attested as
-    received verbatim (``admitted_verbatim``, read from the repository),
-    whose host is a plain DNS name or address, and which that sanitizer
-    returns byte for byte unchanged -- so the copied value is the safe value
-    itself and nothing was, or would be, removed."""
+    only never shortened; ``None`` when that sanitizer yields no URL. Copy
+    copies exactly that safe URL, as Details shows it in full (operator,
+    2026-12-12, T-2): allowed wherever it is shown, for an HTTP(S) request
+    whose host is a plain DNS name or address. What the sanitizer removed
+    (userinfo, a query or fragment it does not declare) is never shown and
+    never copied."""
     if not request_payload:
         return None, False
     try:
@@ -408,9 +408,19 @@ def _original_resource_url(request_payload, admitted_verbatim: bool = False) -> 
     full = safe_original_resource_url(kind, raw)
     if full is None:
         return None, False
-    copy_allowed = (kind in {"http", "https"} and admitted_verbatim is True and full == raw
-                    and safe_public_host(urlsplit(raw).hostname) is not None)
+    copy_allowed = kind in {"http", "https"} and safe_public_host(urlsplit(full).hostname) is not None
     return full, copy_allowed
+
+
+def _original_resource_copy_value(full: str) -> str:
+    """The URL Copy puts on the clipboard: the complete safe URL Details shows,
+    without its trailing redaction mark (``?…`` / ``&…``, where the sanitizer
+    removed a query it does not declare), so it is a working link and never
+    more than what is shown."""
+    for mark in ("&…", "?…"):
+        if full.endswith(mark):
+            return full[: -len(mark)]
+    return full
 
 
 def _safe_original_resource(request_payload) -> str | None:
@@ -446,7 +456,7 @@ def _safe_original_resource(request_payload) -> str | None:
     return request.name or (f"{kind.upper()} resource" if kind else "Source resource")
 
 
-def _public_transfer_presentation(value, definitions, *, admitted_verbatim: bool = False) -> dict:
+def _public_transfer_presentation(value, definitions) -> dict:
     """Decorate durable provenance with neutral display metadata before stripping capabilities."""
     raw_request = value.get("request") if isinstance(value, dict) else None
     result = public_payload(value)
@@ -474,9 +484,11 @@ def _public_transfer_presentation(value, definitions, *, admitted_verbatim: bool
 
     if raw_request is not None:
         result["original_resource"] = _safe_original_resource(raw_request)
-        full, result["original_resource_copy_allowed"] = _original_resource_url(raw_request, admitted_verbatim)
+        full, result["original_resource_copy_allowed"] = _original_resource_url(raw_request)
         if full:
             result["original_resource_sanitized_full"] = full
+            if result["original_resource_copy_allowed"]:
+                result["original_resource_copy_value"] = _original_resource_copy_value(full)
     return result
 
 
@@ -1335,9 +1347,7 @@ async def get_torrent(torrent_id: int, application: ApplicationService = Depends
     if item is None:
         raise DisplayError(404, "Transfer not found", code="transfer.not_found")
     transfer = await application.repository.get(torrent_id)
-    result = _public_transfer_presentation(
-        item, application.definitions,
-        admitted_verbatim=await application.repository.first_root_admitted_verbatim(torrent_id))
+    result = _public_transfer_presentation(item, application.definitions)
     # Details alone discloses its error's facts: not the list, not the event stream.
     disclosure = _error_disclosure(transfer.error if transfer else None, item.get("error"), application.definitions)
     if disclosure:

@@ -53,6 +53,15 @@ def accepted(transfer_id: int) -> JournalEvent:
                      occurrence_key=f"transfer:{transfer_id}:accepted")
 
 
+def renamed(transfer_id: int) -> JournalEvent:
+    """The transfer's name, as the lists show it, changed to its provider's
+    authoritative name (a media link's title, once known; operator, 2026-12-12,
+    T-3). Its recorded ``subject_name`` is the new name, so the Activity Log
+    shows the one link it was submitted as beneath it (``_name_provenance``).
+    The changed stored name is the once-only guard: no occurrence key."""
+    return _transfer(transfer_id, "transfer.renamed", "info", "Transfer renamed")
+
+
 def lifecycle(transfer_id: int, previous: str, target, error=None) -> JournalEvent:
     """A committed transfer state (or failure classification) change."""
     target = TransferState(target)

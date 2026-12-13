@@ -468,6 +468,35 @@ async def test_activity_shows_the_safe_link_beneath_a_changed_name_only_where_it
         # Only the event whose recorded name changed; a group's says none.
         assert shown == {"Route started": None, "Route resolved": None, "Download started": expected,
                          "Progress": None}, tid
+
+
+@pytest.mark.asyncio
+async def test_a_resolved_name_is_one_renamed_event_carrying_its_link_and_nothing_else_renames(search_db):
+    # T-3 (operator, 2026-12-12): the provider's authoritative name, once it
+    # changes what the lists show, is its own Activity event ("Transfer
+    # renamed"), recorded with the name it became and the one link beneath it.
+    from transfers.repository import TransferRepository
+
+    repository = TransferRepository()
+    await _add_transfer(40, "downloading", ["https://media.example/v/clip-40"], name="watch")
+    await _add_transfer(41, "downloading", ["https://media.example/v/a", "https://media.example/v/b"], name="watch")
+    await _add_transfer(42, "downloading", ["https://media.example/v/clip-42"], name="watch",
+                        filenames=("clip-42.mkv",))
+    async with database.get_db() as db:
+        for tid in (40, 41, 42):
+            await event_journal.record(db, JournalEvent("transfer", "transfer.synthetic", "info", "Route started",
+                                                        "transfer", subject_id=tid, transfer_id=tid))
+        await db.commit()
+    for tid in (40, 41, 42):
+        await repository.rename(tid, f"Real Title {tid}")
+        await repository.rename(tid, f"Real Title {tid}")       # every later observation: no second event
+    for tid, expected in ((40, "https://media.example/v/clip-40"), (41, None)):
+        events = (await _events(f"#{tid}"))["items"]
+        renamed = [item for item in events if item["message"] == "Transfer renamed"]
+        assert len(renamed) == 1, tid
+        assert renamed[0]["name"] == f"Real Title {tid}" and renamed[0]["original_resource"] == expected
+    # Its file already names it in the lists: the stored name changes, what is shown does not, no event.
+    assert not [item for item in (await _events("#42"))["items"] if item["message"] == "Transfer renamed"]
     payload = json.dumps(await _events("#32"))
     assert "SIG32" not in payload and "pw@" not in payload
     # The fixture's events never changed a name: none says a link.

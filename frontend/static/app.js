@@ -4279,6 +4279,7 @@ function dpRenderOriginalResource(modalBody, t) {
   const field = modalBody?.querySelector('.dp-detail-original-resource .dv');
   if (!field) return;
   field.parentElement.querySelector('.dp-detail-resource-expanded')?.remove();
+  field.classList.toggle('dp-detail-resource-row', Boolean(full));
   if (!full) { field.textContent = t.original_resource || '—'; return; }
   // The compact value, exactly as before; the complete safe URL is its
   // tooltip (ui-tooltip.js: on hover or keyboard focus, bounded and scrolling
@@ -4315,16 +4316,18 @@ function dpRenderOriginalResource(modalBody, t) {
     if (window.DPMotion) window.DPMotion.disclose(region, open, {animate: true, focusReturn: toggle});
     else region.hidden = !open;
   });
-  // Held to the value in an unbreakable end (its word joiner is the
-  // stylesheet's, so the row's text stays the value's): the chevron never
-  // wraps onto a line of its own; it takes the value's last characters.
+  // One line (operator, 2026-12-12, T-2): the value truncates with an
+  // ellipsis and the chevron stays at its end (the row's stylesheet).
   const end = document.createElement('span');
   end.className = 'dp-detail-resource-end';
   end.append(toggle);
   field.replaceChildren(value, end);
   field.after(region);
   if (t.original_resource_copy_allowed !== true) return;
-  const snapshot = {url: full, node: value};
+  // The server's working link (the safe URL without its trailing redaction mark).
+  const copyValue = typeof t.original_resource_copy_value === 'string' && t.original_resource_copy_value
+    ? t.original_resource_copy_value : full;
+  const snapshot = {url: copyValue, node: value};
   dpDetailResource = snapshot;
   // Copy URL beside the complete URL: the same copy as the value's menu,
   // offered only where that menu is (the URL is the safe value itself). A
@@ -4338,7 +4341,7 @@ function dpRenderOriginalResource(modalBody, t) {
   copy.dataset.tooltip = DPI18n.t('details.resource.copy');
   copy.innerHTML = window.DPIcons?.svg?.('copy') || '';
   copy.addEventListener('click', () => dpCopyOriginalResource(
-    copy.isConnected && dpDetailResource?.url === full ? dpDetailResource : snapshot));
+    copy.isConnected && dpDetailResource?.url === copyValue ? dpDetailResource : snapshot));
   region.append(copy);
 }
 document.addEventListener('downloadpulse:detail-closed', () => { dpResourceExpanded = null; });

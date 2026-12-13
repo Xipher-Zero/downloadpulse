@@ -9772,6 +9772,14 @@
     "ai-review"
    ]
   },
+  "file_selection.decided_elsewhere": {
+   "source": "e269aaba50aec78a",
+   "translation": "b31231374c393a18",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
   "file_selection.superseded": {
    "source": "c42c26fcb6a3a08f",
    "translation": "505fcfd0473a8250",

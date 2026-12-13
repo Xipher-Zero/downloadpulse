@@ -271,6 +271,46 @@ test('reaching zero refreshes authoritative state; an expired hold closes the se
   await expect(page.locator('.toast')).toContainText(/window closed|will download/i);
 });
 
+test('a choice made in another window closes the open selector by itself, said as that (T-1)', async ({page}) => {
+  const state = {view: selectionView()};
+  await stub(page, state);
+  await boot(page);
+  await openViaEvent(page);
+  // The submitting browser's own window confirmed it: the server's transfer update arrives here.
+  state.view = selectionView({decision: 'explicit', selected_entry_ids: [ENTRIES[0].entry_id], auto_offer: false,
+    decision_deadline: null, file_selection_affordance: 'change'});
+  await page.evaluate(() => document.dispatchEvent(
+    new CustomEvent('downloadpulse:transfer-updated', {detail: {transferId: 7}})));
+  await expect(page.locator('#overlay')).not.toHaveClass(/\bopen\b/);
+  await expect(page.locator('.toast')).toContainText('The selection was made in another window.');
+  expect(state.confirmBody).toBeUndefined();
+  expect(state.dismissBody).toBeUndefined();
+});
+
+test('an Individual hand-off elsewhere (its transfer gone) closes the open selector too (T-1)', async ({page}) => {
+  const state = {view: selectionView()};
+  await stub(page, state);
+  await boot(page);
+  await openViaEvent(page);
+  await page.route(url => url.pathname === '/api/torrents/7/file-selection', route =>
+    route.fulfill({status: 404, contentType: 'application/json', body: JSON.stringify({detail: 'Transfer not found'})}));
+  await page.evaluate(() => document.dispatchEvent(
+    new CustomEvent('downloadpulse:transfer-updated', {detail: {transferId: 7}})));
+  await expect(page.locator('#overlay')).not.toHaveClass(/\bopen\b/);
+  await expect(page.locator('.toast')).toContainText('The selection was made in another window.');
+});
+
+test('an unrelated transfer update leaves the open selector alone', async ({page}) => {
+  const state = {view: selectionView()};
+  await stub(page, state);
+  await boot(page);
+  await openViaEvent(page);
+  await page.evaluate(() => document.dispatchEvent(
+    new CustomEvent('downloadpulse:transfer-updated', {detail: {transferId: 8}})));
+  await page.waitForTimeout(300);
+  await expect(page.locator('#overlay')).toHaveClass(/\bopen\b/);
+});
+
 test('Close and X share identical semantics and both POST dismiss', async ({page}) => {
   for (const closer of ['#modal-footer .dp-fs-close', '#modal .modal-close']) {
     const state = {view: selectionView()};

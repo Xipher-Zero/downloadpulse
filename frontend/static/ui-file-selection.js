@@ -422,11 +422,25 @@
     }
   }
 
+  // The open selector closed because its choice was made somewhere else (the
+  // submitting browser's own window, another DP page): said as that, never as
+  // a timeout (operator, 2026-12-12, T-1).
+  function closeDecidedElsewhere() {
+    modal().finishClose('decided');
+    resetSelectorState();
+    toast(t('file_selection.decided_elsewhere'), 'info');
+    refreshTransferViews();
+  }
+
   function refreshAuthoritative() {
     const transferId = selectorTransferId;
     if (transferId == null) return Promise.resolve();
     return fetchSelection(transferId).then(function (view) {
       if (selectorTransferId !== transferId) return;
+      if (view && view.decision === 'explicit') {
+        closeDecidedElsewhere();
+        return;
+      }
       if (!view || !view.eligible || !view.mutable || view.decision !== 'pending') {
         modal().finishClose('expired');
         resetSelectorState();
@@ -445,7 +459,11 @@
       renderFooter(view);
       startCountdown(view);
       updateSummary();
-    }).catch(function () {});
+    }).catch(function (error) {
+      // Its transfer is gone (an Individual choice handed its items off as their
+      // own transfers): nothing is left to choose here.
+      if (selectorTransferId === transferId && error && error.status === 404) closeDecidedElsewhere();
+    });
   }
 
   // ── Confirm / Cancel / Dismiss ──────────────────────────────────────────
@@ -850,6 +868,9 @@
       const payload = event && event.detail || {};
       const transferId = Number(payload.transferId);
       if (Number.isFinite(transferId) && detailTransferId === transferId) renderDetailEntry(transferId);
+      // The open selector re-reads too, so a choice made elsewhere (the
+      // submitting browser's window, another DP page) closes it here (T-1).
+      if (Number.isFinite(transferId) && selectorTransferId === transferId) refreshAuthoritative();
     });
     // Dashboard Recent / Downloads glyph-only chip (§6.3, §6.7-6.8): one
     // delegated listener, no per-row rebinding on every render pass. The

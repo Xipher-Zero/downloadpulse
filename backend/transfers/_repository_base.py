@@ -6331,8 +6331,21 @@ class TransferRepository:
         return {str(row["provider_id"]) for row in rows}
 
     async def rename(self, transfer_id: int, name: str):
+        """Store a root's authoritative name; when that changes the name the
+        lists show (never a provisional title: what an event records), record
+        ``transfer.renamed`` in the same transaction (T-3). The same name again,
+        on every later observation, writes and records nothing."""
+        from transfers.presentation_repository import transfer_display_names
+
         async with get_db() as db:
-            await db.execute("UPDATE torrents SET name=? WHERE id=? AND status!='deleted'", (name, transfer_id))
+            await db.execute("BEGIN IMMEDIATE")
+            before = (await transfer_display_names(db, (int(transfer_id),), provisional=False)).get(int(transfer_id))
+            cursor = await db.execute("UPDATE torrents SET name=? WHERE id=? AND status!='deleted' AND name IS NOT ?",
+                                      (name, transfer_id, name))
+            if cursor.rowcount:
+                after = (await transfer_display_names(db, (int(transfer_id),), provisional=False)).get(int(transfer_id))
+                if after and after != before:
+                    await journal(db, je.renamed(int(transfer_id)))
             await db.commit()
 
     async def adopt_inventory_resource(self, transfer_id: int, resource: ProviderResource, state: ResourceState) -> bool:

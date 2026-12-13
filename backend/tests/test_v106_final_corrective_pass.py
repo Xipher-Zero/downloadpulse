@@ -63,7 +63,7 @@ def test_event_and_snapshot_routes_use_public_timestamp_serialization():
     presentation = source.split("def _public_transfer_presentation", 1)[1].split("def _password_auth_binding", 1)[0]
     assert "result = public_payload(value)" in presentation
     # Details returns exactly the public presentation (plus what it adds to it).
-    assert "result = _public_transfer_presentation(\n        item, application.definitions," in detail
+    assert "result = _public_transfer_presentation(item, application.definitions)" in detail
     assert detail.count("return ") == 1 and "\n    return result\n" in detail
     assert 'return {"snapshots": public_payload(rows)}' in snapshots
 

@@ -36,9 +36,9 @@ def _request(kind, payload, name="fixture"):
     return {"kind": kind, "payload": payload, "name": name, "fingerprint": "", "preferred_provider": None}
 
 
-def _details(request, *, verbatim=True, **extra):
+def _details(request, **extra):
     return _public_transfer_presentation({"id": 1, "status": "downloading", "request": request, **extra},
-                                         definitions, admitted_verbatim=verbatim)
+                                         definitions)
 
 
 # ── Safe unchanged URL ──────────────────────────────────────────────────────
@@ -50,15 +50,18 @@ def test_an_unchanged_safe_url_beyond_the_compact_label_is_complete_and_copyable
     assert "…" in result["original_resource"] and len(result["original_resource"]) <= 180
     assert result["original_resource_sanitized_full"] == raw
     assert result["original_resource_copy_allowed"] is True
-    assert "original_resource_copy_value" not in result
+    assert result["original_resource_copy_value"] == raw          # nothing removed: the URL itself
 
 
 def test_percent_encoding_and_an_explicit_port_are_kept_byte_for_byte():
     raw = "https://files.example:8443/dir%20name/%E2%9C%93/file%2B1.bin"
-    assert _original_resource_url(_request("https", raw), True) == (raw, True)
+    assert _original_resource_url(_request("https", raw)) == (raw, True)
 
 
-# ── Security sanitization: shown sanitized, never copyable ─────────────────
+# ── Security sanitization: shown sanitized; Copy copies only that (T-2) ────
+# Operator, 2026-12-12 (T-2): Copy is offered wherever the complete safe URL is
+# shown, and copies exactly that safe URL as a working link (its trailing
+# redaction mark dropped). What the sanitizer removed is never shown or copied.
 
 @pytest.mark.parametrize("raw, shown", [
     (f"https://files.example/{LONG_PATH}?token={CANARY}", f"https://files.example/{LONG_PATH}?…"),
@@ -69,10 +72,11 @@ def test_percent_encoding_and_an_explicit_port_are_kept_byte_for_byte():
     (f"https://{CANARY}@files.example/a.bin", "https://files.example/a.bin"),
     (f"https://files.example@{CANARY.lower()}.example/a.bin", f"https://{CANARY.lower()}.example/a.bin"),
 ])
-def test_any_removed_component_shows_only_the_sanitized_url_and_denies_copy(raw, shown):
+def test_any_removed_component_shows_and_copies_only_the_sanitized_url(raw, shown):
     result = _details(_request("https", raw))
     assert result["original_resource_sanitized_full"] == shown
-    assert result["original_resource_copy_allowed"] is False
+    assert result["original_resource_copy_allowed"] is True
+    assert result["original_resource_copy_value"] == shown.removesuffix("?…")
     serialized = json.dumps(result)
     for secret in (CANARY, "x=1"):
         if secret.lower() not in shown.lower():
@@ -81,22 +85,22 @@ def test_any_removed_component_shows_only_the_sanitized_url_and_denies_copy(raw,
 
 def test_display_shortening_is_not_redaction_and_redaction_is_not_shortening():
     long_redacted = f"https://files.example/{LONG_PATH}?token={CANARY}"
-    full, allowed = _original_resource_url(_request("https", long_redacted), True)
+    full, allowed = _original_resource_url(_request("https", long_redacted))
     assert full == f"https://files.example/{LONG_PATH}?…" and "…" not in full[:-1]
-    assert allowed is False
+    assert allowed is True
     compact = _safe_original_resource(_request("https", long_redacted))
     assert compact != full and len(compact) <= 180
 
 
 # ── Provenance: redaction before persistence, legacy, other paths ──────────
 
-def test_a_request_without_the_admission_attestation_is_never_copyable():
+def test_copy_no_longer_depends_on_the_admission_attestation():
+    # T-2: the copied value is the safe URL shown, so no proof of verbatim admission is needed.
     raw = "https://files.example/a.bin"
-    result = _details(_request("https", raw), verbatim=False)
-    assert result["original_resource_sanitized_full"] == raw   # still shown in full
-    assert result["original_resource_copy_allowed"] is False
-    assert _original_resource_url(_request("https", raw)) == (raw, False)       # the default is no proof
-    assert _original_resource_url(_request("https", raw), "true") == (raw, False)
+    result = _details(_request("https", raw))
+    assert result["original_resource_sanitized_full"] == raw
+    assert result["original_resource_copy_allowed"] is True
+    assert _original_resource_url(_request("https", raw)) == (raw, True)
     # The request representation carries no attestation of its own.
     assert "admitted_verbatim" not in codec.dump(TransferRequest("https", raw, "a.bin"))
 
@@ -153,17 +157,17 @@ async def test_the_admission_boundary_attests_an_unchanged_submission(engine):
 
 
 @pytest.mark.asyncio
-async def test_credentials_split_out_before_persistence_deny_copy_of_the_clean_looking_remainder(engine):
+async def test_credentials_split_out_before_persistence_are_never_shown_or_copied(engine):
     transfer_id = await _submit(engine, f"https://user:{CANARY}@files.example/a.bin")
     # What is durable now looks exactly like a safe unchanged URL ...
     root = (await _roots(transfer_id))[0]
     assert codec.load(root["payload"])["payload"] == "https://files.example/a.bin"
     assert CANARY not in root["payload"]
-    # ... but it is not what was submitted, and nothing attests that it is.
+    # ... it is not what was submitted (nothing attests that it is); Copy copies the clean URL only.
     assert await _attestations() == []
     result = await _route(engine.repository, transfer_id)
     assert result["original_resource_sanitized_full"] == "https://files.example/a.bin"
-    assert result["original_resource_copy_allowed"] is False
+    assert result["original_resource_copy_value"] == "https://files.example/a.bin"
     assert CANARY not in json.dumps(result)
 
 
@@ -172,7 +176,7 @@ async def test_a_signed_query_is_persisted_for_the_provider_but_never_reaches_de
     transfer_id = await _submit(engine, f"https://files.example/a.bin?sig={CANARY}")
     result = await _route(engine.repository, transfer_id)
     assert result["original_resource_sanitized_full"] == "https://files.example/a.bin?…"
-    assert result["original_resource_copy_allowed"] is False
+    assert result["original_resource_copy_value"] == "https://files.example/a.bin"
     assert CANARY not in json.dumps(result)
 
 
@@ -183,14 +187,15 @@ async def test_each_root_is_attested_on_its_own_and_details_reads_only_the_root_
                                 groups=(1, 1))
     roots = await _roots(transfer_id)
     assert [row["detail"] for row in await _attestations()] == [roots[1]["id"]]
-    assert (await _route(engine.repository, transfer_id))["original_resource_copy_allowed"] is False
+    shown = await _route(engine.repository, transfer_id)
+    assert shown["original_resource_copy_value"] == "https://a.example/x.bin" and CANARY not in json.dumps(shown)
     # And the reverse: the presented root is attested.
     second = await _submit(engine, "https://b.example/y.bin", f"https://user:{CANARY}@a.example/y.bin")
     assert (await _route(engine.repository, second))["original_resource_copy_allowed"] is True
 
 
 @pytest.mark.asyncio
-async def test_unproven_admission_paths_and_legacy_rows_are_never_copyable(engine):
+async def test_unproven_admission_paths_and_legacy_rows_copy_only_their_safe_url(engine):
     raw = "https://files.example/legacy.bin"
     # Any admission that is not the boundary's (no ``verbatim``) proves nothing.
     direct, _created = await engine.repository.admit((TransferRequest("https", raw, "a.bin"),), name="direct",
@@ -200,7 +205,8 @@ async def test_unproven_admission_paths_and_legacy_rows_are_never_copyable(engin
     assert await _submit(engine, "https://files.example/same.bin", deduplicate=True) == first
     assert await _attestations() == []
     for transfer_id in (direct.id, first):
-        assert (await _route(engine.repository, transfer_id))["original_resource_copy_allowed"] is False
+        shown = await _route(engine.repository, transfer_id)
+        assert shown["original_resource_copy_allowed"] is True and CANARY not in json.dumps(shown)
     # A forged attestation for another transfer's root, or a non-root, is not this root's.
     other = await _submit(engine, "https://files.example/other.bin")
     other_root = (await _roots(other))[0]["id"]
@@ -208,7 +214,7 @@ async def test_unproven_admission_paths_and_legacy_rows_are_never_copyable(engin
         await db.execute("INSERT INTO application_events(transfer_id,kind,detail,claimed) VALUES(?,?,?,1)",
                          (direct.id, REQUEST_ADMITTED_VERBATIM, other_root))
         await db.commit()
-    assert (await _route(engine.repository, direct.id))["original_resource_copy_allowed"] is False
+    assert (await _route(engine.repository, direct.id))["original_resource_copy_value"] == raw
 
 
 @pytest.mark.asyncio
@@ -242,7 +248,7 @@ async def test_a_restore_point_carries_the_attestation_into_the_restored_databas
     await database.init_db()
     repository = TransferRepository()
     assert (await _route(repository, attested))["original_resource_copy_allowed"] is True
-    assert (await _route(repository, unattested))["original_resource_copy_allowed"] is False
+    assert (await _route(repository, unattested))["original_resource_copy_value"] == "https://files.example/backed-up.bin"
 
 
 @pytest.mark.asyncio
@@ -272,16 +278,24 @@ def test_resolved_and_failover_urls_never_replace_or_widen_the_original():
 
 # ── Unsupported, ambiguous, normalized or active input ─────────────────────
 
+@pytest.mark.parametrize("raw", [
+    "HTTPS://files.example/a.bin",            # scheme case-folded
+    "https://Files.Example/a.bin",            # host lower-cased
+    "https://files.example",                  # empty path becomes "/"
+    "https://files.example/a.bin?",           # empty query dropped
+    "https://files.example/a.bin#",           # empty fragment dropped
+    " https://files.example/a.bin",           # surrounding whitespace
+    "https://@files.example/a.bin",           # empty userinfo
+    "https://xn--bcher-kva.example\\@evil.example/a.bin",
+])
+def test_a_normalized_web_url_copies_its_normalized_safe_form(raw):
+    full, allowed = _original_resource_url(_request("https", raw))
+    result = _details(_request("https", raw))
+    assert allowed is True and result["original_resource_copy_value"] == full == result["original_resource_sanitized_full"]
+
+
 @pytest.mark.parametrize("kind, raw", [
-    ("https", "HTTPS://files.example/a.bin"),            # scheme case-folded
-    ("https", "https://Files.Example/a.bin"),            # host lower-cased
-    ("https", "https://files.example"),                  # empty path becomes "/"
-    ("https", "https://files.example/a.bin?"),           # empty query dropped
-    ("https", "https://files.example/a.bin#"),           # empty fragment dropped
-    ("https", " https://files.example/a.bin"),           # surrounding whitespace
-    ("https", "https://@files.example/a.bin"),           # empty userinfo
     ("https", "https://bücher.example/a.bin"),           # non-ASCII host
-    ("https", "https://xn--bcher-kva.example\\@evil.example/a.bin"),
     ("https", "https://[2001:db8::1]/a.bin"),            # literal not a plain host
     ("https", "https://files.example/a\nb.bin"),         # control character
     ("https", "javascript:alert(1)//files.example/a.bin"),
@@ -293,7 +307,7 @@ def test_resolved_and_failover_urls_never_replace_or_widen_the_original():
     ("torrent", "files.example/a.torrent"),
 ])
 def test_anything_the_sanitizer_would_alter_or_does_not_present_as_a_web_url_is_never_copyable(kind, raw):
-    full, allowed = _original_resource_url(_request(kind, raw), True)
+    full, allowed = _original_resource_url(_request(kind, raw))
     assert allowed is False
     result = _details(_request(kind, raw))
     assert result["original_resource_copy_allowed"] is False
@@ -312,7 +326,7 @@ def test_remote_file_sources_show_their_complete_sanitized_location_only():
 def test_bytes_and_staged_payloads_are_never_urls():
     uploaded = {"kind": "https", "payload": {"$bytes": "aHR0cHM6Ly9maWxlcy5leGFtcGxlL2EuYmlu"}, "name": "a.bin",
                 "fingerprint": "", "preferred_provider": None}
-    assert _original_resource_url(uploaded, True) == (None, False)
+    assert _original_resource_url(uploaded) == (None, False)
 
 
 # ── No Details context, no new fields ──────────────────────────────────────
@@ -320,8 +334,8 @@ def test_bytes_and_staged_payloads_are_never_urls():
 def test_without_the_durable_request_no_resource_field_is_projected():
     result = _public_transfer_presentation({"id": 1, "status": "downloading"}, definitions)
     assert not [key for key in result if key.startswith("original_resource")]
-    assert _original_resource_url(None, True) == (None, False)
-    assert _original_resource_url({"kind": "https"}, True) == (None, False)
+    assert _original_resource_url(None) == (None, False)
+    assert _original_resource_url({"kind": "https"}) == (None, False)
 
 
 def test_details_stays_behind_the_existing_authentication_boundary():
@@ -339,15 +353,15 @@ WATCH = f"https://www.youtube.com/watch?v={VIDEO}"
 
 
 def test_a_youtube_watch_page_keeps_only_its_declared_video_id_and_stays_copyable():
-    assert _original_resource_url(_request("https", WATCH), True) == (WATCH, True)
+    assert _original_resource_url(_request("https", WATCH)) == (WATCH, True)
     assert _safe_original_resource(_request("https", WATCH)) == WATCH
     for host in ("youtube.com", "m.youtube.com", "music.youtube.com"):
         raw = f"https://{host}/watch?v={VIDEO}"
-        assert _original_resource_url(_request("https", raw), True) == (raw, True)
+        assert _original_resource_url(_request("https", raw)) == (raw, True)
 
 
 @pytest.mark.parametrize("raw, shown", [
-    # Anything else in the query stays redacted, and the URL is not copyable.
+    # Anything else in the query stays redacted, and is never copied.
     (f"{WATCH}&t=42", f"{WATCH}&…"),
     (f"https://www.youtube.com/watch?list=PLfixture&v={VIDEO}", f"{WATCH}&…"),
     (f"{WATCH}&token={CANARY}", f"{WATCH}&…"),
@@ -372,10 +386,12 @@ def test_a_youtube_watch_page_keeps_only_its_declared_video_id_and_stays_copyabl
     (f"https://www.youtube.com:8443/watch?v={VIDEO}", "https://www.youtube.com:8443/watch?…"),
     (f"https://youtu.be/{VIDEO}?si={CANARY}", f"https://youtu.be/{VIDEO}?…"),
 ])
-def test_only_an_unambiguous_valid_declared_identifier_survives_and_partial_redaction_is_never_copyable(raw, shown):
+def test_only_an_unambiguous_valid_declared_identifier_survives_and_copy_copies_only_what_survives(raw, shown):
     result = _details(_request("https", raw))
     assert result["original_resource_sanitized_full"] == shown
-    assert result["original_resource_copy_allowed"] is False
+    # T-2: copyable, as the working link without the redaction mark (a watch page keeps only its ``v``).
+    assert result["original_resource_copy_allowed"] is True
+    assert result["original_resource_copy_value"] == shown.removesuffix("&…").removesuffix("?…")
     assert CANARY not in json.dumps(result)
 
 

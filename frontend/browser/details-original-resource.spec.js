@@ -49,7 +49,7 @@ const tip = page => page.locator('#dp-tooltip');
 const menu = page => page.locator('.dp-row-menu');
 const box = locator => locator.evaluate(node => { const r = node.getBoundingClientRect(); return {x: r.left, y: r.top, width: r.width, height: r.height, right: r.right, bottom: r.bottom}; });
 
-test('the compact row is unchanged and hover shows the complete safe URL, text only, inside the row', async ({page}) => {
+test('the compact row is one line and hover shows the complete safe URL, text only, inside the row', async ({page}) => {
   await boot(page, [detail(1), detail(2, {original_resource_sanitized_full: undefined, original_resource_copy_allowed: false})]);
   await open(page, 2);
   const plain = await box(page.locator('.dp-detail-original-resource'));
@@ -59,7 +59,12 @@ test('the compact row is unchanged and hover shows the complete safe URL, text o
 
   await open(page, 1);
   await expect(value(page)).toHaveText(COMPACT);
-  expect(await box(page.locator('.dp-detail-original-resource'))).toEqual(plain);
+  // T-2 (operator, 2026-12-12): with its chevron the row is one line, so never taller than the
+  // wrapped plain value (no complete URL to expand), in the same column.
+  const row = await box(page.locator('.dp-detail-original-resource'));
+  expect(row.x).toBe(plain.x);
+  expect(row.width).toBe(plain.width);
+  expect(row.height).toBeLessThan(plain.height);
   await expect(tip(page)).toBeHidden();
   await value(page).hover();
   await expect(tip(page)).toBeVisible();
@@ -70,7 +75,7 @@ test('the compact row is unchanged and hover shows the complete safe URL, text o
   await expect(value(page)).not.toHaveAttribute('title');               // no native popup beside it
   // Hovering opens no URL, and the row never moved.
   expect(page.url()).toMatch(/\/$/);
-  expect(await box(page.locator('.dp-detail-original-resource'))).toEqual(plain);
+  expect(await box(page.locator('.dp-detail-original-resource'))).toEqual(row);
   // Beside the value it describes -- just above or below, overlapping it across, never over it -- and
   // inside the viewport.
   const at = await box(value(page));
@@ -327,6 +332,12 @@ test('collapsed by default: the compact value with DP\'s chevron right after it,
   await expect(toggle(page)).toHaveAttribute('data-tooltip', 'Expand Original Resource');
   await expect(toggle(page).locator('svg[data-dp-lucide="chevronRight"]')).toHaveCount(1);
   expect(await follows(page)).toBe(true);
+  // One line (operator, 2026-12-12, T-2): truncated with an ellipsis, never wrapped.
+  const line = await value(page).evaluate(node => ({lines: node.getClientRects().length,
+    truncated: node.scrollWidth > node.clientWidth, ellipsis: getComputedStyle(node).textOverflow,
+    height: node.getBoundingClientRect().height, lineHeight: parseFloat(getComputedStyle(node).lineHeight) || 20}));
+  expect(line).toMatchObject({lines: 1, truncated: true, ellipsis: 'ellipsis'});
+  expect(line.height).toBeLessThan(line.lineHeight * 1.5);
   // No complete URL and no visible Copy URL until the operator expands it.
   await expect(expanded(page)).toBeHidden();
   await expect(copyButton(page)).toBeHidden();
@@ -511,4 +522,15 @@ test('a live language change with Details open relabels the chevron and Copy URL
   expect(await page.evaluate(() => window.__copied)).toEqual([FULL]);
   await toggle(page).click();
   await expect(toggle(page)).toHaveAccessibleName(await toggleName(page, false));
+});
+
+test('a trimmed safe URL offers Copy URL and copies its working link, never the redaction mark (T-2)', async ({page}) => {
+  const watch = 'https://www.youtube.com/watch?v=Fixture_0-a';
+  await boot(page, [detail(30, {original_resource: `${watch}&…`, original_resource_sanitized_full: `${watch}&…`,
+    original_resource_copy_allowed: true, original_resource_copy_value: watch})]);
+  await open(page, 30);
+  await toggle(page).click();
+  await expect(expandedUrl(page)).toHaveText(`${watch}&…`);
+  await copyButton(page).click();
+  await expect.poll(() => page.evaluate(() => window.__copied)).toEqual([watch]);
 });

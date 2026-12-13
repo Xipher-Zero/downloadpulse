@@ -7762,6 +7762,12 @@
    "owner": "frontend/static/ui-file-selection.js",
    "criticality": "normal"
   },
+  "file_selection.decided_elsewhere": {
+   "category": "toast",
+   "context": "The open Select entries / Select files dialog closed by itself because the choice was already made in another window (the browser extension's own window, or another DownloadPulse page). Not a timeout. Must not say 'files': it is used for files and playlist entries alike.",
+   "owner": "frontend/static/ui-file-selection.js",
+   "criticality": "normal"
+  },
   "file_selection.superseded": {
    "category": "toast",
    "context": "The list changed while open.",

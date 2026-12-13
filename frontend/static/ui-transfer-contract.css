@@ -431,13 +431,12 @@ body.light #view-torrents .dp-downloads-bulk-action--resume {
 /* The compact value; the complete safe URL is its tooltip (ui-tooltip.js). */
 .dp-detail-resource { border-radius:var(--dp-radius-xs); cursor:default; }
 .dp-detail-resource:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
-/* The chevron's unbreakable end (a word joiner and the chevron): it brings
-   the value's last characters along, never a line alone. The value breaks
-   between any characters, so no line ever needs a forced break, which would
-   ignore the joiner. */
-.dp-detail-original-resource .dv .dp-detail-resource { word-break:break-all; }
-.dp-detail-resource-end { white-space:nowrap; }
-.dp-detail-resource-end::before { content:"\2060"; }
+/* One line (operator, 2026-12-12, T-2): the compact value truncates with an
+   ellipsis and the chevron stays at its end, never wrapping. */
+.dp-detail-original-resource .dv.dp-detail-resource-row { display:flex; align-items:center; min-width:0; }
+.dp-detail-original-resource .dv.dp-detail-resource-row .dp-detail-resource { flex:0 1 auto; min-width:0; overflow:hidden;
+  white-space:nowrap; text-overflow:ellipsis; unicode-bidi:plaintext; }
+.dp-detail-resource-end { flex:0 0 auto; display:inline-flex; }
 /* DP's disclosure chevron right after the compact value, on its last line:
    the shared ghost icon button, its line box kept (negative block margins), so
    the collapsed row is the compact row it always was. */
