@@ -25109,12 +25109,14 @@
    "backTranslation": "The prompt <b>Connect to an address on the local network?</b> appears when a link points to a device on your private network and the <b>Local network connections</b> setting is turned on (unless <b>Do not confirm local connections</b> is also turned on). <b>Allow</b> applies only to this download. When the \"Local network connections\" setting is turned off, such links are rejected."
   },
   "help.using.questions_downloadpulse_may.download_item_collection": {
-   "source": "e16b20ff0c2d7026",
-   "translation": "f8ee75db1a31d1f5",
+   "source": "a30bfc3796c2a6f3",
+   "translation": "c776ed8cd416db13",
    "provenance": [
     "ai-generated",
-    "ai-review"
-   ]
+    "ai-review",
+    "ai-back-translation"
+   ],
+   "backTranslation": "The \"Choose How to Add\" window appears when you add several links in the \"Quick Add\" field, a playlist, or a video that belongs to a playlist."
   },
   "help.using.questions_downloadpulse_may.authentication_required": {
    "source": "7596e72c986eaa4d",

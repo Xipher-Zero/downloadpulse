@@ -387,14 +387,31 @@ test('an abrupt change while the sidebar is moving settles at once in either dir
       // transitions and the yield, which share one timing) is put 160ms on --
       // past the collapse's 60ms delay into its 200ms, or 160 of the
       // expansion's 250ms -- and drawn there for one frame. It is not waited
-      // for: a loaded runner can draw no frame at all inside it.
-      await page.evaluate(() => {
+      // for: a loaded runner can draw no frame at all inside it. As the
+      // drag's hold does: first the page has registered the crossing (marked
+      // persistent) and its width is moving, seen frame by frame in the page;
+      // that is paused, one rendering update lets the yield start, and only
+      // then is every animation of the change frozen at 160ms. It stays frozen
+      // until the second change, which so arrives while the sidebar is moving.
+      await page.evaluate(() => new Promise((resolve, reject) => {
         const sidebar = document.getElementById('sidebar');
-        const animations = sidebar.getAnimations();
-        if (!animations.some(animation => animation.transitionProperty === 'width')) throw new Error('the sidebar is not moving');
-        for (const animation of animations) animation.currentTime = 160;
-      });
-      await page.evaluate(() => new Promise(requestAnimationFrame));
+        const until = performance.now() + 2000;
+        const look = () => {
+          const moving = sidebar.getAnimations();
+          if (sidebar.dataset.sidebarReflow === 'persistent' && moving.some(animation => animation.transitionProperty === 'width')) {
+            for (const animation of moving) animation.pause();
+            requestAnimationFrame(() => {
+              for (const animation of sidebar.getAnimations()) { animation.pause(); animation.currentTime = 160; }
+              requestAnimationFrame(() => resolve());
+            });
+          } else if (performance.now() > until) {
+            reject(new Error(`the sidebar is not moving (reflow ${sidebar.dataset.sidebarReflow ?? 'none'})`));
+          } else {
+            requestAnimationFrame(look);
+          }
+        };
+        look();
+      }));
       await page.setViewportSize({width: then, height: 1000});
       // Four frames drawn at the new width, each sampled: "settled" is shown
       // over frames that were drawn, not over however many a runner managed

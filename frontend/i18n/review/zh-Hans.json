@@ -24253,12 +24253,14 @@
    "backTranslation": "When a link points to a device on your private network and <b>Local network connections</b> is on (unless <b>Skip local connection confirmation</b> is also on), <b>Connect to a local network address?</b> appears. <b>Allow</b> applies only to that download. When local network connections are off, such links are refused."
   },
   "help.using.questions_downloadpulse_may.download_item_collection": {
-   "source": "e16b20ff0c2d7026",
-   "translation": "5803b365cbe89ae4",
+   "source": "a30bfc3796c2a6f3",
+   "translation": "a14179b1f516067b",
    "provenance": [
     "ai-generated",
-    "ai-review"
-   ]
+    "ai-review",
+    "ai-back-translation"
+   ],
+   "backTranslation": "When adding multiple links in Quick Add, or adding a playlist or a video belonging to a playlist, \"Choose How to Add\" appears."
   },
   "help.using.questions_downloadpulse_may.authentication_required": {
    "source": "7596e72c986eaa4d",

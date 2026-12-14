@@ -308,6 +308,7 @@ test.describe('handheld sheets present their whole exit', () => {
     const IDS = {theme: 'theme-picker', more: 'shell-more', cap: 'runtime-cap-menu'};
     // Every frame: which sheets are drawn, and how far each panel is from rest (0) toward its bar (1).
     const record = () => page.evaluate(ids => {
+      window.__handoff?.stop?.();
       const out = window.__handoff = {frames: [], exits: {}, start: performance.now()};
       const end = performance.now() + 1500;
       // Each sheet's closing roll-back: where its end transform leaves the
@@ -323,28 +324,42 @@ test.describe('handheld sheets present their whole exit', () => {
         const top = part.top - new DOMMatrixReadOnly(getComputedStyle(panel).transform).m42 + y;
         return Math.round((1 - Math.max(0, Math.min(box.bottom, top + part.height) - Math.max(box.top, top)) / part.height) * 100) / 100;
       };
+      // Each closing roll-back is caught as it starts: transitionrun on the sheet's own panel, for
+      // its transform, while the sheet is closing, armed here before the interaction. A frame need
+      // not land inside the exit for it to be seen (a loaded runner may draw none of it).
+      const listeners = {};
+      const unlisten = name => { listeners[name]?.(); delete listeners[name]; };
+      for (const [name, id] of Object.entries(ids)) {
+        const sheet = document.getElementById(id), panel = sheet.firstElementChild;
+        const started = event => {
+          if (event.target !== panel || event.propertyName !== 'transform' || !('dpSheetExit' in sheet.dataset)) return;
+          const motion = panel.getAnimations().find(item => item instanceof CSSTransition && item.transitionProperty === 'transform');
+          if (!motion) return;
+          const entry = motions[name] = {end: endOf(sheet, motion), state: 'running'};
+          motion.finished.then(() => { entry.state = 'finished'; }, () => { entry.state = 'cancelled'; });
+        };
+        panel.addEventListener('transitionrun', started);
+        listeners[name] = () => panel.removeEventListener('transitionrun', started);
+      }
+      out.stop = () => Object.keys(listeners).forEach(unlisten);
       const tick = () => {
         const shown = {};
         for (const [name, id] of Object.entries(ids)) {
           const sheet = document.getElementById(id);
           if (getComputedStyle(sheet).display === 'none') {
-            if (motions[name]) out.exits[name] = {t: Math.round(performance.now() - out.start), end: motions[name].end, state: motions[name].state};
+            if (motions[name]) {
+              out.exits[name] = {t: Math.round(performance.now() - out.start), end: motions[name].end, state: motions[name].state};
+              unlisten(name);
+            }
             delete motions[name];
             continue;
-          }
-          if (!motions[name] && 'dpSheetExit' in sheet.dataset) {
-            const motion = sheet.firstElementChild.getAnimations().find(item => item instanceof CSSTransition && item.transitionProperty === 'transform');
-            if (motion) {
-              const entry = motions[name] = {end: endOf(sheet, motion), state: 'running'};
-              motion.finished.then(() => { entry.state = 'finished'; }, () => { entry.state = 'cancelled'; });
-            }
           }
           const box = sheet.getBoundingClientRect(), part = sheet.firstElementChild.getBoundingClientRect();
           const visible = Math.max(0, Math.min(box.bottom, part.bottom) - Math.max(box.top, part.top));
           shown[name] = Math.round((1 - visible / part.height) * 100) / 100;
         }
         out.frames.push({t: Math.round(performance.now() - out.start), shown});
-        if (performance.now() < end) requestAnimationFrame(tick);
+        if (performance.now() < end) requestAnimationFrame(tick); else out.stop();
       };
       requestAnimationFrame(tick);
     }, IDS);

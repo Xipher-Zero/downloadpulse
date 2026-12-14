@@ -24738,12 +24738,14 @@
    "backTranslation": "<b>Connect to a local network address?</b> appears when a link points to a device on your private network and <b>Local network connections</b> is enabled (unless <b>Skip local connection confirmation</b> is also enabled). <b>Allow</b> applies only to this download. When Local network connections is disabled, these links are refused."
   },
   "help.using.questions_downloadpulse_may.download_item_collection": {
-   "source": "e16b20ff0c2d7026",
-   "translation": "5452508fd1ecec8d",
+   "source": "a30bfc3796c2a6f3",
+   "translation": "c96d5da9b5137ff5",
    "provenance": [
     "ai-generated",
-    "ai-review"
-   ]
+    "ai-review",
+    "ai-back-translation"
+   ],
+   "backTranslation": "\"Choose How to Add\" appears when you add several links in Quick Add, a playlist, or a video that is part of a playlist."
   },
   "help.using.questions_downloadpulse_may.authentication_required": {
    "source": "7596e72c986eaa4d",

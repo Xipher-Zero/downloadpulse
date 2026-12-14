@@ -24759,12 +24759,14 @@
    "backTranslation": "The <b>Connect to a local network address?</b> dialog appears when a link points to a device on a private network and <b>Local network connections</b> is on (unless <b>Skip local connection confirmation</b> is also on). <b>Allow</b> applies only to that download. When Local network connections is off, such links are refused."
   },
   "help.using.questions_downloadpulse_may.download_item_collection": {
-   "source": "e16b20ff0c2d7026",
-   "translation": "8e1cc1192ed81666",
+   "source": "a30bfc3796c2a6f3",
+   "translation": "ee4702667d2bf7a9",
    "provenance": [
     "ai-generated",
-    "ai-review"
-   ]
+    "ai-review",
+    "ai-back-translation"
+   ],
+   "backTranslation": "\"Choose How to Add\" appears when you add multiple links in Quick Add, or when you add a playlist or a video contained in a playlist."
   },
   "help.using.questions_downloadpulse_may.authentication_required": {
    "source": "7596e72c986eaa4d",

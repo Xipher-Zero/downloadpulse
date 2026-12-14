@@ -207,6 +207,43 @@ def test_a_bullet_title_loses_its_markdown_but_keeps_a_code_spans_text(tmp_path)
         assert run.returncode == 0, run.stdout + run.stderr
 
 
+WRAPPED_CHANGELOG = """## [3.1.0] — Wrapped leads
+
+### Fixed
+
+- **A lead that wraps onto the bullet's
+  next line, and   a third
+\tone.** Its explanation follows.
+- **An unclosed lead does not take the next bullet
+  as its own. More prose.
+- **The next bullet keeps its lead.** Prose.
+- **A lead never crosses a blank line
+
+  into a later paragraph.** Prose.
+- **Nested items are not continuations
+  - **Not a lead.** A nested item.
+- **Nested leads stay out.** Prose.
+  - **Nested item.** Its bold is not a release title.
+  1. **Numbered nested item.** Nor is this.
+"""
+
+
+def test_a_lead_wrapped_over_its_bullets_own_lines_is_one_title_and_never_crosses_a_bullet():
+    # CHANGELOG entries of 1.0.14 and before wrap long leads (CHANGELOG.md line 84 and others).
+    metainfo = _generator()
+    entries = metainfo.released_entries(WRAPPED_CHANGELOG)
+    assert entries == [("3.1.0", "Wrapped leads", [("Fixed", [
+        "A lead that wraps onto the bullet's next line, and   a third one.",
+        "The next bullet keeps its lead.",
+        "Nested leads stay out.",
+    ])])]
+    template = (FLATPAK / "net.downloadpulse.desktop.metainfo.xml").read_text(encoding="utf-8")
+    filled = metainfo.fill(template, metainfo.releases_xml(entries, {"3.1.0": "2027-02-01"}))
+    items = [li.text for li in ET.fromstring(filled.encode()).find("releases").iter("li")]
+    assert items == [lead for _name, leads in entries[0][2] for lead in leads]
+    assert not any("\n" in item or "\t" in item for item in items)
+
+
 def _screenshots():
     spec = importlib.util.spec_from_file_location("flatpak_screenshots", FLATPAK / "screenshots.py")
     module = importlib.util.module_from_spec(spec)

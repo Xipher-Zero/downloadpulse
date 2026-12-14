@@ -26,8 +26,10 @@ ROOT = Path(__file__).resolve().parents[3]
 TEMPLATE = Path(__file__).with_name("net.downloadpulse.desktop.metainfo.xml")
 HEADING = re.compile(r"^## \[(\d+(?:\.\d+)+)\] — (.+)$", re.M)
 SECTION = re.compile(r"^### (.+)$", re.M)
-# A bullet's bold lead: ``- **Title.** the rest`` or ``- **Title:** the rest``.
-LEAD = re.compile(r"^- \*\*(.+?)\*\*", re.M)
+# A bullet's bold lead: ``- **Title.** the rest`` or ``- **Title:** the rest``. A
+# lead may wrap onto the bullet's own indented continuation lines; it never
+# crosses a blank line, a nested list item or the next top-level bullet.
+LEAD = re.compile(r"^- \*\*((?:[^*\n]|\*(?!\*)|\n[ \t]+(?![ \t]|[-*+][ \t]|\d+[.)][ \t]))+?)\*\*", re.M)
 RELEASE_NOTES = "https://github.com/Xipher-Zero/downloadpulse/releases/tag/v{}"
 
 
@@ -59,7 +61,7 @@ def released_entries(changelog: str) -> list[tuple[str, str, list[tuple[str, lis
         sections = []
         for at, mark in enumerate(marks):
             text = body[mark.end():marks[at + 1].start() if at + 1 < len(marks) else len(body)]
-            leads = [plain(lead) for lead in LEAD.findall(text)]
+            leads = [plain(re.sub(r"[ \t]*\n[ \t]*", " ", lead)) for lead in LEAD.findall(text)]
             if leads:
                 sections.append((mark.group(1).strip(), leads))
         entries.append((heading.group(1), title, sections))
