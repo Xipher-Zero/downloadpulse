@@ -2824,7 +2824,7 @@
     {
       "id": "br-downloads-status-menu-after-enter",
       "title": "Downloads mobile Status menu still visible after Tab out of it",
-      "status": "established-test-defect",
+      "status": "corrected",
       "kind": "intermittent",
       "domain": "browser",
       "members": [
@@ -2849,11 +2849,17 @@
         "negative control and corrected case: release-1.0.15/STATE.md, logs/br-corrected-r3.log"
       ],
       "correction": {
-        "commit": null,
+        "commit": "82e98c909e7a51ced7741ace4b3773a47f7996a9",
         "description": "downloads-mobile-header-bulk-filters.spec.js: before Tab out of the menu, expect a menu option focused."
       },
-      "closure": null,
-      "residual": "Closure needs the Browser Runtime run of the next 1.0.15 candidate.",
+      "closure": {
+        "qualification_runs": [
+          "browser-runtime 49089323397 (82e98c90, v1.0.15 release commit; all 12 jobs success)"
+        ],
+        "rationale": "Passed in the exact-source CI of the v1.0.15 release commit (TASK 2).",
+        "closed_at": "2026-12-13T10:10:00Z"
+      },
+      "residual": null,
       "related": [],
       "history": [
         {
@@ -2865,6 +2871,11 @@
           "date": "2026-12-13",
           "status": "established-test-defect",
           "note": "TASK 2: recurred on 77618755; mechanism established by negative control; correction staged with the next candidate."
+        },
+        {
+          "date": "2026-12-13",
+          "status": "corrected",
+          "note": "closed on the v1.0.15 release commit 82e98c90 (TASK 2)"
         }
       ]
     },
@@ -3120,7 +3131,7 @@
     {
       "id": "br-1015-ws1-c01-dashboard-read-predicate",
       "title": "Dashboard read identified as order=queue after C01 moved it to order=activity",
-      "status": "established-test-defect",
+      "status": "corrected",
       "kind": "deterministic",
       "domain": "browser",
       "members": [
@@ -3156,11 +3167,17 @@
         "AUDIT-1.0.15 R3 (release-1.0.15/audit/evidence/R3-browser-runtime.md); run 49058884118 traces/error-context (shards 2,3,4,5,7,10); TASK-1 qualification evidence G1-Q01*.md, C-9 (15 passed locally on the corrected specs, Playwright 1.65.2)"
       ],
       "correction": {
-        "commit": null,
+        "commit": "234e5a220b0414aad8e6557a8b1b32959e55ebc8",
         "description": "Predicates match order=activity; Q01e asserts activity read, server-order rendering without re-sort, fit-limited, read-only, Downloads order=queue."
       },
-      "closure": null,
-      "residual": "Closure needs the TASK 2 exact-source Browser Runtime run of the corrected specs; the correction commit is the TASK 1 Gate 10 core commit.",
+      "closure": {
+        "qualification_runs": [
+          "browser-runtime 49089323397 (82e98c90, v1.0.15 release commit; all 12 jobs success)"
+        ],
+        "rationale": "Passed in the exact-source CI of the v1.0.15 release commit (TASK 2).",
+        "closed_at": "2026-12-13T10:10:00Z"
+      },
+      "residual": null,
       "related": [
         "br-group-candidates-enter-row-details"
       ],
@@ -3169,13 +3186,18 @@
           "date": "2026-12-12",
           "status": "established-test-defect",
           "note": "Reviewed in TASK 1 (1.0.15 qualification/audit closure) Gate 1; corrected specs staged for Gate 9."
+        },
+        {
+          "date": "2026-12-13",
+          "status": "corrected",
+          "note": "closed on the v1.0.15 release commit 82e98c90 (TASK 2)"
         }
       ]
     },
     {
       "id": "br-1015-ws1-c02-failed-row-reorder-subject",
       "title": "Reorder proofs used a Failed row, which has no grip or drag cell since C02",
-      "status": "established-test-defect",
+      "status": "corrected",
       "kind": "deterministic",
       "domain": "browser",
       "members": [
@@ -3199,24 +3221,35 @@
         "AUDIT-1.0.15 R3 (release-1.0.15/audit/evidence/R3-browser-runtime.md); run 49058884118 traces/error-context (shards 2,3,4,5,7,10); TASK-1 qualification evidence G1-Q01*.md, C-9 (15 passed locally on the corrected specs, Playwright 1.65.2)"
       ],
       "correction": {
-        "commit": null,
+        "commit": "234e5a220b0414aad8e6557a8b1b32959e55ebc8",
         "description": "Subjects moved to eligible rows 9703/9705; C02 assertions added; file-selection chip offered on 9705 with a server value ('choose')."
       },
-      "closure": null,
-      "residual": "Closure needs the TASK 2 exact-source Browser Runtime run of the corrected specs; the correction commit is the TASK 1 Gate 10 core commit.",
+      "closure": {
+        "qualification_runs": [
+          "browser-runtime 49089323397 (82e98c90, v1.0.15 release commit; all 12 jobs success)"
+        ],
+        "rationale": "Passed in the exact-source CI of the v1.0.15 release commit (TASK 2).",
+        "closed_at": "2026-12-13T10:10:00Z"
+      },
+      "residual": null,
       "related": [],
       "history": [
         {
           "date": "2026-12-12",
           "status": "established-test-defect",
           "note": "Reviewed in TASK 1 (1.0.15 qualification/audit closure) Gate 1; corrected specs staged for Gate 9."
+        },
+        {
+          "date": "2026-12-13",
+          "status": "corrected",
+          "note": "closed on the v1.0.15 release commit 82e98c90 (TASK 2)"
         }
       ]
     },
     {
       "id": "br-1015-ws1-d02-progress-help-oracles",
       "title": "Help/status oracles counted or walked the D02 progress section as status words or unkeyed text",
-      "status": "established-test-defect",
+      "status": "corrected",
       "kind": "deterministic",
       "domain": "browser",
       "members": [
@@ -3260,24 +3293,35 @@
         "AUDIT-1.0.15 R3 (release-1.0.15/audit/evidence/R3-browser-runtime.md); run 49058884118 traces/error-context (shards 2,3,4,5,7,10); TASK-1 qualification evidence G1-Q01*.md, C-9 (15 passed locally on the corrected specs, Playwright 1.65.2)"
       ],
       "correction": {
-        "commit": null,
+        "commit": "234e5a220b0414aad8e6557a8b1b32959e55ebc8",
         "description": "status-explanations scoped + D02 assertions; walkers in localization-help/localization-settings-help accept .dp-help-progress-example text only when ⟦…⟧."
       },
-      "closure": null,
-      "residual": "Closure needs the TASK 2 exact-source Browser Runtime run of the corrected specs; the correction commit is the TASK 1 Gate 10 core commit.",
+      "closure": {
+        "qualification_runs": [
+          "browser-runtime 49089323397 (82e98c90, v1.0.15 release commit; all 12 jobs success)"
+        ],
+        "rationale": "Passed in the exact-source CI of the v1.0.15 release commit (TASK 2).",
+        "closed_at": "2026-12-13T10:10:00Z"
+      },
+      "residual": null,
       "related": [],
       "history": [
         {
           "date": "2026-12-12",
           "status": "established-test-defect",
           "note": "Reviewed in TASK 1 (1.0.15 qualification/audit closure) Gate 1; corrected specs staged for Gate 9."
+        },
+        {
+          "date": "2026-12-13",
+          "status": "corrected",
+          "note": "closed on the v1.0.15 release commit 82e98c90 (TASK 2)"
         }
       ]
     },
     {
       "id": "br-1015-ws1-e05-speed-cap-locator",
       "title": "Set Custom located by '.runtime-cap-custom button', ambiguous after E05 steppers",
-      "status": "established-test-defect",
+      "status": "corrected",
       "kind": "deterministic",
       "domain": "browser",
       "members": [
@@ -3297,24 +3341,35 @@
         "AUDIT-1.0.15 R3 (release-1.0.15/audit/evidence/R3-browser-runtime.md); run 49058884118 traces/error-context (shards 2,3,4,5,7,10); TASK-1 qualification evidence G1-Q01*.md, C-9 (15 passed locally on the corrected specs, Playwright 1.65.2)"
       ],
       "correction": {
-        "commit": null,
+        "commit": "234e5a220b0414aad8e6557a8b1b32959e55ebc8",
         "description": "Locator: #runtime-cap-menu [data-dp-click=applyTopbarCustomSpeedCap]."
       },
-      "closure": null,
-      "residual": "Closure needs the TASK 2 exact-source Browser Runtime run of the corrected specs; the correction commit is the TASK 1 Gate 10 core commit.",
+      "closure": {
+        "qualification_runs": [
+          "browser-runtime 49089323397 (82e98c90, v1.0.15 release commit; all 12 jobs success)"
+        ],
+        "rationale": "Passed in the exact-source CI of the v1.0.15 release commit (TASK 2).",
+        "closed_at": "2026-12-13T10:10:00Z"
+      },
+      "residual": null,
       "related": [],
       "history": [
         {
           "date": "2026-12-12",
           "status": "established-test-defect",
           "note": "Reviewed in TASK 1 (1.0.15 qualification/audit closure) Gate 1; corrected specs staged for Gate 9."
+        },
+        {
+          "date": "2026-12-13",
+          "status": "corrected",
+          "note": "closed on the v1.0.15 release commit 82e98c90 (TASK 2)"
         }
       ]
     },
     {
       "id": "py-1015-core-boundary-edge-reads",
       "title": "Core boundary guard: external/service.py held 5 direct core-table reads (AUDIT-1.0.15 R1-D2/R3-D1)",
-      "status": "established-product-defect",
+      "status": "corrected",
       "kind": "deterministic",
       "domain": "pytest",
       "members": [
@@ -3338,21 +3393,32 @@
         "commit": "2493bcc23744c64dc4652f98f11b43a1aa8c4144",
         "description": "Five direct core-table reads in external/service.py moved behind transfers/demand_fulfilment.py read-model predicates; the guard is unchanged."
       },
-      "closure": null,
-      "residual": "Closure needs the TASK 2 exact-source Tests run with contract 4/8 (test_v102_core_boundaries) green; local passes do not close a family.",
+      "closure": {
+        "qualification_runs": [
+          "tests 49089323361 (82e98c90, v1.0.15 release commit): contract 4/8 job 151002000168, 1490 passed, 0 failed"
+        ],
+        "rationale": "Passed in the exact-source CI of the v1.0.15 release commit (TASK 2).",
+        "closed_at": "2026-12-13T10:10:00Z"
+      },
+      "residual": null,
       "related": [],
       "history": [
         {
           "date": "2026-12-12",
           "status": "established-product-defect",
           "note": "Reviewed in TASK 1 (1.0.15 qualification/audit closure): the guard was valid and caught real edge drift; corrected in 2493bcc (audit correctives B01). Awaiting TASK 2 exact-source Tests contract."
+        },
+        {
+          "date": "2026-12-13",
+          "status": "corrected",
+          "note": "closed on the v1.0.15 release commit 82e98c90 (TASK 2)"
         }
       ]
     },
     {
       "id": "job-1015-security-pip-audit-orjson",
       "title": "Tests security job failed: pip-audit found orjson advisories (AUDIT-1.0.15 R3-1)",
-      "status": "established-product-defect",
+      "status": "corrected",
       "kind": "deterministic",
       "domain": "job",
       "members": [
@@ -3376,14 +3442,25 @@
         "commit": "2493bcc23744c64dc4652f98f11b43a1aa8c4144",
         "description": "orjson removed from every shipped lock (operator-approved 2026-12-12); ujson fallback qualified."
       },
-      "closure": null,
-      "residual": "Closure needs the TASK 2 exact-source Tests security job green (pip-audit, then Bandit actually running). The signature is generic ('job failed; no test case identified'), so any later security-job failure matches this family by signature only and must be judged on its own log.",
+      "closure": {
+        "qualification_runs": [
+          "tests 49089323361 (82e98c90, v1.0.15 release commit): security job 151001999609, pip-audit no known vulnerabilities, Bandit no issues"
+        ],
+        "rationale": "Passed in the exact-source CI of the v1.0.15 release commit (TASK 2).",
+        "closed_at": "2026-12-13T10:10:00Z"
+      },
+      "residual": null,
       "related": [],
       "history": [
         {
           "date": "2026-12-12",
           "status": "established-product-defect",
           "note": "Reviewed in TASK 1 (1.0.15 qualification/audit closure): real advisory, corrected in 2493bcc (audit correctives B04). Awaiting TASK 2 exact-source Tests security."
+        },
+        {
+          "date": "2026-12-13",
+          "status": "corrected",
+          "note": "closed on the v1.0.15 release commit 82e98c90 (TASK 2)"
         }
       ]
     },
