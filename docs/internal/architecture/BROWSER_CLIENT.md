@@ -683,12 +683,12 @@ anything listening on this computer could serve or open.
   issues a fresh 256-bit credential. A wrong ticket consumes nothing; a new
   launch's ticket ends the previous credential. Refused: `403
   desktop.window_credential`.
-- **Redemption admission** (`desktop_listener.window_session_request`, checked
-  before the ticket is looked at; review S6): a direct request to the window's
+- **Redemption admission** (`desktop_listener.window_session_request`; its
+  header checks before the ticket is looked at; review S6): a direct request to the window's
   own address, not through Local Port's relay and without forwarding headers
   (`window_request`); `Host` exactly `127.0.0.1:<window port>`; `Origin`, when
   sent, exactly `http://127.0.0.1:<window port>`; `Sec-Fetch-Site`, when sent,
-  `same-origin`; and on Linux the peer check below. A page the person has open
+  `same-origin`; and on Linux and macOS the peer check below. A page the person has open
   elsewhere, rebinding a name to `127.0.0.1`, names another `Host` or `Origin`.
 - **The credential** lives only in the window origin's `sessionStorage` (the
   origin includes the port) and is sent only as the `X-DP-Window` header of the
@@ -711,12 +711,26 @@ anything listening on this computer could serve or open.
   socket is the reverse row and is never matched -- review S4). Zero rows,
   several, or an unreadable table refuse; the row's UID must equal the
   backend's own.
-- **Windows and macOS: not yet shown.** `window_peer_is_own_account` returns
-  true there, on the premise that another non-admin account cannot read the
-  shell's command line. That premise is a **release-stage proof, release-blocking**
-  (S1-W for Windows/WebView2, S1-M for macOS/WKWebView), not yet demonstrated;
-  if it fails, that platform needs a peer-owner check like Linux's.
-- **Not covered.** A process of the same account can read the ticket and
+- **macOS: the peer's account too (S1-M, 2026-12-15).** `/bin/ps` is setuid
+  root, so every account reads every other's command lines, ticket included
+  (shown on macOS 27.2.1). `darwin_peer_is_own_account` runs `/usr/sbin/lsof`
+  (not setuid: as this account it inspects only this account's processes;
+  `-a -u <own uid>` besides) for the client's port and requires the socket
+  listed exactly as `client->server` (DownloadPulse's accepted socket is the
+  reverse and never matched). WKWebView's connections come from its
+  `com.apple.WebKit.Networking` process, which runs as the same account.
+  Nothing listed, lsof missing, failing or past its 5 s limit refuse.
+- **Windows: the command-line premise holds (2026-12-15; the rest of S1-W is separate).** `window_peer_is_own_account`
+  returns true there: a non-admin account cannot open another account's
+  process for `PROCESS_QUERY_INFORMATION | PROCESS_VM_READ`, which reading a
+  command line needs (shown on Windows NT 10.0.26100: 4 of 101 processes
+  openable, all its own). An administrator can, as on every platform.
+- **Order.** The route checks the headers, then that the ticket is the
+  outstanding one (without redeeming it), and only then the peer's account, in
+  a thread: no caller without the ticket makes the backend run lsof.
+- **Not covered.** A general TCP relay this account runs (`ssh -L`, a local
+  proxy) passes the peer check, as any same-account program does.
+  A process of the same account can read the ticket and
   redeem it first; the window then holds no credential and asks nothing
   (fail closed). There is no fallback to an unauthenticated approval anywhere.
 

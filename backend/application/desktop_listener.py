@@ -24,9 +24,11 @@ regardless, and the listener stays down -- the supervisor tells the person
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 import logging
 import os
 import socket
+import subprocess
 import sys
 from contextlib import suppress
 
@@ -305,14 +307,35 @@ def peer_owner_uid(client: tuple[str, int], server: tuple[str, int],
     return found[0] if len(found) == 1 else None
 
 
-def window_session_request(request) -> bool:
-    """The admission a window-session redemption needs beyond the ticket
-    (AUDIT-1.0.16 AC-01 P2, review S6): a direct request to the window's own
-    address (``window_request``) naming exactly that address as its Host, no
-    other Origin than it, no cross-site fetch, and on Linux from this
-    account's own process (``window_peer_is_own_account``). A page the person
-    has open elsewhere -- one rebinding a name to 127.0.0.1 -- names another
-    Host or Origin, and is refused before any ticket is looked at."""
+_LSOF = "/usr/sbin/lsof"
+
+
+def darwin_peer_is_own_account(client: tuple[str, int], server: tuple[str, int], run=subprocess.run) -> bool:
+    """macOS: whether a process of this account holds the CLIENT's end of a
+    loopback IPv4 connection to this server. macOS shows every account's
+    command lines to every other (``/bin/ps`` is setuid root), so the shell's
+    window ticket is readable there as on Linux (release proof S1-M,
+    2026-12-15). ``lsof`` is not setuid: run as this account it can inspect
+    only this account's processes, and ``-u`` keeps it to them besides. The
+    client end must be listed exactly as ``client->server`` (this process's
+    own accepted socket is the reverse, and is never matched). Anything else --
+    no such socket, another account's, lsof missing, failing or slow -- is
+    False, refused by the caller. Asked only for the holder of the outstanding
+    window ticket, off the event loop (``api.routes`` desktop_window_session)."""
+    try:
+        host, port = str(ipaddress.IPv4Address(client[0])), int(client[1])
+        want = f"n{host}:{port}->{ipaddress.IPv4Address(server[0])}:{int(server[1])}"
+        listed = run([_LSOF, "-a", "-u", str(os.getuid()), "-n", "-P", f"-iTCP@{host}:{port}",
+                      "-sTCP:ESTABLISHED", "-F", "pn"], capture_output=True, text=True, timeout=5,
+                     check=False, stdin=subprocess.DEVNULL, env={"PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "LC_ALL": "C"})
+    except (ValueError, OSError, subprocess.SubprocessError):
+        return False
+    return listed.returncode == 0 and want in listed.stdout.splitlines()
+
+
+def window_session_headers(request) -> bool:
+    """``window_session_request`` without the peer's account: the cheap checks,
+    made before the ticket is looked at."""
     port = internal_port()
     if port is None or not window_request(request):
         return False
@@ -322,23 +345,38 @@ def window_session_request(request) -> bool:
     origin = request.headers.get("origin")
     if origin is not None and origin != f"http://{own}":
         return False
-    if request.headers.get("sec-fetch-site") not in (None, "same-origin"):
-        return False
-    return window_peer_is_own_account(request)
+    return request.headers.get("sec-fetch-site") in (None, "same-origin")
+
+
+def window_session_request(request) -> bool:
+    """The admission a window-session redemption needs beyond the ticket
+    (AUDIT-1.0.16 AC-01 P2, review S6): a direct request to the window's own
+    address (``window_request``) naming exactly that address as its Host, no
+    other Origin than it, no cross-site fetch, and on Linux and macOS
+    from this account's own process (``window_peer_is_own_account``). A page the person
+    has open elsewhere -- one rebinding a name to 127.0.0.1 -- names another
+    Host or Origin, and is refused before any ticket is looked at. The route
+    checks the headers, then that the ticket is outstanding, and only then the
+    peer, in a thread (macOS runs lsof)."""
+    return window_session_headers(request) and window_peer_is_own_account(request)
 
 
 def window_peer_is_own_account(request) -> bool:
     """Whether the request's connection comes from a process of the account
-    this backend runs as (AUDIT-1.0.16 AC-01 P2). Linux: required, through the
-    kernel's socket table -- another account can read the shell's command line
-    there, ticket included. Elsewhere: the premise that another (non-admin)
-    account cannot read the shell's command line, a release-stage proof
-    (S1-W, S1-M); True here."""
-    if not sys.platform.startswith("linux"):
+    this backend runs as (AUDIT-1.0.16 AC-01 P2). Linux and macOS: required --
+    another account can read the shell's command line there, ticket included --
+    through the kernel's socket table (Linux) or this account's own view of its
+    processes' sockets (macOS, ``darwin_peer_is_own_account``). Windows: the
+    premise that another non-admin account cannot read the shell's command
+    line (shown 2026-12-15; the rest of release proof S1-W is separate); True
+    there."""
+    if sys.platform == "win32":
         return True
     client, server = request.client, request.scope.get("server")
     if client is None or not server:
         return False
+    if sys.platform == "darwin":
+        return darwin_peer_is_own_account((client[0], client[1]), (server[0], server[1]))
     return peer_owner_uid((client[0], client[1]), (server[0], server[1])) == os.getuid()
 
 

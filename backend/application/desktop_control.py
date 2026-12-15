@@ -334,12 +334,19 @@ def issue_window_ticket(ticket: str) -> None:
     _window_ticket, _window_credential = (ticket, time.monotonic() + WINDOW_TICKET_SECONDS), None
 
 
+def window_ticket_outstanding(ticket: object) -> bool:
+    """Whether ``ticket`` is the current launch's unexpired ticket, without
+    redeeming it: the redemption's costlier admission (the peer's account) runs
+    only for its holder, never for any local caller that names the port."""
+    current = _window_ticket
+    return (current is not None and isinstance(ticket, str) and current[1] > time.monotonic()
+            and secrets.compare_digest(current[0].encode(), ticket.encode()))
+
+
 def redeem_window_ticket(ticket: object) -> str | None:
     """The window's credential for the current launch's ticket, exactly once."""
     global _window_ticket, _window_credential
-    current = _window_ticket
-    if (current is None or not isinstance(ticket, str) or current[1] <= time.monotonic()
-            or not secrets.compare_digest(current[0].encode(), ticket.encode())):
+    if not window_ticket_outstanding(ticket):
         return None
     _window_ticket = None
     _window_credential = secrets.token_urlsafe(32)

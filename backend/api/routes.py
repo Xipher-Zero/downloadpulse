@@ -1588,9 +1588,13 @@ def _require_window_credential(request: Request) -> None:
 @router.post("/desktop/window/session")
 async def desktop_window_session(body: DesktopWindowSession, request: Request):
     _require_desktop("Only the desktop application has a window.", "desktop.window_only")
-    from application.desktop_control import redeem_window_ticket
-    from application.desktop_listener import window_session_request
-    credential = redeem_window_ticket(body.ticket) if window_session_request(request) else None
+    from application.desktop_control import redeem_window_ticket, window_ticket_outstanding
+    from application.desktop_listener import window_peer_is_own_account, window_session_headers
+    # Cheap checks, then the ticket, and only for its holder the peer's account
+    # (macOS runs lsof), off the event loop.
+    admitted = (window_session_headers(request) and window_ticket_outstanding(body.ticket)
+                and await asyncio.to_thread(window_peer_is_own_account, request))
+    credential = redeem_window_ticket(body.ticket) if admitted else None
     if credential is None:
         raise DisplayError(403, "Only the DownloadPulse window can do this.", code="desktop.window_credential")
     return JSONResponse({"credential": credential}, headers={"Cache-Control": "no-store"})
