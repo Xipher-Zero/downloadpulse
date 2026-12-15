@@ -255,7 +255,7 @@
                data-dp-auth-transfer-id="${active.transferId}"
                role="dialog" aria-modal="true"
                aria-labelledby="dp-auth-required-title"
-               aria-describedby="dp-auth-required-download ${authority ? `dp-auth-required-authority ${disclose ? 'dp-auth-required-recipient-note ' : ''}` : blind ? 'dp-auth-required-recipient-unknown ' : ''}${identity ? 'dp-auth-required-identity-note ' : ''}dp-auth-required-error">
+               aria-describedby="dp-auth-required-download ${authority ? 'dp-auth-required-authority ' + (disclose ? 'dp-auth-required-recipient-note ' : '') : blind ? 'dp-auth-required-recipient-unknown ' : ''}${identity ? 'dp-auth-required-identity-note ' : ''}dp-auth-required-error">
         <header class="dp-modal-header dp-auth-required-header">
           <div class="dp-modal-title" id="dp-auth-required-title" ${keyed(identity ? 'auth_required.title_identity' : 'auth_required.title')}</div>
         </header>

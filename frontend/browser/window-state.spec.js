@@ -274,7 +274,12 @@ test.beforeAll(async ({request}) => {
   for (let n = 1; n <= TRANSFERS - total; n += 1) await add(`https://${host}/file-${n}.bin`);
   // D02 searches for `file-1`.
   if (!(await (await request.get('/api/torrents?search=file-1&limit=1')).json()).items.length) await add(`https://${host}/file-1.bin`);
-  const statuses = async () => Promise.all(added.map(async id => (await (await request.get(`/api/torrents/${id}`)).json()).status));
+  // One list read per poll (the same transfers.status the single-transfer read returns), never a burst of
+  // concurrent GETs re-using keep-alive sockets the server may be closing (socket hang up).
+  const statuses = async () => {
+    const listed = new Map((await (await request.get('/api/torrents')).json()).items.map(item => [item.id, item.status]));
+    return added.map(id => listed.get(id));
+  };
   // Routed (no longer pending), then held still: paused, unless already failed.
   await expect.poll(async () => (await statuses()).every(status => status !== 'pending'),
     {timeout: 120000, message: 'the admitted transfers were never routed'}).toBe(true);

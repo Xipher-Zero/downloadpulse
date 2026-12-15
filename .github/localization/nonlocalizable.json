@@ -3543,6 +3543,11 @@
    "reason": "Caught by the authentication-input route and replaced by the coded refusal `auth_input.not_accepted`; its own words are never a response."
   },
   {
+   "owner": "backend/transfers/_engine_base.py",
+   "english": "The transfer's requests changed",
+   "reason": "Caught by the authentication-input routes and replaced by a coded refusal (`auth_input.not_accepted` in the application, `input_not_accepted` for a browser, external/service.py); its own words are never a response."
+  },
+  {
    "owner": "backend/transfers/candidate_activation.py",
    "english": "activate_candidate requires the caller's real RecoveryClaim",
    "reason": "Internal contract guard: an argument or state only DownloadPulse's own code produces, not an operator-facing refusal. Where a response boundary ever forwards it, the response is marked `unclassified` (the explicit fallback) and the interface shows this English detail."

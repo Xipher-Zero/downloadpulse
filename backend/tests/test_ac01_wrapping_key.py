@@ -200,3 +200,51 @@ def test_a_windows_sharing_violation_is_busy(data_root, monkeypatch):
     monkeypatch.setattr(os, "open", sharing)
     with pytest.raises(trust.TrustBusy):
         trust.unwrap_trust("token-a", "epoch-1", stored)
+
+
+@pytest.mark.parametrize("winerror, expected", [
+    (None, trust.TrustUnavailable),     # POSIX EACCES: CPython sets no winerror there
+    (5, trust.TrustUnavailable),        # ERROR_ACCESS_DENIED: a wrong ACL is the file's state, not a moment's
+    (32, trust.TrustBusy),              # ERROR_SHARING_VIOLATION (the NC-2 positive, beside its controls)
+    (33, trust.TrustBusy),              # ERROR_LOCK_VIOLATION
+])
+def test_only_a_sharing_or_lock_violation_makes_eacces_busy(data_root, monkeypatch, winerror, expected):
+    """Final NC-1/NC-2 verification V-2: the negative control. Plain EACCES, and EACCES with
+    winerror 5, stay TrustUnavailable (lost, never retried as busy); only winerror 32/33 is busy."""
+    stored = trust.wrap_trust("token-a", "epoch-1", ROOT)
+    real = os.open
+
+    def denied(path, *args, **kwargs):
+        if str(path).endswith(trust.WRAP_FILE):
+            error = PermissionError(errno.EACCES, "access denied")
+            if winerror is not None:
+                error.winerror = winerror
+            raise error
+        return real(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "open", denied)
+    with pytest.raises(expected) as raised:
+        trust.unwrap_trust("token-a", "epoch-1", stored)
+    assert type(raised.value) is expected                                # never the other class
+    monkeypatch.setattr(os, "open", real)
+    assert trust.unwrap_trust("token-a", "epoch-1", stored) == ROOT    # the control: the file itself is fine
+
+
+def test_a_hard_linked_leftover_of_the_key_itself_is_unlinked_and_the_key_kept(data_root, monkeypatch):
+    """Final NC-1/NC-2 verification V-3: the realistic NC-1 leftover -- a crash between the link and
+    the unlink leaves the scratch name as a second hard link to the key's own inode, both over a minute
+    old. The first read in a new process removes that name only; the key's name and content stay."""
+    stored = trust.wrap_trust("token-a", "epoch-1", ROOT)
+    key = data_root / trust.WRAP_FILE
+    before = key.read_bytes()
+    leftover = data_root / f".{trust.WRAP_FILE}.crashed"
+    os.link(key, leftover)
+    assert os.path.samefile(key, leftover) and key.stat().st_nlink == 2
+    os.utime(leftover, (1, 1))                                          # one inode: the key is that old too
+    assert key.stat().st_mtime == 1
+    monkeypatch.setattr(trust, "_swept", set())                        # a new process
+    assert trust.unwrap_trust("token-a", "epoch-1", stored) == ROOT
+    assert not leftover.exists()
+    assert key.exists() and key.stat().st_nlink == 1 and key.read_bytes() == before
+    assert (key.stat().st_mode & 0o777) == 0o600
+    assert trust.unwrap_trust("token-a", "epoch-1", stored) == ROOT    # still this installation's key

@@ -554,18 +554,24 @@ test('keyboard: Enter on either list launcher opens only the chooser, never Deta
   let release = await parkOwnerRead(page, isDashboardRecentRead, () => { loadRecent().catch(() => {}); });
   await page.locator('#dash-tbody tr[data-torrent-id="95"] .dp-group-candidate-launcher').focus();
   await page.keyboard.press('Enter');
-  await expect(page.locator('.dp-group-candidate-menu')).toBeVisible();
+  const menu = page.locator('.dp-group-candidate-menu');
+  await expect(menu).toBeVisible();
   await expect(page.locator('#overlay')).not.toHaveClass(/\bopen\b/);
-  await page.keyboard.press('Escape');
+  // The menu shows while still loading; focus enters it only once loaded, and Escape is the menu's own key.
+  await expect(menu.locator('.dp-group-candidate-switch').first()).toBeFocused();
+  await menu.locator('.dp-group-candidate-switch').first().press('Escape');
+  await expect(menu).toBeHidden();
   await release();
 
   await page.evaluate(async () => { nav(document.querySelector('[data-view="torrents"]')); await loadTorrents(); });
   release = await parkOwnerRead(page, isDownloadsListRead, () => { loadTorrents().catch(() => {}); });
   await page.locator('#t-tbody tr[data-torrent-id="95"] .dp-group-candidate-launcher').focus();
   await page.keyboard.press('Enter');
-  await expect(page.locator('.dp-group-candidate-menu')).toBeVisible();
+  await expect(menu).toBeVisible();
   await expect(page.locator('#overlay')).not.toHaveClass(/\bopen\b/);
-  await page.keyboard.press('Escape');
+  await expect(menu.locator('.dp-group-candidate-switch').first()).toBeFocused();
+  await menu.locator('.dp-group-candidate-switch').first().press('Escape');
+  await expect(menu).toBeHidden();
 
   // Regression protection: the Downloads row's own existing keyboard
   // activation (tabindex + onkeydown, unrelated to this fix) still opens
@@ -1128,10 +1134,14 @@ test('focus remains meaningfully inside the chooser after a same-surface re-rend
   await page.route('**/api/torrents*', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ items, total: items.length }) }));
   await page.route(url => /\/api\/torrents\/\d+$/.test(url.pathname), route =>
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(detail(238, [file(2381, [sc('rapidgator.net', 'a1', { selected: true }), sc('mega.nz', 'b1', { eligible: true })])])) }));
+  // ready() does not imply the first Recent render (see the keyboard case above): open the chooser only after it, from
+  // the launcher as it is when pressed (a Recent render replaces the rows, and a focused launcher with them).
+  await page.addInitScript(() => { window.__recentEvents = 0; document.addEventListener('downloadpulse:dashboard-recent-rendered', () => { window.__recentEvents += 1; }); });
   await ready(page);
+  await page.waitForFunction(() => window.__recentEvents > 0);
+  await expect(page.locator('#dash-tbody tr[data-torrent-id="238"] .dp-group-candidate-launcher')).toHaveCount(1);
 
-  await page.locator('#dash-tbody tr[data-torrent-id="238"] .dp-group-candidate-launcher').focus();
-  await page.keyboard.press('Enter');
+  await page.locator('#dash-tbody tr[data-torrent-id="238"] .dp-group-candidate-launcher').press('Enter');
   const menu = page.locator('.dp-group-candidate-menu');
   await expect(menu).toBeVisible();
   await expect(menu.locator('.dp-group-candidate-switch').first()).toBeFocused();

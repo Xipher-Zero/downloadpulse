@@ -238,3 +238,54 @@ def test_a_mac_that_is_not_ascii_ends_the_exchange_as_a_wrong_one(monkeypatch):
     assert trust.verify_key_macs(object(), {"mac": {key_id: "\u00e9" * 43}, "keys": "A" * 43}, start=True) is False
     assert trust.verify_key_macs(object(), {"mac": {key_id: "A" * 43}, "keys": "\u00e9" * 43}, start=True) is False
     assert trust.verify_key_macs(object(), {"mac": {key_id: "A" * 43}, "keys": "A" * 43}, start=True) is True
+
+
+@pytest.mark.parametrize("installation", ["desktop-local-port-stopped", "server"])
+@pytest.mark.parametrize("route", ["submit", "intent", "nonce", "input-question", "input-answer"])
+def test_a_secured_connection_with_no_local_port_origin_is_never_taken_as_unsecured(monkeypatch, route, installation):
+    """Release review V-6: with no Local Port origin (it stopped while the request was under way,
+    or a desktop backup restored into a server installation), a secured connection is refused --
+    503 busy on the desktop, 409 trust lost on a server -- and nothing is dispatched; never
+    handled as an unsecured connection's plaintext request."""
+    from auth import accounts
+    from core import config
+
+    async def secured(_token_id):
+        return "epoch-1", bytes(32)
+
+    monkeypatch.setattr(accounts, "browser_trust", secured)
+    monkeypatch.setattr(routes, "trust_origin", lambda: None)
+    monkeypatch.setattr(config, "desktop_installation", lambda: installation != "server")
+    monkeypatch.setattr(routes, "ExternalClients", _Spy)
+    _Spy.calls = []
+    plain = {"links": ["https://files.example/a.zip"]}
+    calls = {"submit": lambda: routes.submit_browser_job(_Request("/api/browser/v1/jobs", trust.identifier()), plain, None),
+             "intent": lambda: routes.browser_links_intent(_Request("/api/browser/v1/links/intent", trust.identifier()),
+                                                           {"links": ["https://files.example/a.zip"]}, None),
+             "nonce": lambda: routes.browser_trust_nonce(_Request("/api/browser/v1/trust/nonce", trust.identifier())),
+             "input-question": lambda: routes.get_browser_job_input(
+                 "job-1", _Request("/api/browser/v1/jobs/job-1/input", trust.identifier()), None),
+             "input-answer": lambda: routes.answer_browser_job_input(
+                 "job-1", _Request("/api/browser/v1/jobs/job-1/input", trust.identifier(),
+                                   json.dumps(plain).encode()), None)}
+    with pytest.raises(DisplayError) as refused:
+        asyncio.run(calls[route]())
+    expected = (503, "browser.trust.busy") if installation != "server" else (409, "browser.trust.lost")
+    assert (refused.value.status_code, refused.value.code) == expected
+    assert _Spy.calls == []
+
+
+def test_an_unsecured_connection_with_no_local_port_origin_is_unchanged(monkeypatch):
+    """The V-6 control: a connection never secured is still served plainly where no origin exists."""
+    from auth import accounts
+
+    async def unsecured(_token_id):
+        return None
+
+    monkeypatch.setattr(accounts, "browser_trust", unsecured)
+    monkeypatch.setattr(routes, "trust_origin", lambda: None)
+    monkeypatch.setattr(routes, "ExternalClients", _Spy)
+    _Spy.calls = []
+    asyncio.run(routes.submit_browser_job(_Request("/api/browser/v1/jobs", trust.identifier()),
+                                          {"links": ["https://files.example/a.zip"]}, None))
+    assert len(_Spy.calls) == 1

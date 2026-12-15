@@ -67,7 +67,7 @@ def test_how_it_works_explains_routing_failure_scope_and_controls_without_guaran
         # _engine_recovery.py:54); a multi-link submission never reopens it.
         "A single web link can still be downloaded directly over HTTP(S)",
         "It waits rather than guesses.",
-        "No ranking setting.",
+        "Priority between services.",
         "Enabled is not the same as usable.",
         "A temporary problem", "A problem with one service", "A problem with the download itself",
         "it does not replace a service that is working",

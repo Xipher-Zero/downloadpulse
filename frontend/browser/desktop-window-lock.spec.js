@@ -39,7 +39,9 @@ async function open(page, {desktopWindow}) {
 
 async function endSession(page, state) {
   state.ended = true;
-  await page.evaluate(() => window.downloadPulseAuth.refreshSession({force: true}).catch(() => {}));
+  // Started, not awaited: the check's own 401 path navigates this page away, so a
+  // page promise awaited across it races the navigation ("Execution context was destroyed").
+  await page.evaluate(() => { void window.downloadPulseAuth.refreshSession({force: true}).catch(() => {}); });
   await page.waitForURL(url => url.pathname === '/login');
   await expect(page.locator('#sign-in')).toBeVisible();
 }

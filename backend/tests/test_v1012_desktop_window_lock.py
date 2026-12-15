@@ -41,7 +41,8 @@ from auth.models import Principal  # noqa: E402
 from auth.sessions import SessionStore  # noqa: E402
 from core.ports import free_port  # noqa: E402
 from test_auth_sessions import account  # noqa: E402
-from test_browser_pairing import Person, extension, pair  # noqa: E402
+from test_browser_pairing import Person, extension  # noqa: E402
+from test_v109_browser_local_port import pair_in_window  # noqa: E402
 from test_v114_desktop_control import PASSWORD, Backend  # noqa: E402
 
 
@@ -210,7 +211,8 @@ async def test_closing_to_the_tray_ends_the_windows_sign_in_and_nothing_else(tmp
         window = await Person.sign_in(window_address, "owner", PASSWORD)
         browser = await Person.sign_in(local_address, "owner", PASSWORD)
         people += [window, browser]
-        token, _token_id = await pair(local_address, browser, "Firefox on Linux")
+        # Approved where the desktop approves every browser: its window (AUDIT-1.0.16 AC-01 P2).
+        token, _token_id = await pair_in_window(local_address, window, backend)
         ask = backend.channel.ask
 
         # The window's live event stream is open when it is closed to the tray.

@@ -25504,8 +25504,8 @@
    ]
   },
   "help.howitworks.how_service_chosen.no_ranking_setting": {
-   "source": "001308c2367ff64b",
-   "translation": "1d8a0c360b133d3d",
+   "source": "19169bf4bd47d7a8",
+   "translation": "9f9337fb346ee013",
    "provenance": [
     "ai-generated",
     "ai-review"
@@ -25516,12 +25516,6 @@
      "note": "Translator: Labels from settings.provider.before_usenet ('Usa {provider} prima di Usenet'); heading \"Cambiare servizio o sorgente\" as in help06. | harmonized: Help tab/section name equals its title key",
      "status": "resolved",
      "resolution": "The translator chose the wording recorded in the note."
-    },
-    {
-     "kind": "style",
-     "note": "Reviewer: «classifica» (league table) is unnatural for a priority setting; «Impostazioni non prevede» without article is inconsistent with the rest of Help («le Impostazioni»).",
-     "status": "resolved",
-     "resolution": "«impostazione di priorità», article and plural agreement added."
     },
     {
      "kind": "terminology",

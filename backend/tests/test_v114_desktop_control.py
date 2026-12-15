@@ -23,6 +23,7 @@ import os
 import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import aiohttp
 import pytest
@@ -561,18 +562,29 @@ class _QuietTray:
 
 @pytest.mark.asyncio
 async def test_a_connected_browsers_open_brings_the_window_forward_as_the_trays_open_does(tmp_path):
-    from test_browser_pairing import CHROMIUM, Person, extension, pair
+    from test_browser_pairing import CHROMIUM, Person, extension
+    from test_v109_browser_local_port import pair_in_window
     from test_v103_desktop_lifecycle import window_of
 
-    backend = await Backend(tmp_path).start()
+    # As the desktop runs: the window's own port, and Local Port, the only way a browser reaches it
+    # (1.0.9); a browser is approved only in the window (AUDIT-1.0.16 AC-01 P2).
+    local_port = free_port()
+    backend = Backend(tmp_path, config_extra={"desktop_local_port": local_port})
+    backend.env = {**backend.env, "DOWNLOADPULSE_DESKTOP_PORT": str(backend.port)}
+    await backend.start()
     loop_task = None
     try:
         assert await backend.ready()
         backend.base = f"http://127.0.0.1:{backend.port}"
+        local = SimpleNamespace(base=f"http://127.0.0.1:{local_port}")
         owner = await Person.sign_in(backend, "owner", PASSWORD)
-        token, _ = await pair(backend, owner, "Brave on Linux")
+        token, _ = await pair_in_window(local, owner, backend)
+        # Signed out of the window again, so closing it has no window sign-in to end (1.0.12 MAC-04).
+        assert (await owner.call("POST", "/api/auth/logout"))[0] in (200, 204)
         await owner.close()
-        # Nothing asked yet: the channel answers no (and no Quit confirmed), and asking does not ask.
+        # The pairing itself brought the window forward, to approve it there (AC-01 P2): asked once.
+        assert (await backend.channel.ask("show"))["show"] is True
+        # Nothing asked since: the channel answers no (and no Quit confirmed), and asking does not ask.
         nothing = await backend.channel.ask("show")
         assert nothing["show"] is False and nothing["quit"] is False
         shell = _RecordingShell()
@@ -587,8 +599,8 @@ async def test_a_connected_browsers_open_brings_the_window_forward_as_the_trays_
             await asyncio.sleep(0.05)
         assert window() == ["window.hide"]
         # Without a browser token the window is not anyone's to call forward.
-        assert (await extension(backend, "POST", "/api/browser/v1/application/show", origin=CHROMIUM))[0] == 401
-        status, body = await extension(backend, "POST", "/api/browser/v1/application/show", token, origin=CHROMIUM)
+        assert (await extension(local, "POST", "/api/browser/v1/application/show", origin=CHROMIUM))[0] == 401
+        status, body = await extension(local, "POST", "/api/browser/v1/application/show", token, origin=CHROMIUM)
         assert status == 200 and body == {"desktop": True}, body
         asked = time.monotonic()
         while window()[-1:] != ["window.focus"] and time.monotonic() - asked < 5:

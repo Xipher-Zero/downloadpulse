@@ -123,7 +123,9 @@ test('B02: the event on the live stream blanks the window\'s page and the blank 
   }));
   const before = await page.evaluate(() => history.length);
   state.ended = true;                                                                  // the lock, while hidden
-  await page.evaluate(() => window.downloadPulseAuth.refreshSession({force: true}).catch(() => {}));
+  // Started, not awaited: the check's own 401 path navigates this page away, so a
+  // page promise awaited across it races the navigation ("Execution context was destroyed").
+  await page.evaluate(() => { void window.downloadPulseAuth.refreshSession({force: true}).catch(() => {}); });
   await page.waitForURL(url => url.pathname === '/login');
   await expect(page.locator('#sign-in')).toBeVisible();
   // It left still blank (never the page, never a bare canvas), in place of the page in its history.

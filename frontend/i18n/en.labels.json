@@ -1647,9 +1647,15 @@
   ],
   "help.howitworks.how_service_chosen.no_ranking_setting": [
    {
-    "text": "No ranking setting.",
+    "text": "Priority between services.",
     "kind": "emphasis",
     "reason": "Run-in lead phrase introducing the paragraph, not an interface name."
+   },
+   {
+    "text": "Priority",
+    "kind": "control",
+    "key": "settings.provider.priority.button",
+    "reason": "Premium provider card Priority button."
    },
    {
     "text": "Use TorBox Before Usenet",

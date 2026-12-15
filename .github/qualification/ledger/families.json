@@ -129,8 +129,8 @@
     {
       "id": "br-window-state-a07-socket-hang-up",
       "title": "Window state: a concurrent seed/PATCH request got socket hang up (first seedings and re-seeding)",
-      "status": "unresolved",
-      "kind": "unknown",
+      "status": "established-test-defect",
+      "kind": "intermittent",
       "domain": "browser",
       "members": [
         {
@@ -150,20 +150,23 @@
           "signature_id": "sha256:13ccb95fd5df7ed3f433b340a490399a1ba7a34e928eda39e25ad9fffbc1a3e1"
         }
       ],
-      "design": "not evaluated as defective: diagnostics were insufficient (container state destroyed by docker rm before capture; corrected as a diagnostics defect in be6a4cd)",
+      "design": "defective: the beforeAll status poll fires ~41 concurrent GETs that re-use keep-alive sockets left idle across the sequential pause loop; uvicorn closes idle sockets after 5 s",
       "cause": {
-        "classification": "unresolved",
-        "confidence": "unknown"
+        "classification": "test harness: socket-reuse reset at the beforeAll's second status poll (all four observations fail at the poll right after the pause loop; container healthy, restart_count 0, no traceback in 49221296374)",
+        "confidence": "medium"
       },
       "materiality": "possible server crash; not reproduced since; not established either way",
-      "rationale": "One observation on de976087. Container capture before removal now exists (be6a4cd), so a recurrence will carry the server-side evidence. Neither an application nor a test defect is established.",
+      "rationale": "Four observations, all at the same post-pause poll; the server stayed healthy. Reading statuses with one list request keeps the setup's waited condition unchanged.",
       "evidence": [
         "operator-records:~/Projects/DownloadPulse/release-1.0.14/STATE.md (Investigation results B; Operator continuation: confidence correction)",
         "ledger run 48248705355/1"
       ],
-      "correction": null,
+      "correction": {
+        "commit": null,
+        "description": "window-state.spec.js: statuses() reads GET /api/torrents once per poll and maps it onto the added ids (the same stored status; a missing id reads undefined, as the 404 did); poll conditions, timeouts and messages unchanged. Local proof: release-1.0.16/evidence/SPEC-RACES-RECORD.md"
+      },
       "closure": null,
-      "residual": "Open assurance question: a possible server-side failure under re-seed. Absence of a product defect is not demonstrated. Container logs and docker inspect now captured before removal (be6a4cd); classify on recurrence.",
+      "residual": "Close as corrected after the 1.0.16 candidate's Browser Runtime run.",
       "related": [],
       "history": [
         {
@@ -175,6 +178,11 @@
           "date": "2026-12-09",
           "status": "unresolved",
           "note": "residual sweep: W01/PATCH socket hang-ups joined; cause still unknown"
+        },
+        {
+          "date": "2026-12-15",
+          "status": "established-test-defect",
+          "note": "1.0.16 release: mechanism from 4 observations (49221296374 adds the 4th); correction in the 1.0.16 candidate"
         }
       ]
     },
@@ -2795,11 +2803,11 @@
       ],
       "design": "not established",
       "cause": {
-        "classification": "unknown: no test case identified; the failing step is in job logs 140826475148, 141246941611, 146284462808",
-        "confidence": "unknown"
+        "classification": "two of three: a contract shard killed by timeout --signal=ABRT 1290 at 80% and 91%, tests passing until the kill (an over-budget shard, not a hang); one: git TLS failure",
+        "confidence": "medium"
       },
       "materiality": "6 independent executions across 3 group(s)",
-      "rationale": "No correction without a mechanism.",
+      "rationale": "Mechanism read from the three job logs in the 1.0.16 release review. v1.0.15's slowest contract shard took 1093 of 1290 s; 1.0.16's new tests have no measured weights and spread by node-id hash.",
       "evidence": [
         "audit: 1.0.15 residual sweep, backend group audit (group 9,19,35)",
         "ledger: 46095718595/1",
@@ -2811,13 +2819,18 @@
       ],
       "correction": null,
       "closure": null,
-      "residual": "Read the three job logs.",
+      "residual": "Watch the 1.0.16 candidate's contract shard durations; re-weight pytest_seconds.json from its junit if a shard approaches 1290 s.",
       "related": [],
       "history": [
         {
           "date": "2026-12-09",
           "status": "unresolved",
           "note": "1.0.15 residual sweep (uncommitted; correction commit recorded on closure, after its CI)"
+        },
+        {
+          "date": "2026-12-15",
+          "status": "unresolved",
+          "note": "1.0.16 release: logs read; budget mechanism, not a hang"
         }
       ]
     },
@@ -2882,7 +2895,7 @@
     {
       "id": "br-group-candidates-enter-row-details",
       "title": "Group candidates: Enter on the Downloads row did not open Details",
-      "status": "unresolved",
+      "status": "established-test-defect",
       "kind": "intermittent",
       "domain": "browser",
       "members": [
@@ -2891,26 +2904,34 @@
           "signature_id": "sha256:acb9735edeaa97ca2f882fdf903909d30fb92da9929168e30c93a73b5475d82e"
         }
       ],
-      "design": "not established",
+      "design": "defective: Escape is pressed while the chooser is still loading (focus on the launcher; Escape is the menu's own key), with no wait for the menu to close before focusing the row and pressing Enter",
       "cause": {
-        "classification": "unknown",
-        "confidence": "unknown"
+        "classification": "test design: the late load moves focus into the still-open menu (ui-group-candidates.js:801-803), so the final Enter pressed its Switch button (failure snapshot: 'Switching to mega.nz 0 of 1 file')",
+        "confidence": "established"
       },
       "materiality": "1 independent executions across 1 group(s)",
-      "rationale": "Single observation; trace of run 46362087818 shard 5 not read.",
+      "rationale": "The failure snapshot and the source establish the mechanism. Fixed as the spec's own case at :406-411 does it.",
       "evidence": [
         "audit: 1.0.15 residual sweep, browser group audit (G36)",
         "ledger: 46362087818/1"
       ],
-      "correction": null,
+      "correction": {
+        "commit": null,
+        "description": "group-candidates.spec.js: for both launchers, wait for focus on the first Switch button, press Escape there, wait for the menu to hide. Local proof: release-1.0.16/evidence/SPEC-RACES-RECORD.md"
+      },
       "closure": null,
-      "residual": null,
+      "residual": "Product observation, pre-existing and outside 1.0.16 scope: a late chooser load moves focus into the menu even after the person has moved on, so a following Enter or Space can start an unintended, non-destructive source switch; Escape does not close a still-loading menu. Recorded for operator disposition.",
       "related": [],
       "history": [
         {
           "date": "2026-12-09",
           "status": "unresolved",
           "note": "1.0.15 residual sweep (uncommitted; correction commit recorded on closure, after its CI)"
+        },
+        {
+          "date": "2026-12-15",
+          "status": "established-test-defect",
+          "note": "1.0.16 release: cause established; test correction in the 1.0.16 candidate; product focus observation recorded"
         }
       ]
     },
@@ -3563,6 +3584,165 @@
           "date": "2026-12-13",
           "status": "corrected",
           "note": "correction 77618755; passed in its first full execution (run 49085112253)"
+        }
+      ]
+    },
+    {
+      "id": "br-desktop-window-signout-refresh-race",
+      "title": "Desktop window lock/blank: awaited refreshSession navigates the page (Execution context was destroyed)",
+      "status": "established-test-defect",
+      "kind": "intermittent",
+      "domain": "browser",
+      "members": [
+        {
+          "spec": "frontend/browser/desktop-window-lock.spec.js"
+        },
+        {
+          "spec": "frontend/browser/desktop-window-blank.spec.js"
+        }
+      ],
+      "design": "defective: page.evaluate awaits refreshSession({force:true}), whose 401 path calls redirectToLogin() (auth.js:174-183) and navigates the page during the evaluate",
+      "cause": {
+        "classification": "the test races the navigation its own call causes; the application behaves as intended",
+        "confidence": "established"
+      },
+      "materiality": "2 independent executions (49036929334 on 1.0.15; 49093701462 on a dependency branch at v1.0.15 app code)",
+      "rationale": "The source establishes the race; the existing waitForURL and #sign-in assertions keep the invariant.",
+      "evidence": [
+        "ledger: 49036929334/1",
+        "ledger: 49093701462/1",
+        "release-1.0.16/evidence/RP13-AND-FAILURE-POPULATION.md"
+      ],
+      "correction": {
+        "commit": null,
+        "description": "Start refreshSession without awaiting it inside page.evaluate; keep waitForURL and the sign-in assertions (both specs)."
+      },
+      "closure": null,
+      "residual": "Close as corrected after the 1.0.16 candidate's Browser Runtime run.",
+      "related": [],
+      "history": [
+        {
+          "date": "2026-12-15",
+          "status": "established-test-defect",
+          "note": "1.0.16 release: new family from the known-population review; correction in the 1.0.16 candidate"
+        }
+      ]
+    },
+    {
+      "id": "br-group-candidates-launcher-first-render",
+      "title": "Group candidates: Enter on the Dashboard launcher before the first Recent render",
+      "status": "established-test-defect",
+      "kind": "intermittent",
+      "domain": "browser",
+      "members": [
+        {
+          "case_id": "group-candidates.spec.js › focus remains meaningfully inside the chooser after a same-surface re-render",
+          "signature_id": "*"
+        }
+      ],
+      "design": "defective: Enter is pressed on the launcher right after ready(), without the first-render wait the spec documents at :546-552; a Recent re-render replaces the rows, and the focused launcher with them",
+      "cause": {
+        "classification": "test timing against the first Recent render (and a possible immediate second render)",
+        "confidence": "medium"
+      },
+      "materiality": "1 independent execution in the 1.0.16 collection window",
+      "rationale": "The spec's own documented wait was missing; pressing on the launcher as it is when pressed closes the second-render window.",
+      "evidence": [
+        "collection: c-2026-12-15T18:12:48Z",
+        "release-1.0.16/evidence/SPEC-RACES-RECORD.md"
+      ],
+      "correction": {
+        "commit": null,
+        "description": "Wait for the first downloadpulse:dashboard-recent-rendered event and the launcher, then locator.press('Enter') on it."
+      },
+      "closure": null,
+      "residual": "Close as corrected after the 1.0.16 candidate's Browser Runtime run.",
+      "related": [
+        "br-group-candidates-enter-row-details"
+      ],
+      "history": [
+        {
+          "date": "2026-12-15",
+          "status": "established-test-defect",
+          "note": "1.0.16 release: new family; correction in the 1.0.16 candidate"
+        }
+      ]
+    },
+    {
+      "id": "py-1016-desktop-pair-helper-account-approval",
+      "title": "Desktop backend tests paired through the account approval route that AC-01 refuses on the desktop",
+      "status": "established-test-defect",
+      "kind": "deterministic",
+      "domain": "pytest",
+      "members": [
+        {
+          "case_id": "tests/test_v1012_desktop_window_lock.py::test_closing_to_the_tray_ends_the_windows_sign_in_and_nothing_else",
+          "signature_id": "*"
+        },
+        {
+          "case_id": "tests/test_v114_desktop_control.py::test_a_connected_browsers_open_brings_the_window_forward_as_the_trays_open_does",
+          "signature_id": "*"
+        }
+      ],
+      "design": "defective after an intended contract change: the shared pair() helper approves via /api/account/browser-pairings, which the desktop refuses since AC-01 P2 (browser.pairing.approve_in_window); the v114 case also ran without the window port and Local Port a desktop has",
+      "cause": {
+        "classification": "the test fixture predates the AC-01 contract (approval only in the window); observed locally before any 1.0.16 CI",
+        "confidence": "established"
+      },
+      "materiality": "deterministic; found by the 1.0.16 release's local qualification",
+      "rationale": "The tests now pair through the window (pair_in_window), run as the desktop does (window port and Local Port), assert the pairing's own window-forward request, and sign the window out before closing it; every prior invariant kept.",
+      "evidence": [
+        "release-1.0.16/evidence/GL-v1012-tray.log",
+        "release-1.0.16/evidence/GL-v114-show-run3.log"
+      ],
+      "correction": {
+        "commit": null,
+        "description": "test_v1012_desktop_window_lock and test_v114_desktop_control use pair_in_window; the v114 case provisions the window port and Local Port."
+      },
+      "closure": null,
+      "residual": "Close as corrected after the 1.0.16 candidate's Tests run.",
+      "related": [],
+      "history": [
+        {
+          "date": "2026-12-15",
+          "status": "established-test-defect",
+          "note": "1.0.16 release local qualification; correction in the 1.0.16 candidate"
+        }
+      ]
+    },
+    {
+      "id": "py-host-media-symlink-sandbox-grants",
+      "title": "Sandbox writable-grants oracle assumes /media and /run/media are distinct",
+      "status": "deferred-nonblocking",
+      "kind": "compatibility",
+      "domain": "pytest",
+      "members": [
+        {
+          "case_id": "tests/test_v103_desktop_sandbox_storage.py::test_the_writable_grants_are_the_folders_it_keeps",
+          "signature_id": "*"
+        }
+      ],
+      "design": "host-dependent oracle: the expected tuple lists Path('/run/media').resolve() and Path('/media').resolve(), which are equal where /media links to /run/media (Fedora Atomic); the product correctly de-duplicates",
+      "cause": {
+        "classification": "the test oracle depends on the host's /media layout; it passes on CI's Ubuntu runners",
+        "confidence": "established"
+      },
+      "materiality": "local only; no CI observation",
+      "rationale": "The product behaviour is correct; CI hosts have a distinct /media.",
+      "evidence": [
+        "release-1.0.16/evidence/GL-sandbox-default-tmp.log"
+      ],
+      "correction": null,
+      "closure": {
+        "rationale": "Nonblocking: the oracle passes on CI hosts; make the expectation de-duplicate resolved roots when this test next changes."
+      },
+      "residual": "De-duplicate resolved roots in the expectation.",
+      "related": [],
+      "history": [
+        {
+          "date": "2026-12-15",
+          "status": "deferred-nonblocking",
+          "note": "1.0.16 release local qualification on a host where /media -> run/media"
         }
       ]
     }

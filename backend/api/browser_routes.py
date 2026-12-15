@@ -107,7 +107,9 @@ def trust_origin() -> str | None:
     """The one origin every sealed and authenticated message names (review S1):
     ``http://127.0.0.1:<Local Port>`` -- however the extension spells the
     address (``localhost`` too), it names this. None: no Local Port (a server
-    installation, or Local Port down), where no connection is secured."""
+    installation, or Local Port down), where no connection can be secured or
+    used as secured; a secured row is then refused, never taken as plaintext
+    (``_secured``, release review V-6)."""
     from core.config import desktop_installation
     if not desktop_installation():
         return None
@@ -192,17 +194,28 @@ async def _secured(request: Request) -> Secured | None:
     principal = request.state.principal
     origin = trust_origin()
     try:
-        found = await accounts.browser_trust(principal.credential_id) if origin else None
+        found = await accounts.browser_trust(principal.credential_id)
     except trust.TrustBusy:
         raise _trust_busy() from None
     except trust.TrustUnavailable:
-        raise DisplayError(
-            409, "DownloadPulse no longer holds this browser's secure connection. Secure it again in the extension.",
-            code="browser.trust.lost") from None
+        raise _trust_lost() from None
     if found is None:
         return None
+    if origin is None:
+        # A secured connection where no Local Port names the origin its seals need (release
+        # review V-6): its Local Port stopped while this request was under way, or a desktop's
+        # backup was restored into a server installation. Refused like any it cannot hold --
+        # never taken as unsecured, so never a plaintext request (B2).
+        from core.config import desktop_installation
+        raise (_trust_busy() if desktop_installation() else _trust_lost())
     epoch, root = found
     return Secured(request, principal.credential_id, epoch, root, origin)
+
+
+def _trust_lost() -> DisplayError:
+    """A secured connection whose trust DownloadPulse cannot use here (B2): refused until secured again."""
+    return DisplayError(409, "DownloadPulse no longer holds this browser's secure connection. Secure it again in the extension.",
+                        code="browser.trust.lost")
 
 
 def _trust_busy() -> DisplayError:
