@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { motionSettled } = require('./motion-settled');
 
 /* DP 1.0.13 Activity Log Auto Refresh. The journal is answered by the page
  * itself (the GET /events cursor contract over a journal whose newest edge the
@@ -32,6 +33,14 @@ function journal() {
 /* `startOff`: the operator switched Auto Refresh off earlier in this tab
  * session (its sessionStorage choice), so the case starts from OFF; a choice
  * made during the case is kept across its own reloads. */
+// A sidebar choice slides the main region to its view (app.js nav); acting on the
+// destination before it is still can land on the inert outgoing view instead
+// (Browser Runtime 49645175381, e5c69704).
+async function view(page, name) {
+  await page.locator(`#sidebar .nav-item[data-view="${name}"]`).click();
+  await motionSettled(page, '#content');
+}
+
 async function open(page, {stream, startOff = false} = {}) {
   if (startOff) await page.addInitScript(() => {
     if (sessionStorage.getItem('dp-activity-auto-refresh') === null) sessionStorage.setItem('dp-activity-auto-refresh', 'off');
@@ -47,7 +56,7 @@ async function open(page, {stream, startOff = false} = {}) {
   });
   await page.goto('/');
   await page.evaluate(() => { settingsData.activity_log_page_size = 50; });
-  await page.locator('#sidebar .nav-item[data-view="events"]').click();
+  await view(page, 'events');
   await expect(page.locator('#event-list .dp-activity-row').first()).toHaveText(/Event 457/);
   return {log, requests};
 }
@@ -136,12 +145,12 @@ test('Auto Refresh: the operator\'s choice lasts for the tab session -- other vi
     await expect(toggle).toBeChecked();
     await page.locator('.dp-activity-live').click();           // the operator switches it off
     await expect(toggle).not.toBeChecked();
-    await page.locator('#sidebar .nav-item[data-view="dashboard"]').click();
+    await view(page, 'dashboard');
     const before = requests.length;
     await hint(page, 500);
     await settle(page);
     expect(requests.length).toBe(before);                      // nothing fetched while away
-    await page.locator('#sidebar .nav-item[data-view="events"]').click();
+    await view(page, 'events');
     await expect(toggle).not.toBeChecked();                    // back: still off
     // In the background (the document hidden, then shown again): still off, however long it was away.
     await page.evaluate(() => {
@@ -154,11 +163,11 @@ test('Auto Refresh: the operator\'s choice lasts for the tab session -- other vi
     });
     await expect(toggle).not.toBeChecked();
     await page.reload();
-    await page.locator('#sidebar .nav-item[data-view="events"]').click();
+    await view(page, 'events');
     await expect(page.locator('#ev-live')).not.toBeChecked();  // reloaded, same tab session: still off
     await page.locator('.dp-activity-live').click();           // and switched back on
-    await page.locator('#sidebar .nav-item[data-view="dashboard"]').click();
-    await page.locator('#sidebar .nav-item[data-view="events"]').click();
+    await view(page, 'dashboard');
+    await view(page, 'events');
     await expect(page.locator('#ev-live')).toBeChecked();
     await page.locator('.dp-activity-live').click();           // off once more, then a new tab session
     expect(await page.evaluate(() => sessionStorage.getItem('dp-activity-auto-refresh'))).toBe('off');

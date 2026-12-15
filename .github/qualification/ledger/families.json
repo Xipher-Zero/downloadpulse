@@ -2832,6 +2832,11 @@
           "date": "2026-12-15",
           "status": "unresolved",
           "note": "1.0.16 release: logs read; budget mechanism, not a hang"
+        },
+        {
+          "date": "2026-12-15",
+          "status": "unresolved",
+          "note": "run 49637057081/1 job:tests.yml:inventory (signature ec0dc0d4…) matched this family's member but is NOT this cause: it was the per-process test id of test_ac01_wrapping_key (pytest-verify 'never ran'), dispositioned in be-1016-stale-contract-oracles and corrected in e5c69704"
         }
       ]
     },
@@ -3899,12 +3904,17 @@
     {
       "kind": "deterministic",
       "domain": "pytest",
-      "closure": null,
+      "closure": {
+        "qualification_runs": [
+          "Tests 49645174629 on e5c69704: success, every contract shard and the inventory (pytest-verify consistent)"
+        ],
+        "rationale": "same cases, same required workflow, exact candidate; each failed deterministically on 0d36f7fc and passed on e5c69704"
+      },
       "related": [],
       "residual": "Close as corrected after the next candidate's Tests run.",
       "id": "be-1016-en-catalog-version-stamp",
       "title": "index.html's English catalog version not restamped after 1.0.16 catalog changes",
-      "status": "established-product-defect",
+      "status": "corrected",
       "members": [
         {
           "case_id": "tests/test_localization_catalogs.py::test_the_english_catalog_asset_is_versioned_by_its_content_and_the_server_reads_the_same_catalog",
@@ -3923,7 +3933,7 @@
         "release-1.0.16/evidence/ci-0d36f7fc/"
       ],
       "correction": {
-        "commit": null,
+        "commit": "e5c697046158d9cd359076eef8fc9f6fc77be3e0",
         "description": "frontend/static/index.html en.js version"
       },
       "history": [
@@ -3931,18 +3941,28 @@
           "date": "2026-12-15",
           "status": "established-product-defect",
           "note": "1.0.16 candidate 2 Tests; corrected for candidate 3"
+        },
+        {
+          "date": "2026-12-15",
+          "status": "corrected",
+          "note": "Tests 49645174629 success on e5c69704"
         }
       ]
     },
     {
       "kind": "deterministic",
       "domain": "pytest",
-      "closure": null,
+      "closure": {
+        "qualification_runs": [
+          "Tests 49645174629 on e5c69704: success, every contract shard and the inventory (pytest-verify consistent)"
+        ],
+        "rationale": "same cases, same required workflow, exact candidate; each failed deterministically on 0d36f7fc and passed on e5c69704"
+      },
       "related": [],
       "residual": "Close as corrected after the next candidate's Tests run.",
       "id": "be-1016-stale-contract-oracles",
       "title": "Contract oracles not updated for intentional 1.0.16 changes, and one unstable case id (never run in Tests before candidate 2)",
-      "status": "established-test-defect",
+      "status": "corrected",
       "members": [
         {
           "case_id": "tests/test_bounded_list_input_challenge_projection.py::test_the_listed_challenge_carries_descriptors_and_facts_only",
@@ -3981,7 +4001,7 @@
         "release-1.0.16/evidence/ci-0d36f7fc/"
       ],
       "correction": {
-        "commit": null,
+        "commit": "e5c697046158d9cd359076eef8fc9f6fc77be3e0",
         "description": "the five test modules named above"
       },
       "history": [
@@ -3989,6 +4009,51 @@
           "date": "2026-12-15",
           "status": "established-test-defect",
           "note": "1.0.16 candidate 2 Tests; corrected for candidate 3"
+        },
+        {
+          "date": "2026-12-15",
+          "status": "corrected",
+          "note": "Tests 49645174629 success on e5c69704"
+        }
+      ]
+    },
+    {
+      "id": "br-1016-act-during-navigation-slide",
+      "kind": "intermittent",
+      "domain": "browser",
+      "title": "Activity Log spec acts on the destination while the sidebar slide still moves it",
+      "status": "established-test-defect",
+      "members": [
+        {
+          "case_id": "activity-log-auto-refresh.spec.js › Auto Refresh: the operator's choice lasts for the tab session -- other views, inactivity, reloads -- and a new tab session starts on",
+          "signature_id": "*"
+        }
+      ],
+      "design": "defective oracle: a sidebar choice slides #content to the view (app.js nav, DPMotion.slide); the spec clicked the switch once the first row's text appeared, while the slide was still running",
+      "cause": {
+        "classification": "trace (49645175381 shard 3/11): the switch was clicked while the sidebar slide still moved #content (dp-motion-surface present; the click point computed at the label's box y≈533, mid-travel, vs ≈115 settled); its data-state stayed 'unavailable' to the end (a delivered click runs the change handler, whose syncLive writes 'off'), so the click never activated the switch. Inferred mechanism, not reproduced: the press landed on the moving label and by the release (≈10 ms later) it had moved off the point, so the click went to a common ancestor. No product path keeps the switch on; the moving destination is the designed slide (≤450 ms). Classifier 0/8 candidate, 0/8 anchor",
+        "confidence": "high"
+      },
+      "materiality": "1 observation (49645175381 shard 3/11), first in the ledger",
+      "rationale": "view(): click the sidebar entry, then motionSettled(page, '#content') before acting; every sidebar choice in the spec uses it. Local: the spec 40/40 (5 repeats). A 20x slowed discriminator does not reproduce the old failure (Playwright waits for the moving switch) and passes the new pattern 3/3; recorded honestly. Unfixed case repeated 40× locally: 40/40 passed (not reproducible locally).",
+      "evidence": [
+        "run: 49645175381",
+        "release-1.0.16/evidence/ci-e5c69704/"
+      ],
+      "correction": {
+        "commit": null,
+        "description": "frontend/browser/activity-log-auto-refresh.spec.js view()"
+      },
+      "closure": null,
+      "related": [
+        "br-motion-finished-supersession-oracle"
+      ],
+      "residual": "Close as corrected after the next candidate's Browser Runtime run.",
+      "history": [
+        {
+          "date": "2026-12-15",
+          "status": "established-test-defect",
+          "note": "1.0.16 candidate 3 Browser Runtime; corrected for candidate 4"
         }
       ]
     }
