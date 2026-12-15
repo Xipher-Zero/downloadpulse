@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { settingsAtRest } = require('./settings-at-rest');
 
 /* DP 1.0.13 work items B, C, D and E -- the canonical dialog, the one
  * disclosure chip, capability copy, and copy centred on the FULL header. */
@@ -13,6 +14,8 @@ async function openSettings(page, tab) {
   await expect(page.locator('#view-settings')).toHaveClass(/\bactive\b/);
   await page.locator(`#view-settings [data-tab="${tab}"]:not(.dp-motion-still *)`).click();
   await expect(page.locator(`.dp-settings-panel[data-panel="${tab}"]`)).toBeVisible();
+  // No press lands while the tab's slide is in flight (G49; Browser Runtime 49653434331).
+  await settingsAtRest(page);
 }
 
 /* The dialog and the header are presentation, so the settings document is

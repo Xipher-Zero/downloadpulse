@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { settingsAtRest } = require('./settings-at-rest');
 
 /* 1.0.13: every Settings subsection card carries one icon-only help chip in
  * its header rail, naming that card; it opens that card's read-only help in
@@ -26,6 +27,8 @@ async function openSettings(page) {
 async function chooseTab(page, name) {
   await page.locator(`#view-settings [data-tab="${name}"]:not(.dp-motion-still *)`).click();
   await expect(page.locator(`.dp-settings-panel[data-panel="${name}"]`)).toBeVisible();
+  // No press lands while the tab's slide is in flight (G49; Browser Runtime 49653434331).
+  await settingsAtRest(page);
 }
 
 test('every top-level Settings card has exactly one help chip naming it, and of group members only the six premium services and the five transfer methods have one each', async ({page}) => {

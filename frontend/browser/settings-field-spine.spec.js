@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { settingsAtRest } = require('./settings-at-rest');
 
 /* DP 1.0.13 Item 3 -- ONE Settings-wide field alignment spine, and Item 4 --
  * the Usenet clear-password row centred as one unit.
@@ -63,6 +64,8 @@ async function openSettings(page) {
 async function expandAll(page, tab) {
   await page.locator(`#view-settings [data-tab="${tab}"]:not(.dp-motion-still *)`).click();
   await expect(page.locator(`.dp-settings-panel[data-panel="${tab}"]`)).toBeVisible();
+  // No press lands while the tab's slide is in flight (G49; Browser Runtime 49653434331).
+  await settingsAtRest(page);
   const collapsed = ['.dp-settings-disclosure[aria-expanded="false"]',
     '[data-usenet-advanced-toggle][aria-expanded="false"]', 'details:not([open]) > summary']
     .map(selector => `.dp-settings-panel[data-panel="${tab}"] ${selector}`).join(', ');

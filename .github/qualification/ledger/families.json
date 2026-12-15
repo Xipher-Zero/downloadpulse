@@ -4021,39 +4021,48 @@
       "id": "br-1016-act-during-navigation-slide",
       "kind": "intermittent",
       "domain": "browser",
-      "title": "Activity Log spec acts on the destination while the sidebar slide still moves it",
+      "title": "Specs act on a destination while a DPMotion slide (sidebar or Settings tab) still moves it",
       "status": "established-test-defect",
       "members": [
         {
           "case_id": "activity-log-auto-refresh.spec.js › Auto Refresh: the operator's choice lasts for the tab session -- other views, inactivity, reloads -- and a new tab session starts on",
           "signature_id": "*"
+        },
+        {
+          "case_id": "settings-field-validation.spec.js › a field whose emptiness means one canonical value commits that value",
+          "signature_id": "*"
         }
       ],
       "design": "defective oracle: a sidebar choice slides #content to the view (app.js nav, DPMotion.slide); the spec clicked the switch once the first row's text appeared, while the slide was still running",
       "cause": {
-        "classification": "trace (49645175381 shard 3/11): the switch was clicked while the sidebar slide still moved #content (dp-motion-surface present; the click point computed at the label's box y≈533, mid-travel, vs ≈115 settled); its data-state stayed 'unavailable' to the end (a delivered click runs the change handler, whose syncLive writes 'off'), so the click never activated the switch. Inferred mechanism, not reproduced: the press landed on the moving label and by the release (≈10 ms later) it had moved off the point, so the click went to a common ancestor. No product path keeps the switch on; the moving destination is the designed slide (≤450 ms). Classifier 0/8 candidate, 0/8 anchor",
+        "classification": "trace (49645175381 shard 3/11): the switch was clicked while the sidebar slide still moved #content (dp-motion-surface present; the click point computed at the label's box y≈533, mid-travel, vs ≈115 settled); its data-state stayed 'unavailable' to the end (a delivered click runs the change handler, whose syncLive writes 'off'), so the click never activated the switch. Inferred mechanism, not reproduced: the press landed on the moving label and by the release (≈10 ms later) it had moved off the point, so the click went to a common ancestor. No product path keeps the switch on; the moving destination is the designed slide (≤450 ms). Classifier 0/8 candidate, 0/8 anchor | Second occurrence (49653434331 shard 7/11, ce13e685): settings-field-validation openTab clicked the Settings tab (3× 'not stable' during the slide), then pressed the WebDAV tuning disclosure while the tab slide ran; the press had no effect: the disclosure is re-emitted with aria-expanded \"false\" in the snapshots at 485725.8 and 485774.9 (after the press), and the screencast frame at 485727.6 still shows the outgoing Services panel whole (the press landed in the slide's paused wait before the ~280 ms travel) and the field stayed hidden 45 s. Same mechanism as G49 (a lost disclosure press), already corrected in direct-sources-webdav by settingsAtRest(); this helper copy and its twin in direct-sources-rsync lacked it. Classifier INCONCLUSIVE (budget exhausted before isolated runs). The slide's paused start frames read as 'stable' to Playwright, which is the shared mechanism",
         "confidence": "high"
       },
-      "materiality": "1 observation (49645175381 shard 3/11), first in the ledger",
-      "rationale": "view(): click the sidebar entry, then motionSettled(page, '#content') before acting; every sidebar choice in the spec uses it. Local: the spec 40/40 (5 repeats). A 20x slowed discriminator does not reproduce the old failure (Playwright waits for the moving switch) and passes the new pattern 3/3; recorded honestly. Unfixed case repeated 40× locally: 40/40 passed (not reproducible locally).",
+      "materiality": "3 occurrences of one mechanism: G49 (direct-sources-webdav, corrected earlier), 49645175381 (activity-log-auto-refresh, candidate 3), 49653434331 (settings-field-validation, candidate 4)",
+      "rationale": "view(): click the sidebar entry, then motionSettled(page, '#content') before acting; every sidebar choice in the spec uses it. Local: the spec 40/40 (5 repeats). A 20x slowed discriminator does not reproduce the old failure (Playwright waits for the moving switch) and passes the new pattern 3/3; recorded honestly. Unfixed case repeated 40× locally: 40/40 passed (not reproducible locally). settings-field-validation and direct-sources-rsync openTab now await settingsAtRest(page) (the established G49 helper); both specs 15/15 locally (23.7 s). Batch for candidate 5 (review Medium): every spec carrying the exact openTab shape (click the Settings tab, expect the panel) now awaits settingsAtRest — the two above plus settings-authentication-persistence, -contextual-help, -dialog-and-header, -extraction-consolidation, -field-geometry, -field-spine, -protocol-icons: 70/70 locally (108.2 s). NOT swept in 1.0.16: the ~58 remaining Settings-tab specs with other helper shapes and no at-rest wait and the ~125 sidebar-click specs; a further occurrence on a later run is expected until they are (next-release item: one shared navigation helper that waits for the slide).",
       "evidence": [
         "run: 49645175381",
         "release-1.0.16/evidence/ci-e5c69704/"
       ],
       "correction": {
         "commit": null,
-        "description": "frontend/browser/activity-log-auto-refresh.spec.js view()"
+        "description": "activity-log-auto-refresh view(); settingsAtRest() in the 9 specs with the exact openTab shape"
       },
       "closure": null,
       "related": [
         "br-motion-finished-supersession-oracle"
       ],
-      "residual": "Close as corrected after the next candidate's Browser Runtime run.",
+      "residual": "Close as corrected when the corrected members (activity-log-auto-refresh and the 9 openTab-shape specs) pass on a later Browser Runtime run; a recurrence in an unswept spec is recorded as a new member of this family, not a reopening of the corrected ones.",
       "history": [
         {
           "date": "2026-12-15",
           "status": "established-test-defect",
           "note": "1.0.16 candidate 3 Browser Runtime; corrected for candidate 4"
+        },
+        {
+          "date": "2026-12-15",
+          "status": "established-test-defect",
+          "note": "second member settings-field-validation (candidate 4); corrected with direct-sources-rsync for candidate 5"
         }
       ]
     }
