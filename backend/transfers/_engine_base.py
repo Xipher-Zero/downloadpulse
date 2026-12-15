@@ -4705,17 +4705,33 @@ class TransferEngine:
         await self.repository.artifact_state(artifact_id, "cancelled", withdrawn=True)
         await self._aggregate(transfer_id)
 
-    async def submit_input(self, transfer_id: int, challenge_id: str, method: str, values):
+    async def submit_input(self, transfer_id: int, challenge_id: str, method: str, values, *,
+                           generation: int | None = None, expected_demand=None):
+        """``generation``: the challenge generation the answer was given for, when the
+        caller knows it (a browser's answer). ``expected_demand``: the outstanding
+        demand the answer was authorized against (a browser answers only while its
+        own request is the transfer's one demand); ``None`` is the application's own
+        unconditional answer. The broker receives a fenced answer only while that
+        demand is exactly the transfer's outstanding demand (``under_sole_demand``),
+        and retains it with the answer: its consumer verifies it again (``_take_input``)."""
         transfer = await self.repository.get(transfer_id)
         if transfer is None:
             raise KeyError(transfer_id)
         challenge = await self.challenges.current(transfer_id)
-        if transfer.state != TransferState.INPUT_REQUIRED or challenge is None or challenge.id != challenge_id:
+        if transfer.state != TransferState.INPUT_REQUIRED or challenge is None or challenge.id != challenge_id \
+                or (generation is not None and challenge.generation != generation):
             raise InputSubmissionRejected("Input challenge is stale")
         if challenge.origin == InputOrigin.EVIDENCE and await self._evidence_target(challenge) is None:
             await self.challenges.clear(challenge)
             raise InputSubmissionRejected("Input challenge is stale")
-        await self.inputs.submit(challenge, method, values)
+        if expected_demand is None:
+            await self.inputs.submit(challenge, method, values)
+        else:
+            authority = frozenset(str(item) for item in expected_demand)
+            held, _ = await self.repository.under_sole_demand(
+                transfer_id, authority, lambda: self.inputs.submit(challenge, method, values, authority=authority))
+            if not held:
+                raise InputSubmissionRejected("The transfer's requests changed")
         # An answer is resolution work now: a running cycle serves it at its
         # next admission boundary, never after the whole cycle.
         self._resolution_opportunity(transfer_id)
@@ -4789,9 +4805,29 @@ class TransferEngine:
         return submitted
 
     async def _take_input(self, challenge: InputChallenge, request_id, scope):
+        """THE consumption of an answer, for every continuation (provider, evidence,
+        executor). An answer given under a retained demand authority (a browser's,
+        1.0.16 WS2) is taken only while that authority is still exactly the
+        transfer's outstanding demand, checked and taken inside one write
+        transaction (``under_sole_demand``), so no demand admitted or withdrawn
+        meanwhile can slip between them. One that no longer holds is destroyed
+        unused (``discard``) -- never lineage material, confirmed identity, leased
+        input or proven access -- and the challenge stays current, to be answered
+        again by whoever may now."""
         scope = self._requirement_scope(challenge, scope)
-        submitted = await self.inputs.take(challenge, chain=await self._lineage(challenge.transfer_id, request_id),
-                                           scope=scope)
+        chain = await self._lineage(challenge.transfer_id, request_id)
+        pending, authority = await self.inputs.authority(challenge)
+        if not pending:
+            return None
+        if authority is None:
+            submitted = await self.inputs.take(challenge, chain=chain, scope=scope)
+        else:
+            held, submitted = await self.repository.under_sole_demand(
+                challenge.transfer_id, authority,
+                lambda: self.inputs.take(challenge, chain=chain, scope=scope, authority=authority))
+            if not held:
+                await self.inputs.discard(challenge.id, authority=authority)
+                return None
         if submitted is not None and scope is not None and challenge.reason == InputReason.SERVER_IDENTITY_REQUIRED:
             await self.challenges.record(challenge.transfer_id, "server_identity_confirmed", scope.family)
         return submitted

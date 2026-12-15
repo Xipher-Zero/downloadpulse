@@ -2395,11 +2395,15 @@ class TransferRepository:
         return {int(row["id"]): int(row["torrent_id"]) for row in rows}
 
     async def commit_queue_move(self, transfer_id: int, *, expected: tuple[int, ...], proposed: tuple[int, ...],
-                                promotions: dict[int, dict], events) -> int | None:
+                                promotions: dict[int, dict], events, demand_fence=None) -> int | None:
         """Commit one operator queue move atomically, or nothing.
 
         ``expected`` is the queue the move was planned against: if it is no
-        longer the queue, nothing is written and ``None`` is returned.
+        longer the queue, nothing is written and ``None`` is returned. So too
+        when ``demand_fence`` (transfer -> the outstanding demand the move was
+        authorized against: a browser's own request alone) is no longer exactly
+        the outstanding demand of any of its transfers (``hold_sole_demand``:
+        withdrawn, or joined by another), read in the same transaction.
         Otherwise the unfinished queue is renumbered once to ``proposed``
         (``len`` .. 1, only rows whose priority changes are written; settled
         history is never touched), each overtaking transfer holds a promotion
@@ -2411,6 +2415,10 @@ class TransferRepository:
             if await self._queue(db) != tuple(expected):
                 await db.rollback()
                 return None
+            for member, demand in (demand_fence or {}).items():
+                if not await self.hold_sole_demand(db, int(member), demand):
+                    await db.rollback()
+                    return None
             count = len(proposed)
             for index, member in enumerate(proposed):
                 await db.execute("UPDATE torrents SET priority=? WHERE id=? AND priority IS NOT ?",
@@ -2686,6 +2694,33 @@ class TransferRepository:
             return True
         rows = await db.fetchall(self._AFFECTED_DEMAND_SQL, {"t": int(transfer_id)})
         return {str(row["id"]) for row in rows} <= {str(item) for item in expected}
+
+    async def hold_sole_demand(self, db, transfer_id: int, expected) -> bool:
+        """Inside a write transaction: whether the transfer's affected outstanding
+        demand is exactly ``expected``, which is not empty -- the one authority a
+        browser acted on (1.0.16 WS2) still outstanding, and nobody else's joined
+        it. Unlike ``hold_demand`` (any subset, for destructive acts), a withdrawn
+        authority never holds."""
+        wanted = {str(item) for item in expected or ()}
+        if not wanted:
+            return False
+        rows = await db.fetchall(self._AFFECTED_DEMAND_SQL, {"t": int(transfer_id)})
+        return {str(row["id"]) for row in rows} == wanted
+
+    async def under_sole_demand(self, transfer_id: int, expected, action) -> tuple[bool, object]:
+        """Run ``action`` -- in-memory work only, never I/O -- while the transfer's
+        outstanding demand is exactly ``expected`` (``hold_sole_demand``), inside a
+        write transaction that writes nothing: every demand admitted, consolidated
+        or withdrawn commits either before the check (it fails: ``(False, None)``)
+        or after ``action`` completed (``(True, its result)``)."""
+        async with get_db() as db:
+            await db.execute("BEGIN IMMEDIATE")
+            try:
+                if not await self.hold_sole_demand(db, int(transfer_id), expected):
+                    return False, None
+                return True, await action()
+            finally:
+                await db.rollback()
 
     async def outstanding_demand_many(self, transfer_ids) -> dict[int, list[dict]]:
         """``outstanding_demand`` for a page of transfers in one read."""

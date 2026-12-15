@@ -331,3 +331,46 @@ async def move_in_queue(engine, transfer_id: int | None = None, *, before_id: in
                     {"transfer_id": victim["transfer_id"], "attempt_id": victim["attempt_id"],
                      "restart": victim["kind"] == "restart"} for victim in victims))
     raise QueueMoveRefused("queue_changed")
+
+
+def rearranged(queue: tuple[int, ...], own: tuple[int, ...], order: tuple[int, ...]) -> tuple[int, ...]:
+    """The queue with ``own`` (members, in their current queue order) placed
+    in ``order`` (the same members) within exactly the places they hold now:
+    every other member keeps its place, and so its order among the others."""
+    places = iter(order)
+    wanted = frozenset(own)
+    return tuple(next(places) if member in wanted else member for member in queue)
+
+
+async def rearrange_own(engine, order: tuple[int, ...], *, expected: tuple[int, ...],
+                        demand_fence: dict[int, frozenset[str]]) -> bool:
+    """A browser's reordering of its person's own transfers (WS2.2): ``order``
+    is a new order of exactly the transfers ``expected`` names, in the queue
+    order the browser was shown. They take each other's places only; no other
+    member moves, nothing is promoted, so no writer is displaced or restarted
+    for it -- execution admission simply serves the queue in its new order.
+
+    Planned under the execution-admission lock and committed in one
+    transaction that re-checks the whole queue and that each transfer's
+    outstanding demand is still only the browser's own (``demand_fence``).
+    ``False``, with nothing written, when anything moved since: the browser
+    reads the order again. Changes nothing when the order is the same."""
+    if sorted(order) != sorted(expected) or len(set(order)) != len(order) or not order:
+        raise QueueMoveRefused("queue_changed")
+    repository = engine.repository
+    async with engine._dispatch_lock:
+        queue = await repository.queue()
+        if tuple(member for member in queue if member in frozenset(expected)) != tuple(expected):
+            return False
+        proposed = rearranged(queue, tuple(expected), tuple(order))
+        if proposed == queue:
+            return True
+        moved = [member for index, member in enumerate(proposed) if queue[index] != member]
+        # Each transfer whose place changed, by its new neighbour (the next one; the last by the one before).
+        events = tuple(je.queue_moved(member, before_id=proposed[index + 1] if index + 1 < len(proposed) else None,
+                                      after_id=proposed[index - 1] if index + 1 >= len(proposed) else None,
+                                      promoted=False)
+                       for index, member in enumerate(proposed) if member in moved)
+        priority = await repository.commit_queue_move(moved[0], expected=queue, proposed=proposed, promotions={},
+                                                      events=events, demand_fence=demand_fence)
+        return priority is not None

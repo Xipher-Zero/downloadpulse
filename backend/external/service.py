@@ -1206,6 +1206,172 @@ class ExternalClients:
         if result.outcome == fs.SelectionOutcome.INVALID:
             raise ExternalRefused("invalid_request", "Those entries are not this playlist's")
 
+    # ── a sign-in DownloadPulse asks for (WS2.1, INPUT_REQUIRED) ─────────────
+    #
+    # DownloadPulse alone decides that a transfer needs input and what it may be
+    # (its current challenge: ``transfers.input_required``). The browser that sent
+    # the download may show that same question and answer it, as Select entries'
+    # choice is answered above: only this browser's own job (``_owned``); only the
+    # current challenge, by its id and generation; decided only while this
+    # browser's request is the transfer's one demand -- so nobody else's download
+    # is ever served by this person's sign-in -- and the person's role may answer
+    # input (``TRANSFERS_OPERATE``, as the application's input route requires).
+    # The answer goes through the application's own input command, fenced again by
+    # that demand, to the one broker that holds it in memory only. Cancel is the
+    # job's own withdrawal. Where the browser may not answer it is answered in
+    # DownloadPulse, and nothing of the question but that is shown.
+
+    _INPUT_REASONS = frozenset({"auth_required", "server_identity_required"})
+    _INPUT_FIELDS = ("username", "password", "private_key", "passphrase")
+    MAX_INPUT_BYTES = 512 * 1024
+
+    async def _may_answer(self, job: dict, principal: Principal, transfer_id: int) -> tuple[bool, frozenset]:
+        mine = frozenset({str(job["demand_id"])})
+        if not account_permits(principal, Capability.TRANSFERS_OPERATE):
+            return False, mine
+        outstanding = {str(row["id"]) for row in await self.repository.outstanding_demand(int(transfer_id))}
+        return outstanding == set(mine), mine
+
+    async def _pending_challenge(self, job: dict):
+        """``(transfer_id, challenge)`` the job's transfer waits on, or ``(None, None)``."""
+        demand = await self.repository.demand(job["demand_id"])
+        if demand is None or demand["withdrawn_at"] is not None:
+            return None, None
+        transfer_id = int(demand["transfer_id"])
+        engine = self.application.engine
+        transfer = await self.repository.get(transfer_id)
+        if transfer is None or str(getattr(transfer.state, "value", transfer.state)) != "input_required":
+            return transfer_id, None
+        challenge = await engine.challenges.current(transfer_id)
+        if challenge is None or challenge.reason.value not in self._INPUT_REASONS:
+            return transfer_id, None
+        return transfer_id, challenge
+
+    async def input(self, principal: Principal, job_id: str) -> dict:
+        """The question DownloadPulse holds this browser's job at, if any:
+        ``{"awaiting": false}`` otherwise. ``decidable``: whether this browser
+        may answer it; only then is the question itself (its public descriptor,
+        the one the application shows) included."""
+        from transfers.input_required import public_challenge
+        row = await self._owned(principal, job_id)
+        transfer_id, challenge = await self._pending_challenge(row)
+        if challenge is None:
+            return {"awaiting": False}
+        decidable, _mine = await self._may_answer(row, principal, transfer_id)
+        if not decidable:
+            return {"awaiting": True, "decidable": False}
+        return {"awaiting": True, "decidable": True, "challenge": public_challenge(challenge)}
+
+    async def answer_input(self, principal: Principal, job_id: str, body: dict) -> dict:
+        """Answer the job's current question (``{challenge_id, generation, method,
+        <the method's fields>}``) through the application's own input command.
+        The answer acknowledges receipt only: the question closes when
+        DownloadPulse says so. Nothing submitted is echoed, kept or logged."""
+        values: dict = {}
+        try:
+            row = await self._owned(principal, job_id)
+            if not isinstance(body, dict) or set(body) - {"challenge_id", "generation", "method", *self._INPUT_FIELDS}:
+                raise ExternalRefused("invalid_request", "Only the question's own fields are accepted")
+            challenge_id, generation, method = body.get("challenge_id"), body.get("generation"), body.get("method")
+            if not isinstance(challenge_id, str) or not 0 < len(challenge_id) <= 128 \
+                    or not isinstance(generation, int) or isinstance(generation, bool) \
+                    or not isinstance(method, str) or not 0 < len(method) <= 64:
+                raise ExternalRefused("invalid_request", "challenge_id, generation and method are required")
+            values = {name: body[name] for name in self._INPUT_FIELDS if name in body}
+            _admit_mutation(row["client_id"])
+            transfer_id, challenge = await self._pending_challenge(row)
+            if challenge is None:
+                demand = await self.repository.demand(row["demand_id"])
+                if demand is None or demand["withdrawn_at"] is not None:
+                    raise ExternalRefused("job_withdrawn", "This download was removed", status=409)
+                raise ExternalRefused("input_not_pending", "Nothing is waiting to be answered", status=409)
+            decidable, mine = await self._may_answer(row, principal, transfer_id)
+            if not decidable:
+                raise ExternalRefused("input_elsewhere", "Answer in DownloadPulse", status=409)
+            if challenge.id != challenge_id or challenge.generation != generation:
+                raise ExternalRefused("input_stale", "This question was replaced", status=409)
+            try:
+                await self.application.submit_input(transfer_id, challenge_id=challenge_id, method=method,
+                                                    values=values, generation=generation, expected_demand=mine)
+            except KeyError:
+                raise ExternalRefused("input_not_pending", "Nothing is waiting to be answered", status=409) from None
+            except ValueError:
+                # Stale, a field outside the method, missing input, a duplicate pending answer,
+                # or the transfer's requests changed: the broker received nothing.
+                raise ExternalRefused("input_not_accepted", "The answer was not accepted", status=409) from None
+            return {"accepted": True}
+        finally:
+            values.clear()
+            if isinstance(body, dict):
+                body.clear()
+
+    # ── the person's own queue order (WS2.2) ────────────────────────────────
+    #
+    # DownloadPulse's queue is the one order (``torrents.priority``). A browser
+    # may rearrange its person's own downloads within the places they already
+    # hold there, and nothing else: only this browser's own jobs; only downloads
+    # still in the queue whose one demand is this browser's own request (a
+    # download someone else also needs is not this browser's to place); only when
+    # the person's role may change the queue (``TRANSFERS_OPERATE``). Every other
+    # download keeps its place, nothing is promoted, and no running download is
+    # interrupted for it (``manual_queue_move.rearrange_own``).
+
+    async def _movable(self, principal: Principal) -> list[tuple[dict, int]]:
+        """This browser's movable jobs, in the queue's order: ``(job, transfer_id)``."""
+        if not account_permits(principal, Capability.TRANSFERS_OPERATE):
+            return []
+        client_id = client_of(principal)
+        accounts = set(await owned_account_ids(principal.account_id))
+        async with get_db() as db:
+            rows = await db.fetchall(
+                """SELECT j.*, d.transfer_id AS served_transfer_id FROM external_jobs j
+                   JOIN transfer_demands d ON d.id=j.demand_id AND d.withdrawn_at IS NULL
+                   WHERE j.client_id=? AND j.demand_id IS NOT NULL""", (client_id,))
+        rows = [row for row in rows if str(row["account_id"]) in accounts]
+        if not rows:
+            return []
+        rank = {member: index for index, member in enumerate(await self.repository.queue())}
+        demands = await self.repository.outstanding_demand_many(int(row["served_transfer_id"]) for row in rows)
+        movable = []
+        for row in rows:
+            transfer_id = int(row["served_transfer_id"])
+            if transfer_id in rank and {str(item["id"]) for item in demands.get(transfer_id, [])} == {str(row["demand_id"])}:
+                movable.append((row, transfer_id))
+        return sorted(movable, key=lambda item: rank[item[1]])
+
+    async def queue_order(self, principal: Principal) -> dict:
+        """``{"jobs": [job id, ...]}``: this browser's movable downloads, first first."""
+        return {"jobs": [str(row["id"]) for row, _transfer in await self._movable(principal)]}
+
+    async def reorder(self, principal: Principal, body: dict) -> dict:
+        """Place this browser's movable downloads in a new order (``{order, expected}``,
+        both its job ids: ``expected`` the order it was shown). Refused unchanged
+        (``queue_changed``) when that is no longer the order; the browser reads it
+        again. Answers the order now."""
+        client_id = client_of(principal)
+        if not isinstance(body, dict) or set(body) - {"order", "expected"}:
+            raise ExternalRefused("invalid_request", "Only order and expected are accepted")
+        order, expected = body.get("order"), body.get("expected")
+        if not isinstance(order, list) or not isinstance(expected, list) or not 0 < len(expected) <= MAX_ACTIVE_JOBS_PER_CLIENT \
+                or not all(isinstance(item, str) and 0 < len(item) <= 64 for item in [*order, *expected]) \
+                or sorted(order) != sorted(expected) or len(set(expected)) != len(expected):
+            raise ExternalRefused("invalid_request", "order must rearrange exactly the jobs in expected")
+        _admit_mutation(client_id)
+        from transfers.manual_queue_move import QueueMoveRefused
+        movable = await self._movable(principal)
+        if [str(row["id"]) for row, _transfer in movable] != expected:
+            raise ExternalRefused("queue_changed", "The order changed; read it again", status=409)
+        by_job = {str(row["id"]): (row, transfer_id) for row, transfer_id in movable}
+        try:
+            committed = await self.application.rearrange_own_queue(
+                tuple(by_job[item][1] for item in order), expected=tuple(by_job[item][1] for item in expected),
+                demand_fence={transfer_id: frozenset({str(row["demand_id"])}) for row, transfer_id in movable})
+        except QueueMoveRefused:
+            committed = False
+        if not committed:
+            raise ExternalRefused("queue_changed", "The order changed; read it again", status=409)
+        return await self.queue_order(principal)
+
     # ── advisory pause / resume ─────────────────────────────────────────────
 
     async def control(self, principal: Principal, job_id: str, body: dict) -> dict:

@@ -24,7 +24,7 @@ from transfers.errors import (
     Category, Confidence, Domain, EvidenceBasis, NormalizedError, Origin, Retryability, Stage, TransferError,
 )
 from transfers.filesystem import safe_name
-from transfers.manual_queue_move import move_in_queue
+from transfers.manual_queue_move import move_in_queue, rearrange_own
 from transfers.read_models import DemandChanged
 from transfers.models import SubmissionDemand, TransferRequest, TransferState
 from transfers.runtime_telemetry import acquisition_eta_payload
@@ -1027,9 +1027,11 @@ class ApplicationService:
             raise LocalNetworkConfirmationRequired(tuple(sorted(lan)))
         return lan
 
-    async def submit_input(self, transfer_id, *, challenge_id, method, values):
+    async def submit_input(self, transfer_id, *, challenge_id, method, values, generation=None,
+                           expected_demand=None):
         async with self.application_operation():
-            challenge = await self.engine.submit_input(transfer_id, challenge_id, method, values)
+            challenge = await self.engine.submit_input(transfer_id, challenge_id, method, values,
+                                                       generation=generation, expected_demand=expected_demand)
             self.resolution_wakeup.set()
             self.execution_wakeup.set()
             await self._publish(transfer_id)
@@ -1141,6 +1143,21 @@ class ApplicationService:
                 for member in moved.members:
                     await self._publish(member)
             return moved
+
+    async def rearrange_own_queue(self, order, *, expected, demand_fence) -> bool:
+        """A browser's reordering of its person's own downloads within the places
+        they hold (``manual_queue_move.rearrange_own``), on the same serialized
+        operator-control boundary as every queue move: no promotion, no
+        displacement. ``False``: nothing changed, the order moved since."""
+        async with self.operator_controls, self.application_operation():
+            committed = await rearrange_own(self.engine, tuple(order), expected=tuple(expected),
+                                            demand_fence=demand_fence)
+            if committed and tuple(order) != tuple(expected):
+                self.resolution_wakeup.set()
+                self.execution_wakeup.set()
+                for member in order:
+                    await self._publish(int(member))
+            return committed
 
     async def set_metadata(self, transfer_id, *, label: str | None = None, priority: int | None = None):
         """An operator's label and/or queue priority for one transfer, on the same

@@ -19,6 +19,7 @@ routes live under ``/api/account/`` and keep every ordinary protection
 """
 from __future__ import annotations
 
+import json as _json
 import re
 from typing import Annotated
 
@@ -43,6 +44,10 @@ from services import setup_lifecycle
 SUBMISSION_INTENT_VERSION = 1
 # The browser's live-telemetry read (session ``capabilities``).
 TELEMETRY_VERSION = 1
+# A job's sign-in question, read and answered from the browser (WS2.1, session ``capabilities``).
+INPUT_VERSION = 1
+# The browser's own downloads' queue order, read and rearranged (WS2.2, session ``capabilities``).
+QUEUE_ORDER_VERSION = 1
 
 router = APIRouter()
 
@@ -258,7 +263,15 @@ async def browser_session(request: Request, application: ApplicationService = De
                     # ``GET /browser/v1/telemetry`` (1.0.15): the live figures of this browser's
                     # downloading jobs, which its open popup reads every 500 ms. Without it, the
                     # popup shows what its job listing says.
-                    "telemetry": TELEMETRY_VERSION}
+                    "telemetry": TELEMETRY_VERSION,
+                    # ``GET``/``POST /browser/v1/jobs/{id}/input`` (WS2.1): the sign-in DownloadPulse asks
+                    # a job for, shown and answered from the browser where it may be. Without it, the
+                    # extension says to answer in DownloadPulse.
+                    "input": INPUT_VERSION,
+                    # ``GET``/``POST /browser/v1/queue`` (WS2.2): the order of this browser's own
+                    # downloads in DownloadPulse's queue, and its person's rearrangement of them within
+                    # their own places. Without it, the extension offers no grab handle.
+                    "queue_order": QUEUE_ORDER_VERSION}
     capabilities.update(_request_context_capabilities())
     return {"protocol": BROWSER_PROTOCOL, "token": {"id": principal.credential_id, "label": label},
             "account": {"display_name": principal.display_name},
@@ -375,3 +388,50 @@ async def request_browser_control(job_id: str, request: Request, body: Annotated
     """Advisory pause/resume (``{kind, request_key}``): honoured only while
     this browser's request is the only one its download serves."""
     return await _call(ExternalClients(application).control(request.state.principal, job_id, body))
+
+
+@router.get("/browser/v1/jobs/{job_id}/input", dependencies=[Depends(_through_local_port)])
+async def get_browser_job_input(job_id: str, request: Request,
+                                application: ApplicationService = Depends(get_application)):
+    """The sign-in DownloadPulse holds this browser's job at, or ``{"awaiting": false}``:
+    this browser's own jobs only; the question itself only where it may answer."""
+    return await _call(ExternalClients(application).input(request.state.principal, job_id))
+
+
+@router.post("/browser/v1/jobs/{job_id}/input", dependencies=[Depends(_through_local_port)])
+async def answer_browser_job_input(job_id: str, request: Request,
+                                   application: ApplicationService = Depends(get_application)):
+    """Answer that question (``{challenge_id, generation, method, <its fields>}``) through
+    the application's own input command, while this browser's request is the transfer's
+    only one. Read here as raw bytes, as the application's input route reads them, so no
+    parsing or validation error can carry a submitted value anywhere."""
+    raw = await request.body()
+    body: object = None
+    try:
+        if len(raw) > ExternalClients.MAX_INPUT_BYTES:
+            raise DisplayError(413, "Authentication input is too large", code="auth_input.too_large")
+        try:
+            body = _json.loads(raw)
+        except (TypeError, ValueError):
+            raise DisplayError(400, "Authentication input must be a JSON object", code="auth_input.not_object") from None
+        if not isinstance(body, dict):
+            raise DisplayError(400, "Authentication input must be a JSON object", code="auth_input.not_object")
+        return await _call(ExternalClients(application).answer_input(request.state.principal, job_id, body))
+    finally:
+        raw = b""
+        if isinstance(body, dict):
+            body.clear()
+
+
+@router.get("/browser/v1/queue", dependencies=[Depends(_through_local_port)])
+async def browser_queue_order(request: Request, application: ApplicationService = Depends(get_application)):
+    """This browser's own downloads its person may place, in DownloadPulse's queue order."""
+    return await _call(ExternalClients(application).queue_order(request.state.principal))
+
+
+@router.post("/browser/v1/queue", dependencies=[Depends(_through_local_port)])
+async def rearrange_browser_queue(request: Request, body: Annotated[dict, Body()],
+                                  application: ApplicationService = Depends(get_application)):
+    """Rearrange them within their own places (``{order, expected}``): every other
+    download keeps its place; refused unchanged when the order moved since."""
+    return await _call(ExternalClients(application).reorder(request.state.principal, body))

@@ -449,7 +449,11 @@ class EphemeralInputBroker:
         self.lifetime_seconds = max(1.0, float(lifetime_seconds))
         self.context_ceiling_seconds = max(self.lifetime_seconds, float(context_ceiling_seconds))
         self._lock = asyncio.Lock()
-        self._pending: dict[str, tuple[float, SubmittedInput, int]] = {}
+        # challenge id -> (expiry, answer, transfer id, authority): ``authority`` is the
+        # exact demand an answer was authorized against (a browser's own request alone,
+        # 1.0.16 WS2), retained with it while it waits, or ``None`` for the
+        # application's own unconditional answer.
+        self._pending: dict[str, tuple[float, SubmittedInput, int, frozenset | None]] = {}
         self._handoffs: dict[tuple[int, str, str, str], tuple[float, SubmittedInput]] = {}
         self._contexts: dict[tuple[int, str, AuthScope], _Context] = {}
         # token -> (context key, material, leased method, leased facts)
@@ -461,14 +465,37 @@ class EphemeralInputBroker:
 
     # ── answers to a current challenge ──────────────────────────────────────
 
-    async def submit(self, challenge: InputChallenge, method, values: Mapping[str, object]) -> None:
+    async def submit(self, challenge: InputChallenge, method, values: Mapping[str, object], *,
+                     authority: frozenset | None = None) -> None:
+        """Hold an answer to ``challenge`` until its consumer takes it. ``authority``:
+        the exact demand the answer was authorized against, retained with it, so its
+        consumer takes it only while that authority still holds (``take``)."""
         submitted = validate_submission(challenge, method, values)
         async with self._lock:
             self._purge_locked()
             if challenge.id in self._pending:
                 submitted.discard()
                 raise InputSubmissionRejected("Input is already pending for this challenge")
-            self._pending[challenge.id] = (self.clock() + self.lifetime_seconds, submitted, challenge.transfer_id)
+            self._pending[challenge.id] = (self.clock() + self.lifetime_seconds, submitted, challenge.transfer_id,
+                                           None if authority is None else frozenset(str(item) for item in authority))
+
+    async def authority(self, challenge: InputChallenge) -> tuple[bool, frozenset | None]:
+        """Whether an answer to ``challenge`` is pending, and the authority retained with it."""
+        async with self._lock:
+            self._purge_locked()
+            entry = self._pending.get(challenge.id)
+            return (False, None) if entry is None else (True, entry[3])
+
+    async def discard(self, challenge_id: str, *, authority: frozenset) -> bool:
+        """Destroy the pending answer whose retained ``authority`` no longer holds --
+        only that one (an answer given since under another authority stays). It never
+        becomes lineage material, a confirmed identity, leased input or proven access."""
+        async with self._lock:
+            entry = self._pending.get(challenge_id)
+            if entry is None or entry[3] != authority:
+                return False
+            self._pending.pop(challenge_id)[1].discard()
+            return True
 
     async def has(self, challenge: InputChallenge) -> bool:
         async with self._lock:
@@ -476,7 +503,7 @@ class EphemeralInputBroker:
             return challenge.id in self._pending
 
     async def take(self, challenge: InputChallenge, *, chain: tuple[str, ...] = (),
-                   scope: AuthScope | None = None) -> SubmittedInput | None:
+                   scope: AuthScope | None = None, authority: frozenset | None = None) -> SubmittedInput | None:
         """Consume the answer to ``challenge`` for ``chain`` (the challenged
         request first, its lineage root last) in ``scope``.
 
@@ -484,12 +511,18 @@ class EphemeralInputBroker:
         descendant in the same scope reuses it; a confirmed identity is recorded
         separately. An identity-only answer is completed from material this
         lineage already holds. The returned input is leased for validation:
-        its consumer settles it."""
+        its consumer settles it.
+
+        ``authority`` must be exactly the one retained with the answer: the
+        consumer names the authority it verified (``None``: an unconditional
+        answer). Any other answer is left pending, untouched, for a consumer
+        that verifies its own authority."""
         async with self._lock:
             self._purge_locked()
-            entry = self._pending.pop(challenge.id, None)
-            if entry is None:
+            entry = self._pending.get(challenge.id)
+            if entry is None or entry[3] != (None if authority is None else frozenset(str(item) for item in authority)):
                 return None
+            self._pending.pop(challenge.id)
             submitted = entry[1]
             if submitted.generation != challenge.generation:
                 submitted.discard()

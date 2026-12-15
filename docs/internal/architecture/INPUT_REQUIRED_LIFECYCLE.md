@@ -244,6 +244,28 @@ interaction rather than leaving an invisible challenge:
 
 `POST /api/torrents/{transfer_id}/cancel`
 
+## The browser extension (1.0.16)
+
+The browser that sent a download may show and answer that download's current
+challenge (`BROWSER_CLIENT.md`, `/api/browser/v1/jobs/{id}/input`): the same
+public descriptor, answered through the same `submit_input` command, fenced by
+the challenge's id and generation and by the job's own demand being the
+transfer's only one. It adds no method, field, store or lifetime; its window
+holds the typed values only while it is open.
+
+That demand authority travels with the answer. The broker retains it with the
+pending answer (`EphemeralInputBroker.submit(authority=)`), and the one consumer,
+`_take_input` (provider, evidence and executor continuations alike), takes the
+answer only while the retained demand is still exactly the transfer's
+outstanding demand: checked and taken in one write transaction
+(`repository.under_sole_demand`) that writes nothing and performs no I/O beyond
+the read, so a demand admitted, consolidated or withdrawn commits either before
+the check or after the answer was taken. An answer whose authority no longer
+holds is destroyed unused (`discard`): it never becomes lineage material, a
+confirmed identity, leased input or proven access, and the challenge stays
+current for whoever may answer it now. The application's own answers carry no
+authority and are consumed exactly as before.
+
 ## Current production use and limits
 
 The neutral lifecycle is consumed by the network sources that ask for input: the General HTTP & HTTPS path for conventional username/password authentication, and the SSH-based sources (SFTP through aria2; SCP and rsync through the rsync executor) for username/password sign-in and confirmation of the server's identity. The rsync executor also advertises the neutral `username_private_key` method, with an optional passphrase, which the browser implements protocol-neutrally.
