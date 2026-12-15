@@ -1,5 +1,50 @@
 # Changelog
 
+## [1.0.16] — Secure browser connections and sign-ins from the extension
+
+### Added
+
+- **Secure connections to the browser extension on this computer.** The browser extension
+  (1.0.18 or later) can secure its connection to the DownloadPulse desktop app on the same
+  computer. You approve it in the DownloadPulse window after checking that the codes the window
+  and the extension show are the same. Once it is secured, the downloads, link checks, sign-ins
+  and cookies the extension sends are encrypted, and the extension sends them only after
+  DownloadPulse has proved it is the one you approved.
+  - A connection made before 1.0.16 keeps working, but it is not secured: the extension offers
+    **Secure connection**, which secures it in place. An older extension's connection is shown as
+    not secured when you approve it. Support for connections that are not secured will be removed
+    in a later release.
+  - On the desktop app, a browser is approved only in the DownloadPulse window, never in a browser
+    tab.
+  - A backup never holds the keys that secure browser connections. After a restore, each secured
+    browser stays connected, but DownloadPulse takes no downloads, link checks or sign-ins from it
+    until it is secured again from the extension. If the backup is restored on a server rather than
+    the desktop app, disconnect that browser in Connected browsers and connect it again.
+  - Connections to a DownloadPulse server over HTTPS work as before.
+- **Answer a download's sign-in from the browser extension.** When a download sent from the
+  extension needs a sign-in, the extension shows the question in its own window, naming the
+  download and the server the sign-in goes to (extension 1.0.18 or later). Only the browser that
+  sent the download can answer it, and only while that download is waiting for it.
+- **Reorder your downloads from the browser extension.** The extension can move the downloads that
+  browser sent up or down within the places they already hold in the queue (extension 1.0.18 or
+  later). It never moves anyone else's downloads.
+- **Provider priority.** In Settings, administrators can give each premium provider a priority from
+  0 (highest, the default) to 100. When more than one of them could take a download, DownloadPulse
+  tries them in that order; everything else about how a provider is chosen stays the same.
+
+### Changed
+
+- **The sign-in dialog says who the sign-in is for**: the site or server that receives the
+  details you type. DownloadPulse does not send a sign-in when it cannot tell where it goes.
+
+### Fixed
+
+- **A video's progress no longer drops to 0%** while DownloadPulse is still fetching or putting it
+  together.
+- **Every release's notes appear in software stores again.** Some items from earlier releases'
+  notes were missing from the app's store listing.
+- **Help says "more than one link in Quick Add"**, matching what DownloadPulse does.
+
 ## [1.0.15] — Choose how to add, and find a download by its link
 
 ### Added
