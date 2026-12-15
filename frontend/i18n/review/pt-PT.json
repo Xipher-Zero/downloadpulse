@@ -33773,10 +33773,18 @@
   },
   "help.services.provider_priority": {
    "source": "6fb88990e9c300e8",
-   "translation": "ec8025a96afa5062",
+   "translation": "dbd19b361c936953",
    "provenance": [
     "ai-generated",
     "ai-review"
+   ],
+   "findings": [
+    {
+     "kind": "meaning",
+     "note": "1.0.16 independent translation review: 'não uma fixação' renders 'not a pin' with a word whose ordinary reading is 'fixation/obsession'; the intended meaning (not a fixed assignment) is lost or ambiguous.",
+     "status": "resolved",
+     "resolution": "Corrected to: Cada serviço premium, exceto Usenet, tem <b>Prioridade</b> ao lado de <b>Definições adicionais</b>: 0 é a mais alta e 100 a mais baixa, 0 por predefinição. Entre os serviços que podem tratar o mesmo download, o DownloadPulse prefere o número mais baixo; os serviços com a mesma prioridade mantêm o comportamento de seleção habitual, e um serviço que já tem o conteúdo em cache pode ter precedência. É uma preferência, não uma atribuição fixa, e alterá-la não move os downloads que já estão a decorrer. (proposed by an independent reviewer; final wording re-reviewed by a separate context)."
+    }
    ]
   }
  }

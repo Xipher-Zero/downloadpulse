@@ -35755,10 +35755,18 @@
   },
   "help.services.provider_priority": {
    "source": "6fb88990e9c300e8",
-   "translation": "0985b256b5fd86ee",
+   "translation": "8ca2664607b269ca",
    "provenance": [
     "ai-generated",
     "ai-review"
+   ],
+   "findings": [
+    {
+     "kind": "other",
+     "note": "1.0.16 independent translation review: Grammar: after the preposition 'поруч із' the label is left in the nominative ('поруч із <b>Додаткові налаштування</b>'), which is ungrammatical in Ukrainian; the instrumental is required. Keeping the label in its exact UI form needs a carrier noun in the instrumental.",
+     "status": "resolved",
+     "resolution": "Corrected to: Кожен преміум-сервіс, крім Usenet, має <b>Пріоритет</b> поруч із розділом <b>Додаткові налаштування</b>: 0 — найвищий, 100 — найнижчий, типово 0. Серед сервісів, які можуть узяти те саме завантаження, DownloadPulse надає перевагу найменшому числу; сервіси з однаковим пріоритетом вибираються як зазвичай, а сервіс, у якого вміст уже кешовано, може отримати перевагу. Це побажання, а не жорстке закріплення, і його зміна не переносить завантаження, що вже тривають. (proposed by an independent reviewer; final wording re-reviewed by a separate context and amended)."
+    }
    ]
   }
  }

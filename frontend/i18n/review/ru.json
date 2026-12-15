@@ -34198,10 +34198,18 @@
   },
   "help.services.provider_priority": {
    "source": "6fb88990e9c300e8",
-   "translation": "23066d116e5e3458",
+   "translation": "3e176c471b9c4cd7",
    "provenance": [
     "ai-generated",
     "ai-review"
+   ],
+   "findings": [
+    {
+     "kind": "other",
+     "note": "1.0.16 independent translation review: Grammar: 'рядом с' requires the instrumental case; 'рядом с <b>Дополнительные настройки</b>' (nominative label) is ungrammatical. The catalog's established pattern is a governing noun before the quoted label (e.g. 'В разделе <b>Дополнительные настройки</b>').",
+     "status": "resolved",
+     "resolution": "Corrected to: Каждый премиум-сервис, кроме Usenet, имеет <b>Приоритет</b> рядом с разделом <b>Дополнительные настройки</b>: 0 — наивысший, 100 — наименьший, по умолчанию 0. Среди сервисов, которые могут взять одну и ту же загрузку, DownloadPulse предпочитает наименьшее число; сервисы с одинаковым приоритетом выбираются как обычно, а сервис, у которого содержимое уже кэшировано, может получить предпочтение. Это предпочтение, а не жёсткая привязка, и его изменение не переносит уже идущие загрузки. (proposed by an independent reviewer; final wording re-reviewed by a separate context and amended)."
+    }
    ]
   }
  }

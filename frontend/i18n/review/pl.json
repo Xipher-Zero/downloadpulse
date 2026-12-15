@@ -35530,10 +35530,18 @@
   },
   "help.services.provider_priority": {
    "source": "6fb88990e9c300e8",
-   "translation": "d7b4f5e05f015047",
+   "translation": "d6f9b6f772a0bbb6",
    "provenance": [
     "ai-generated",
     "ai-review"
+   ],
+   "findings": [
+    {
+     "kind": "other",
+     "note": "1.0.16 independent translation review: Grammar: 'obok' governs the genitive, so 'obok <b>Ustawienia dodatkowe</b>' (nominative) is ungrammatical; the label must stay in its interface form, so a governing noun is needed.",
+     "status": "resolved",
+     "resolution": "Corrected to: Każda usługa premium oprócz Usenet ma <b>Priorytet</b> obok sekcji <b>Ustawienia dodatkowe</b>: 0 to najwyższy, a 100 najniższy priorytet, domyślnie 0. Spośród usług, które mogą przejąć to samo pobieranie, DownloadPulse preferuje najniższą liczbę; usługi o równym priorytecie zachowują zwykły sposób wyboru, a pierwszeństwo może mieć usługa, która ma już zawartość w pamięci podręcznej. To preferencja, a nie przypisanie na stałe, a jego zmiana nie przenosi pobierań, które już trwają. (proposed by an independent reviewer; final wording re-reviewed by a separate context and amended)."
+    }
    ]
   }
  }
