@@ -6257,7 +6257,12 @@ class TransferRepository:
                 raise DemandChanged(transfer_id)
             row = await db.fetchone("SELECT id,hash,source_fingerprint,status FROM torrents WHERE id=?", (transfer_id,))
             if row and row["status"] != "deleted":
-                await journal(db, je.deleted(transfer_id, remote=remote))
+                # The cancelled work's retirement by its final external demand
+                # (``owned_cleanup``, ``ApplicationService.withdraw_demand``'s
+                # ``retire_unclaimed`` only) is no deletion by anyone: its
+                # cancellation is already journaled (1.0.16).
+                retired = owned_cleanup and not remote and row["status"] == TransferState.CANCELLED.value
+                await journal(db, je.retired(transfer_id) if retired else je.deleted(transfer_id, remote=remote))
             if row:
                 current_hash = str(row["hash"] or "")
                 original = str(row["source_fingerprint"] or current_hash)

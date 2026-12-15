@@ -82,6 +82,15 @@ def deleted(transfer_id: int, *, remote: bool) -> JournalEvent:
                      detail="Provider resources are removed too" if remote else None)
 
 
+def retired(transfer_id: int) -> JournalEvent:
+    """A cancelled transfer left the ordinary lists because the automation that
+    asked for it withdrew its last request (``retire_unclaimed``): its
+    cancellation is already recorded, and this is neither a deletion by anyone
+    nor a second cancellation (1.0.16)."""
+    return _transfer(transfer_id, "transfer.retired", "info", "Transfer retired",
+                     detail="Removed from the lists: no request still needs it")
+
+
 def handed_off(transfer_id: int, *, transfers: int) -> JournalEvent:
     """A collection's confirmed members were each handed to a transfer of
     their own (Individual transfers): this transfer acquires nothing itself

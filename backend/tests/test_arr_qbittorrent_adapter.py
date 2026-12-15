@@ -474,6 +474,10 @@ async def test_removing_exclusive_active_work_cancels_it_through_the_core(qb, wo
     # ordinary transfer lists by the canonical (soft) delete.
     assert (await world.repository.get(transfer_id)).state == TransferState.DELETED
     assert await torrents(qb) == []
+    # 1.0.16 (P1): history and Statistics say one cancellation, no deletion.
+    from test_v113_external_removal_retirement import disposition, terminal_events
+    assert await terminal_events(transfer_id) == ["transfer.cancelled", "transfer.retired"]
+    assert await disposition() == {"cancelled": 1}
 
 
 async def test_removing_shared_active_work_withdraws_only_the_callers_demand(qb, world):

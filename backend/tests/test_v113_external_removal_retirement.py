@@ -51,6 +51,22 @@ async def journal(transfer_id) -> list[str]:
     return [row["event_type"] for row in rows]
 
 
+TERMINAL = ("transfer.cancelled", "transfer.retired", "transfer.deleted")
+
+
+async def terminal_events(transfer_id) -> list[str]:
+    """The transfer's cancellation, retirement and deletion occurrences, in order."""
+    return [event for event in await journal(transfer_id) if event in TERMINAL]
+
+
+async def disposition() -> dict[str, int]:
+    """Statistics -> Transfer Disposition, all time, through the real route."""
+    from api.routes import get_stats_detail
+    from integrations.catalog import definitions
+    detail = await get_stats_detail(period="all", application=SimpleNamespace(definitions=definitions))
+    return {row["status"]: row["count"] for row in detail["torrent_status"]}
+
+
 async def test_removing_work_only_this_client_needed_retires_it_from_the_ordinary_lists(sab, world):
     nzo_id = await submitted(sab)
     transfer_id = await transfer_of(nzo_id)
@@ -64,8 +80,11 @@ async def test_removing_work_only_this_client_needed_retires_it_from_the_ordinar
     # by this client), and the journal of both acts.
     [demand] = await demands(transfer_id)
     assert demand["withdrawn_at"] is not None and demand["withdrawn_by"].startswith("external:")
+    # History says what happened: the client's removal cancelled the work, and
+    # its retirement from the lists is no deletion by anyone (1.0.16).
     events = await journal(transfer_id)
-    assert any("cancel" in event for event in events) and any("delet" in event for event in events), events
+    assert await terminal_events(transfer_id) == ["transfer.cancelled", "transfer.retired"], events
+    assert await disposition() == {"cancelled": 1}
     # A repeated removal is idempotent: same answer, nothing more happens.
     await remove(sab, nzo_id)
     assert (await world.repository.get(transfer_id)).state == TransferState.DELETED
@@ -78,6 +97,7 @@ async def test_shared_work_stays_until_its_last_client_removes_it(sab, world):
     assert (await world.repository.get(transfer_id)).state not in {TransferState.CANCELLED, TransferState.DELETED}
     assert transfer_id in await ordinary_ids(world)
     assert [row["withdrawn_at"] is None for row in await demands(transfer_id)].count(True) == 1
+    assert await terminal_events(transfer_id) == []         # no terminal fact for shared work
     # The other client's own removal is the last one.
     await world.external.withdraw(world.clients.r, theirs, retire_unclaimed=True)
     assert (await world.repository.get(transfer_id)).state == TransferState.DELETED
@@ -118,6 +138,8 @@ async def test_a_demand_arriving_between_cancel_and_retirement_keeps_the_transfe
     # The retirement was refused at its commit; the transfer stays listed.
     assert (await world.repository.get(transfer_id)).state == TransferState.CANCELLED
     assert transfer_id in await ordinary_ids(world)
+    # Refused, so nothing was journaled for it: only the cancellation.
+    assert await terminal_events(transfer_id) == ["transfer.cancelled"]
 
 
 async def test_a_completed_delivery_is_acknowledged_never_retired(sab, world):
@@ -163,3 +185,41 @@ async def test_consolidated_work_is_retired_only_with_its_last_demand_anywhere(c
     assert sorted(result["retired_transfers"]) == sorted([canonical, contributor])
     assert await _status(repository, canonical) is TransferState.DELETED
     assert await _status(repository, contributor) is TransferState.DELETED
+
+
+@pytest.mark.parametrize("remote", [False, True])
+async def test_a_person_cancelling_then_deleting_records_each_act_as_their_own(core, remote):  # noqa: F811
+    """1.0.16 (P3): an explicit cancel is one cancellation and keeps the
+    transfer listed as Cancelled; the person's own later Delete of it -- either
+    remote choice -- is a deletion, whatever came before it."""
+    repository, _engine, application = core
+    transfer_id, _demand = await _submit(repository, "alice")
+    await application.cancel(transfer_id)
+    assert await _status(repository, transfer_id) is TransferState.CANCELLED
+    assert await terminal_events(transfer_id) == ["transfer.cancelled"]
+    assert await disposition() == {"cancelled": 1}
+    await application.delete(transfer_id, remote=remote)
+    assert await _status(repository, transfer_id) is TransferState.DELETED
+    assert await terminal_events(transfer_id) == ["transfer.cancelled", "transfer.deleted"]
+    assert await disposition() == {"deleted": 1}
+
+
+async def test_an_interrupted_withdrawal_is_retired_later_as_one_cancellation(core):  # noqa: F811
+    """1.0.16 (P5): the withdrawal committed and cancelled, the retirement did
+    not happen (an interruption, or a transfer already cancelled); the
+    automation's settlement of the same withdrawn demand retires it -- one
+    cancellation, one retirement, never a deletion -- and settling again adds
+    nothing."""
+    repository, _engine, application = core
+    transfer_id, demand = await _submit(repository, "alice")
+    result = await application.withdraw_demand((demand,), by="external:alice")
+    assert result["retired_transfers"] == []
+    assert await _status(repository, transfer_id) is TransferState.CANCELLED
+    result = await application.withdraw_demand((demand,), by="external:alice", retire_unclaimed=True)
+    assert result["retired_transfers"] == [transfer_id]
+    assert await _status(repository, transfer_id) is TransferState.DELETED
+    assert await terminal_events(transfer_id) == ["transfer.cancelled", "transfer.retired"]
+    assert await disposition() == {"cancelled": 1}
+    again = await application.withdraw_demand((demand,), by="external:alice", retire_unclaimed=True)
+    assert again["retired_transfers"] == [] and again["cancelled_transfers"] == []
+    assert await terminal_events(transfer_id) == ["transfer.cancelled", "transfer.retired"]

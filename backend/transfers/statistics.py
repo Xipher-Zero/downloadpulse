@@ -202,12 +202,25 @@ async def period_totals(cutoff: str | None) -> dict:
         # status, at most once; anything still active, pending or extracting
         # (the in-progress KPI's own rule) has no disposition yet. Remove
         # persists `deleted`, so there is no separate Removed to count.
+        # A `deleted` row is read by its LATEST journaled removal (1.0.16), so
+        # an earlier one never overrides a later one: its automation's
+        # retirement (`transfer.retired`, recorded from 1.0.16 on) is that
+        # cancellation; a collection handed off to its members
+        # (`transfer.handed_off`) is no disposition of its own -- each member
+        # transfer has its own; a deletion, or no such record (history as
+        # recorded), is Deleted.
         torrent_status = await db.fetchall(
-            f"SELECT status, COUNT(*) as count FROM torrents "
-            f"WHERE status IN ({','.join('?' * len(SETTLED_RAW_STATUSES))}) "
-            f"AND COALESCE(extraction_status,'')!='extracting'"
-            + (f" AND created_at >= {cutoff}" if cutoff else "")
-            + " GROUP BY status ORDER BY count DESC", SETTLED_RAW_STATUSES)
+            f"SELECT disposition AS status, COUNT(*) as count FROM ("
+            f"SELECT CASE WHEN t.status!='deleted' THEN t.status ELSE "
+            f"CASE (SELECT j.event_type FROM event_journal j WHERE j.transfer_id=t.id AND j.event_type IN "
+            f"('transfer.retired','transfer.handed_off','transfer.deleted') ORDER BY j.id DESC LIMIT 1) "
+            f"WHEN 'transfer.retired' THEN 'cancelled' WHEN 'transfer.handed_off' THEN NULL "
+            f"ELSE 'deleted' END END AS disposition "
+            f"FROM torrents t "
+            f"WHERE t.status IN ({','.join('?' * len(SETTLED_RAW_STATUSES))}) "
+            f"AND COALESCE(t.extraction_status,'')!='extracting'"
+            + (f" AND t.created_at >= {cutoff}" if cutoff else "")
+            + ") WHERE disposition IS NOT NULL GROUP BY disposition ORDER BY count DESC", SETTLED_RAW_STATUSES)
         where_files = (f"WHERE updated_at >= {cutoff}" if cutoff else "")
         file_status = await db.fetchall(
             f"SELECT status, COUNT(*) as count, COALESCE(SUM(size_bytes),0) as size_bytes "
