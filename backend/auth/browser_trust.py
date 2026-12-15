@@ -407,16 +407,60 @@ def wrapping_key_path() -> Path:
     return Path(database.DB_PATH).parent / WRAP_FILE
 
 
+_FILE_SHARE_READ, _FILE_SHARE_WRITE = 0x1, 0x2      # Win32 constants (_winapi does not export them)
+
+
+def _windows_open_error(path: Path) -> int:
+    """Why Windows refused to open ``path``, as a Windows error code. os.open
+    goes through the C runtime, which keeps only errno: a sharing violation
+    (another program holding the file open, such as a scanner) and a denial
+    both arrive as EACCES with no winerror (S1-W, 1.0.16 qualification). The
+    same open through CreateFileW names it: 32/33 a moment's state, 5 the
+    file's. Opened now after all: the refusal was momentary (32)."""
+    import _winapi
+    try:
+        handle = _winapi.CreateFile(str(path), _winapi.GENERIC_READ,
+                                    _FILE_SHARE_READ | _FILE_SHARE_WRITE, 0,
+                                    _winapi.OPEN_EXISTING, 0, 0)
+    except OSError as exc:
+        return getattr(exc, "winerror", None) or 0
+    _winapi.CloseHandle(handle)
+    return 32
+
+
+def _open_key(path: Path) -> int:
+    try:
+        return os.open(str(path), os.O_RDONLY | _O_BINARY | _O_NOFOLLOW)
+    except PermissionError as exc:
+        if os.name != "nt" or getattr(exc, "winerror", None) is not None:
+            raise
+        exc.winerror = _windows_open_error(path) or None
+        raise
+
+
+def _read_key(fd: int) -> bytes:
+    """The read, on a handle already open for reading. On Windows another
+    program's byte-range lock (LockFileEx, as backup and scanning tools take)
+    refuses it, and the C runtime again keeps only EACCES: on this handle that
+    can only be ERROR_LOCK_VIOLATION (33), a moment's state (S1-W, 1.0.16)."""
+    try:
+        return os.read(fd, len(_WRAP_MAGIC) + 33)
+    except PermissionError as exc:
+        if os.name == "nt" and getattr(exc, "winerror", None) is None:
+            exc.winerror = 33
+        raise
+
+
 def _read_wrapping_key(path: Path) -> bytes:
     """The key, or FileNotFoundError, or TrustUnavailable for anything else: a
     link, another owner, access beyond the owner (POSIX), or not exactly the
     magic and 32 bytes."""
-    fd = os.open(str(path), os.O_RDONLY | _O_BINARY | _O_NOFOLLOW)
+    fd = _open_key(path)
     try:
         info = os.fstat(fd)
         if os.name == "posix" and (info.st_uid != os.geteuid() or info.st_mode & 0o077):
             raise TrustUnavailable()
-        data = os.read(fd, len(_WRAP_MAGIC) + 33)
+        data = _read_key(fd)
     finally:
         os.close(fd)
     if len(data) != len(_WRAP_MAGIC) + 32 or not data.startswith(_WRAP_MAGIC):
