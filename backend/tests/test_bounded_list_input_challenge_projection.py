@@ -14,6 +14,7 @@ reaches the comprehensive presentation path.
 from __future__ import annotations
 
 import json
+import re
 from types import SimpleNamespace
 
 import pytest
@@ -92,6 +93,8 @@ async def test_the_listed_challenge_carries_descriptors_and_facts_only(lab):
     encoded = json.dumps(listed, default=str)
     assert "listed-secret-sentinel" not in encoded and "listed-user-sentinel" not in encoded
     item = next(entry for entry in listed["items"] if entry["id"] == transfer.id)
+    # "binding": the public digest an answer must echo (AC-02..AC-07), no secret in it.
     assert set(item["input_required"]) == {"id", "generation", "subject", "reason", "origin", "methods", "facts",
-                                           "authority", "recipient"}
+                                           "authority", "recipient", "binding"}
+    assert re.fullmatch(r"[0-9a-f]{32}", item["input_required"]["binding"])
     assert item["input_required"]["authority"] == ""  # the source's own authority asked

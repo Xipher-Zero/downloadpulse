@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { motionSettled } = require('./motion-settled');
 
 /* DP 1.0.14 Network Sources handheld header: ONE row at every width, its
  * title in full, with the least compression the room needs.
@@ -34,8 +35,7 @@ async function setOpen(page, open) {
   if ((await disclosure.getAttribute('aria-expanded')) !== String(open)) await disclosure.click();
   const body = page.locator(`${GROUP} > .card-body`);
   await (open ? expect(body).toBeVisible() : expect(body).toBeHidden());
-  await page.evaluate(group => Promise.all(document.querySelector(group).getAnimations({subtree: true})
-    .map(motion => motion.finished)), GROUP);
+  await motionSettled(page, GROUP);
   await settle(page);
 }
 

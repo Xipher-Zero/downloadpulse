@@ -770,10 +770,10 @@ async def test_definition_and_registration_contract():
     assert (options.use_before_usenet, options.rate_limit_per_minute) == (False, 240)
     with pytest.raises(Exception):
         TorBoxOptions(rate_limit_per_minute=301)
-    entry = SimpleNamespace(options={"api_token": TOKEN, "use_before_usenet": True}, enabled=True, priority=0)
+    entry = SimpleNamespace(options={"api_token": TOKEN, "use_before_usenet": True}, enabled=True, priority=0, preference=0)
     built = definition.build(entry, SimpleNamespace(staged_input=None, commands=None))
     assert "nzb" in built.descriptor.request_types and built.descriptor.enabled
-    plain = definition.build(SimpleNamespace(options={"api_token": TOKEN}, enabled=True, priority=0), SimpleNamespace())
+    plain = definition.build(SimpleNamespace(options={"api_token": TOKEN}, enabled=True, priority=0, preference=0), SimpleNamespace())
     assert "nzb" in plain.descriptor.request_types                   # D: the preference is not capability
     assert (built.descriptor.priority_for("nzb"), plain.descriptor.priority_for("nzb")) == (1, -1)
     # H: every other kind keeps the integration's ordinary priority either way.

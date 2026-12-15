@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { motionSettled } = require('./motion-settled');
 
 /* DP 1.0.14 Usenet server card composition, at every width.
  *
@@ -70,10 +71,11 @@ async function prepare(page) {
   await settle(page);
 }
 
-// Finite animations only: an endless one (a spinner) never finishes.
-const settle = page => page.evaluate(() => Promise.all(document.getAnimations()
-  .filter(motion => Number.isFinite(motion.effect?.getComputedTiming().endTime)).map(motion => motion.finished))
-  .then(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))));
+// Finite animations only (motionSettled): an endless one (a spinner) never finishes.
+const settle = async page => {
+  await motionSettled(page);
+  await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+};
 
 async function width(page, value) {
   await page.setViewportSize({width: value, height: 1000});

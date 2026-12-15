@@ -265,7 +265,8 @@ def test_ws5_a_well_formed_planned_catalog_passes_and_its_gaps_are_debt_not_erro
     # The English registers: the Help label map holds every <b> span, classified.
     # 1.0.5 WS9: Help's Provider Status gains the <b>Blue:</b> (Idle) span.
     # 1.0.12 WS7: Help's Activity Log gains the <b>By item</b> control span.
-    assert report["labels"] == {"spans": 813, "control": 543, "term": 40, "emphasis": 106, "control-unmapped": 123, "unresolved": 1}
+    # 1.0.16 WS3: Help's provider priority names <b>Priority</b> (twice) and <b>Additional Settings</b>.
+    assert report["labels"] == {"spans": 816, "control": 546, "term": 40, "emphasis": 106, "control-unmapped": 123, "unresolved": 1}
 
 
 def _mutated(**change):

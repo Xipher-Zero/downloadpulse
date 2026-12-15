@@ -2195,10 +2195,6 @@
       "domain": "browser",
       "members": [
         {
-          "case_id": "settings-network-sources-header.spec.js › Network Sources header is one row with its full title at every required width, with the least step",
-          "signature_id": "sha256:cd31f10dc68f314ac9500ba937878917e5eb77d93ba7cd7d451ce4ef90ad60a3"
-        },
-        {
           "case_id": "settings-users-mobile-headers.spec.js › User Accounts: Manage opens a menu of exactly Merge and Add Local Account, each its own existing action",
           "signature_id": "sha256:b71d410c649ea1b0359b3b3b680a77e8d1fb463fcb89dd77277a1e388cd2348c"
         }
@@ -2250,6 +2246,11 @@
           "date": "2026-12-10",
           "status": "corrected",
           "note": "product side green on 0f1f10f (all 8 workflows)"
+        },
+        {
+          "date": "2026-12-15",
+          "status": "corrected",
+          "note": "member settings-network-sources-header (signature cd31f10d…) moved to br-motion-finished-supersession-oracle: its AbortError recurred in 49637057119 without any Settings redraw; the oracle awaited finished promises, which reject on any supersession"
         }
       ]
     },
@@ -3749,7 +3750,7 @@
     {
       "id": "br-1016-provider-frame-layout-oracle",
       "title": "Provider card layout specs predate WS3's Additional Settings + Priority frame",
-      "status": "established-test-defect",
+      "status": "corrected",
       "kind": "deterministic",
       "domain": "browser",
       "members": [
@@ -3778,24 +3779,34 @@
         "release-1.0.16/evidence/BR-CANDIDATE1-RECORD.md"
       ],
       "correction": {
-        "commit": null,
+        "commit": "4db90f188940cad3b499965c41a4e527b2cdb727",
         "description": "settings-providers-layout.spec.js: secondary-row oracle plus flush check."
       },
-      "closure": null,
-      "residual": "Close as corrected after the next candidate's Browser Runtime run.",
+      "closure": {
+        "qualification_runs": [
+          "browser-runtime 49637057119 (0d36f7fc; its only failure was another case, shard 11)"
+        ],
+        "rationale": "The corrected cases passed on the next candidate's full Browser Runtime run."
+      },
+      "residual": null,
       "related": [],
       "history": [
         {
           "date": "2026-12-15",
           "status": "established-test-defect",
           "note": "1.0.16 candidate 1 CI; correction for candidate 2"
+        },
+        {
+          "date": "2026-12-15",
+          "status": "corrected",
+          "note": "passed in browser-runtime 49637057119 on 0d36f7fc"
         }
       ]
     },
     {
       "id": "br-help-accordion-roll-frame-sampling",
       "title": "Help accordion roll: rAF sampling can miss the 200 ms roll-up on a slow runner",
-      "status": "established-test-defect",
+      "status": "corrected",
       "kind": "intermittent",
       "domain": "browser",
       "members": [
@@ -3816,17 +3827,168 @@
         "release-1.0.16/evidence/BR-CANDIDATE1-RECORD.md"
       ],
       "correction": {
-        "commit": null,
+        "commit": "4db90f188940cad3b499965c41a4e527b2cdb727",
         "description": "help-reconciliation.spec.js: rollSamples -> rollMidpoint."
       },
-      "closure": null,
-      "residual": "Close as corrected after the next candidate's Browser Runtime run.",
+      "closure": {
+        "qualification_runs": [
+          "browser-runtime 49637057119 (0d36f7fc; its only failure was another case, shard 11)"
+        ],
+        "rationale": "The corrected cases passed on the next candidate's full Browser Runtime run."
+      },
+      "residual": null,
       "related": [],
       "history": [
         {
           "date": "2026-12-15",
           "status": "established-test-defect",
           "note": "1.0.16 candidate 1 CI; correction for candidate 2"
+        },
+        {
+          "date": "2026-12-15",
+          "status": "corrected",
+          "note": "passed in browser-runtime 49637057119 on 0d36f7fc"
+        }
+      ]
+    },
+    {
+      "id": "br-motion-finished-supersession-oracle",
+      "title": "Awaiting each animation's finished rejects when a motion is superseded",
+      "status": "established-test-defect",
+      "kind": "intermittent",
+      "domain": "browser",
+      "members": [
+        {
+          "case_id": "settings-network-sources-header.spec.js › Network Sources header is one row with its full title at every required width, with the least step",
+          "signature_id": "sha256:cd31f10dc68f314ac9500ba937878917e5eb77d93ba7cd7d451ce4ef90ad60a3"
+        }
+      ],
+      "design": "defective: the oracle awaited Promise.all(getAnimations().map(m => m.finished)); a superseded animation (cancelled by a newer motion, or a CSS transition retargeted) rejects its finished promise with AbortError, so legitimate supersession failed the case. Four sibling specs used the same pattern.",
+      "cause": {
+        "classification": "AbortError 21 ms into the wait (about 1.05 s after the load event), while the body's 250 ms expand was still running; no Settings request in flight (the last throughput/runtime-status polls had finished before the wait; SSE not visible in the trace), so not the corrected auth redraw; the classifier did not reproduce it (0/8 candidate, 0/8 anchor 00487752). The mechanism is reproduced deterministically by a discriminator: the old pattern rejects with AbortError when an animation is superseded (Element.animate cancelled, or a CSS transition retargeted), while the new helper waits for the successor. The same signature in 1.0.8 (46059457813) was attributed to the auth redraw, corrected in 0f1f10f/1d49860. Not identified: which animation was cancelled in the CI run (likely a hover or chevron transition retargeted on a slow runner).",
+        "confidence": "established"
+      },
+      "materiality": "1 observation (49637057119 shard 11); 1 earlier with the same signature (46059457813)",
+      "rationale": "A shared helper (frontend/browser/motion-settled.js) polls until every finite animation in scope is finished or idle; a superseded one is idle, its successor is waited for. Applied to the five specs that awaited finished promises. 24/24 of those specs' cases pass locally.",
+      "evidence": [
+        "run: 49637057119",
+        "release-1.0.16/evidence/ci-0d36f7fc/"
+      ],
+      "correction": {
+        "commit": null,
+        "description": "motion-settled.js; settings-network-sources-header, settings-premium-header-help, realdebrid-settings, ws3-provider-priority, usenet-server-card-layout use it."
+      },
+      "closure": null,
+      "residual": "Close as corrected after the next candidate's Browser Runtime run.",
+      "related": [
+        "br-settings-auth-redraw-mid-measure"
+      ],
+      "history": [
+        {
+          "date": "2026-12-15",
+          "status": "established-test-defect",
+          "note": "1.0.16 candidate 2 CI; correction for candidate 3"
+        },
+        {
+          "date": "2026-12-15",
+          "status": "established-test-defect",
+          "note": "took over the exact signature member from br-settings-auth-redraw-mid-measure (review finding)"
+        }
+      ]
+    },
+    {
+      "kind": "deterministic",
+      "domain": "pytest",
+      "closure": null,
+      "related": [],
+      "residual": "Close as corrected after the next candidate's Tests run.",
+      "id": "be-1016-en-catalog-version-stamp",
+      "title": "index.html's English catalog version not restamped after 1.0.16 catalog changes",
+      "status": "established-product-defect",
+      "members": [
+        {
+          "case_id": "tests/test_localization_catalogs.py::test_the_english_catalog_asset_is_versioned_by_its_content_and_the_server_reads_the_same_catalog",
+          "signature_id": "*"
+        }
+      ],
+      "design": "sound oracle: the asset URL's version must be the catalog's content hash, so a browser never keeps an older English catalog",
+      "cause": {
+        "classification": "index.html kept en.js?v=f58e54aa8027a4ac (en.json at 6b7a8d3); c770e36 (WS3), f613f54, 488f3ed and d88277e changed en.json without restamping; Tests never ran on those commits before this candidate (the candidate-1 Tests run was cancelled by the operator)",
+        "confidence": "established"
+      },
+      "materiality": "1 observation (49637057081 contract 7/8); no user impact: /i18n/en.js is served by its own route with an ETag and no-cache, so the stale ?v= broke the contract, never the content",
+      "rationale": "Product corrected: index.html stamps en.js?v=7aaacc51ab565998, the current content hash.",
+      "evidence": [
+        "run: 49637057081",
+        "release-1.0.16/evidence/ci-0d36f7fc/"
+      ],
+      "correction": {
+        "commit": null,
+        "description": "frontend/static/index.html en.js version"
+      },
+      "history": [
+        {
+          "date": "2026-12-15",
+          "status": "established-product-defect",
+          "note": "1.0.16 candidate 2 Tests; corrected for candidate 3"
+        }
+      ]
+    },
+    {
+      "kind": "deterministic",
+      "domain": "pytest",
+      "closure": null,
+      "related": [],
+      "residual": "Close as corrected after the next candidate's Tests run.",
+      "id": "be-1016-stale-contract-oracles",
+      "title": "Contract oracles not updated for intentional 1.0.16 changes, and one unstable case id (never run in Tests before candidate 2)",
+      "status": "established-test-defect",
+      "members": [
+        {
+          "case_id": "tests/test_bounded_list_input_challenge_projection.py::test_the_listed_challenge_carries_descriptors_and_facts_only",
+          "signature_id": "*"
+        },
+        {
+          "case_id": "tests/test_v113_torbox_provider.py::test_definition_and_registration_contract",
+          "signature_id": "*"
+        },
+        {
+          "case_id": "tests/test_localization_catalogs.py::test_ws5_a_well_formed_planned_catalog_passes_and_its_gaps_are_debt_not_errors",
+          "signature_id": "*"
+        },
+        {
+          "case_id": "tests/test_v113_provider_verification_evidence.py::test_the_browser_is_never_the_authority_on_proof_supersession",
+          "signature_id": "*"
+        },
+        {
+          "case_id": "tests/test_v113_webdav_settings_ui_contract.py::test_the_input_question_names_another_authority_as_text_only",
+          "signature_id": "*"
+        },
+        {
+          "case_id": "tests/test_ac01_wrapping_key.py::test_nothing_unwrapped_is_ever_a_key",
+          "signature_id": "*"
+        }
+      ],
+      "design": "defective (stale) oracles: each pinned the pre-1.0.16 shape of an intentionally changed contract",
+      "cause": {
+        "classification": "challenge projection gained the public consent digest 'binding' (AC-02..AC-07); IntegrationSettings gained 'preference' (WS3) but the test's stand-in lacked it; English Help gained three mapped control spans (WS3 provider priority); a comment in integrations/definition.py names Usenet to explain the priority scale (the oracle matched comments, not just code); the auth modal names core's canonical recipient via recipientOf (AC-02..AC-07 R2-1). Each product change was reviewed and is intended; none of these modules ran in Tests on those commits before candidate 2; and test_ac01_wrapping_key parametrized a case on trust.b64(ROOT) with ROOT = secrets.token_bytes(32) at import, so its id differed per process and the inventory's pytest-verify (49637057081 inventory) reported it never ran under the id it collected",
+        "confidence": "established"
+      },
+      "materiality": "6 deterministic failures in 49637057081 (contract 2, 3, 5, 7 of 8, and the inventory)",
+      "rationale": "Each oracle now pins the current intended contract, keeping its invariant: listed challenge still carries no secret (binding asserted as a 32-hex digest); TorBox stand-in carries preference like real settings; census pin 816/546 with provenance; provider-name check ignores only comments (strings and code still checked); the modal still shows the recipient as text only. The wrapping-key case has a fixed id (raw-key); two full collections in separate processes give identical ids for all 10,803 cases.",
+      "evidence": [
+        "run: 49637057081",
+        "release-1.0.16/evidence/ci-0d36f7fc/"
+      ],
+      "correction": {
+        "commit": null,
+        "description": "the five test modules named above"
+      },
+      "history": [
+        {
+          "date": "2026-12-15",
+          "status": "established-test-defect",
+          "note": "1.0.16 candidate 2 Tests; corrected for candidate 3"
         }
       ]
     }

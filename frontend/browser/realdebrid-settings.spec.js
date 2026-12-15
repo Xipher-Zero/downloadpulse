@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { motionSettledIn } = require('./motion-settled');
 
 /* DP 1.0.13 Real-Debrid: the Premium Services card beside AllDebrid.
  *
@@ -66,8 +67,7 @@ async function prepare(page) {
   await card.locator('.dp-settings-disclosure').click();
   // The card rolls open: its geometry is the opened card's once that settles.
   await card.locator('.dp-settings-disclosure[aria-expanded="true"]').waitFor();
-  await card.evaluate(node => Promise.all(node.querySelectorAll('.card-body').length
-    ? [...node.querySelectorAll('.card-body')].flatMap(body => body.getAnimations().map(motion => motion.finished)) : []));
+  await motionSettledIn(card, {within: '.card-body', subtree: false});
   return {card, region: card.locator('[data-realdebrid-connection]'), calls};
 }
 

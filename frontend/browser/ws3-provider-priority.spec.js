@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { motionSettledIn } = require('./motion-settled');
 
 /* WS3.1: a premium provider's Priority, on the real application.
  *
@@ -25,7 +26,7 @@ async function expand(card) {
   const disclosure = card.locator('.dp-settings-disclosure');
   if (await disclosure.getAttribute('aria-expanded') !== 'true') await disclosure.click();
   // Measured at rest, not while its configuration rolls down.
-  await card.evaluate(node => Promise.all(node.getAnimations({subtree: true}).map(motion => motion.finished)));
+  await motionSettledIn(card);
 }
 
 async function stored(request) {

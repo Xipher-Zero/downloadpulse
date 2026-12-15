@@ -648,5 +648,10 @@ def test_the_browser_is_never_the_authority_on_proof_supersession():
     configuration = (Path(__file__).resolve().parents[1] / "integrations" / "configuration.py").read_text()
     assert definition.count("def supersede_verification_proofs(") == 1
     assert configuration.count("supersede_verification_proofs(fingerprint)") == 1
+    # Code and strings, not comments: a comment may explain a scale by naming a product.
+    import io
+    import tokenize
+    code = " ".join(token.string for token in tokenize.generate_tokens(io.StringIO(definition).readline)
+                    if token.type != tokenize.COMMENT)
     for named in ("alldebrid", "usenet", "sabnzbd"):
-        assert named not in definition.lower()
+        assert named not in code.lower()

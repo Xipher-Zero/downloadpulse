@@ -170,7 +170,9 @@ def test_selectors_share_one_tuning_geometry_that_reads_values_whole():
 
 def test_the_input_question_names_another_authority_as_text_only():
     modal = _read("ui-auth-required.js")
-    assert "const authority = text(active.challenge && active.challenge.authority).trim();" in modal
+    # The modal names who receives the answer: core's canonical recipient (AC-02..AC-07 R2-1).
+    assert "return text(challenge && challenge.recipient).trim();" in modal
+    assert "const authority = recipientOf(active.challenge);" in modal
     from i18n_node import english
 
     assert "querySelector('[data-dp-auth-authority]').textContent = t('auth_required.sign_in_to', {authority})" in modal

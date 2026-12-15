@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { motionSettled } = require('./motion-settled');
 
 /* DP 1.0.14 Premium Services handheld headers: ONE row at every width, every
  * title in full, with the least compression the room needs.
@@ -120,8 +121,7 @@ async function expand(page, ids) {
     if ((await disclosure.getAttribute('aria-expanded')) !== 'true') await disclosure.click();
     await expect(card(page, id).locator(':scope > .card-body')).toBeVisible();
   }
-  await page.evaluate(() => Promise.all([...document.querySelectorAll('#view-settings .dp-settings-provider-card > .card-body')]
-    .flatMap(body => body.getAnimations().map(motion => motion.finished))));
+  await motionSettled(page, '#view-settings .dp-settings-provider-card > .card-body', {subtree: false});
 }
 
 // Each header as drawn: its one Help's place, one row, the full title, and

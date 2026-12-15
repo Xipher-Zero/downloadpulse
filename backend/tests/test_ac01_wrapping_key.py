@@ -50,7 +50,9 @@ def test_bound_to_its_connection_and_epoch(data_root):
             trust.unwrap_trust(token_id, epoch, stored)
 
 
-@pytest.mark.parametrize("stored", [None, "", trust.b64(ROOT), "w1.", "w1.a.b.c", "w1.!!!.???"])
+# A fixed id for the raw key: ROOT is random per process, and a case id must be the same in
+# every process (the inventory collects in one, a shard runs in another).
+@pytest.mark.parametrize("stored", [None, "", pytest.param(trust.b64(ROOT), id="raw-key"), "w1.", "w1.a.b.c", "w1.!!!.???"])
 def test_nothing_unwrapped_is_ever_a_key(data_root, stored):
     trust.wrap_trust("token-a", "epoch-1", ROOT)
     with pytest.raises(trust.TrustUnavailable):
