@@ -3745,6 +3745,90 @@
           "note": "1.0.16 release local qualification on a host where /media -> run/media"
         }
       ]
+    },
+    {
+      "id": "br-1016-provider-frame-layout-oracle",
+      "title": "Provider card layout specs predate WS3's Additional Settings + Priority frame",
+      "status": "established-test-defect",
+      "kind": "deterministic",
+      "domain": "browser",
+      "members": [
+        {
+          "case_id": "settings-providers-layout.spec.js › the AllDebrid card header rail carries state, Test and Enable › no provider action footer survives beneath the disclosure",
+          "signature_id": "*"
+        },
+        {
+          "case_id": "settings-providers-layout.spec.js › no blank band follows a closed terminal Additional Settings disclosure (desktop)",
+          "signature_id": "*"
+        },
+        {
+          "case_id": "settings-providers-layout.spec.js › no blank band follows a closed terminal Additional Settings disclosure (phone)",
+          "signature_id": "*"
+        }
+      ],
+      "design": "defective after an intended change: the oracle requires details.dp-settings-additional to be the card body's last, direct child; WS3 (c770e36) wraps it with Priority in .dp-settings-additional-frame",
+      "cause": {
+        "classification": "stale oracle; product measured to meet every layout invariant (band 0, follows 0, row = disclosure = summary 42 px, no top borders) on all five premium cards, desktop and phone",
+        "confidence": "established"
+      },
+      "materiality": "deterministic; Browser Runtime 49615889631 shard 8 on candidate 00487752",
+      "rationale": "The invariants are asserted against the secondary row (the frame, or the bare disclosure) and a new flush check keeps Priority from adding height.",
+      "evidence": [
+        "run: 49615889631",
+        "release-1.0.16/evidence/BR-CANDIDATE1-RECORD.md"
+      ],
+      "correction": {
+        "commit": null,
+        "description": "settings-providers-layout.spec.js: secondary-row oracle plus flush check."
+      },
+      "closure": null,
+      "residual": "Close as corrected after the next candidate's Browser Runtime run.",
+      "related": [],
+      "history": [
+        {
+          "date": "2026-12-15",
+          "status": "established-test-defect",
+          "note": "1.0.16 candidate 1 CI; correction for candidate 2"
+        }
+      ]
+    },
+    {
+      "id": "br-help-accordion-roll-frame-sampling",
+      "title": "Help accordion roll: rAF sampling can miss the 200 ms roll-up on a slow runner",
+      "status": "established-test-defect",
+      "kind": "intermittent",
+      "domain": "browser",
+      "members": [
+        {
+          "case_id": "help-reconciliation.spec.js › Help accordions roll down and up, by mouse and keyboard, and settle after fast toggles",
+          "signature_id": "*"
+        }
+      ],
+      "design": "defective: the oracle relies on a requestAnimationFrame landing inside a 200 ms motion; CI recorded only 6 frames in 450 ms",
+      "cause": {
+        "classification": "frame-timing dependent sampler; reproduced locally by holding frames about 210 ms apart (0 partial closing frames); motion code unchanged since v1.0.15; CI re-ran the case alone and it passed 8/8",
+        "confidence": "established"
+      },
+      "materiality": "1 observation (49615889631 shard 10)",
+      "rationale": "It now seeks the running animation to its midpoint and reads height and open there, then restores it; this holds at every frame delay.",
+      "evidence": [
+        "run: 49615889631",
+        "release-1.0.16/evidence/BR-CANDIDATE1-RECORD.md"
+      ],
+      "correction": {
+        "commit": null,
+        "description": "help-reconciliation.spec.js: rollSamples -> rollMidpoint."
+      },
+      "closure": null,
+      "residual": "Close as corrected after the next candidate's Browser Runtime run.",
+      "related": [],
+      "history": [
+        {
+          "date": "2026-12-15",
+          "status": "established-test-defect",
+          "note": "1.0.16 candidate 1 CI; correction for candidate 2"
+        }
+      ]
     }
   ]
 }

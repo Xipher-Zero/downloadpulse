@@ -78,7 +78,7 @@ install -m 0755 "$work/libzstd-1.5.7+dfsg/programs/zstd" "$out/zstd"; cp "$work/
 install -m 0755 "$work/rsync-3.5.2/rsync" "$out/rsync"; cp "$work/rsync-3.5.2/COPYING" "$out/copyright/rsync"
 mkdir -p "$work/7zip" && tar --no-same-owner -xJf 7z2606-linux-x64.tar.xz -C "$work/7zip" 7zz License.txt
 install -m 0755 "$work/7zip/7zz" "$out/7zz"; cp "$work/7zip/License.txt" "$out/copyright/7-zip"
-tar --no-same-owner -xzf rarlinux-x64-723.tar.gz -C "$work" rar/unrar rar/license.txt rar/acknow.txt
+tar --no-same-owner -xzf rarlinux-x64-730.tar.gz -C "$work" rar/unrar rar/license.txt rar/acknow.txt
 install -m 0755 "$work/rar/unrar" "$out/unrar"; cp "$work/rar/license.txt" "$out/copyright/unrar"
 cp "$work/rar/acknow.txt" "$out/copyright/unrar-acknowledgments"
 

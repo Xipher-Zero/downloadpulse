@@ -71,7 +71,7 @@ check rsync 'rsync +version 3\.5\.2' --version
 check zstd 'Zstandard CLI' --version
 check par2 'par2cmdline version 0\.8\.1' --version
 check 7zz '7-Zip' i
-check unrar '^UNRAR 7\.23'
+check unrar '^UNRAR 7\.30'
 features="$(flatpak run --command="$tools/aria2c" net.downloadpulse.desktop --version | sed -n 's/^Enabled Features: //p')"
 echo "aria2c enabled features: $features" | tee -a "$results"
 case ", $features," in *", BitTorrent,"*) echo "aria2c has BitTorrent" | tee -a "$results"; exit 1 ;; esac

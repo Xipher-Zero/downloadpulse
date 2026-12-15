@@ -4,9 +4,10 @@
 9b697f65ecc2d9b0152f5ee96d72dde522a7827690349d9307935dacf40f42ec  7z2606-x64.exe  https://github.com/ip7z/7zip/releases/download/26.06/7z2606-x64.exe
 # 7-Zip 26.06 "extra" (standalone 7za.exe: what SABnzbd runs on Windows, win/7zip/7za.exe)
 396c180f12d2247c24b0b1fcd482c6fc2a2700f61211ffede1061dd971f5e104  7z2606-extra.7z  https://github.com/ip7z/7zip/releases/download/26.06/7z2606-extra.7z
-# RARLAB UnRAR for Windows x64 (RARLAB publishes no digest and no versioned URL:
-# pinned to the file first verified for DownloadPulse; a new release needs a new pin)
-89276cb1155b70ce8a1678311b78ce72485c9bebe7127882358da7ed48b85a9c  unrarw64.exe  https://www.rarlab.com/rar/unrarw64.exe
+# RARLAB UnRAR 7.30 for Windows x64 (RARLAB publishes no digest and no versioned URL:
+# pinned to the file first verified for DownloadPulse -- Authenticode signed by win.rar GmbH,
+# timestamped 2026-12-11, UnRAR.exe FileVersion 7.30.0; a new release needs a new pin)
+45559dcbf0bd37416fede4ee657ee2129599da4d0cf0c1d31d033aeb8a637cd2  unrarw64.exe  https://www.rarlab.com/rar/unrarw64.exe
 # par2cmdline-turbo 1.5.0 source (GitHub animetosho/par2cmdline-turbo, tag v1.5.0; GPL-2.0-or-later):
 # built for Windows because SABnzbd's \\?\ long paths are refused by par2cmdline 0.8.1
 38ae0b5158c496c5fe60dfdfdc05ea18516a2efa9c3ea0dc2cd477df498937a3  par2cmdline-turbo-1.5.0.tar.gz  https://github.com/animetosho/par2cmdline-turbo/archive/refs/tags/v1.5.0.tar.gz

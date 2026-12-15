@@ -218,7 +218,7 @@ def test_the_rar_package_is_never_cached_or_handed_over_as_source():
     assert 'case "$name" in rar*) continue ;; esac' in prepare
     build = (ROOT / "packaging" / "macos-tools" / "build-macos.sh").read_text(encoding="utf-8")
     assert re.search(r'rar\*\) curl -sSfL -o "\$work/\$name" "\$url"', build)
-    assert 'tar -xzf "$work/rarmacos-arm-723.tar.gz"' in build
+    assert 'tar -xzf "$work/rarmacos-arm64-730.tar.gz"' in build
     handover = _run("handover")
     assert "cp desktop-inputs/macos-sources/*" not in handover                  # a source-only selection
     assert 'compgen -G "$src/macos-and-flatpak-tools/rar*"' in handover

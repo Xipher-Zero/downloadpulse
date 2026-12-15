@@ -139,19 +139,30 @@ test.describe('the AllDebrid card header rail carries state, Test and Enable', (
     await expect(card(page).locator('[data-action="save-alldebrid"]')).toHaveCount(0);
     await expect(card(page).locator('.dp-settings-provider-actions')).toHaveCount(0);
     await expect(card(page).locator('.dp-settings-provider-advanced')).toHaveCount(0);
-    // The disclosure is the whole of the card's secondary row: it is the last
-    // thing in the body, so nothing sits to its right and no band follows it.
-    expect(await card(page).locator(':scope > .card-body').evaluate(el =>
-      el.lastElementChild.classList.contains('dp-settings-additional'))).toBe(true);
+    // The disclosure's row is the whole of the card's secondary row: the
+    // disclosure itself, or -- where the server publishes the provider's
+    // Priority (WS3.1) -- the frame holding the disclosure with Priority
+    // beside its summary. That row is the last thing in the body, so no band
+    // follows it, and Priority adds no height of its own to it.
+    const secondary = card(page).locator(':scope > .card-body > :is(.dp-settings-additional, .dp-settings-additional-frame)');
+    expect(await card(page).locator(':scope > .card-body').evaluate(el => {
+      const last = el.lastElementChild;
+      return last.matches('.dp-settings-additional')
+        || (last.matches('.dp-settings-additional-frame') && !!last.querySelector(':scope > .dp-settings-additional'));
+    })).toBe(true);
     const head = await boxOf(summary(page));
     const details = await boxOf(card(page).locator('.dp-settings-additional'));
+    const row = await boxOf(secondary);
     expect(details.bottom - head.bottom).toBeLessThanOrEqual(2);
+    expect(Math.abs(row.bottom - details.bottom)).toBeLessThanOrEqual(1);
     // Key island -> Additional Settings directly, the summary row's own height
     // being the separation: no spacer band and no separator above the disclosure.
     const island = await boxOf(card(page).locator('.dp-settings-alldebrid-key-row'));
+    expect(Math.abs(row.top - island.bottom)).toBeLessThanOrEqual(1);
     expect(Math.abs(details.top - island.bottom)).toBeLessThanOrEqual(1);
-    expect(await card(page).locator('.dp-settings-additional').evaluate(el =>
-      parseFloat(getComputedStyle(el).borderTopWidth))).toBe(0);
+    for (const element of [secondary, card(page).locator('.dp-settings-additional')]) {
+      expect(await element.evaluate(el => parseFloat(getComputedStyle(el).borderTopWidth))).toBe(0);
+    }
   });
 
   test('expanded: exactly four compact tuning cells, each still bound to its setting',
@@ -689,18 +700,24 @@ test(`no blank band follows a closed terminal Additional Settings disclosure (${
     const body = card.locator(':scope > .card-body');
     await expect(body).toBeVisible();
     const gap = () => body.evaluate(el => {
-      const details = el.querySelector(':scope > .dp-settings-additional');
-      const top = details.getBoundingClientRect().top;
-      return {last: el.lastElementChild === details,
-              band: el.getBoundingClientRect().bottom - details.getBoundingClientRect().bottom,
+      // The secondary row: the disclosure itself, or the frame that holds it
+      // with the provider's Priority beside its summary (WS3.1).
+      const details = el.querySelector(':scope > .dp-settings-additional, :scope > .dp-settings-additional-frame > .dp-settings-additional');
+      const secondary = details.parentElement === el ? details : details.parentElement;
+      const box = secondary.getBoundingClientRect();
+      return {last: el.lastElementChild === secondary,
+              band: el.getBoundingClientRect().bottom - box.bottom,
+              // The row is the disclosure's own height: Priority adds none.
+              flush: Math.abs(box.bottom - details.getBoundingClientRect().bottom),
               // The primary island (or the region it ends) directly above.
-              follows: top - details.previousElementSibling.getBoundingClientRect().bottom,
+              follows: box.top - secondary.previousElementSibling.getBoundingClientRect().bottom,
               row: details.querySelector(':scope > summary').getBoundingClientRect().height,
               left: parseFloat(getComputedStyle(el).paddingLeft), top: parseFloat(getComputedStyle(el).paddingTop)};
     });
     const closed = await gap();
     expect(closed.last).toBe(true);
     expect(closed.band).toBeLessThanOrEqual(1);
+    expect(closed.flush).toBeLessThanOrEqual(1);
     expect(Math.abs(closed.follows), `${id}: a spacer band precedes Additional Settings`).toBeLessThanOrEqual(1);
     expect(closed.row).toBeGreaterThanOrEqual(42);           // the disclosure target is the separation
     expect(closed.left).toBeGreaterThan(0);                  // horizontal/top geometry kept
@@ -711,6 +728,7 @@ test(`no blank band follows a closed terminal Additional Settings disclosure (${
     await expect(card.locator('.dp-settings-additional-body')).toBeVisible();
     const open = await gap();
     expect(open.band).toBeGreaterThan(4);                    // open content keeps its breathing room
+    expect(open.flush).toBeLessThanOrEqual(1);
     expect(Math.abs(open.follows)).toBeLessThanOrEqual(1);
     await summary.click();
   }

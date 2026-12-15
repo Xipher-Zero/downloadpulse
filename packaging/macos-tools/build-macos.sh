@@ -33,7 +33,7 @@ tar -xzf "$src/rsync-3.5.2.tar.gz" -C "$work"
 install -m 0755 "$work/rsync-3.5.2/rsync" "$out/bin/rsync"; cp "$work/rsync-3.5.2/COPYING" "$out/copyright/rsync"
 mkdir -p "$work/7zip" && tar -xJf "$src/7z2606-mac.tar.xz" -C "$work/7zip" 7zz License.txt
 install -m 0755 "$work/7zip/7zz" "$out/bin/7zz"; cp "$work/7zip/License.txt" "$out/copyright/7-zip"
-tar -xzf "$work/rarmacos-arm-723.tar.gz" -C "$work" rar/unrar rar/license.txt rar/acknow.txt
+tar -xzf "$work/rarmacos-arm64-730.tar.gz" -C "$work" rar/unrar rar/license.txt rar/acknow.txt
 install -m 0755 "$work/rar/unrar" "$out/bin/unrar"; cp "$work/rar/license.txt" "$out/copyright/unrar"
 cp "$work/rar/acknow.txt" "$out/copyright/unrar-acknowledgments"
 for exe in "$out/bin/"*; do printf '%s: ' "$(basename "$exe")"; otool -L "$exe" | tail -n +2 | awk '{print $1}' | tr '\n' ' '; echo; done | tee "$out/links.txt"

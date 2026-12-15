@@ -99,28 +99,32 @@ test('the License introduction reads as approved, with only the warranty centred
   await expect(paragraphs.nth(0).locator('code')).toHaveText('GPL-2.0-or-later');
 });
 
-/* A Help accordion's body rolls down as it opens and up before it closes
- * (the height is sampled each frame), the native `open` state follows, and
- * fast repeated toggles settle with nothing left behind. */
-async function rollSamples(page, details, act) {
-  // Sampling starts from the click itself, so the whole motion is recorded
-  // however long the pointer action takes to land.
+/* A Help accordion's body rolls down as it opens and up before it closes, the
+ * native `open` state following, and fast repeated toggles settle with nothing
+ * left behind. The roll is observed at its own midpoint rather than by sampling
+ * frames: once the click has started the motion (the Help view's handler runs
+ * first, the document's bubble listener after it), the body's animation is
+ * sought to half its duration, its drawn height read, and the animation put
+ * back where it was, so the motion itself is not disturbed. A frame sampler
+ * depends on the renderer drawing a frame inside the 200 ms collapse; a loaded
+ * CI renderer drew 6 frames in 450 ms, with one gap of about 200 ms, and stepped over it
+ * (run 49615889631). */
+async function rollMidpoint(page, details, act) {
   await details.evaluate(element => {
     const body = element.querySelector(':scope > .dp-help-accordion-body');
-    window.__roll = [];
-    window.__rollDone = false;
-    element.querySelector(':scope > summary').addEventListener('click', () => {
-      const start = performance.now();
-      const tick = () => {
-        window.__roll.push({height: body.getBoundingClientRect().height, open: element.open});
-        if (performance.now() - start < 450) requestAnimationFrame(tick);
-        else window.__rollDone = true;
-      };
-      requestAnimationFrame(tick);
-    }, {once: true, capture: true});
+    window.__roll = null;
+    document.addEventListener('click', () => {
+      const motion = body.getAnimations()[0];
+      if (!motion) { window.__roll = {animated: false, open: element.open}; return; }
+      const was = motion.currentTime;
+      motion.currentTime = motion.effect.getComputedTiming().duration / 2;
+      const height = body.getBoundingClientRect().height;
+      motion.currentTime = was;
+      window.__roll = {animated: true, open: element.open, height};
+    }, {once: true});
   });
   await act();
-  await page.waitForFunction(() => window.__rollDone === true);
+  await page.waitForFunction(() => window.__roll !== null);
   return page.evaluate(() => window.__roll);
 }
 
@@ -132,16 +136,21 @@ test('Help accordions roll down and up, by mouse and keyboard, and settle after 
   const body = details.locator(':scope > .dp-help-accordion-body');
   await expect(details).not.toHaveAttribute('open', '');
 
-  const opening = await rollSamples(page, details, () => summary.click());
+  const opening = await rollMidpoint(page, details, () => summary.click());
   await expect(details).toHaveAttribute('open', '');
   await expect.poll(() => body.evaluate(element => element.getAnimations().length)).toBe(0);
   const full = await body.evaluate(element => element.getBoundingClientRect().height);
-  expect(opening.filter(frame => frame.open && frame.height > 1 && frame.height < full - 1).length).toBeGreaterThan(0);
+  // Open from the start, and partly rolled down midway.
+  expect(opening).toEqual({animated: true, open: true, height: expect.any(Number)});
+  expect(opening.height).toBeGreaterThan(1);
+  expect(opening.height).toBeLessThan(full - 1);
 
-  const closing = await rollSamples(page, details, () => summary.click());
+  const closing = await rollMidpoint(page, details, () => summary.click());
   await expect(details).not.toHaveAttribute('open', '');
   // It was still open, partly rolled up, before it closed.
-  expect(closing.filter(frame => frame.open && frame.height > 1 && frame.height < full - 1).length).toBeGreaterThan(0);
+  expect(closing).toEqual({animated: true, open: true, height: expect.any(Number)});
+  expect(closing.height).toBeGreaterThan(1);
+  expect(closing.height).toBeLessThan(full - 1);
 
   // Keyboard: Enter opens, Space closes, focus stays on the summary.
   await summary.focus();

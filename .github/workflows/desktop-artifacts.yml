@@ -471,7 +471,7 @@ jobs:
           check zstd 'Zstandard CLI' --version
           check par2 'par2cmdline version 0\.8\.1' --version
           check 7zz '7-Zip' i
-          check unrar '^UNRAR 7\.23'
+          check unrar '^UNRAR 7\.30'
           c="$RUNNER_TEMP/usenet-check"; mkdir -p "$c/data" "$c/downloads"
           PATH="$tools:/usr/bin:/bin" DB_PATH="$c/data/downloadpulse.db" USENET_CONFIG_DIR="$c/usenet" \
             "$mnt/DownloadPulse.app/Contents/Resources/app/runtime/python/bin/python3" -I "$RUNNER_TEMP/usenet-start.py" \

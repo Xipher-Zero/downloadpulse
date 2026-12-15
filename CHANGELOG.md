@@ -36,6 +36,8 @@
 
 - **The sign-in dialog says who the sign-in is for**: the site or server that receives the
   details you type. DownloadPulse does not send a sign-in when it cannot tell where it goes.
+- **The desktop apps bundle UnRAR 7.30** (7.23 before) on all three platforms, with RARLAB's
+  security fixes.
 
 ### Fixed
 
@@ -44,6 +46,13 @@
 - **Every release's notes appear in software stores again.** Some items from earlier releases'
   notes were missing from the app's store listing.
 - **Help says "more than one link in Quick Add"**, matching what DownloadPulse does.
+- **Statistics no longer counts an automation's cancelled work as deleted.** When a connected
+  application withdraws a download that nothing else still needs, the Activity Log records it as
+  cancelled and then retired, and Statistics counts it as Cancelled. Entries recorded before
+  1.0.16 keep their counts.
+- **A collection handed off to its downloads no longer counts as deleted** in Statistics; each of
+  its downloads counts by its own outcome. This also applies to collections handed off before
+  1.0.16.
 
 ## [1.0.15] — Choose how to add, and find a download by its link
 
