@@ -121,4 +121,6 @@ definition = IntegrationDefinition(
         standard_status_tier="general_family",
         standard_status_tier_label="Standard Services",
     ),
+    # A premium provider: its preference among comparable providers is the operator's.
+    provider_preference=True,
 )

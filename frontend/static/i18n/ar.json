@@ -3850,7 +3850,20 @@
   "help.topic.debridlink.additional_settings.import_downloads_started": "«استيراد التنزيلات التي بدأت في مكان آخر» (معطّل افتراضيًا): عند تشغيله، يضيف DownloadPulse أيضًا التنزيلات الموجودة في حسابك على Debrid-Link التي لم يبدأها بنفسه، مثل التنزيلات القادمة من تثبيت DownloadPulse آخر أو من موقع Debrid-Link. وعند إيقاف تشغيله، يضيف التنزيلات التي بدأت هنا فقط. وتبقى التنزيلات المضافة من قبل، وتستمر التنزيلات التي بدأت هنا في التحديث.",
   "help.topic.premiumize.additional_settings.import_downloads_started": "«استيراد التنزيلات التي بدأت في مكان آخر» (معطّل افتراضيًا): عند تشغيله، يضيف DownloadPulse أيضًا التنزيلات الموجودة في حسابك على Premiumize التي لم يبدأها بنفسه، مثل التنزيلات القادمة من تثبيت DownloadPulse آخر أو من موقع Premiumize. وعند إيقاف تشغيله، يضيف التنزيلات التي بدأت هنا فقط. وتبقى التنزيلات المضافة من قبل، وتستمر التنزيلات التي بدأت هنا في التحديث.",
   "help.topic.realdebrid.additional_settings.import_downloads_started": "«استيراد التنزيلات التي بدأت في مكان آخر» (معطّل افتراضيًا): عند تشغيله، يضيف DownloadPulse أيضًا التنزيلات الموجودة في حسابك على Real-Debrid التي لم يبدأها بنفسه، مثل التنزيلات القادمة من تثبيت DownloadPulse آخر أو من موقع Real-Debrid. وعند إيقاف تشغيله، يضيف التنزيلات التي بدأت هنا فقط. وتبقى التنزيلات المضافة من قبل، وتستمر التنزيلات التي بدأت هنا في التحديث.",
-  "help.topic.torbox.additional_settings.import_downloads_started": "«استيراد التنزيلات التي بدأت في مكان آخر» (معطّل افتراضيًا): عند تشغيله، يضيف DownloadPulse أيضًا التنزيلات الموجودة في حسابك على TorBox التي لم يبدأها بنفسه، مثل التنزيلات القادمة من تثبيت DownloadPulse آخر أو من موقع TorBox. وعند إيقاف تشغيله، يضيف التنزيلات التي بدأت هنا فقط. وتبقى التنزيلات المضافة من قبل، وتستمر التنزيلات التي بدأت هنا في التحديث."
+  "help.topic.torbox.additional_settings.import_downloads_started": "«استيراد التنزيلات التي بدأت في مكان آخر» (معطّل افتراضيًا): عند تشغيله، يضيف DownloadPulse أيضًا التنزيلات الموجودة في حسابك على TorBox التي لم يبدأها بنفسه، مثل التنزيلات القادمة من تثبيت DownloadPulse آخر أو من موقع TorBox. وعند إيقاف تشغيله، يضيف التنزيلات التي بدأت هنا فقط. وتبقى التنزيلات المضافة من قبل، وتستمر التنزيلات التي بدأت هنا في التحديث.",
+  "settings.provider.priority.button": "الأولوية",
+  "settings.provider.priority.open": "تعيين أولوية {provider} (حاليًا {value})",
+  "settings.provider.priority.title": "أولوية المزود",
+  "settings.provider.priority.hint": "0 هي الأولوية الأعلى، و100 الأدنى. يحتفظ المزودون ذوو الأولوية المتساوية بسلوك الاختيار المعتاد. وقد يُقدَّم المحتوى المخزن مؤقتًا بالفعل.",
+  "settings.provider.priority.decrease": "خفض رقم الأولوية",
+  "settings.provider.priority.increase": "زيادة رقم الأولوية",
+  "settings.provider.priority.invalid": "أدخل عددًا صحيحًا من {min} إلى {max}. لم يُحفظ أي شيء.",
+  "settings.provider.priority.not_changed": "تعذّر تغيير الأولوية: {reason}",
+  "settings.provider.priority.not_confirmed": "لم يؤكد الخادم القيمة الجديدة",
+  "error.integration.preference_unsupported": "لا توجد لهذه الخدمة أولوية مزود.",
+  "help.topic.premium_services.each_card.priority": "ترتّب «الأولوية»، الموجودة في صف «إعدادات إضافية» لكل خدمة من الخدمات المدفوعة (باستثناء Usenet)، الخدماتِ التي يمكنها تولي التنزيل نفسه: 0 هي الأعلى و100 هي الأدنى، والقيمة الافتراضية 0. تحتفظ الخدمات ذات الأولوية المتساوية بسلوك الاختيار المعتاد، وقد يُقدَّم المحتوى المخزن مؤقتًا بالفعل، ويأتي دائمًا أولًا اختيارك أنت للخدمة في تنزيل ما. إنها تفضيل، وليست ضمانًا أبدًا، وتغييرها لا ينقل التنزيلات الجارية بالفعل.",
+  "help.topic.shared.provider_priority": "«الأولوية» (0 افتراضيًا): موضع {provider} بين الخدمات المدفوعة التي يمكنها تولي التنزيل نفسه. 0 هي الأعلى و100 هي الأدنى؛ تحتفظ الخدمات ذات الأولوية المتساوية بسلوك الاختيار المعتاد، وقد يُقدَّم المحتوى المخزن مؤقتًا بالفعل. ولا تفرض استخدام {provider} أبدًا، وتغييرها لا ينقل التنزيلات الجارية بالفعل.",
+  "help.services.provider_priority": "لكل خدمة من الخدمات المدفوعة، باستثناء Usenet، <b>الأولوية</b> بجوار <b>إعدادات إضافية</b>: 0 هي الأعلى و100 هي الأدنى، والقيمة الافتراضية 0. ومن بين الخدمات التي يمكنها تولي التنزيل نفسه، يفضّل DownloadPulse الرقم الأدنى؛ وتحتفظ الخدمات ذات الأولوية المتساوية بسلوك الاختيار المعتاد، وقد تُقدَّم الخدمة التي يكون المحتوى مخزنًا لديها مؤقتًا بالفعل. إنها تفضيل، لا تثبيت، وتغييرها لا ينقل التنزيلات الجارية بالفعل."
  },
  "sources": {
   "shell.nav.group.queue": "3b2fe03e36893916",
@@ -7701,6 +7714,19 @@
   "processing.pause_restart.title": "47548c9c655ec5ea",
   "processing.pause_restart.message": "413fead5e045cb86",
   "processing.pause_restart.confirm": "d6b18042a723c0b6",
-  "error.processing.pause_restart_required": "786371d0ca099094"
+  "error.processing.pause_restart_required": "786371d0ca099094",
+  "settings.provider.priority.button": "d60dbba079223254",
+  "settings.provider.priority.open": "764bfeb7657c6d52",
+  "settings.provider.priority.title": "92c3f38ed7cbb601",
+  "settings.provider.priority.hint": "d93384d72e473166",
+  "settings.provider.priority.decrease": "d78943bca42370c8",
+  "settings.provider.priority.increase": "b81bfd2662e88c8d",
+  "settings.provider.priority.invalid": "0f9c24f1f2292c6d",
+  "settings.provider.priority.not_changed": "95fc5cbe45ce33dd",
+  "settings.provider.priority.not_confirmed": "cbc801a267e4d497",
+  "error.integration.preference_unsupported": "dca6a082038ffbcb",
+  "help.topic.premium_services.each_card.priority": "661ecd9974333d7b",
+  "help.topic.shared.provider_priority": "bd226e9c4962f5c5",
+  "help.services.provider_priority": "6fb88990e9c300e8"
  }
 }

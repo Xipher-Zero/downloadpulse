@@ -42,7 +42,7 @@ from transfers.requests import (
     ALTERNATIVE_SOURCE_DELIMITER, MAX_LINK_FILE_BYTES, MAX_METALINK_BYTES, MAX_TORRENT_BYTES, direct_link_rows, link_file_entries, normalize_direct_links,
 )
 from core.config_validator import validate_and_sanitise
-from integrations.definition import IntegrationSettings
+from integrations.definition import PROVIDER_PREFERENCE_MAX, PROVIDER_PREFERENCE_MIN, IntegrationSettings
 from transfers.runtime_limits import ExecutionRuntimeLimits
 from transfers.models import SubmissionDemand
 from transfers.read_models import DemandChanged, WorkStanding
@@ -2770,6 +2770,8 @@ class IntegrationConfigurationUpdate(BaseModel):
     options: dict = Field(default_factory=dict)
     enabled: bool | None = None
     priority: int | None = None
+    # A premium provider's priority: a whole number 0 (highest) to 100 (lowest).
+    preference: int | None = Field(None, ge=PROVIDER_PREFERENCE_MIN, le=PROVIDER_PREFERENCE_MAX)
     clear_secrets: list[str] = Field(default_factory=list)
     # Opaque proofs a successful Test handed back for what it actually tested.
     # NEVER a claim that something is verified: the fingerprint is re-derived
@@ -2821,6 +2823,7 @@ async def patch_integration_configuration(
     try:
         result = await mutate_integration_configuration(
             application, definition, options=body.options, enabled=body.enabled, priority=body.priority,
+            preference=body.preference,
             clear_secrets=body.clear_secrets, verification=body.verification,
             # This route's own bound view of the settings owner.
             store=SettingsStore(get_settings, load_settings, save_settings, apply_settings, config_write_lock),

@@ -3850,7 +3850,20 @@
   "help.topic.debridlink.additional_settings.import_downloads_started": "“导入在其他地方开始的下载”（默认关闭）：开启时，DownloadPulse还会添加您Debrid-Link账户中并非由它自己开始的下载，例如来自另一个DownloadPulse安装或Debrid-Link网站的下载。关闭时，仅添加在此处开始的下载。已添加的下载会保留，在此处开始的下载会继续更新。",
   "help.topic.premiumize.additional_settings.import_downloads_started": "“导入在其他地方开始的下载”（默认关闭）：开启时，DownloadPulse还会添加您Premiumize账户中并非由它自己开始的下载，例如来自另一个DownloadPulse安装或Premiumize网站的下载。关闭时，仅添加在此处开始的下载。已添加的下载会保留，在此处开始的下载会继续更新。",
   "help.topic.realdebrid.additional_settings.import_downloads_started": "“导入在其他地方开始的下载”（默认关闭）：开启时，DownloadPulse还会添加您Real-Debrid账户中并非由它自己开始的下载，例如来自另一个DownloadPulse安装或Real-Debrid网站的下载。关闭时，仅添加在此处开始的下载。已添加的下载会保留，在此处开始的下载会继续更新。",
-  "help.topic.torbox.additional_settings.import_downloads_started": "“导入在其他地方开始的下载”（默认关闭）：开启时，DownloadPulse还会添加您TorBox账户中并非由它自己开始的下载，例如来自另一个DownloadPulse安装或TorBox网站的下载。关闭时，仅添加在此处开始的下载。已添加的下载会保留，在此处开始的下载会继续更新。"
+  "help.topic.torbox.additional_settings.import_downloads_started": "“导入在其他地方开始的下载”（默认关闭）：开启时，DownloadPulse还会添加您TorBox账户中并非由它自己开始的下载，例如来自另一个DownloadPulse安装或TorBox网站的下载。关闭时，仅添加在此处开始的下载。已添加的下载会保留，在此处开始的下载会继续更新。",
+  "settings.provider.priority.button": "优先级",
+  "settings.provider.priority.open": "设置{provider}的优先级（当前为{value}）",
+  "settings.provider.priority.title": "提供商优先级",
+  "settings.provider.priority.hint": "0为最高，100为最低。优先级相同的提供商保持通常的选择方式。已缓存的内容可能会优先。",
+  "settings.provider.priority.decrease": "减小优先级数值",
+  "settings.provider.priority.increase": "增大优先级数值",
+  "settings.provider.priority.invalid": "请输入{min}到{max}之间的整数。未保存任何内容。",
+  "settings.provider.priority.not_changed": "无法更改优先级：{reason}",
+  "settings.provider.priority.not_confirmed": "服务器未确认新值",
+  "error.integration.preference_unsupported": "此服务没有提供商优先级。",
+  "help.topic.premium_services.each_card.priority": "“优先级”位于每个付费服务（Usenet除外）的“其他设置”行，用于排列可以接手同一下载的服务的先后：0为最高，100为最低，默认为0。优先级相同的服务保持通常的选择方式，已缓存的内容可能会优先，而您为某个下载亲自选择的服务始终排在最前。这只是偏好，绝非保证，更改它也不会转移已在进行中的下载。",
+  "help.topic.shared.provider_priority": "“优先级”（默认为0）：{provider}在可以接手同一下载的付费服务中的排位。0为最高，100为最低；优先级相同的服务保持通常的选择方式，已缓存的内容可能会优先。它从不强制使用{provider}，更改它也不会转移已在进行中的下载。",
+  "help.services.provider_priority": "除Usenet外，每个付费服务的<b>其他设置</b>旁边都有<b>优先级</b>：0为最高，100为最低，默认为0。在可以接手同一下载的服务中，DownloadPulse优先选择数值最低的服务；优先级相同的服务保持通常的选择方式，已缓存该内容的服务可能会优先。这只是偏好，并非固定绑定，更改它也不会转移已在进行中的下载。"
  },
  "sources": {
   "shell.nav.group.queue": "3b2fe03e36893916",
@@ -7701,6 +7714,19 @@
   "processing.pause_restart.title": "47548c9c655ec5ea",
   "processing.pause_restart.message": "413fead5e045cb86",
   "processing.pause_restart.confirm": "d6b18042a723c0b6",
-  "error.processing.pause_restart_required": "786371d0ca099094"
+  "error.processing.pause_restart_required": "786371d0ca099094",
+  "settings.provider.priority.button": "d60dbba079223254",
+  "settings.provider.priority.open": "764bfeb7657c6d52",
+  "settings.provider.priority.title": "92c3f38ed7cbb601",
+  "settings.provider.priority.hint": "d93384d72e473166",
+  "settings.provider.priority.decrease": "d78943bca42370c8",
+  "settings.provider.priority.increase": "b81bfd2662e88c8d",
+  "settings.provider.priority.invalid": "0f9c24f1f2292c6d",
+  "settings.provider.priority.not_changed": "95fc5cbe45ce33dd",
+  "settings.provider.priority.not_confirmed": "cbc801a267e4d497",
+  "error.integration.preference_unsupported": "dca6a082038ffbcb",
+  "help.topic.premium_services.each_card.priority": "661ecd9974333d7b",
+  "help.topic.shared.provider_priority": "bd226e9c4962f5c5",
+  "help.services.provider_priority": "6fb88990e9c300e8"
  }
 }

@@ -3850,7 +3850,20 @@
   "help.topic.debridlink.additional_settings.import_downloads_started": "“कहीं और शुरू किए गए डाउनलोड आयात करें” (डिफ़ॉल्ट रूप से बंद): चालू होने पर, DownloadPulse आपके Debrid-Link खाते के वे डाउनलोड भी जोड़ता है जिन्हें उसने स्वयं शुरू नहीं किया, जैसे किसी दूसरे DownloadPulse इंस्टॉलेशन या Debrid-Link वेबसाइट से शुरू किए गए डाउनलोड। बंद होने पर, यह केवल यहाँ शुरू किए गए डाउनलोड जोड़ता है। पहले से जोड़े गए डाउनलोड बने रहते हैं, और यहाँ शुरू किए गए डाउनलोड अपडेट होते रहते हैं।",
   "help.topic.premiumize.additional_settings.import_downloads_started": "“कहीं और शुरू किए गए डाउनलोड आयात करें” (डिफ़ॉल्ट रूप से बंद): चालू होने पर, DownloadPulse आपके Premiumize खाते के वे डाउनलोड भी जोड़ता है जिन्हें उसने स्वयं शुरू नहीं किया, जैसे किसी दूसरे DownloadPulse इंस्टॉलेशन या Premiumize वेबसाइट से शुरू किए गए डाउनलोड। बंद होने पर, यह केवल यहाँ शुरू किए गए डाउनलोड जोड़ता है। पहले से जोड़े गए डाउनलोड बने रहते हैं, और यहाँ शुरू किए गए डाउनलोड अपडेट होते रहते हैं।",
   "help.topic.realdebrid.additional_settings.import_downloads_started": "“कहीं और शुरू किए गए डाउनलोड आयात करें” (डिफ़ॉल्ट रूप से बंद): चालू होने पर, DownloadPulse आपके Real-Debrid खाते के वे डाउनलोड भी जोड़ता है जिन्हें उसने स्वयं शुरू नहीं किया, जैसे किसी दूसरे DownloadPulse इंस्टॉलेशन या Real-Debrid वेबसाइट से शुरू किए गए डाउनलोड। बंद होने पर, यह केवल यहाँ शुरू किए गए डाउनलोड जोड़ता है। पहले से जोड़े गए डाउनलोड बने रहते हैं, और यहाँ शुरू किए गए डाउनलोड अपडेट होते रहते हैं।",
-  "help.topic.torbox.additional_settings.import_downloads_started": "“कहीं और शुरू किए गए डाउनलोड आयात करें” (डिफ़ॉल्ट रूप से बंद): चालू होने पर, DownloadPulse आपके TorBox खाते के वे डाउनलोड भी जोड़ता है जिन्हें उसने स्वयं शुरू नहीं किया, जैसे किसी दूसरे DownloadPulse इंस्टॉलेशन या TorBox वेबसाइट से शुरू किए गए डाउनलोड। बंद होने पर, यह केवल यहाँ शुरू किए गए डाउनलोड जोड़ता है। पहले से जोड़े गए डाउनलोड बने रहते हैं, और यहाँ शुरू किए गए डाउनलोड अपडेट होते रहते हैं।"
+  "help.topic.torbox.additional_settings.import_downloads_started": "“कहीं और शुरू किए गए डाउनलोड आयात करें” (डिफ़ॉल्ट रूप से बंद): चालू होने पर, DownloadPulse आपके TorBox खाते के वे डाउनलोड भी जोड़ता है जिन्हें उसने स्वयं शुरू नहीं किया, जैसे किसी दूसरे DownloadPulse इंस्टॉलेशन या TorBox वेबसाइट से शुरू किए गए डाउनलोड। बंद होने पर, यह केवल यहाँ शुरू किए गए डाउनलोड जोड़ता है। पहले से जोड़े गए डाउनलोड बने रहते हैं, और यहाँ शुरू किए गए डाउनलोड अपडेट होते रहते हैं।",
+  "settings.provider.priority.button": "प्राथमिकता",
+  "settings.provider.priority.open": "{provider} की प्राथमिकता सेट करें (अभी {value})",
+  "settings.provider.priority.title": "प्रदाता प्राथमिकता",
+  "settings.provider.priority.hint": "0 सबसे ऊँची प्राथमिकता है; 100 सबसे नीची। समान प्राथमिकता वाले प्रदाताओं का चयन सामान्य तरीके से होता है। पहले से कैश की गई सामग्री को वरीयता मिल सकती है।",
+  "settings.provider.priority.decrease": "प्राथमिकता संख्या घटाएँ",
+  "settings.provider.priority.increase": "प्राथमिकता संख्या बढ़ाएँ",
+  "settings.provider.priority.invalid": "{min} से {max} तक की कोई पूर्ण संख्या दर्ज करें। कुछ भी सहेजा नहीं गया।",
+  "settings.provider.priority.not_changed": "प्राथमिकता नहीं बदली जा सकी: {reason}",
+  "settings.provider.priority.not_confirmed": "सर्वर ने नए मान की पुष्टि नहीं की",
+  "error.integration.preference_unsupported": "इस सेवा की कोई प्रदाता प्राथमिकता नहीं है।",
+  "help.topic.premium_services.each_card.priority": "“प्राथमिकता”, जो हर प्रीमियम सेवा (Usenet को छोड़कर) की “अतिरिक्त सेटिंग्स” पंक्ति पर है, उन सेवाओं का क्रम तय करती है जो एक ही डाउनलोड ले सकती हैं: 0 सबसे ऊँची और 100 सबसे नीची है, डिफ़ॉल्ट 0 है। समान प्राथमिकता वाली सेवाओं का चयन सामान्य तरीके से होता है, पहले से कैश की गई सामग्री को वरीयता मिल सकती है, और किसी डाउनलोड के लिए आपके द्वारा स्वयं चुनी गई सेवा हमेशा पहले आती है। यह एक वरीयता है, कभी गारंटी नहीं, और इसे बदलने से पहले से चल रहे डाउनलोड दूसरी सेवा पर नहीं जाते।",
+  "help.topic.shared.provider_priority": "“प्राथमिकता” (डिफ़ॉल्ट 0): एक ही डाउनलोड ले सकने वाली प्रीमियम सेवाओं में {provider} का स्थान। 0 सबसे ऊँची और 100 सबसे नीची है; समान प्राथमिकता वाली सेवाओं का चयन सामान्य तरीके से होता है, और पहले से कैश की गई सामग्री को वरीयता मिल सकती है। यह कभी {provider} का उपयोग अनिवार्य नहीं करती, और इसे बदलने से पहले से चल रहे डाउनलोड दूसरी सेवा पर नहीं जाते।",
+  "help.services.provider_priority": "Usenet को छोड़कर हर प्रीमियम सेवा में <b>अतिरिक्त सेटिंग्स</b> के पास <b>प्राथमिकता</b> होती है: 0 सबसे ऊँची और 100 सबसे नीची है, डिफ़ॉल्ट 0 है। एक ही डाउनलोड ले सकने वाली सेवाओं में से DownloadPulse सबसे कम संख्या को वरीयता देता है; समान प्राथमिकता वाली सेवाओं का चयन सामान्य तरीके से होता है, और जिस सेवा के पास सामग्री पहले से कैश में है, उसे वरीयता मिल सकती है। यह एक वरीयता है, स्थायी बंधन नहीं, और इसे बदलने से पहले से चल रहे डाउनलोड दूसरी सेवा पर नहीं जाते।"
  },
  "sources": {
   "shell.nav.group.queue": "3b2fe03e36893916",
@@ -7701,6 +7714,19 @@
   "processing.pause_restart.title": "47548c9c655ec5ea",
   "processing.pause_restart.message": "413fead5e045cb86",
   "processing.pause_restart.confirm": "d6b18042a723c0b6",
-  "error.processing.pause_restart_required": "786371d0ca099094"
+  "error.processing.pause_restart_required": "786371d0ca099094",
+  "settings.provider.priority.button": "d60dbba079223254",
+  "settings.provider.priority.open": "764bfeb7657c6d52",
+  "settings.provider.priority.title": "92c3f38ed7cbb601",
+  "settings.provider.priority.hint": "d93384d72e473166",
+  "settings.provider.priority.decrease": "d78943bca42370c8",
+  "settings.provider.priority.increase": "b81bfd2662e88c8d",
+  "settings.provider.priority.invalid": "0f9c24f1f2292c6d",
+  "settings.provider.priority.not_changed": "95fc5cbe45ce33dd",
+  "settings.provider.priority.not_confirmed": "cbc801a267e4d497",
+  "error.integration.preference_unsupported": "dca6a082038ffbcb",
+  "help.topic.premium_services.each_card.priority": "661ecd9974333d7b",
+  "help.topic.shared.provider_priority": "bd226e9c4962f5c5",
+  "help.services.provider_priority": "6fb88990e9c300e8"
  }
 }

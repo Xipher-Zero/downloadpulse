@@ -124,6 +124,8 @@
           'help.topic.premium_services.each_card.test_checks_saved',
           {text: 'help.topic.premium_services.each_card.additional_settings_hold',
             when: shown('provider-additional-settings')},
+          {text: 'help.topic.premium_services.each_card.priority',
+            when: shown('provider-additional-settings')},
           {text: 'help.topic.premium_services.each_card.each_service_own',
             when: omitted('provider-additional-settings')},
         ]},
@@ -183,6 +185,7 @@
           'help.topic.alldebrid.what_account_can.hoster_links_work',
         ]},
         {heading: 'help.topic.heading.additional_settings', when: shown('provider-additional-settings'), list: [
+          say('help.topic.shared.provider_priority', {provider: said('help.topic.alldebrid.title')}),
           'help.topic.alldebrid.additional_settings.prepare_backup_torrents',
           'help.topic.alldebrid.additional_settings.import_downloads_started',
           'help.topic.alldebrid.additional_settings.maximum_active_torrents',
@@ -214,6 +217,7 @@
           'help.topic.debridlink.what_account_can.limits_debrid_link',
         ]},
         {heading: 'help.topic.heading.additional_settings', when: shown('provider-additional-settings'), list: [
+          say('help.topic.shared.provider_priority', {provider: said('help.topic.debridlink.title')}),
           'help.topic.debridlink.additional_settings.prepare_backup_torrents',
           'help.topic.debridlink.additional_settings.import_downloads_started',
           'help.topic.debridlink.additional_settings.request_timeout',
@@ -244,6 +248,7 @@
           'help.topic.premiumize.what_account_can.premiumize_refuses_work',
         ]},
         {heading: 'help.topic.heading.additional_settings', when: shown('provider-additional-settings'), list: [
+          say('help.topic.shared.provider_priority', {provider: said('help.topic.premiumize.title')}),
           'help.topic.premiumize.additional_settings.use_premiumize_before',
           'help.topic.premiumize.additional_settings.prepare_backup_torrents',
           'help.topic.premiumize.additional_settings.import_downloads_started',
@@ -273,6 +278,7 @@
           'help.topic.realdebrid.what_account_can.free_account_may',
         ]},
         {heading: 'help.topic.heading.additional_settings', when: shown('provider-additional-settings'), list: [
+          say('help.topic.shared.provider_priority', {provider: said('help.topic.realdebrid.title')}),
           'help.topic.realdebrid.additional_settings.prepare_backup_torrents',
           'help.topic.realdebrid.additional_settings.import_downloads_started',
           'help.topic.realdebrid.additional_settings.maximum_active_torrents',
@@ -305,6 +311,7 @@
           'help.topic.torbox.what_plan_can.torbox',
         ]},
         {heading: 'help.topic.heading.additional_settings', when: shown('provider-additional-settings'), list: [
+          say('help.topic.shared.provider_priority', {provider: said('help.topic.torbox.title')}),
           'help.topic.torbox.additional_settings.prepare_backup_torrents',
           'help.topic.torbox.additional_settings.import_downloads_started',
           'help.topic.torbox.additional_settings.maximum_active_torrents',

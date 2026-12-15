@@ -290,8 +290,9 @@ def normalize_settings(settings, definitions, *, previous=None):
             # Never decided before: the integration's own opt-in default wins.
             enabled = definition.default_enabled
         priority = older.priority if isinstance(older, IntegrationSettings) and "priority" not in entry.model_fields_set else entry.priority
+        preference = older.preference if isinstance(older, IntegrationSettings) and "preference" not in entry.model_fields_set else entry.preference
         namespaces[definition.id] = IntegrationSettings(
-            enabled=enabled, priority=priority, options=validated,
+            enabled=enabled, priority=priority, preference=preference, options=validated,
             verification=_carried_verification(definition, entry, older, validated))
     return settings.model_copy(update={
         "integrations": namespaces,
@@ -422,6 +423,9 @@ def public_integrations(settings, definitions):
             "effective_enabled": (effective_enabled(settings, definition)
                                   if definition else entry.enabled),
             "priority": entry.priority,
+            # Published only where the integration declares it, so a client
+            # offers the control exactly where this server accepts it.
+            **({"preference": entry.preference} if definition and definition.provider_preference else {}),
             "name": definition.name if definition else None,
             "kind": definition.kind if definition else None,
             "configured": definition.configured(entry.options) if definition else False,

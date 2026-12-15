@@ -34536,6 +34536,112 @@
     "ai-generated",
     "ai-review"
    ]
+  },
+  "settings.provider.priority.button": {
+   "source": "d60dbba079223254",
+   "translation": "4c3e5a87f1e4ed16",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "settings.provider.priority.open": {
+   "source": "764bfeb7657c6d52",
+   "translation": "b355951238a8a6d3",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "settings.provider.priority.title": {
+   "source": "92c3f38ed7cbb601",
+   "translation": "618d94c97d53ac87",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "settings.provider.priority.hint": {
+   "source": "d93384d72e473166",
+   "translation": "d125872c9ef3d0ce",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "settings.provider.priority.decrease": {
+   "source": "d78943bca42370c8",
+   "translation": "117c6b5b23c2a5f1",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "settings.provider.priority.increase": {
+   "source": "b81bfd2662e88c8d",
+   "translation": "cc37b81393a7ea87",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "settings.provider.priority.invalid": {
+   "source": "0f9c24f1f2292c6d",
+   "translation": "da8cc9685a43f998",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "settings.provider.priority.not_changed": {
+   "source": "95fc5cbe45ce33dd",
+   "translation": "0af0f992f575efaa",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "settings.provider.priority.not_confirmed": {
+   "source": "cbc801a267e4d497",
+   "translation": "c0600f83ae379979",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "error.integration.preference_unsupported": {
+   "source": "dca6a082038ffbcb",
+   "translation": "7e33a4af07369d7c",
+   "provenance": [
+    "ai-generated",
+    "ai-review",
+    "ai-back-translation"
+   ],
+   "backTranslation": "There is no provider priority for this service."
+  },
+  "help.topic.premium_services.each_card.priority": {
+   "source": "661ecd9974333d7b",
+   "translation": "2ec6f0d335536e23",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "help.topic.shared.provider_priority": {
+   "source": "bd226e9c4962f5c5",
+   "translation": "cc505b3c71c35cff",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "help.services.provider_priority": {
+   "source": "6fb88990e9c300e8",
+   "translation": "c5887b9cf6fcc911",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
   }
  }
 }

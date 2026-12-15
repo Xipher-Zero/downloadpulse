@@ -495,8 +495,11 @@ def active_execution_progress_sql(transfer_scope: str, *, reconstruction_only: b
     # 2026-11-19: a paused native job fell back to 0%). Paused is not past
     # acquisition: its figure stays an acquisition figure, never "processing"
     # (``acquiring`` is stamped only while running). The reconstruction read
-    # (what a source switch abandons) keeps running writers only.
-    states = "'running'" if reconstruction_only else "'running', 'paused'"
+    # (what a source switch abandons) keeps running writers only. A writer
+    # whose latest observation could not be made ('unknown') is still the
+    # current writer: it keeps showing the progress it had established
+    # (``TransferRepository.execution`` keeps it), never a false 0% (WS3.2).
+    states = "'running'" if reconstruction_only else "'running', 'paused', 'unknown'"
     return f"""SELECT f.torrent_id AS transfer_id,
             SUM(MAX(0, COALESCE(json_extract(e.progress, '$.completed_bytes'), 0))) AS execution_completed,
             SUM(MAX(0, COALESCE(json_extract(e.progress, '$.total_bytes'), 0))) AS execution_total,

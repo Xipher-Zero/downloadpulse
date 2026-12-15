@@ -25110,6 +25110,98 @@
    "context": "Help → Quick Start → Before you begin, on a Standalone installation that is not the desktop application (1.0.4): the Setup Wizard asks for the password the person signs in with; afterwards they may clear it to use DownloadPulse open on a trusted network. Bold spans name the wizard, its last button, the My Account control and page.",
    "owner": "frontend/static/ui-help-page.js",
    "criticality": "normal"
+  },
+  "settings.provider.priority.button": {
+   "category": "action",
+   "context": "Services › a premium provider card's Priority menu: the button, right-aligned on the Additional Settings row, that opens the menu. Short: it shares the row with Additional Settings.",
+   "owner": "frontend/static/ui-settings-page.js",
+   "criticality": "normal"
+  },
+  "settings.provider.priority.open": {
+   "category": "tooltip/aria",
+   "context": "Services › a premium provider card's Priority menu: accessible name and tooltip of the Priority button.",
+   "owner": "frontend/static/ui-settings-page.js",
+   "criticality": "normal",
+   "args": {
+    "provider": "string: the service's own name, shown exactly",
+    "value": "number: the current priority, 0 to 100"
+   }
+  },
+  "settings.provider.priority.title": {
+   "category": "card-title",
+   "context": "Services › a premium provider card's Priority menu: the menu's title, centred above its number field; also the field's accessible name.",
+   "owner": "frontend/static/ui-settings-page.js",
+   "criticality": "normal"
+  },
+  "settings.provider.priority.hint": {
+   "category": "hint",
+   "context": "Services › a premium provider card's Priority menu: hint beneath the number field. A preference, never a guarantee that this provider is used.",
+   "owner": "frontend/static/ui-settings-page.js",
+   "criticality": "normal"
+  },
+  "settings.provider.priority.decrease": {
+   "category": "tooltip/aria",
+   "context": "Services › a premium provider card's Priority menu: accessible name of the minus button inside the number field; it saves the lower number at once (a lower number is a higher priority).",
+   "owner": "frontend/static/ui-settings-page.js",
+   "criticality": "normal"
+  },
+  "settings.provider.priority.increase": {
+   "category": "tooltip/aria",
+   "context": "Services › a premium provider card's Priority menu: accessible name of the plus button inside the number field; it saves the higher number at once (a higher number is a lower priority).",
+   "owner": "frontend/static/ui-settings-page.js",
+   "criticality": "normal"
+  },
+  "settings.provider.priority.invalid": {
+   "category": "error",
+   "context": "Services › a premium provider card's Priority menu: toast when the field holds something that is not a whole number in range; nothing was saved and the saved value is shown again.",
+   "owner": "frontend/static/ui-settings-page.js",
+   "criticality": "normal",
+   "args": {
+    "min": "number: the lowest allowed value",
+    "max": "number: the highest allowed value"
+   }
+  },
+  "settings.provider.priority.not_changed": {
+   "category": "error",
+   "context": "Services › a premium provider card's Priority menu: toast when saving the priority failed or was refused; the field shows the saved value again.",
+   "owner": "frontend/static/ui-settings-page.js",
+   "criticality": "normal",
+   "args": {
+    "reason": "string: what failed, already said"
+   }
+  },
+  "settings.provider.priority.not_confirmed": {
+   "category": "error",
+   "context": "Services › a premium provider card's Priority menu: the {reason} of settings.provider.priority.not_changed when the server's answer carried no priority.",
+   "owner": "frontend/static/ui-settings-page.js",
+   "criticality": "normal"
+  },
+  "error.integration.preference_unsupported": {
+   "category": "error",
+   "context": "Settings › an integration configuration refusal: a priority was sent for a service that has none (only premium services other than Usenet have one). Shown in the reader's language; API clients receive the English `detail`.",
+   "owner": "backend/integrations/configuration_mutation.py",
+   "criticality": "critical-warning"
+  },
+  "help.topic.premium_services.each_card.priority": {
+   "category": "long-form-help",
+   "context": "Settings Help: a paragraph or list item of a Settings card's help dialog (Premium Services), shown only where it applies to the reader (role, deployment type, Easy or Advanced). Interface labels it names are the interface's own words (Priority, Additional Settings).",
+   "owner": "frontend/static/ui-settings-help.js",
+   "criticality": "normal"
+  },
+  "help.topic.shared.provider_priority": {
+   "category": "long-form-help",
+   "context": "Settings Help: a list item of a premium service's help dialog (AllDebrid, Debrid-Link, Premiumize, Real-Debrid or TorBox), under its Additional Settings. Interface labels it names are the interface's own words (Priority). {provider} is the service's name, shown exactly.",
+   "owner": "frontend/static/ui-settings-help.js",
+   "criticality": "normal",
+   "args": {
+    "provider": "string: the service's own name, shown exactly (AllDebrid, Debrid-Link, Premiumize, Real-Debrid or TorBox)"
+   }
+  },
+  "help.services.provider_priority": {
+   "category": "long-form-help",
+   "context": "Field Manual (the Help page), Services → Premium Services: a paragraph before the services' accordions, shown to an Admin reading the Advanced presentation. Bold words name the interface's own labels and places; use the words the interface itself shows.",
+   "owner": "frontend/static/ui-help-page.js",
+   "criticality": "normal"
   }
  }
 }

@@ -82,7 +82,8 @@ class MutationResult:
 
 async def mutate_integration_configuration(
         application, definition, *, options: dict | None = None, enabled: bool | None = None,
-        priority: int | None = None, clear_secrets: list[str] | tuple = (), verification: list[str] | tuple = (),
+        priority: int | None = None, preference: int | None = None,
+        clear_secrets: list[str] | tuple = (), verification: list[str] | tuple = (),
         store: SettingsStore | None = None,
         apply_native: Callable[[], Awaitable[None]] | None = None) -> MutationResult:
     """Merge only the supplied option keys into ``definition``'s namespace --
@@ -130,6 +131,12 @@ async def mutate_integration_configuration(
             from core.settings_constraints import validate_changes
             if set(clear_secrets) - definition.secret_fields:
                 raise InvalidIntegrationOptions("Unknown integration secret clear request", code="integration.secret_clear_unknown")
+            # A preference only where the integration declares one (a premium
+            # provider), and only as its owner's schema allows: an integer
+            # 0-100, never coerced (``IntegrationSettings.preference``).
+            if preference is not None and not definition.provider_preference:
+                raise InvalidIntegrationOptions("This integration has no provider priority",
+                                                code="integration.preference_unsupported")
             # Only a schema refusal is a refused option: anything else is a
             # failure of this code, not of the operator's input, and is not
             # turned into a 400.
@@ -142,12 +149,17 @@ async def mutate_integration_configuration(
                 validated_options = definition.options_model(**merged_options).model_dump()
             except ValidationError as exc:
                 raise InvalidIntegrationOptions.refusing(exc) from exc
-            entry = IntegrationSettings(
-                enabled=(existing.enabled if isinstance(existing, IntegrationSettings) and enabled is None else bool(enabled)),
-                priority=(existing.priority if isinstance(existing, IntegrationSettings) and priority is None else int(priority or 0)),
-                options=validated_options,
-                clear_secrets=list(clear_secrets),
-            )
+            try:
+                entry = IntegrationSettings(
+                    enabled=(existing.enabled if isinstance(existing, IntegrationSettings) and enabled is None else bool(enabled)),
+                    priority=(existing.priority if isinstance(existing, IntegrationSettings) and priority is None else int(priority or 0)),
+                    preference=(existing.preference if isinstance(existing, IntegrationSettings) else 0)
+                    if preference is None else preference,
+                    options=validated_options,
+                    clear_secrets=list(clear_secrets),
+                )
+            except ValidationError as exc:
+                raise InvalidIntegrationOptions.refusing(exc) from exc
             current.integrations = {**current.integrations, integration_id: entry}
             # ``previous=previous`` (Gate 9 revision-3 rejection finding 2):
             # without it, ``normalize_settings``'s generic secret-preservation

@@ -2510,17 +2510,172 @@
   }
 
   /* A premium service's Additional Settings: the native disclosure of its
-   * tuning, omitted from the card in Easy. */
-  function providerAdditional(body) {
+   * tuning, omitted from the card in Easy. A premium provider whose priority
+   * this server publishes (WS3.1) has its Priority control on the same row,
+   * right-aligned, beside -- never inside -- the disclosure's summary, so
+   * activating it never opens or closes Additional Settings. */
+  function providerAdditional(body, identity, entry, name) {
     // The wizard shows a provider as Easy does, whatever the reader's own
     // presentation: no Additional Settings there.
-    return renderSurface === 'wizard' || omitted('provider-additional-settings') ? '' : `
+    if (renderSurface === 'wizard' || omitted('provider-additional-settings')) return '';
+    const details = `
       <details class="dp-settings-additional">
         <summary><span${keyed(say('settings.provider.additional'))}>${html(t('settings.provider.additional'))}</span></summary>
         <div class="dp-settings-additional-body">
           ${body}
         </div>
       </details>`;
+    const priority = identity ? providerPriority(identity, entry, name) : '';
+    return priority ? `<div class="dp-settings-additional-frame">${details}${priority}</div>` : details;
+  }
+
+  /* A premium provider's configured priority (WS3.1): 0 is the highest, 100
+   * the lowest, as the server's own schema (integrations/definition.py). The
+   * control is the topbar's composite number menu -- its markup, styles
+   * (ui-dropdown-contract.css .runtime-cap-*) and sheet lifetime
+   * (DPShellSheet) -- and it writes through the provider's own integration
+   * lane (DPSettingsPersistence). Drawn only where the server publishes the
+   * provider's priority: an older server has none, so nothing is offered. */
+  const PROVIDER_PRIORITY_MIN = 0;
+  const PROVIDER_PRIORITY_MAX = 100;
+  function providerPriority(identity, entry, name) {
+    if (!entry || !Number.isInteger(entry.preference)) return '';
+    const id = `dp-provider-priority-${html(identity)}`;
+    const open = say('settings.provider.priority.open', {provider: name, value: entry.preference});
+    const icon = glyph => window.DPIcons?.svg ? window.DPIcons.svg(glyph) : '';
+    return `
+      <div class="dp-provider-priority" data-provider-priority="${html(identity)}" data-provider-name="${html(name)}">
+        <button type="button" class="runtime-cap-toggle dp-provider-priority-toggle" id="${id}-toggle" aria-haspopup="dialog" aria-expanded="false"
+          aria-controls="${id}-menu" data-provider-priority-toggle${keyed(null, {'aria-label': open, 'data-tooltip': open})}>
+          <span${keyed(say('settings.provider.priority.button'))}>${html(t('settings.provider.priority.button'))}</span>
+          <span class="dp-speedcap-arrow" aria-hidden="true">${icon('chevronDown')}</span>
+        </button>
+        <div id="${id}-menu" class="runtime-cap-menu dp-provider-priority-menu" popover="manual" role="dialog" aria-labelledby="${id}-title">
+          <div class="runtime-cap-panel">
+            <div class="runtime-cap-title" id="${id}-title"${keyed(say('settings.provider.priority.title'))}>${html(t('settings.provider.priority.title'))}</div>
+            <div class="runtime-cap-custom runtime-cap-custom--only">
+              <div class="runtime-cap-stepper">
+                <button type="button" class="runtime-cap-step" data-step="-1" data-provider-priority-step aria-controls="${id}-value"${keyed(null, {'aria-label': say('settings.provider.priority.decrease')})}>${icon('minus')}</button>
+                <input id="${id}-value" type="number" min="${PROVIDER_PRIORITY_MIN}" max="${PROVIDER_PRIORITY_MAX}" step="1" inputmode="numeric"
+                  value="${entry.preference}" aria-labelledby="${id}-title" aria-describedby="${id}-hint" data-provider-priority-field>
+                <button type="button" class="runtime-cap-step" data-step="1" data-provider-priority-step aria-controls="${id}-value"${keyed(null, {'aria-label': say('settings.provider.priority.increase')})}>${icon('plus')}</button>
+              </div>
+              <small id="${id}-hint"${keyed(say('settings.provider.priority.hint'))}>${html(t('settings.provider.priority.hint'))}</small>
+            </div>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  /* The Priority control's behaviour is the topbar concurrency control's
+   * own (app.js window.DPNumericControl), one instance per provider: its
+   * range, accepted value (the canonical settings), persistence owner (the
+   * provider's integration lane) and messages are the provider's. Minus,
+   * plus, Up and Down submit at once; typed entry commits where it ends
+   * (Enter, or focus leaving the field: a press anywhere else); an invalid
+   * entry is refused here with nothing saved.
+   *
+   * The menu is a manual popover in the top layer, as the theme picker's
+   * (ui-theme-picker.js), so no card or list viewport clips it: the shared
+   * sheet lifetime (DPShellSheet) opens it and closes it on a press outside
+   * it or Escape, and on a desktop width it is placed below its button, its
+   * right edge on the button's; handheld, it is the shared top sheet
+   * (ui-shell-mobile.css .runtime-cap-menu). */
+  const priorityControl = identity => root()?.querySelector(`.dp-provider-priority[data-provider-priority="${CSS.escape(identity)}"]`);
+  const priorityField = control => control?.querySelector('[data-provider-priority-field]');
+  const acceptedPriority = identity => {
+    const value = state.settings?.integrations?.[identity]?.preference;
+    return Number.isInteger(value) ? value : null;
+  };
+  function paintPriorityToggle(control, value) {
+    const toggle = control?.querySelector('[data-provider-priority-toggle]');
+    if (!toggle || value === null) return;
+    const open = say('settings.provider.priority.open', {provider: control.dataset.providerName, value});
+    sayAttr(toggle, 'aria-label', open);
+    sayAttr(toggle, 'data-tooltip', open);
+  }
+  async function writePriority(identity, value) {
+    const run = () => request('PATCH', `/integrations/${encodeURIComponent(identity)}/configuration`, {preference: value}, 15000);
+    const result = await window.DPSettingsPersistence.perform(`integration:${identity}`, '', run);
+    if (!Number.isInteger(result?.preference)) throw new Error(t('settings.provider.priority.not_confirmed'));
+    adoptIntegration(identity, result);
+    paintPriorityToggle(priorityControl(identity), result.preference);
+    return result.preference;
+  }
+  const priorityInstances = new Map();
+  function priorityInstance(control) {
+    const identity = control.dataset.providerPriority;
+    if (!priorityInstances.has(identity)) {
+      priorityInstances.set(identity, window.DPNumericControl({
+        min: PROVIDER_PRIORITY_MIN, max: PROVIDER_PRIORITY_MAX, digitsOnly: true,
+        field: () => priorityField(priorityControl(identity)),
+        steps: () => priorityControl(identity),
+        accepted: () => acceptedPriority(identity),
+        write: value => writePriority(identity, value),
+        invalid: () => notify(t('settings.provider.priority.invalid', {min: PROVIDER_PRIORITY_MIN, max: PROVIDER_PRIORITY_MAX}), 'error'),
+        refused: error => notify(t('settings.provider.priority.not_changed', {reason: String(error?.message || '')}), 'error'),
+      }));
+    }
+    return priorityInstances.get(identity);
+  }
+  const PRIORITY_MENU_GAP = 6;
+  const PRIORITY_MENU_MARGIN = 8;
+  function placePriorityMenu(menu) {
+    if (!menu?.matches(':popover-open')) return;
+    if (HANDHELD.matches) {
+      for (const name of ['top', 'right', 'max-height']) menu.style.removeProperty(name);
+      return;
+    }
+    const control = menu.closest('.dp-provider-priority');
+    const anchor = control.querySelector('[data-provider-priority-toggle]').getBoundingClientRect();
+    const width = menu.offsetWidth;
+    const room = window.innerWidth;
+    // Its edge on the button's inline end (the right, or the left in a
+    // right-to-left page), never past the window.
+    const left = getComputedStyle(control).direction === 'rtl' ? anchor.left : anchor.right - width;
+    const right = room - width - Math.max(PRIORITY_MENU_MARGIN, Math.min(left, room - PRIORITY_MENU_MARGIN - width));
+    const top = anchor.bottom + PRIORITY_MENU_GAP;
+    // The dropdown contract pins a .runtime-cap-menu's right edge (!important).
+    menu.style.setProperty('right', `${right}px`, 'important');
+    menu.style.setProperty('top', `${top}px`);
+    menu.style.setProperty('max-height', `${Math.max(120, window.innerHeight - top - PRIORITY_MENU_MARGIN)}px`);
+  }
+  function openPriorityMenus() {
+    return [...(root()?.querySelectorAll('.dp-provider-priority-menu') || [])]
+      .filter(menu => window.DPShellSheet?.isOpen(menu));
+  }
+  function togglePriorityMenu(control) {
+    const menu = control.querySelector('.dp-provider-priority-menu');
+    const toggle = control.querySelector('[data-provider-priority-toggle]');
+    if (!menu || !toggle || !window.DPShellSheet) return;
+    if (window.DPShellSheet.isOpen(menu)) {
+      window.DPShellSheet.close(menu);
+      return;
+    }
+    window.DPShellSheet.open(menu, {opener: toggle, panel: menu.querySelector('.runtime-cap-panel'), shown: () => {
+      placePriorityMenu(menu);
+      priorityInstance(control).opened();
+      if (HANDHELD.matches) priorityField(control)?.focus();
+    }});
+  }
+  function bindProviderPriority(view) {
+    view.addEventListener('click', event => {
+      const control = event.target.closest?.('.dp-provider-priority');
+      if (!control) return;
+      const toggle = event.target.closest('[data-provider-priority-toggle]');
+      const step = event.target.closest('[data-provider-priority-step]');
+      if (toggle) togglePriorityMenu(control);
+      else if (step && !step.disabled) priorityInstance(control).step(Number(step.dataset.step));
+    });
+    const fieldOf = event => (event.target.matches?.('[data-provider-priority-field]')
+      ? event.target.closest('.dp-provider-priority') : null);
+    view.addEventListener('keydown', event => { const control = fieldOf(event); if (control) priorityInstance(control).key(event); });
+    view.addEventListener('change', event => { const control = fieldOf(event); if (control) priorityInstance(control).commit(); });
+    view.addEventListener('input', event => { const control = fieldOf(event); if (control) priorityInstance(control).syncSteps(); });
+    // An open menu stays below its button as the page scrolls or resizes.
+    const follow = () => openPriorityMenus().forEach(placePriorityMenu);
+    window.addEventListener('resize', follow);
+    document.addEventListener('scroll', follow, {capture: true, passive: true});
   }
 
   /* A premium service's own artwork, the one emitter: a debrid provider's
@@ -2564,7 +2719,7 @@
               type: 'number', min: 0, max: 600,
               hint: say('settings.provider.alldebrid.rate_limit_hint')
             }),
-          ))}
+          ), 'alldebrid', allDebrid, 'AllDebrid')}
 `, allDebrid, {
       className: 'dp-settings-provider-card dp-settings-provider-card--alldebrid',
       titlePrefix: providerArtwork('alldebrid'),
@@ -2608,7 +2763,7 @@
               type: 'number', min: 1, max: 168,
               hint: say('settings.provider.host_refresh_hint', {provider: 'Real-Debrid'})
             }),
-          ))}
+          ), 'realdebrid', realDebrid, 'Real-Debrid')}
 `, realDebrid, {
       className: 'dp-settings-provider-card dp-settings-provider-card--realdebrid',
       titlePrefix: providerArtwork('realdebrid'),
@@ -2655,7 +2810,7 @@
               type: 'number', min: 1, max: 168,
               hint: say('settings.provider.host_refresh_hint', {provider: 'TorBox'})
             }),
-          ))}
+          ), 'torbox', torBox, 'TorBox')}
 `, torBox, {
       className: 'dp-settings-provider-card dp-settings-provider-card--torbox',
       titlePrefix: providerArtwork('torbox'),
@@ -2703,7 +2858,7 @@
               type: 'number', min: 1, max: 168,
               hint: say('settings.provider.host_refresh_hint', {provider: 'Debrid-Link'})
             }),
-          ))}
+          ), 'debridlink', debridLink, 'Debrid-Link')}
 `, debridLink, {
       className: 'dp-settings-provider-card dp-settings-provider-card--debridlink',
       titlePrefix: providerArtwork('debridlink'),
@@ -2741,7 +2896,7 @@
               type: 'number', min: 1, max: 168,
               hint: say('settings.provider.host_refresh_hint', {provider: 'Premiumize'})
             }),
-          ))}
+          ), 'premiumize', premiumize, 'Premiumize')}
 `, premiumize, {
       className: 'dp-settings-provider-card dp-settings-provider-card--premiumize',
       titlePrefix: providerArtwork('premiumize'),
@@ -7876,6 +8031,7 @@
     if (typeof ResizeObserver === 'function') new ResizeObserver(() => navigation.fit()).observe(view);
 
     bindHeaderTestMenus(view);
+    bindProviderPriority(view);
 
     view.addEventListener('keydown', event => {
       const current = event.target.closest('.dp-settings-tabs [data-tab]');

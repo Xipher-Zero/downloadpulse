@@ -423,6 +423,13 @@ class IntegrationDescriptor:
     # another for one kind only. Empty (the default) orders every kind by
     # ``priority``, exactly as before. It decides no eligibility.
     request_priority: tuple[tuple[str, int], ...] = ()
+    # The operator's configured preference among comparable providers: LOWER
+    # comes first (0 highest, 100 lowest); ``None`` = this integration has no
+    # configured preference. It reorders only providers that have one, within
+    # the positions they hold among comparable competitors
+    # (``IntegrationRegistry._preference_order``); equal values change
+    # nothing. It decides no eligibility.
+    preference: int | None = None
 
     def priority_for(self, kind: str) -> int:
         """The ordering priority for a request of ``kind``."""
@@ -1268,6 +1275,13 @@ class ExecutionObservation:
     # ``None`` when it reports nothing (unknown), ``()`` when it reports that
     # no source delivered any.
     contributors: tuple[ExecutionContributor, ...] | None = None
+    # Whether ``progress`` is this observation's evidence at all. ``False``:
+    # the executor has none to give now -- e.g. a worker it rediscovered still
+    # running after a restart, with no native records left to read -- so core
+    # keeps the acquisition the attempt has already established. Not a claim
+    # of loss: a writer that HAS evidence of less material reports it, as
+    # stated progress, with this left ``True``.
+    progress_reported: bool = True
 
     @property
     def reports_material(self) -> bool:

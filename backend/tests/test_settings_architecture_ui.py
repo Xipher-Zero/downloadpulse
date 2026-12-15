@@ -171,7 +171,7 @@ def test_sources_panel_uses_source_type_master_group_before_provider_cards():
     # Each premium service's Additional Settings is the one disclosure helper's
     # (providerAdditional), which Easy omits.
     assert sources.count("${providerAdditional(tuningCells(") == 5
-    helper = runtime[runtime.index("function providerAdditional(body) {"):runtime.index("function sourcesPanel(s) {")]
+    helper = runtime[runtime.index("function providerAdditional(body, identity, entry, name) {"):runtime.index("function sourcesPanel(s) {")]
     assert '<details class="dp-settings-additional">' in helper and says(helper, "Additional Settings")
     assert "omitted('provider-additional-settings')" in helper
     # The global provider intervals and resolution retries sit under Downloads,

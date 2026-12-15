@@ -508,6 +508,8 @@ def configuration_changes(previous: AppSettings, current: AppSettings) -> tuple[
                        if old_options.get(name) != new_options.get(name))
         if getattr(old, "priority", None) != getattr(new, "priority", None) and old is not None and new is not None:
             changed.append(f"integrations.{integration_id}.priority")
+        if getattr(old, "preference", None) != getattr(new, "preference", None) and old is not None and new is not None:
+            changed.append(f"integrations.{integration_id}.preference")
     for group in sorted(set(previous.integration_groups or {}) | set(current.integration_groups or {})):
         if (previous.integration_groups or {}).get(group) != (current.integration_groups or {}).get(group):
             changed.append(f"integration_groups.{group}")

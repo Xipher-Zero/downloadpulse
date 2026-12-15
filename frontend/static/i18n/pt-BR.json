@@ -3850,7 +3850,20 @@
   "help.topic.debridlink.additional_settings.import_downloads_started": "Importar downloads iniciados em outro lugar (desativado por padrão): quando ativado, o DownloadPulse também adiciona os downloads da sua conta no Debrid-Link que ele não iniciou, como os de outra instalação do DownloadPulse ou do site do Debrid-Link. Quando desativado, ele adiciona apenas os downloads iniciados aqui. Os downloads já adicionados permanecem, e os iniciados aqui continuam sendo atualizados.",
   "help.topic.premiumize.additional_settings.import_downloads_started": "Importar downloads iniciados em outro lugar (desativado por padrão): quando ativado, o DownloadPulse também adiciona os downloads da sua conta no Premiumize que ele não iniciou, como os de outra instalação do DownloadPulse ou do site do Premiumize. Quando desativado, ele adiciona apenas os downloads iniciados aqui. Os downloads já adicionados permanecem, e os iniciados aqui continuam sendo atualizados.",
   "help.topic.realdebrid.additional_settings.import_downloads_started": "Importar downloads iniciados em outro lugar (desativado por padrão): quando ativado, o DownloadPulse também adiciona os downloads da sua conta no Real-Debrid que ele não iniciou, como os de outra instalação do DownloadPulse ou do site do Real-Debrid. Quando desativado, ele adiciona apenas os downloads iniciados aqui. Os downloads já adicionados permanecem, e os iniciados aqui continuam sendo atualizados.",
-  "help.topic.torbox.additional_settings.import_downloads_started": "Importar downloads iniciados em outro lugar (desativado por padrão): quando ativado, o DownloadPulse também adiciona os downloads da sua conta no TorBox que ele não iniciou, como os de outra instalação do DownloadPulse ou do site do TorBox. Quando desativado, ele adiciona apenas os downloads iniciados aqui. Os downloads já adicionados permanecem, e os iniciados aqui continuam sendo atualizados."
+  "help.topic.torbox.additional_settings.import_downloads_started": "Importar downloads iniciados em outro lugar (desativado por padrão): quando ativado, o DownloadPulse também adiciona os downloads da sua conta no TorBox que ele não iniciou, como os de outra instalação do DownloadPulse ou do site do TorBox. Quando desativado, ele adiciona apenas os downloads iniciados aqui. Os downloads já adicionados permanecem, e os iniciados aqui continuam sendo atualizados.",
+  "settings.provider.priority.button": "Prioridade",
+  "settings.provider.priority.open": "Definir a prioridade de {provider} (atual: {value})",
+  "settings.provider.priority.title": "Prioridade do provedor",
+  "settings.provider.priority.hint": "0 é a mais alta; 100, a mais baixa. Provedores com a mesma prioridade mantêm o comportamento de seleção habitual. Conteúdo já em cache pode ter precedência.",
+  "settings.provider.priority.decrease": "Diminuir o número de prioridade",
+  "settings.provider.priority.increase": "Aumentar o número de prioridade",
+  "settings.provider.priority.invalid": "Digite um número inteiro de {min} a {max}. Nada foi salvo.",
+  "settings.provider.priority.not_changed": "Não foi possível alterar a prioridade: {reason}",
+  "settings.provider.priority.not_confirmed": "o servidor não confirmou o novo valor",
+  "error.integration.preference_unsupported": "Este serviço não tem prioridade de provedor.",
+  "help.topic.premium_services.each_card.priority": "Prioridade, na linha Configurações adicionais de cada serviço premium (exceto Usenet), ordena os serviços que podem assumir o mesmo download: 0 é a mais alta e 100 a mais baixa, 0 por padrão. Serviços com a mesma prioridade mantêm o comportamento de seleção habitual, conteúdo já em cache pode ter precedência, e a sua própria escolha de serviço para um download sempre vem primeiro. É uma preferência, nunca uma garantia, e alterá-la não move downloads que já estão em andamento.",
+  "help.topic.shared.provider_priority": "Prioridade (0 por padrão): a posição de {provider} entre os serviços premium que podem assumir o mesmo download. 0 é a mais alta e 100 a mais baixa; serviços com a mesma prioridade mantêm o comportamento de seleção habitual, e conteúdo já em cache pode ter precedência. Ela nunca força o uso de {provider}, e alterá-la não move downloads que já estão em andamento.",
+  "help.services.provider_priority": "Cada serviço premium, exceto Usenet, tem <b>Prioridade</b> ao lado de <b>Configurações adicionais</b>: 0 é a mais alta e 100 a mais baixa, 0 por padrão. Entre os serviços que podem assumir o mesmo download, o DownloadPulse prefere o menor número; serviços com a mesma prioridade mantêm o comportamento de seleção habitual, e um serviço que já tem o conteúdo em cache pode ter precedência. É uma preferência, não uma fixação, e alterá-la não move downloads que já estão em andamento."
  },
  "sources": {
   "shell.nav.group.queue": "3b2fe03e36893916",
@@ -7701,6 +7714,19 @@
   "processing.pause_restart.title": "47548c9c655ec5ea",
   "processing.pause_restart.message": "413fead5e045cb86",
   "processing.pause_restart.confirm": "d6b18042a723c0b6",
-  "error.processing.pause_restart_required": "786371d0ca099094"
+  "error.processing.pause_restart_required": "786371d0ca099094",
+  "settings.provider.priority.button": "d60dbba079223254",
+  "settings.provider.priority.open": "764bfeb7657c6d52",
+  "settings.provider.priority.title": "92c3f38ed7cbb601",
+  "settings.provider.priority.hint": "d93384d72e473166",
+  "settings.provider.priority.decrease": "d78943bca42370c8",
+  "settings.provider.priority.increase": "b81bfd2662e88c8d",
+  "settings.provider.priority.invalid": "0f9c24f1f2292c6d",
+  "settings.provider.priority.not_changed": "95fc5cbe45ce33dd",
+  "settings.provider.priority.not_confirmed": "cbc801a267e4d497",
+  "error.integration.preference_unsupported": "dca6a082038ffbcb",
+  "help.topic.premium_services.each_card.priority": "661ecd9974333d7b",
+  "help.topic.shared.provider_priority": "bd226e9c4962f5c5",
+  "help.services.provider_priority": "6fb88990e9c300e8"
  }
 }

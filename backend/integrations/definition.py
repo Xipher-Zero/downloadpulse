@@ -6,7 +6,7 @@ import secrets
 from dataclasses import dataclass, replace
 from typing import Callable, Literal, Optional, Protocol, runtime_checkable
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictInt
 
 from transfers.models import DiscoveryDepth
 
@@ -25,9 +25,19 @@ DIRECTORY_DEPTHS = {
 }
 
 
+# A premium provider's configured preference (WS3.1): 0 is the highest, 100
+# the lowest, the same numeric sense as a Usenet server's priority. One value
+# per provider, across every request kind it serves.
+PROVIDER_PREFERENCE_MIN, PROVIDER_PREFERENCE_MAX = 0, 100
+
+
 class IntegrationSettings(BaseModel):
     enabled: bool = True
     priority: int = 0
+    # The operator's preference among comparable premium providers (see
+    # ``IntegrationDefinition.provider_preference``); absent, as in every
+    # earlier configuration, is 0 -- the order before it existed.
+    preference: StrictInt = Field(0, ge=PROVIDER_PREFERENCE_MIN, le=PROVIDER_PREFERENCE_MAX)
     options: dict = Field(default_factory=dict, repr=False)
     clear_secrets: list[str] = Field(default_factory=list, exclude=True)
     # Durable verification evidence: ``{subject id: fingerprint}``, one entry
@@ -427,6 +437,10 @@ class IntegrationDefinition:
     # otherwise (``ApplicationService.validate_configuration`` refuses the
     # change; ``converge_entitled_options`` turns a stale one off).
     entitlement_options: tuple[EntitlementOption, ...] = ()
+    # Whether an operator configures this integration's preference among
+    # comparable premium providers (``IntegrationSettings.preference``). Only
+    # an integration that declares it publishes or accepts one.
+    provider_preference: bool = False
 
     @property
     def owned_identities(self) -> frozenset[str]:
@@ -450,7 +464,9 @@ class IntegrationDefinition:
         implementations = built if isinstance(built, tuple) else (built,)
         for implementation in implementations:
             implementation.descriptor = replace(implementation.descriptor,
-                enabled=implementation.descriptor.enabled and settings.enabled, priority=settings.priority)
+                enabled=implementation.descriptor.enabled and settings.enabled, priority=settings.priority,
+                preference=(settings.preference if self.provider_preference
+                            else implementation.descriptor.preference))
         return built
 
     def public_options(self, options: dict):

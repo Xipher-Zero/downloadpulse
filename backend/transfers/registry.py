@@ -201,7 +201,8 @@ class IntegrationRegistry:
         scheme-wide ones, which would otherwise always win over it. Priority
         is the provider's for this request's kind
         (``IntegrationDescriptor.priority_for``): it only orders the providers
-        already admitted here."""
+        already admitted here. The operator's configured preference then
+        orders comparable providers (``_preference_order``)."""
         return (
             provider.descriptor.id != request.preferred_provider,
             not conditional,
@@ -209,6 +210,28 @@ class IntegrationRegistry:
             -provider.descriptor.priority_for(request.kind),
             provider.descriptor.id,
         )
+
+    @staticmethod
+    def _preference_order(ordered: list, comparable) -> list:
+        """The operator's configured provider preference
+        (``IntegrationDescriptor.preference``, lower first) applied to an
+        established order: providers that declare one and are comparable --
+        the same ``comparable`` key (explicit choice, conditional and specific
+        claims, priority for this request's kind) -- exchange the positions
+        they already hold, lowest preference first; equal preferences keep
+        their established order (a stable sort). A provider without a
+        configured preference keeps its exact place, and preferences all equal
+        change nothing."""
+        ordered = list(ordered)
+        slots: dict = {}
+        for index, provider in enumerate(ordered):
+            if provider.descriptor.preference is not None:
+                slots.setdefault(comparable(provider), []).append(index)
+        for indices in slots.values():
+            members = sorted((ordered[index] for index in indices), key=lambda item: item.descriptor.preference)
+            for index, provider in zip(indices, members):
+                ordered[index] = provider
+        return ordered
 
     @staticmethod
     def _applicability_for(provider: Provider, request: TransferRequest):
@@ -316,9 +339,12 @@ class IntegrationRegistry:
             provider for provider in candidates
             if provider.descriptor.id in conditional and provider.descriptor.id not in declined
         ]
-        applicable.sort(key=lambda provider: self._provider_selection_key(
-            provider, request, conditional=conditional[provider.descriptor.id],
-            specific=specific[provider.descriptor.id]))
+        def established(provider):
+            return self._provider_selection_key(
+                provider, request, conditional=conditional[provider.descriptor.id],
+                specific=specific[provider.descriptor.id])
+        applicable.sort(key=established)
+        applicable = self._preference_order(applicable, lambda provider: established(provider)[:4])
         # Read-only availability may only PREFER: where it orders at all
         # (``availability_orders``), the READY competitors whose entitlement is
         # established come first, each group keeping the established order

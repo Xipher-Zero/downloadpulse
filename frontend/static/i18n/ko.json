@@ -3850,7 +3850,20 @@
   "help.topic.debridlink.additional_settings.import_downloads_started": "다른 곳에서 시작한 다운로드 가져오기(기본값: 꺼짐): 켜져 있으면 DownloadPulse가 직접 시작하지 않은 Debrid-Link 계정의 다운로드(예: 다른 DownloadPulse 설치본이나 Debrid-Link 웹사이트에서 시작한 다운로드)도 추가합니다. 꺼져 있으면 여기서 시작한 다운로드만 추가합니다. 이미 추가된 다운로드는 그대로 남고, 여기서 시작한 다운로드는 계속 업데이트됩니다.",
   "help.topic.premiumize.additional_settings.import_downloads_started": "다른 곳에서 시작한 다운로드 가져오기(기본값: 꺼짐): 켜져 있으면 DownloadPulse가 직접 시작하지 않은 Premiumize 계정의 다운로드(예: 다른 DownloadPulse 설치본이나 Premiumize 웹사이트에서 시작한 다운로드)도 추가합니다. 꺼져 있으면 여기서 시작한 다운로드만 추가합니다. 이미 추가된 다운로드는 그대로 남고, 여기서 시작한 다운로드는 계속 업데이트됩니다.",
   "help.topic.realdebrid.additional_settings.import_downloads_started": "다른 곳에서 시작한 다운로드 가져오기(기본값: 꺼짐): 켜져 있으면 DownloadPulse가 직접 시작하지 않은 Real-Debrid 계정의 다운로드(예: 다른 DownloadPulse 설치본이나 Real-Debrid 웹사이트에서 시작한 다운로드)도 추가합니다. 꺼져 있으면 여기서 시작한 다운로드만 추가합니다. 이미 추가된 다운로드는 그대로 남고, 여기서 시작한 다운로드는 계속 업데이트됩니다.",
-  "help.topic.torbox.additional_settings.import_downloads_started": "다른 곳에서 시작한 다운로드 가져오기(기본값: 꺼짐): 켜져 있으면 DownloadPulse가 직접 시작하지 않은 TorBox 계정의 다운로드(예: 다른 DownloadPulse 설치본이나 TorBox 웹사이트에서 시작한 다운로드)도 추가합니다. 꺼져 있으면 여기서 시작한 다운로드만 추가합니다. 이미 추가된 다운로드는 그대로 남고, 여기서 시작한 다운로드는 계속 업데이트됩니다."
+  "help.topic.torbox.additional_settings.import_downloads_started": "다른 곳에서 시작한 다운로드 가져오기(기본값: 꺼짐): 켜져 있으면 DownloadPulse가 직접 시작하지 않은 TorBox 계정의 다운로드(예: 다른 DownloadPulse 설치본이나 TorBox 웹사이트에서 시작한 다운로드)도 추가합니다. 꺼져 있으면 여기서 시작한 다운로드만 추가합니다. 이미 추가된 다운로드는 그대로 남고, 여기서 시작한 다운로드는 계속 업데이트됩니다.",
+  "settings.provider.priority.button": "우선순위",
+  "settings.provider.priority.open": "{provider} 우선순위 설정(현재 {value})",
+  "settings.provider.priority.title": "제공자 우선순위",
+  "settings.provider.priority.hint": "0이 가장 높고 100이 가장 낮습니다. 우선순위가 같은 제공자는 평소의 선택 방식을 따릅니다. 이미 캐시된 콘텐츠가 우선될 수 있습니다.",
+  "settings.provider.priority.decrease": "우선순위 숫자 낮추기",
+  "settings.provider.priority.increase": "우선순위 숫자 높이기",
+  "settings.provider.priority.invalid": "{min}부터 {max}까지의 정수를 입력하세요. 아무것도 저장되지 않았습니다.",
+  "settings.provider.priority.not_changed": "우선순위를 변경할 수 없습니다: {reason}",
+  "settings.provider.priority.not_confirmed": "서버가 새 값을 확인하지 않았습니다",
+  "error.integration.preference_unsupported": "이 서비스에는 제공자 우선순위가 없습니다.",
+  "help.topic.premium_services.each_card.priority": "‘우선순위’는 각 프리미엄 서비스(Usenet 제외)의 ‘추가 설정’ 행에 있으며, 같은 다운로드를 맡을 수 있는 서비스의 순서를 정합니다. 0이 가장 높고 100이 가장 낮으며, 기본값은 0입니다. 우선순위가 같은 서비스는 평소의 선택 방식을 따르고, 이미 캐시된 콘텐츠가 우선될 수 있으며, 다운로드에 대해 직접 선택한 서비스가 항상 먼저입니다. 이것은 선호일 뿐 보장이 아니며, 변경해도 이미 진행 중인 다운로드는 옮겨지지 않습니다.",
+  "help.topic.shared.provider_priority": "‘우선순위’(기본값 0): 같은 다운로드를 맡을 수 있는 프리미엄 서비스 중에서 {provider}의 순서입니다. 0이 가장 높고 100이 가장 낮으며, 우선순위가 같은 서비스는 평소의 선택 방식을 따르고, 이미 캐시된 콘텐츠가 우선될 수 있습니다. {provider}을(를) 강제로 사용하지는 않으며, 변경해도 이미 진행 중인 다운로드는 옮겨지지 않습니다.",
+  "help.services.provider_priority": "Usenet을 제외한 각 프리미엄 서비스에는 <b>추가 설정</b> 옆에 <b>우선순위</b>가 있습니다. 0이 가장 높고 100이 가장 낮으며, 기본값은 0입니다. 같은 다운로드를 맡을 수 있는 서비스 중에서 DownloadPulse는 가장 낮은 숫자를 우선합니다. 우선순위가 같은 서비스는 평소의 선택 방식을 따르며, 콘텐츠를 이미 캐시한 서비스가 우선될 수 있습니다. 이것은 선호일 뿐 고정 지정이 아니며, 변경해도 이미 진행 중인 다운로드는 옮겨지지 않습니다."
  },
  "sources": {
   "shell.nav.group.queue": "3b2fe03e36893916",
@@ -7701,6 +7714,19 @@
   "processing.pause_restart.title": "47548c9c655ec5ea",
   "processing.pause_restart.message": "413fead5e045cb86",
   "processing.pause_restart.confirm": "d6b18042a723c0b6",
-  "error.processing.pause_restart_required": "786371d0ca099094"
+  "error.processing.pause_restart_required": "786371d0ca099094",
+  "settings.provider.priority.button": "d60dbba079223254",
+  "settings.provider.priority.open": "764bfeb7657c6d52",
+  "settings.provider.priority.title": "92c3f38ed7cbb601",
+  "settings.provider.priority.hint": "d93384d72e473166",
+  "settings.provider.priority.decrease": "d78943bca42370c8",
+  "settings.provider.priority.increase": "b81bfd2662e88c8d",
+  "settings.provider.priority.invalid": "0f9c24f1f2292c6d",
+  "settings.provider.priority.not_changed": "95fc5cbe45ce33dd",
+  "settings.provider.priority.not_confirmed": "cbc801a267e4d497",
+  "error.integration.preference_unsupported": "dca6a082038ffbcb",
+  "help.topic.premium_services.each_card.priority": "661ecd9974333d7b",
+  "help.topic.shared.provider_priority": "bd226e9c4962f5c5",
+  "help.services.provider_priority": "6fb88990e9c300e8"
  }
 }

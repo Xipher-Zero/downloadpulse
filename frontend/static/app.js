@@ -5922,8 +5922,8 @@ function updateRuntimeStatusBadge(patch) {
   // included) while nobody is editing it, none of its writes is on its way and
   // no newer draft is held.
   var concurrencyMenu = document.getElementById('runtime-concurrency-menu');
-  if (maxDl && concurrencyMenu && DPShellSheet.isOpen(concurrencyMenu) && !_concurrencyWrite.inFlight
-      && _concurrencyWrite.desired === null && !concurrencyDraftIsNewer()
+  if (maxDl && concurrencyMenu && DPShellSheet.isOpen(concurrencyMenu) && _concurrencyControl.pending() === null
+      && !concurrencyDraftIsNewer()
       && document.activeElement !== concurrencyField()) paintConcurrencyField(maxDl);
   if (elSpeed)  elSpeed.textContent  = fmtSpeed(s.liveBps || 0);
 
@@ -6016,45 +6016,157 @@ function stepSpeedCap(delta) {
  * first: so neither does this. Its bounds are the namespace's
  * (transfers/settings.py, 1-20), the same as the Settings field's. */
 var CONCURRENCY_MIN = 1, CONCURRENCY_MAX = 20;
-/* Three values, never confused: the ACCEPTED value (the server's, adopted
- * into settingsData from each answer: configuredMaxConcurrency()), the
- * PENDING submission (``submitted``, the value of the write on its way, and
+/* A composite number control's behaviour (``[-] value [+]``,
+ * ui-dropdown-contract.css .runtime-cap-*), one instance per control: the
+ * topbar concurrency control below and each premium provider's Priority
+ * (ui-settings-page.js). The instance owns only the value's lifecycle; each
+ * control keeps its own field, range, accepted value, persistence owner and
+ * messages (``spec``).
+ *
+ * Three values, never confused: the ACCEPTED value (the server's, adopted
+ * by the control's owner from each answer: ``spec.accepted()``), the PENDING
+ * submission (``submitted``, the value of the write on its way, and
  * ``desired``, the newest value coalesced behind it), and the operator's
  * DRAFT (the field's text). ``shown`` is the text this control itself last
  * put in the field (painted, or submitted from it): a draft is NEWER exactly
- * when the field no longer shows it. An answer, a refusal or a Settings
+ * when the field no longer shows it. An answer, a refusal or an outside
  * change repaints the field only while no newer draft exists; a newer draft
- * stays as typed and commits at its own Enter or focus loss. */
-var _concurrencyWrite = {inFlight: false, submitted: null, desired: null, shown: null};
+ * stays as typed and commits at its own Enter or focus loss.
+ *
+ * spec: {min, max, field(), steps() (the element holding the two steps),
+ *   accepted(), write(value) (resolves to the accepted value, throws when
+ *   refused or unconfirmed), invalid(), refused(error),
+ *   digitsOnly (a draft is digits only, else any integer text)}. */
+function numericControl(spec) {
+  var write = {inFlight: false, submitted: null, desired: null, shown: null};
+  function draft() {
+    var input = spec.field();
+    var text = input ? input.value.trim() : '';
+    var value = Number(text);
+    return text !== '' && (!spec.digitsOnly || /^\d+$/.test(text)) && Number.isInteger(value) ? value : null;
+  }
+  function syncSteps() {
+    var holder = spec.steps();
+    if (!holder) return;
+    var value = draft();
+    holder.querySelector('.runtime-cap-step[data-step="-1"]').disabled = value !== null && value <= spec.min;
+    holder.querySelector('.runtime-cap-step[data-step="1"]').disabled = value !== null && value >= spec.max;
+  }
+  function paint(value) {
+    var input = spec.field();
+    if (input && value !== null && value !== undefined) input.value = String(value);
+    if (input) write.shown = input.value;
+    syncSteps();
+  }
+  // The value a write on its way (or queued behind it) asks for, else null.
+  function pending() {
+    if (write.desired !== null) return write.desired;
+    return write.inFlight ? write.submitted : null;
+  }
+  function draftIsNewer() {
+    var input = spec.field();
+    return !!input && input.value !== write.shown;
+  }
+  // The menu just opened: the value a write still on its way asked for, else
+  // the accepted one.
+  function opened() {
+    var value = pending();
+    paint(value !== null ? value : spec.accepted());
+  }
+  // Minus and plus (and the field's Up and Down keys) submit at once; the
+  // menu stays open for the next one.
+  function step(delta) {
+    var base = draft();
+    if (base === null || base < spec.min || base > spec.max) base = spec.accepted();
+    if (base === null) return;
+    var next = Math.min(spec.max, Math.max(spec.min, base + (delta > 0 ? 1 : -1)));
+    paint(next);
+    if (next !== base) request(next);
+  }
+  function key(event) {
+    if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+      event.preventDefault();
+      step(event.key === 'ArrowUp' ? 1 : -1);
+    } else if (event.key === 'Enter') {
+      event.preventDefault();
+      commit();
+    }
+  }
+  function commit() {
+    var input = spec.field();
+    // Enter and the change event the browser raises for the same entry: once.
+    if (!input || !draftIsNewer()) return;
+    write.shown = input.value;
+    var value = draft();
+    var waiting = pending();
+    var current = waiting !== null ? waiting : spec.accepted();
+    if (value === null || value < spec.min || value > spec.max) {
+      spec.invalid();
+      paint(current);
+      return;
+    }
+    if (value === current) return;
+    request(value);
+  }
+  // One write at a time, the newest value last: values asked for while a
+  // write is on its way coalesce into the one value written after it, so an
+  // older answer can never land after a newer one.
+  function request(value) {
+    write.desired = value;
+    if (write.inFlight) return;
+    write.inFlight = true;
+    (async function() {
+      try {
+        while (write.desired !== null) {
+          var next = write.desired;
+          write.desired = null;
+          write.submitted = next;
+          if (!(await submit(next))) { write.desired = null; break; }
+        }
+      } finally {
+        write.inFlight = false;
+        write.submitted = null;
+      }
+    })();
+  }
+  async function submit(value) {
+    try {
+      var accepted = await spec.write(value);
+      // The answer is shown only when it is the last word: no newer value is
+      // queued behind it and the operator holds no newer draft.
+      if (write.desired === null && !draftIsNewer()) paint(accepted);
+      return true;
+    } catch (e) {
+      // Refused or lost: the field shows what the server holds, never the
+      // value asked for -- unless the operator has typed a newer draft since,
+      // which stays as typed. Anything queued behind the refused value is
+      // dropped.
+      spec.refused(e);
+      if (!draftIsNewer()) paint(spec.accepted());
+      return false;
+    }
+  }
+  return Object.freeze({paint: paint, syncSteps: syncSteps, pending: pending, draftIsNewer: draftIsNewer,
+                        opened: opened, step: step, key: key, commit: commit});
+}
+window.DPNumericControl = numericControl;
 
+var _concurrencyControl = numericControl({
+  min: CONCURRENCY_MIN, max: CONCURRENCY_MAX,
+  field: function() { return document.getElementById('runtime-concurrency-value'); },
+  steps: function() { return document.getElementById('runtime-concurrency-menu'); },
+  accepted: function() { return window.DPProcessingPresentation.configuredMaxConcurrency(); },
+  write: writeConcurrency,
+  invalid: function() { toast(DPI18n.t('concurrency.invalid', {min: CONCURRENCY_MIN, max: CONCURRENCY_MAX}), 'error'); },
+  refused: function(e) {
+    toast(e && e.status === 400 ? sanitizeErrorMsg(e.message)
+      : DPI18n.t('concurrency.not_changed', {reason: sanitizeErrorMsg(e && e.message)}), 'error');
+  },
+});
 function concurrencyField() { return document.getElementById('runtime-concurrency-value'); }
-function concurrencyDraft() {
-  var input = concurrencyField();
-  var value = input ? Number(input.value.trim()) : NaN;
-  return input && input.value.trim() !== '' && Number.isInteger(value) ? value : null;
-}
-function syncConcurrencySteps() {
-  var menu = document.getElementById('runtime-concurrency-menu');
-  if (!menu) return;
-  var value = concurrencyDraft();
-  menu.querySelector('.runtime-cap-step[data-step="-1"]').disabled = value !== null && value <= CONCURRENCY_MIN;
-  menu.querySelector('.runtime-cap-step[data-step="1"]').disabled = value !== null && value >= CONCURRENCY_MAX;
-}
-function paintConcurrencyField(value) {
-  var input = concurrencyField();
-  if (input && value !== null && value !== undefined) input.value = String(value);
-  if (input) _concurrencyWrite.shown = input.value;
-  syncConcurrencySteps();
-}
-// The value a write on its way (or queued behind it) asks for, else null.
-function pendingConcurrency() {
-  if (_concurrencyWrite.desired !== null) return _concurrencyWrite.desired;
-  return _concurrencyWrite.inFlight ? _concurrencyWrite.submitted : null;
-}
-function concurrencyDraftIsNewer() {
-  var input = concurrencyField();
-  return !!input && input.value !== _concurrencyWrite.shown;
-}
+function syncConcurrencySteps() { _concurrencyControl.syncSteps(); }
+function paintConcurrencyField(value) { _concurrencyControl.paint(value); }
+function concurrencyDraftIsNewer() { return _concurrencyControl.draftIsNewer(); }
 
 function toggleConcurrencyMenu(event) {
   if (event) event.stopPropagation();
@@ -6066,9 +6178,7 @@ function toggleConcurrencyMenu(event) {
     return;
   }
   DPShellSheet.open(menu, {opener: toggle, panel: menu.querySelector('.runtime-cap-panel'), shown: function() {
-    // The value a write still on its way asked for, else the accepted one.
-    var pending = pendingConcurrency();
-    paintConcurrencyField(pending !== null ? pending : window.DPProcessingPresentation.configuredMaxConcurrency());
+    _concurrencyControl.opened();
     if (_shellHandheld.matches) concurrencyField()?.focus();
   }});
 }
@@ -6079,95 +6189,26 @@ function closeConcurrencyMenu(options) {
   DPShellSheet.close(menu, Object.assign({restoreFocus: _shellHandheld.matches}, options));
 }
 
-// Minus and plus (and the field's Up and Down keys) submit at once; the menu
-// stays open for the next one.
-function stepConcurrency(delta) {
-  var base = concurrencyDraft();
-  if (base === null || base < CONCURRENCY_MIN || base > CONCURRENCY_MAX) {
-    base = window.DPProcessingPresentation.configuredMaxConcurrency();
-  }
-  if (base === null) return;
-  var next = Math.min(CONCURRENCY_MAX, Math.max(CONCURRENCY_MIN, base + (delta > 0 ? 1 : -1)));
-  paintConcurrencyField(next);
-  if (next !== base) requestConcurrency(next);
-}
+function stepConcurrency(delta) { _concurrencyControl.step(delta); }
+function concurrencyKey(event) { _concurrencyControl.key(event); }
+function commitConcurrencyEntry() { _concurrencyControl.commit(); }
 
-function concurrencyKey(event) {
-  if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
-    event.preventDefault();
-    stepConcurrency(event.key === 'ArrowUp' ? 1 : -1);
-  } else if (event.key === 'Enter') {
-    event.preventDefault();
-    commitConcurrencyEntry();
-  }
-}
-
-function commitConcurrencyEntry() {
-  var input = concurrencyField();
-  // Enter and the change event the browser raises for the same entry: once.
-  if (!input || !concurrencyDraftIsNewer()) return;
-  _concurrencyWrite.shown = input.value;
-  var value = concurrencyDraft();
-  var accepted = window.DPProcessingPresentation.configuredMaxConcurrency();
-  var pending = pendingConcurrency();
-  if (value === null || value < CONCURRENCY_MIN || value > CONCURRENCY_MAX) {
-    toast(DPI18n.t('concurrency.invalid', {min: CONCURRENCY_MIN, max: CONCURRENCY_MAX}), 'error');
-    paintConcurrencyField(pending !== null ? pending : accepted);
-    return;
-  }
-  if (value === (pending !== null ? pending : accepted)) return;
-  requestConcurrency(value);
-}
-
-// One write at a time, the newest value last: clicks made while a write is on
-// its way coalesce into the one value written after it, so an older answer can
-// never land after a newer one.
-function requestConcurrency(value) {
-  _concurrencyWrite.desired = value;
-  if (_concurrencyWrite.inFlight) return;
-  _concurrencyWrite.inFlight = true;
-  (async function() {
-    try {
-      while (_concurrencyWrite.desired !== null) {
-        var next = _concurrencyWrite.desired;
-        _concurrencyWrite.desired = null;
-        _concurrencyWrite.submitted = next;
-        if (!(await writeConcurrency(next))) { _concurrencyWrite.desired = null; break; }
-      }
-    } finally {
-      _concurrencyWrite.inFlight = false;
-      _concurrencyWrite.submitted = null;
-    }
-  })();
-}
-
+// The topbar's persistence: the transfer policy, adopted into settingsData
+// and announced to Settings; resolves to the accepted value.
 async function writeConcurrency(value) {
   var run = function() { return api('PATCH', '/transfer-policy', {max_concurrent_executions: value}); };
-  try {
-    var persistence = window.DPSettingsPersistence;
-    var result = persistence ? await persistence.perform('transfer-policy', '', run) : await run();
-    var accepted = Number(result && result.max_concurrent_executions);
-    if (!Number.isInteger(accepted)) throw new Error(DPI18n.t('concurrency.not_confirmed'));
-    var policy = Object.assign({}, result);
-    delete policy.ok;
-    delete policy.last_apply_error;
-    if (settingsData) settingsData.transfer_policy = Object.assign({}, settingsData.transfer_policy, policy);
-    // Settings (ui-settings-page.js) adopts it as its own accepted value.
-    document.dispatchEvent(new CustomEvent('downloadpulse:transfer-policy-accepted', {detail: result}));
-    updateRuntimeStatusBadge({});
-    // The answer is shown only when it is the last word: no newer value is
-    // queued behind it and the operator holds no newer draft.
-    if (_concurrencyWrite.desired === null && !concurrencyDraftIsNewer()) paintConcurrencyField(accepted);
-    return true;
-  } catch (e) {
-    // Refused or lost: the field shows what the server holds, never the value
-    // asked for -- unless the operator has typed a newer draft since, which
-    // stays as typed. Anything queued behind the refused value is dropped.
-    toast(e && e.status === 400 ? sanitizeErrorMsg(e.message)
-      : DPI18n.t('concurrency.not_changed', {reason: sanitizeErrorMsg(e && e.message)}), 'error');
-    if (!concurrencyDraftIsNewer()) paintConcurrencyField(window.DPProcessingPresentation.configuredMaxConcurrency());
-    return false;
-  }
+  var persistence = window.DPSettingsPersistence;
+  var result = persistence ? await persistence.perform('transfer-policy', '', run) : await run();
+  var accepted = Number(result && result.max_concurrent_executions);
+  if (!Number.isInteger(accepted)) throw new Error(DPI18n.t('concurrency.not_confirmed'));
+  var policy = Object.assign({}, result);
+  delete policy.ok;
+  delete policy.last_apply_error;
+  if (settingsData) settingsData.transfer_policy = Object.assign({}, settingsData.transfer_policy, policy);
+  // Settings (ui-settings-page.js) adopts it as its own accepted value.
+  document.dispatchEvent(new CustomEvent('downloadpulse:transfer-policy-accepted', {detail: result}));
+  updateRuntimeStatusBadge({});
+  return accepted;
 }
 
 async function applyTopbarCustomSpeedCap() {

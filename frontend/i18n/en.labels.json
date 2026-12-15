@@ -5480,6 +5480,20 @@
     "key": "settings.local_port.title",
     "reason": "The Local Port item's title on the Deployment & Language card (desktop application)."
    }
+  ],
+  "help.services.provider_priority": [
+   {
+    "text": "Priority",
+    "kind": "control",
+    "key": "settings.provider.priority.button",
+    "reason": "Premium provider card Priority button."
+   },
+   {
+    "text": "Additional Settings",
+    "kind": "control",
+    "key": "settings.provider.additional",
+    "reason": "Premium provider card disclosure."
+   }
   ]
  }
 }

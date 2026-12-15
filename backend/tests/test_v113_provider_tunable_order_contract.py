@@ -21,7 +21,8 @@ def tunables(identity: str) -> str:
     start = SETTINGS_JS.index(f"providerCard('{identity}'")
     # Each card's tuning is the one Additional Settings emitter's body.
     cells = SETTINGS_JS.index("${providerAdditional(tuningCells(", start)
-    return SETTINGS_JS[cells:SETTINGS_JS.index("))}", cells)]
+    # Its cells end where the card hands the helper its identity (WS3.1 Priority).
+    return SETTINGS_JS[cells:SETTINGS_JS.index(f"), '{identity}', ", cells)]
 
 
 def groups(block: str) -> list[list[str]]:

@@ -3850,7 +3850,20 @@
   "help.topic.debridlink.additional_settings.import_downloads_started": "«Імпортувати завантаження, розпочаті деінде» (типово вимкнено): якщо параметр увімкнено, DownloadPulse також додає завантаження з вашого облікового запису Debrid-Link, які він не розпочинав сам, наприклад з іншого встановлення DownloadPulse або з вебсайту Debrid-Link. Якщо його вимкнено, додаються лише завантаження, розпочаті тут. Уже додані завантаження залишаються, а розпочаті тут і далі оновлюються.",
   "help.topic.premiumize.additional_settings.import_downloads_started": "«Імпортувати завантаження, розпочаті деінде» (типово вимкнено): якщо параметр увімкнено, DownloadPulse також додає завантаження з вашого облікового запису Premiumize, які він не розпочинав сам, наприклад з іншого встановлення DownloadPulse або з вебсайту Premiumize. Якщо його вимкнено, додаються лише завантаження, розпочаті тут. Уже додані завантаження залишаються, а розпочаті тут і далі оновлюються.",
   "help.topic.realdebrid.additional_settings.import_downloads_started": "«Імпортувати завантаження, розпочаті деінде» (типово вимкнено): якщо параметр увімкнено, DownloadPulse також додає завантаження з вашого облікового запису Real-Debrid, які він не розпочинав сам, наприклад з іншого встановлення DownloadPulse або з вебсайту Real-Debrid. Якщо його вимкнено, додаються лише завантаження, розпочаті тут. Уже додані завантаження залишаються, а розпочаті тут і далі оновлюються.",
-  "help.topic.torbox.additional_settings.import_downloads_started": "«Імпортувати завантаження, розпочаті деінде» (типово вимкнено): якщо параметр увімкнено, DownloadPulse також додає завантаження з вашого облікового запису TorBox, які він не розпочинав сам, наприклад з іншого встановлення DownloadPulse або з вебсайту TorBox. Якщо його вимкнено, додаються лише завантаження, розпочаті тут. Уже додані завантаження залишаються, а розпочаті тут і далі оновлюються."
+  "help.topic.torbox.additional_settings.import_downloads_started": "«Імпортувати завантаження, розпочаті деінде» (типово вимкнено): якщо параметр увімкнено, DownloadPulse також додає завантаження з вашого облікового запису TorBox, які він не розпочинав сам, наприклад з іншого встановлення DownloadPulse або з вебсайту TorBox. Якщо його вимкнено, додаються лише завантаження, розпочаті тут. Уже додані завантаження залишаються, а розпочаті тут і далі оновлюються.",
+  "settings.provider.priority.button": "Пріоритет",
+  "settings.provider.priority.open": "Задати пріоритет {provider} (зараз {value})",
+  "settings.provider.priority.title": "Пріоритет постачальника",
+  "settings.provider.priority.hint": "0 — найвищий пріоритет, 100 — найнижчий. Постачальники з однаковим пріоритетом вибираються як зазвичай. Перевагу може отримати вже кешований вміст.",
+  "settings.provider.priority.decrease": "Зменшити число пріоритету",
+  "settings.provider.priority.increase": "Збільшити число пріоритету",
+  "settings.provider.priority.invalid": "Введіть ціле число від {min} до {max}. Нічого не збережено.",
+  "settings.provider.priority.not_changed": "Не вдалося змінити пріоритет: {reason}",
+  "settings.provider.priority.not_confirmed": "сервер не підтвердив нове значення",
+  "error.integration.preference_unsupported": "Цей сервіс не має пріоритету постачальника.",
+  "help.topic.premium_services.each_card.priority": "«Пріоритет» у рядку «Додаткові налаштування» кожного преміум-сервісу (крім Usenet) задає порядок сервісів, які можуть узяти те саме завантаження: 0 — найвищий, 100 — найнижчий, типово 0. Сервіси з однаковим пріоритетом вибираються як зазвичай, перевагу може отримати вже кешований вміст, а ваш власний вибір сервісу для завантаження завжди важливіший. Це побажання, а не гарантія, і його зміна не переносить завантаження, що вже тривають.",
+  "help.topic.shared.provider_priority": "«Пріоритет» (типово 0): місце {provider} серед преміум-сервісів, які можуть узяти те саме завантаження. 0 — найвищий, 100 — найнижчий; сервіси з однаковим пріоритетом вибираються як зазвичай, а перевагу може отримати вже кешований вміст. Він ніколи не нав’язує {provider}, а його зміна не переносить завантаження, що вже тривають.",
+  "help.services.provider_priority": "Кожен преміум-сервіс, крім Usenet, має <b>Пріоритет</b> поруч із <b>Додаткові налаштування</b>: 0 — найвищий, 100 — найнижчий, типово 0. Серед сервісів, які можуть узяти те саме завантаження, DownloadPulse надає перевагу найменшому числу; сервіси з однаковим пріоритетом вибираються як зазвичай, а сервіс, у якого вміст уже кешовано, може отримати перевагу. Це побажання, а не жорстке закріплення, і його зміна не переносить завантаження, що вже тривають."
  },
  "sources": {
   "shell.nav.group.queue": "3b2fe03e36893916",
@@ -7701,6 +7714,19 @@
   "processing.pause_restart.title": "47548c9c655ec5ea",
   "processing.pause_restart.message": "413fead5e045cb86",
   "processing.pause_restart.confirm": "d6b18042a723c0b6",
-  "error.processing.pause_restart_required": "786371d0ca099094"
+  "error.processing.pause_restart_required": "786371d0ca099094",
+  "settings.provider.priority.button": "d60dbba079223254",
+  "settings.provider.priority.open": "764bfeb7657c6d52",
+  "settings.provider.priority.title": "92c3f38ed7cbb601",
+  "settings.provider.priority.hint": "d93384d72e473166",
+  "settings.provider.priority.decrease": "d78943bca42370c8",
+  "settings.provider.priority.increase": "b81bfd2662e88c8d",
+  "settings.provider.priority.invalid": "0f9c24f1f2292c6d",
+  "settings.provider.priority.not_changed": "95fc5cbe45ce33dd",
+  "settings.provider.priority.not_confirmed": "cbc801a267e4d497",
+  "error.integration.preference_unsupported": "dca6a082038ffbcb",
+  "help.topic.premium_services.each_card.priority": "661ecd9974333d7b",
+  "help.topic.shared.provider_priority": "bd226e9c4962f5c5",
+  "help.services.provider_priority": "6fb88990e9c300e8"
  }
 }

@@ -1352,8 +1352,23 @@ class TransferRepository(_QualifiedTransferRepository):
             # an observation that reports none leaves it as it is.
             contributors = (codec.dump(observation.contributors)
                             if getattr(observation, "contributors", None) is not None else None)
+            # Missing evidence never erases what this attempt established
+            # (WS3.2). An observation that could not be made (UNKNOWN), or one
+            # whose executor has no progress to report now
+            # (``progress_reported=False``: a worker rediscovered still running
+            # after a restart, with no native records), keeps the attempt's
+            # last bytes, units and estimate, with no current rate; an UNKNOWN
+            # also keeps whether it was acquiring. Every figure an observation
+            # does report, a lower one included, is evidence and is written
+            # as reported.
+            if observation.state == ExecutionState.UNKNOWN:
+                stored = replace(previous, bytes_per_second=0)
+            elif not observation.progress_reported:
+                stored = replace(previous, bytes_per_second=0, acquiring=acquiring)
+            else:
+                stored = replace(observation.progress, acquiring=acquiring)
             await db.execute("""UPDATE execution_attempts SET state=?,progress=?,error=?,authorized=CASE WHEN ? THEN 0 ELSE authorized END,contributors=COALESCE(contributors,?),updated_at=CURRENT_TIMESTAMP WHERE id=?""",
-                             (observation.state, codec.dump(replace(observation.progress, acquiring=acquiring)), error,
+                             (observation.state, codec.dump(stored), error,
                               revoked, contributors, handle.attempt_id))
             await db.execute("UPDATE execution_attempt_provenance SET outcome=?,updated_at=CURRENT_TIMESTAMP WHERE execution_attempt_id=?",
                              (self._execution_outcome(observation.state), handle.attempt_id))

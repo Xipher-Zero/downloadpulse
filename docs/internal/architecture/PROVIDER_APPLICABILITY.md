@@ -41,7 +41,10 @@ Exact-host/domain matching remains boundary-safe: lookalike suffixes do not matc
 2. obtains each surviving provider's neutral applicability;
 3. classifies the request;
 4. suppresses all matching `GENERIC` providers when at least one matching `SPECIALIZED` provider exists;
-5. applies the existing neutral preferred-provider, descending-priority and stable-ID ordering within the surviving class.
+5. applies the existing neutral preferred-provider, descending-priority and stable-ID ordering within the surviving class;
+6. applies the operator's configured premium provider priority (`IntegrationDescriptor.preference`, 0 highest to 100 lowest, from `IntegrationSettings.preference`; WS3.1): providers that have one and are comparable -- the same explicit-choice, conditional, specific and request-kind priority tier -- exchange the positions they already hold, lowest number first, equal numbers keeping their established order. A provider without one (Usenet, every network source) keeps its exact place, and all-equal values change nothing. Read-only availability then prefers READY competitors exactly as before (`availability_orders`, BitTorrent-class roots only; the unresolved-entitlement fence and an explicit choice unchanged).
+
+This one ordering serves first resolution, recovery and failover alike (`_provider_selection`); nothing else sorts providers.
 
 The class decision is a filter, not provider-specific priority code. Registration/import/hash order is not policy.
 

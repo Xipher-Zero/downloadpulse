@@ -481,10 +481,12 @@ class MediaExecutor:
         alive = self.processes.alive(handle.attempt_id)
         if alive:
             # A group this attempt started before a restart: owned and still
-            # running, with no native records here any more.
+            # running, with no native records here any more -- so no progress
+            # to report, which is not evidence that any was lost.
             return ExecutionObservation(handle, ExecutionState.RUNNING,
                                         activity=ExecutionActivity(network_active=True,
-                                                                   bandwidth_reservation_required=True))
+                                                                   bandwidth_reservation_required=True),
+                                        progress_reported=False)
         if alive is False:
             self.processes.forget(handle.attempt_id)
         target = Path(str(handle.correlation.get("target") or "")) if handle.correlation.get("target") else None

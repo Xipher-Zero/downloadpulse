@@ -468,6 +468,7 @@ ${c.submit ? `<p ${keyed('help.using.dashboard_quick_add.quick_add')}></p>
           </ul>`)}
 
         <h3 ${keyed('help.services.group.premium_services')}></h3>
+        ${adminSees('provider-additional-settings') ? `<p ${keyed('help.services.provider_priority')}></p>` : ''}
         <div class="dp-help-accordion-list">
           ${accordion('help.services.alldebrid.title', `
             <p ${keyed('help.services.alldebrid.for', {file_type: '.torrent'})}></p>

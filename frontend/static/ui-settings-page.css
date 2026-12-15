@@ -1101,8 +1101,49 @@
    top padding stay. It holds at every viewport, so it must also outrank the
    phone-width card sizing rule (`.card-body { padding: ... !important }` in
    ui-universal-language.css), which sets bottom padding the same way. */
-#view-settings .dp-settings-card > .card-body:has(> .dp-settings-additional:last-child:not([open])) {
+#view-settings .dp-settings-card > .card-body:has(> .dp-settings-additional:last-child:not([open])),
+#view-settings .dp-settings-card > .card-body:has(> .dp-settings-additional-frame:last-child > .dp-settings-additional:not([open])) {
   padding-bottom: 0 !important;
+}
+
+/* A premium provider's Priority (WS3.1): right-aligned on the Additional
+   Settings row, beside its summary rather than inside it, so it never toggles
+   the disclosure; the summary keeps clear of it. Its menu is the topbar's
+   composite number menu (ui-dropdown-contract.css .runtime-cap-*), anchored
+   to this control's right edge, beneath the row. */
+#view-settings .dp-settings-additional-frame {
+  position: relative;
+  min-width: 0;
+}
+#view-settings .dp-settings-additional-frame > .dp-settings-additional > summary {
+  padding-inline-end: 112px;
+}
+#view-settings .dp-provider-priority {
+  position: absolute;
+  top: 0;
+  inset-inline-end: 0;
+  height: 42px;
+  display: flex;
+  align-items: center;
+}
+#view-settings .dp-provider-priority-toggle {
+  min-height: 28px;
+  padding: 2px 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--dp-text-secondary);
+}
+#view-settings .dp-provider-priority .dp-speedcap-arrow svg { width: 14px; height: 14px; }
+/* Its menu is a popover in the top layer (no card clips it), placed below
+   the button by the runtime on a desktop width; handheld it is the shared top
+   sheet (ui-shell-mobile.css .runtime-cap-menu). */
+@media (min-width: 780px) {
+  #view-settings .dp-provider-priority-menu {
+    position: fixed;
+    inset: auto;
+    margin: 0;
+    overflow-y: auto;
+  }
 }
 
 /* ── The ONE fixed tuning-set grammar ────────────────────────────────────

@@ -3850,6 +3850,19 @@
   "setup.from_internet.body": "This DownloadPulse has not been set up yet, and setup is not available from the internet. Open it from a device on the same network as the server, or over your VPN, and finish setup there. After that, you decide how it can be reached.",
   "error.setup.from_internet": "Finish setting up DownloadPulse from your own network first: setup is not available from the internet.",
   "error.setup.password_pending": "Set the password before continuing",
-  "error.setup.deployment_locked": "The deployment type cannot change once the Administrator exists during setup; finish setting up first"
+  "error.setup.deployment_locked": "The deployment type cannot change once the Administrator exists during setup; finish setting up first",
+  "settings.provider.priority.button": "Priority",
+  "settings.provider.priority.open": "Set {provider} priority (now {value})",
+  "settings.provider.priority.title": "Provider priority",
+  "settings.provider.priority.hint": "0 is highest; 100 is lowest. Providers with equal priority keep the usual selection behavior. Cached content may take precedence.",
+  "settings.provider.priority.decrease": "Decrease priority number",
+  "settings.provider.priority.increase": "Increase priority number",
+  "settings.provider.priority.invalid": "Enter a whole number from {min} to {max}. Nothing was saved.",
+  "settings.provider.priority.not_changed": "Priority could not be changed: {reason}",
+  "settings.provider.priority.not_confirmed": "the server did not confirm the new value",
+  "error.integration.preference_unsupported": "This service has no provider priority.",
+  "help.topic.premium_services.each_card.priority": "Priority, on each premium service's Additional Settings row (not Usenet), orders the services that can take the same download: 0 is highest and 100 is lowest, 0 by default. Services with equal priority keep the usual selection behavior, cached content may take precedence, and your own choice of service for a download always comes first. It is a preference, never a guarantee, and changing it does not move downloads already under way.",
+  "help.topic.shared.provider_priority": "Priority (0 by default): where {provider} comes among the premium services that can take the same download. 0 is highest and 100 is lowest; services with equal priority keep the usual selection behavior, and cached content may take precedence. It never forces {provider}, and changing it does not move downloads already under way.",
+  "help.services.provider_priority": "Each premium service except Usenet has <b>Priority</b> beside its <b>Additional Settings</b>: 0 is highest and 100 is lowest, 0 by default. Among the services that can take the same download, DownloadPulse prefers the lowest number; services with equal priority keep the usual selection behavior, and a service that already has the content cached may take precedence. It is a preference, not a pin, and changing it does not move downloads already under way."
  }
 }
