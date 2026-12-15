@@ -209,6 +209,11 @@ def displaced(writers, rank: dict[int, int], transfer_id: int, *, wanted: int, f
     above it) get one; whether that is still unmet; and the restarts it would
     need that nobody confirmed (``withheld``).
 
+    A browser's own rearrangement is admitted only if it leaves every input
+    this rule reads from the queue order unchanged (``widens_promoted_displacement``,
+    AUDIT-1.0.16 R1-2/N-13): a new order-dependent input read here must be
+    added to that rule's comparison too.
+
     Never more than capacity allows; slots already free, writers already
     ``releasing`` theirs and lower-ranked writers that are finalizing (about
     to free theirs) count first. Writers are taken lowest-ranked first; a
@@ -371,8 +376,15 @@ async def widens_promoted_displacement(engine, queue: tuple[int, ...], proposed:
       and slots already being released all read that sequence.
 
     Promoted transfers never move (``rearrange_own`` refuses them), and neither
-    does anything outside ``own``, so their priorities, the walk across
-    promotions and ``_yield_due``'s comparisons are the same in both orders.
+    does anything outside ``own``, so their RELATIVE order is the same in both
+    orders. (Their priority values may not be: ``commit_queue_move`` renumbers
+    the whole queue. Only relative order is read -- by the walk across
+    promotions, ``_yield_due``, and ``_outranked`` / ``_waiting_rank``; a
+    ``_waiting_rank`` captured before a mid-pass commit and compared after it
+    is a race every operator move shares, and it can only make a transfer wait
+    with a slot free, or take one, never displace anyone: AUDIT-1.0.16 N-13.)
+    The walk's interleaving of slot-freeing observations with dispatch above a
+    promotion reads the same two inputs below.
     When, for every promotion, the own transfers above it are the same set and
     the writers below it are the same sequence, the planner gets identical
     inputs whatever the runtime state: how many artifacts wait, which writers
@@ -411,8 +423,12 @@ async def rearrange_own(engine, order: tuple[int, ...], *, expected: tuple[int, 
     A transfer holding the operator's queue promotion is never the browser's to
     move, and a rearrangement that would introduce or widen the displacement of
     anyone else's writer by an existing promotion is refused
-    (``widens_promoted_displacement``, AUDIT-1.0.16 R1-2); every other
-    rearrangement -- above, around or below a promotion -- stands.
+    (``widens_promoted_displacement``, AUDIT-1.0.16 R1-2). That rule is
+    conservative: a rearrangement that could change what an existing promotion
+    displaces is refused even when it would in fact displace no one -- for
+    example two own writers below a promotion trading places (AUDIT-1.0.16
+    N-14). Own reorders above every promotion, and within a stretch that leave
+    the writers' yield sequence unchanged, stand.
 
     Planned under the execution-admission lock and committed in one
     transaction that re-checks the whole queue and that each transfer's

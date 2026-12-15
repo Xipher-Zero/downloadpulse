@@ -27,6 +27,7 @@ import asyncio
 import logging
 import os
 import socket
+import sys
 from contextlib import suppress
 
 logger = logging.getLogger("downloadpulse.desktop_listener")
@@ -255,6 +256,90 @@ def window_request(request) -> bool:
     client = request.client
     return (internal_port() is not None and client is not None and not listener.relays(client)
             and "x-forwarded-for" not in request.headers and "forwarded" not in request.headers)
+
+
+def _proc_net_address(text: str) -> tuple[str, int]:
+    """A ``/proc/net/tcp`` or ``tcp6`` address: ``0100007F:1F90`` (IPv4) or
+    ``0000000000000000FFFF00000100007F:1F90`` (IPv4-mapped IPv6), each 32-bit
+    word little-endian, as ("127.0.0.1", 8080); any other IPv6 address as its
+    compressed text."""
+    address, port = text.split(":")
+    raw = bytes.fromhex(address)
+    words = b"".join(raw[i:i + 4][::-1] for i in range(0, len(raw), 4))
+    if len(words) == 16 and words[:12] == b"\x00" * 10 + b"\xff\xff":
+        words = words[12:]
+    host = socket.inet_ntoa(words) if len(words) == 4 else socket.inet_ntop(socket.AF_INET6, words)
+    return host, int(port, 16)
+
+
+_ESTABLISHED = "01"
+
+
+def peer_owner_uid(client: tuple[str, int], server: tuple[str, int],
+                   tables: tuple[str, ...] = ("/proc/net/tcp", "/proc/net/tcp6")) -> int | None:
+    """Linux: the account that owns the CLIENT's end of a loopback connection to
+    this process, as the kernel records it: the one ESTABLISHED socket whose
+    local address is the request's client and whose remote address is this
+    server (this process's own accepted socket is the reverse row, and is never
+    matched). None -- refused by the caller -- unless exactly one such row is
+    found in the IPv4 and IPv6 tables together."""
+    found: list[int] = []
+    for table in tables:
+        try:
+            with open(table, encoding="ascii") as rows:
+                next(rows, None)
+                for row in rows:
+                    fields = row.split()
+                    if len(fields) < 8 or fields[3] != _ESTABLISHED:
+                        continue
+                    try:
+                        local, remote = _proc_net_address(fields[1]), _proc_net_address(fields[2])
+                    except (ValueError, OSError):
+                        continue
+                    if local == (client[0], int(client[1])) and remote == (server[0], int(server[1])):
+                        found.append(int(fields[7]))
+        except FileNotFoundError:
+            continue
+        except (OSError, ValueError):
+            return None
+    return found[0] if len(found) == 1 else None
+
+
+def window_session_request(request) -> bool:
+    """The admission a window-session redemption needs beyond the ticket
+    (AUDIT-1.0.16 AC-01 P2, review S6): a direct request to the window's own
+    address (``window_request``) naming exactly that address as its Host, no
+    other Origin than it, no cross-site fetch, and on Linux from this
+    account's own process (``window_peer_is_own_account``). A page the person
+    has open elsewhere -- one rebinding a name to 127.0.0.1 -- names another
+    Host or Origin, and is refused before any ticket is looked at."""
+    port = internal_port()
+    if port is None or not window_request(request):
+        return False
+    own = f"127.0.0.1:{port}"
+    if request.headers.get("host") != own:
+        return False
+    origin = request.headers.get("origin")
+    if origin is not None and origin != f"http://{own}":
+        return False
+    if request.headers.get("sec-fetch-site") not in (None, "same-origin"):
+        return False
+    return window_peer_is_own_account(request)
+
+
+def window_peer_is_own_account(request) -> bool:
+    """Whether the request's connection comes from a process of the account
+    this backend runs as (AUDIT-1.0.16 AC-01 P2). Linux: required, through the
+    kernel's socket table -- another account can read the shell's command line
+    there, ticket included. Elsewhere: the premise that another (non-admin)
+    account cannot read the shell's command line, a release-stage proof
+    (S1-W, S1-M); True here."""
+    if not sys.platform.startswith("linux"):
+        return True
+    client, server = request.client, request.scope.get("server")
+    if client is None or not server:
+        return False
+    return peer_owner_uid((client[0], client[1]), (server[0], server[1])) == os.getuid()
 
 
 def _guarded() -> bool:

@@ -537,7 +537,10 @@ class EphemeralInputBroker:
         # exact demand an answer was authorized against (a browser's own request alone,
         # 1.0.16 WS2), retained with it while it waits, or ``None`` for the
         # application's own unconditional answer.
-        self._pending: dict[str, tuple[float, SubmittedInput, int, frozenset | None]] = {}
+        # challenge id -> (expiry, answer, transfer, retained demand authority,
+        # recipient the answer was accepted for: ``challenge_recipient`` at
+        # ``submit_input``, None when none was established)
+        self._pending: dict[str, tuple[float, SubmittedInput, int, frozenset | None, str | None]] = {}
         self._handoffs: dict[tuple[int, str, str, str], tuple[float, SubmittedInput]] = {}
         self._contexts: dict[tuple[int, str, AuthScope], _Context] = {}
         # token -> (context key, material, leased method, leased facts)
@@ -550,10 +553,13 @@ class EphemeralInputBroker:
     # ── answers to a current challenge ──────────────────────────────────────
 
     async def submit(self, challenge: InputChallenge, method, values: Mapping[str, object], *,
-                     authority: frozenset | None = None) -> None:
+                     authority: frozenset | None = None, recipient: str | None = None) -> None:
         """Hold an answer to ``challenge`` until its consumer takes it. ``authority``:
         the exact demand the answer was authorized against, retained with it, so its
-        consumer takes it only while that authority still holds (``take``)."""
+        consumer takes it only while that authority still holds (``take``).
+        ``recipient``: the recipient the answer was accepted for (``challenge_recipient``
+        at acceptance), retained with it, so it is consumed only by a consumer about
+        to deliver it to that same recipient (AUDIT-1.0.16 R2-2, ``take``)."""
         submitted = validate_submission(challenge, method, values)
         async with self._lock:
             self._purge_locked()
@@ -561,7 +567,8 @@ class EphemeralInputBroker:
                 submitted.discard()
                 raise InputSubmissionRejected("Input is already pending for this challenge")
             self._pending[challenge.id] = (self.clock() + self.lifetime_seconds, submitted, challenge.transfer_id,
-                                           None if authority is None else frozenset(str(item) for item in authority))
+                                           None if authority is None else frozenset(str(item) for item in authority),
+                                           recipient)
 
     async def authority(self, challenge: InputChallenge) -> tuple[bool, frozenset | None]:
         """Whether an answer to ``challenge`` is pending, and the authority retained with it."""
@@ -587,7 +594,8 @@ class EphemeralInputBroker:
             return challenge.id in self._pending
 
     async def take(self, challenge: InputChallenge, *, chain: tuple[str, ...] = (),
-                   scope: AuthScope | None = None, authority: frozenset | None = None) -> SubmittedInput | None:
+                   scope: AuthScope | None = None, authority: frozenset | None = None,
+                   recipient: str = "") -> SubmittedInput | None:
         """Consume the answer to ``challenge`` for ``chain`` (the challenged
         request first, its lineage root last) in ``scope``.
 
@@ -600,11 +608,19 @@ class EphemeralInputBroker:
         ``authority`` must be exactly the one retained with the answer: the
         consumer names the authority it verified (``None``: an unconditional
         answer). Any other answer is left pending, untouched, for a consumer
-        that verifies its own authority."""
+        that verifies its own authority.
+
+        ``recipient``: the recipient this consumer is about to deliver the answer
+        to (``safe_route_endpoint`` of the address it uses). An answer accepted for
+        another recipient is destroyed unused, never delivered (AUDIT-1.0.16 R2-2):
+        the question stays current, to be answered again for its present recipient."""
         async with self._lock:
             self._purge_locked()
             entry = self._pending.get(challenge.id)
             if entry is None or entry[3] != (None if authority is None else frozenset(str(item) for item in authority)):
+                return None
+            if entry[4] and entry[4] != recipient:
+                self._pending.pop(challenge.id)[1].discard()
                 return None
             self._pending.pop(challenge.id)
             submitted = entry[1]

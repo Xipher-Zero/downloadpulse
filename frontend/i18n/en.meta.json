@@ -23712,6 +23712,12 @@
    "owner": "frontend/static/ui-settings-help.js",
    "criticality": "normal"
   },
+  "help.topic.backups.backups.browser_connections": {
+   "category": "long-form-help",
+   "context": "Settings Help: a paragraph or list item of a Settings card's help dialog (Backups & Retention), shown only where it applies to the reader (role, deployment type, Easy or Advanced). Interface labels it names are the interface's own words.",
+   "owner": "frontend/static/ui-settings-help.js",
+   "criticality": "normal"
+  },
   "help.topic.heading.statistics_snapshots": {
    "category": "long-form-help",
    "context": "Settings Help: a short heading over part of a Settings card's help dialog (Backups & Retention).",
@@ -24418,6 +24424,12 @@
    "owner": "frontend/static/ui-settings-help.js",
    "criticality": "normal"
   },
+  "help.topic.deployment_type.local_port.browsers": {
+   "category": "long-form-help",
+   "context": "Deployment & Language help, Local Port section: what happens when another program holds the port at start.",
+   "owner": "frontend/static/ui-settings-help.js",
+   "criticality": "normal"
+  },
   "help.settings.access_integrations.local_port": {
    "category": "long-form-help",
    "context": "Field Manual (the Help page), Settings → Access & Integrations (desktop application only): a paragraph. {address} is the default address (never translated). Bold words name the interface's own labels; use the words the interface itself shows.",
@@ -24532,6 +24544,51 @@
    "owner": "frontend/static/ui-browser-pairing.js",
    "criticality": "normal"
   },
+  "browser.pairing.field.numbers": {
+   "category": "label",
+   "context": "Connect a browser dialog in the desktop window: the label beside the three numbers a secure pairing shows (the browser extension shows the same three numbers).",
+   "owner": "frontend/static/ui-browser-pairing.js",
+   "criticality": "normal"
+  },
+  "browser.pairing.numbers_hint": {
+   "category": "critical-warning",
+   "context": "Connect a browser dialog in the desktop window: beneath the numbers. The person compares them with the numbers the browser extension shows; if they differ, another program may be in between and they must deny.",
+   "owner": "frontend/static/ui-browser-pairing.js",
+   "criticality": "critical-warning"
+  },
+  "browser.pairing.secure_title": {
+   "category": "modal-title",
+   "context": "Desktop window dialog title: a browser already connected asks to secure its connection (a one-time step).",
+   "owner": "frontend/static/ui-browser-pairing.js",
+   "criticality": "normal"
+  },
+  "browser.pairing.secure_intro": {
+   "category": "long-form-help",
+   "context": "Secure a connected browser dialog: what approving does. Do not promise more than encryption on the way here.",
+   "owner": "frontend/static/ui-browser-pairing.js",
+   "criticality": "normal"
+  },
+  "browser.pairing.secure_approve": {
+   "category": "action",
+   "context": "Secure a connected browser dialog: the approve button.",
+   "owner": "frontend/static/ui-browser-pairing.js",
+   "criticality": "normal"
+  },
+  "browser.pairing.secured": {
+   "category": "toast",
+   "context": "Toast after securing a connected browser.",
+   "owner": "frontend/static/ui-browser-pairing.js",
+   "criticality": "normal",
+   "args": {
+    "name": "string: a connected browser's name, as its owner named it (for example Laptop-Firefox)"
+   }
+  },
+  "browser.pairing.legacy_unsecured": {
+   "category": "critical-warning",
+   "context": "DownloadPulse window › the dialog approving a browser: shown only when the browser's extension is an older version that pairs with a code. Its connection is not secured (encrypted) until the extension is updated and secures it from there.",
+   "owner": "frontend/static/ui-browser-pairing.js",
+   "criticality": "critical-warning"
+  },
   "error.browser.pairing.not_found": {
    "category": "error",
    "context": "Browser pairing: a refusal. Shown in the reader's language; API clients receive the English `detail`.",
@@ -24572,6 +24629,12 @@
    "category": "error",
    "context": "Connected browsers: a refusal. Shown in the reader's language; API clients receive the English `detail`.",
    "owner": "backend/api/browser_routes.py",
+   "criticality": "normal"
+  },
+  "error.account.browser_trust_unavailable": {
+   "category": "error",
+   "context": "Browser connection: DownloadPulse could not store a browser's secure connection (its protected key file can't be created or read), so the connection is not made. Shown in the reader's language; API clients receive the English `detail`.",
+   "owner": "backend/auth/accounts.py",
    "criticality": "normal"
   },
   "account.action.browsers": {
@@ -24930,6 +24993,72 @@
    "category": "error",
    "context": "Connected browsers: the browser extension's check that this is the server that connected it, refused. Shown in the reader's language; API clients receive the English `detail`.",
    "owner": "backend/api/browser_routes.py",
+   "criticality": "normal"
+  },
+  "error.browser.pairing.approve_in_window": {
+   "category": "error",
+   "context": "Browser connection: a refusal. Shown in the reader's language; API clients receive the English `detail`.",
+   "owner": "backend/api/browser_routes.py",
+   "criticality": "normal"
+  },
+  "error.browser.trust.unsupported": {
+   "category": "error",
+   "context": "Browser connection: a refusal. Shown in the reader's language; API clients receive the English `detail`.",
+   "owner": "backend/auth/browser_trust.py",
+   "criticality": "normal"
+  },
+  "error.browser.trust.refused": {
+   "category": "error",
+   "context": "Browser connection: a refusal. Shown in the reader's language; API clients receive the English `detail`.",
+   "owner": "backend/auth/browser_trust.py",
+   "criticality": "normal"
+  },
+  "error.browser.trust.nonce_required": {
+   "category": "error",
+   "context": "Browser connection: a refusal. Shown in the reader's language; API clients receive the English `detail`.",
+   "owner": "backend/api/browser_routes.py",
+   "criticality": "normal"
+  },
+  "error.browser.trust.sealed_required": {
+   "category": "error",
+   "context": "Browser connection: a refusal. Shown in the reader's language; API clients receive the English `detail`.",
+   "owner": "backend/api/browser_routes.py",
+   "criticality": "normal"
+  },
+  "error.browser.trust.unavailable": {
+   "category": "error",
+   "context": "Browser connection: a refusal. Shown in the reader's language; API clients receive the English `detail`.",
+   "owner": "backend/api/browser_routes.py",
+   "criticality": "normal"
+  },
+  "error.browser.trust.rate_limited": {
+   "category": "error",
+   "context": "Browser connection: a refusal. Shown in the reader's language; API clients receive the English `detail`.",
+   "owner": "backend/api/browser_routes.py",
+   "criticality": "normal"
+  },
+  "error.browser.trust.not_secured": {
+   "category": "error",
+   "context": "Browser connection: a refusal. Shown in the reader's language; API clients receive the English `detail`.",
+   "owner": "backend/api/browser_routes.py",
+   "criticality": "normal"
+  },
+  "error.browser.trust.lost": {
+   "category": "error",
+   "context": "Browser connection: a refusal. A connection this browser secured, whose key DownloadPulse no longer holds (restored from a backup, or its protected key file missing or damaged); nothing sensitive is accepted from it until it is secured again from the extension. Shown in the reader's language; API clients receive the English `detail`.",
+   "owner": "backend/api/browser_routes.py",
+   "criticality": "normal"
+  },
+  "error.browser.trust.busy": {
+   "category": "error",
+   "context": "Browser connection: a refusal (503). DownloadPulse could not read the protected key file of a secured browser connection just now (a temporary failure); the connection stays secured and the browser tries again. Shown in the reader's language; API clients receive the English `detail`.",
+   "owner": "backend/api/browser_routes.py",
+   "criticality": "normal"
+  },
+  "error.desktop.window_credential": {
+   "category": "error",
+   "context": "Desktop window: a request only the DownloadPulse window's own page may make (approving a browser).",
+   "owner": "backend/api/routes.py",
    "criticality": "normal"
   },
   "transfer.name.more": {

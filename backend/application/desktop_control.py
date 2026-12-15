@@ -148,7 +148,8 @@ _FIELDS = {"status": {"id", "op"}, "events": {"id", "op", "after", "limit"},
            "release_prompt": {"id", "op"}, "released": {"id", "op", "nonce"},
            "park": {"id", "op"}, "unpark": {"id", "op"}, "lock": {"id", "op"}, "locked": {"id", "op"},
            "blank": {"id", "op"}, "blanked": {"id", "op"},
-           "dropped": {"id", "op", "files", "refused", "failed", "skipped", "links"}}
+           "dropped": {"id", "op", "files", "refused", "failed", "skipped", "links"},
+           "window_ticket": {"id", "op", "ticket"}}
 # How long a desktop save waits for its destination: the supervisor's next
 # look (its loop) and the person's own time in the dialog -- longer than the
 # dialog's own limit (the supervisor's DIALOG_SECONDS, 600) and that look, so
@@ -311,6 +312,44 @@ async def request_destination(name: str) -> str | None:
 # supervisor brings its window forward, as the tray's Open does, when it next
 # asks (op ``show``). Asked twice before it looks is asked once.
 _show_requested = False
+
+
+# ── the window's own credential (AUDIT-1.0.16 AC-01 P2) ──────────────────────
+# What lets the desktop window -- and only it -- approve a browser connection.
+# The supervisor gives each shell launch one ticket (op ``window_ticket``), in
+# its page's address fragment; the page redeems it once, within
+# WINDOW_TICKET_SECONDS, for a 256-bit credential it keeps in its own
+# origin-scoped sessionStorage and sends only as the ``X-DP-Window`` header of
+# its own same-origin requests. Never a cookie: cookies are not port-isolated,
+# and would go to any other listener on 127.0.0.1. A new launch's ticket ends
+# the previous credential. Nothing here is persisted or logged.
+WINDOW_TICKET_SECONDS = 60
+_WINDOW_TICKET = re.compile(r"[A-Za-z0-9_-]{22}")
+_window_ticket: tuple[str, float] | None = None
+_window_credential: str | None = None
+
+
+def issue_window_ticket(ticket: str) -> None:
+    global _window_ticket, _window_credential
+    _window_ticket, _window_credential = (ticket, time.monotonic() + WINDOW_TICKET_SECONDS), None
+
+
+def redeem_window_ticket(ticket: object) -> str | None:
+    """The window's credential for the current launch's ticket, exactly once."""
+    global _window_ticket, _window_credential
+    current = _window_ticket
+    if (current is None or not isinstance(ticket, str) or current[1] <= time.monotonic()
+            or not secrets.compare_digest(current[0].encode(), ticket.encode())):
+        return None
+    _window_ticket = None
+    _window_credential = secrets.token_urlsafe(32)
+    return _window_credential
+
+
+def window_credential_valid(value: object) -> bool:
+    current = _window_credential
+    return current is not None and isinstance(value, str) and secrets.compare_digest(current.encode(),
+                                                                                       value.encode())
 
 
 def request_show() -> None:
@@ -669,6 +708,14 @@ async def answer(application, request) -> dict:
             for item in drop["files"]:
                 _discard_drop(item["token"])
         return {"id": ident, "delivered": delivered}
+    if op == "window_ticket":
+        # A shell is about to be launched with this ticket in its page's address (AUDIT-1.0.16
+        # AC-01 P2): its page redeems it once for the window's own credential.
+        ticket = request.get("ticket")
+        if not isinstance(ticket, str) or not _WINDOW_TICKET.fullmatch(ticket):
+            return {"id": ident, "error": "refused"}
+        issue_window_ticket(ticket)
+        return {"id": ident, "ok": True}
     if op == "frame":
         return {"id": ident, "frame": dict(_frame) if _frame else None}
     if op == "locale":

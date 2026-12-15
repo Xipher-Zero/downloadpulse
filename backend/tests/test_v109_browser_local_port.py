@@ -14,13 +14,37 @@ sockets: nothing patched.
 """
 from __future__ import annotations
 
+import secrets
 from types import SimpleNamespace
 
 import pytest
 
 from core.ports import free_port
-from test_browser_pairing import Person, _expected_proof, extension, pair
+from test_browser_pairing import Person, _expected_proof, extension
 from test_v114_desktop_control import PASSWORD, Backend
+
+
+async def pair_in_window(local, owner: Person, backend: Backend) -> tuple[str, str]:
+    """An older extension's pairing through Local Port, approved where the desktop
+    application approves every browser (AUDIT-1.0.16 AC-01 P2): its window, with
+    the credential its launch ticket redeems -- never a browser tab."""
+    status, started = await extension(local, "POST", "/api/browser/v1/pairings", json={"client_name": "Brave on Linux"})
+    assert status == 200, started
+    ticket = secrets.token_urlsafe(16)
+    await backend.channel.ask("window_ticket", ticket=ticket)
+    status, session = await owner.call("POST", "/api/desktop/window/session", json={"ticket": ticket})
+    assert status == 200, session
+    window = {"X-DP-Window": session["credential"]}
+    status, listed = await owner.call("GET", "/api/desktop/browser-pairings", headers=window)
+    asked = [item for item in listed["pairings"] if item.get("code") == started["user_code"]]
+    assert status == 200 and len(asked) == 1, listed
+    status, approved = await owner.call("POST", f"/api/desktop/browser-pairings/{asked[0]['ref']}/approve",
+                                        headers=window, json={"label": "Brave on Linux"})
+    assert status == 200, approved
+    status, collected = await extension(local, "POST", "/api/browser/v1/pairings/poll",
+                                        json={"device_code": started["device_code"]})
+    assert status == 200 and collected["status"] == "approved", collected
+    return collected["token"], collected["token_id"]
 
 
 @pytest.mark.asyncio
@@ -36,7 +60,7 @@ async def test_the_desktop_answers_the_browser_protocol_only_through_local_port(
         owner = await Person.sign_in(window, "owner", PASSWORD)
         try:
             # Paired through Local Port, as the extension does: every step answers there.
-            token, token_id = await pair(local, owner, "Brave on Linux")
+            token, token_id = await pair_in_window(local, owner, backend)
             origin = f"http://127.0.0.1:{local_port}"
             ask = {"token_id": token_id, "nonce": "n0nce-AAAAAAAAAAAAAAAAAAAA", "origin": origin}
             status, body = await extension(local, "POST", "/api/browser/v1/identity", json=ask)

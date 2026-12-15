@@ -5,16 +5,38 @@ asks, the person approves on this server, and the extension receives its own
 **browser token**. That token can do what a browser client needs and nothing
 else; its owner, or an Admin, can disconnect it at any time.
 
+On the desktop application (1.0.16, AUDIT-1.0.16 AC-01) the approval is made
+only in the application's own window, after the person has compared three
+numbers there with the extension's, and the connection is **secured**: the two
+sides hold a trust key that never travels, and everything sensitive the
+extension sends is sealed with it (§1, §2c–§2g).
+
 Owners in the code:
 
-- `backend/auth/browser_pairing.py`: pending pairings (in memory only).
+- `backend/auth/browser_pairing.py`: pending pairings (in memory only), the
+  secure pairing and the in-place upgrade (1.0.16).
+- `backend/auth/browser_trust.py`: the secured connection's cryptography
+  (Matrix `m.sas.v1` enrollment, sealing, authenticated answers, identity v2)
+  and the in-memory single-use nonces (1.0.16).
 - `backend/auth/accounts.py`: browser tokens (`kind = browser` in
   `account_tokens`), their issuance, resolution and revocation.
 - `backend/auth/permissions.py`: the `browsers.own` and `browser.client`
   capabilities, and the fence (`capabilities`).
 - `backend/auth/middleware.py`: extension origins under `/api/browser/v1/`.
 - `backend/api/browser_routes.py`: the HTTP routes.
-- `frontend/static/ui-browser-pairing.js`: the "Connect a browser" dialog.
+- `backend/api/routes.py` (`/api/desktop/window/session`,
+  `/api/desktop/browser-pairings…`), `backend/application/desktop_control.py`
+  (the window ticket and credential), `backend/application/desktop_listener.py`
+  (`window_request`, `window_session_request`, `peer_owner_uid`),
+  `backend/application/desktop_serve.py` and `desktop/supervisor.py`
+  (`bind_window_socket`, `shell_argv`): the desktop window's authenticity (§2f).
+- `backend/services/backup.py` (`scrub_trust`, `_sqlite_backup`,
+  `_scrub_staged`): no trust key in any backup or restored copy (§2c).
+- `backend/auth/browser_trust.py` (`wrap_trust`, `unwrap_trust`,
+  `wrapping_key`): trust keys at rest, wrapped under the installation's
+  wrapping key file (B2, §2c).
+- `frontend/static/ui-browser-pairing.js`: the "Connect a browser" dialog, in
+  a tab on a server installation and in the window on the desktop application.
 - `frontend/static/auth.js`: My Account › Connected browsers.
 - `frontend/static/ui-settings-page.js`: Account Details › Connected browsers
   (an Admin's view).
@@ -47,6 +69,99 @@ A device-authorization flow, after RFC 8628.
   - Starting: 10 per peer and 64 installation-wide per 10 minutes.
   - Viewing and answering: 30 per person per 10 minutes.
   - Over a limit: `429`, `browser.pairing.rate_limited`.
+- **On the desktop application** the Ask and Answer rows above are refused in a
+  browser tab: `GET /api/account/browser-pairings/{user_code}` and its
+  `approve`/`deny` answer `409 browser.pairing.approve_in_window` ("Approve
+  this browser in the DownloadPulse window."). A pairing started this way (an
+  older extension, or a forced legacy pairing) is listed in the window with its
+  `XXXX-XXXX` code and approved or denied there (§2f); its token is still
+  collected by `poll`, in the clear, and the connection is **unsecured**.
+
+### Secure pairing with the desktop application (1.0.16, AUDIT-1.0.16 AC-01)
+
+When the extension's start carries `enroll` and this is the desktop
+application with Local Port listening (`trust_origin()` is not `None`), the
+pairing is a Matrix `m.sas.v1` key verification (decimal SAS) instead. The
+extension is Matrix's *start* sender, DownloadPulse the *accept* sender (the
+committer). A server installation, or a desktop application without Local
+Port, ignores `enroll` and pairs as in the table above.
+
+| Step | Who | Route | Answer |
+|---|---|---|---|
+| Start | the extension, no credential | `POST /api/browser/v1/pairings` `{client_name, enroll}`; `enroll` = the Matrix start content `{v: 1, method: "m.sas.v1", key_agreement_protocols, hashes, message_authentication_codes, short_authentication_string, transaction_id, from_device}` (lists must include `curve25519-hkdf-sha256`, `sha256`, `hkdf-hmac-sha256.v2`, `decimal`; ids are 22 URL-safe characters) | `{protocol, device_code, enroll: {trust: 1, transaction_id, from_device, commitment}, expires_in, interval}`: no `user_code`, no page to open. Malformed `enroll`: `422 browser.trust.unsupported` |
+| Keys | the extension | `POST /api/browser/v1/pairings/key` `{device_code, key}` | `{key}`: DownloadPulse's ephemeral X25519 key, which the extension checks against `commitment`. Both sides now derive the numbers; DownloadPulse brings its window forward. A second key, or an invalid one, ends the exchange (`failed`) |
+| Compare and approve | the person | the extension shows three numbers; the window (`GET /api/desktop/browser-pairings`) shows the same; the person chooses **Codes match** in the extension and **Connect** (or **Deny**) in the window (`POST /api/desktop/browser-pairings/{ref}/approve` `{label}` / `…/deny`, §2f) | the window's `{ok, status}` |
+| Confirm | the extension, holding `device_code` | `POST /api/browser/v1/pairings/confirm` `{device_code, mac}` (its key MAC, sent only after **Codes match**), repeated at `interval` | `pending`, `slow_down`, `denied`, `expired`, `failed`, or `approved` with `{mac, epoch, token_id, label, token: {iv, ct}, complete}` |
+| Cancel | the extension | `POST /api/browser/v1/pairings/cancel` `{device_code}` | `{ok}`; the window's prompt goes with it |
+
+- **Order.** DownloadPulse commits to its key before it sees the extension's,
+  and reveals it only after; the extension sends its MAC only after its person
+  chose **Codes match**; DownloadPulse computes its own MAC and issues the token
+  only once the window approved **and** the extension's MAC verified. A wrong
+  MAC ends the exchange (`failed`, terminal). `poll` never answers a secure
+  pairing (`expired`), and never carries its token in the clear.
+- **Completion** (`browser_pairing._complete`): the token row, its trust
+  (`trust_epoch`, `trust_key`, `trust_enrolled_at`) and its journal event
+  (`administration.browser_connected`) are written in one statement and
+  transaction. The answer carries DownloadPulse's key MAC (`mac`), the
+  completion MAC over what was established (`complete`, below) and the raw
+  token sealed to this exchange (`token`, the token-release key, used once).
+  The extension keeps nothing until DownloadPulse's MAC and the completion MAC
+  (with the `token_id` the answer names) verify and the token opens; it keeps
+  the trust before it first uses the token.
+- **A lost answer.** `confirm` is repeatable with the same MAC until the
+  pairing expires and returns the same result. A secure pairing approved but
+  whose answer was never received is revoked at expiry only if its token was
+  never used (`last_seen_at` empty).
+- **Numbers.** Three 13-bit values + 1000 (39 bits), each between 1000 and 9191.
+  A man in the middle who runs both legs cannot choose its key after seeing the
+  other's, so it matches only by chance; pairing starts stay limited as above.
+- **Approval.** On the desktop application only in the window (§2f), never in
+  a tab. Approving a new pairing issues the token for the window's signed-in
+  account, under the name typed there.
+
+**Securing an existing connection** (the one-time, in-place upgrade):
+`POST /api/browser/v1/trust/start` `{enroll}` (the browser token) →
+`{protocol, trust: 1, transaction_id, from_device, commitment, expires_in}`;
+then `POST /api/browser/v1/trust/key` `{key}`, `POST /api/browser/v1/trust/confirm`
+`{mac}` and `POST /api/browser/v1/trust/cancel`, as above but keyed by the
+token, with no device code. The window shows **Secure a connected browser**
+with the same numbers and a **Secure** button. Completion
+(`accounts.secure_browser`) replaces the row's trust in one conditional
+`UPDATE` at a **new epoch**, journals `administration.browser_secured`, and
+forgets the token's outstanding nonces; the token, its name and its work are
+unchanged. The answer is `{status: approved, mac, epoch, token_id, label,
+complete}`, and the extension verifies `complete` against **its own** stored
+`token_id`, so a relay that swapped in another token is refused (review S2).
+- One upgrade pending per token: a new start supersedes the pending one, and
+  its window prompt goes with it. Starts: 5 per token per 10 minutes
+  (`429 browser.trust.rate_limited`). Only the desktop application with Local
+  Port secures connections; elsewhere `409 browser.trust.unavailable`.
+- The extension keeps the exchange in progress (its ephemeral key pair and the
+  agreed secret as non-extractable WebCrypto keys, and the numbers) in its own
+  IndexedDB, so a comparison survives the background being stopped (review S3).
+
+**Derivations** (`auth/browser_trust.py`, the extension's `src/shared/trust.ts`;
+`canon` frames each item as its 4-byte big-endian length and its bytes;
+`b64` is unpadded base64):
+
+| Value | Derivation |
+|---|---|
+| commitment | `b64(SHA-256(accept_key_b64 ‖ canonical_json(start content)))` (Matrix) |
+| shared secret `Z` | X25519 of the two ephemeral keys; a key that is not 32 bytes, or an all-zero `Z` (RFC 7748 §6.1), ends the exchange |
+| SAS | HKDF-SHA-256(`Z`, no salt, info `"DOWNLOADPULSE_BROWSER_SAS|browser|" + e_dev + "|" + e_key + "|downloadpulse|" + d_dev + "|" + d_key + "|" + T`), 6 bytes → three 13-bit numbers + 1000 |
+| key MACs | HMAC-SHA-256 under HKDF(`Z`, info `"DOWNLOADPULSE_BROWSER_MAC" + ownerUser + ownerDevice + otherUser + otherDevice + T + keyId`), over the sender's own ephemeral key (key id `x25519:<own device>`) and over the key-id list (`KEY_IDS`); ids are fixed 22-character strings |
+| trust key `K_root` | HKDF(`Z`, info `"DOWNLOADPULSE_BROWSER_TRUST_ROOT|" + e_dev + "|" + e_key + "|" + d_dev + "|" + d_key + "|" + T`), 32 bytes |
+| subkeys | HKDF(`K_root`, info `"DOWNLOADPULSE_BROWSER/1|" + purpose`): `token-release|T` (AES-256-GCM, AAD `canon("dp-token-release-1", T, origin, token_id, epoch)`), `enroll-complete|T` (HMAC over `canon("dp-enroll-complete-1", T, origin, token_id, epoch, label, kind)`), `identity`, `d2e`, and `seal` (with a fresh 16-byte salt per message) |
+
+`origin` in every AAD and MAC is the one canonical form
+`http://127.0.0.1:<Local Port>`, however the connection is saved (`localhost`
+too): `trust_origin()` on DownloadPulse's side, `trustOrigin()` on the
+extension's (review S1). A change of Local Port therefore fails every secured
+connection closed until it is secured again. The departures from Matrix are
+the domain-separation prefixes, the ephemeral keys MAC'd in place of device
+keys, `K_root`, the token release and the completion MAC; Matrix's own
+assurances do not cover them by themselves (GATE2-DESIGN §18.5).
 
 ## 2. Browser tokens and their fence
 
@@ -67,7 +182,10 @@ A device-authorization flow, after RFC 8628.
   `{protocol: "downloadpulse.browser/1", token: {id, label}, account: {display_name}}`.
   It is how the extension verifies its pairing and the server's protocol, and it
   names what this server offers a browser: `capabilities: {sources, controls,
-  withdraw, estimate}`.
+  withdraw, estimate}`. On the desktop application with Local Port it also
+  says `trust: 1` (this DownloadPulse secures connections) and `secured`
+  (whether this token's connection is secured now) -- never a reason for the
+  extension to send anything in the clear.
 - **The person's appearance.** The same answer carries `appearance: {mode,
   dark_palette, light_palette}`: the token's person's own choice, read from its
   one owner (`services.account_appearance.load`; a retired palette reads as its
@@ -89,8 +207,8 @@ withdrawal and the per-client limits. Its pause and resume are its person's own 
 
 | Route | Does |
 |---|---|
-| `POST /api/browser/v1/jobs` `{idempotency_key, source, display_name?, client_reference?, cookies?, referrer?}` | Submit. `201` new, `200` the same key and intent again; another intent under that key is `409 idempotency_conflict`. `cookies` and `referrer` (links only) are the submission's request context (below); neither is part of the intent. |
-| `POST /api/browser/v1/links/intent` `{links}` | The choices DownloadPulse would offer for these links, before anything is admitted (1.0.15): `{members, links: [{index, choices: [{scope, label}]}], collections: [index], groupings: ["grouped", "individual"]}`. Reads only. Route capability `browser.client`; the session advertises `capabilities.submission_intent: 1`, and an older server, without it, is never asked. |
+| `POST /api/browser/v1/jobs` `{idempotency_key, source, display_name?, client_reference?, cookies?, referrer?}` | Submit. `201` new, `200` the same key and intent again; another intent under that key is `409 idempotency_conflict`. `cookies` and `referrer` (links only) are the submission's request context (below); neither is part of the intent. From a secured connection (1.0.16) the whole body arrives sealed (`jobs.submit`, §2d) and the job view comes back as an authenticated `jobs.submit-receipt`. |
+| `POST /api/browser/v1/links/intent` `{links}` | The choices DownloadPulse would offer for these links, before anything is admitted (1.0.15): `{members, links: [{index, choices: [{scope, label}]}], collections: [index], groupings: ["grouped", "individual"]}`. Reads only. Route capability `browser.client`; the session advertises `capabilities.submission_intent: 1`, and an older server, without it, is never asked. From a secured connection (1.0.16) `{links}` arrives sealed (`links.intent`, §2d; review B3); its answer is not authenticated. |
 | `GET /api/browser/v1/jobs?after&limit&phase` | This browser's jobs by change cursor. |
 | `GET /api/browser/v1/jobs/{id}` | One of them; another client's is `404`. |
 | `GET /api/browser/v1/telemetry` | The live figures of this browser's jobs that are downloading now (1.0.15, below). Read-only. |
@@ -99,8 +217,8 @@ withdrawal and the per-client limits. Its pause and resume are its person's own 
 | `GET /api/browser/v1/jobs/{id}/selection` | The playlist choice DownloadPulse holds the job at (its Select entries for a collection of independent members), or `{awaiting: false}`: `{awaiting, decidable, manifest_id, title, entries: [{entry_id, name, size_bytes}], selected_entry_ids, source_truncated, source_total}`. Only the dialog's public facts; never a path, a member address or internal provenance. While it waits, the job's projection says `reason: selection_required`, `actionability: operator` (B3-3, operator 2026-12-12). |
 | `POST /api/browser/v1/jobs/{id}/selection` `{manifest_id, entry_ids}` | Answers that choice exactly as the dialog's Confirm does (`ApplicationService.confirm_file_selection`, fenced by the job's own demand), with DownloadPulse's own entry ids only. `decidable` (and accepted) only while this job's request is the transfer's one demand and the person's role may choose files (`TRANSFERS_DESTROY`, as the dialog requires); otherwise `selection_elsewhere` (409), and it is chosen in DownloadPulse. `selection_not_pending` (409) once decided anywhere; `client_job_limit` (429) / `selection_refused` (409) when the hand-off is refused, nothing recorded. Cancel is the job's own withdraw. The extension asks in a window it opens by itself (`src/confirm/choose.ts`), so that window starts on Close, and its Confirm and Cancel Transfer answer only once it has been in front for 600 ms; they disarm when it loses focus and wait again when it regains focus (`src/confirm/armed.ts`, the confirm window's one rule; AUDIT-1.0.15 R2-1). A keystroke or click meant for another window therefore never answers it. |
 
-| `GET /api/browser/v1/jobs/{id}/input` | The sign-in DownloadPulse holds the job at (1.0.16, WS2.1), or `{awaiting: false}`: `{awaiting, decidable, challenge?}`. `challenge` is the public descriptor the application shows (`input_required.public_challenge`: `id`, `generation`, `subject`, `reason` -- `auth_required` or `server_identity_required` --, `methods` with their fields, `facts`, `authority`, `recipient`, `binding`), included only when `decidable`: this job's request is the transfer's one outstanding demand and the person's role may answer input (`TRANSFERS_OPERATE`, as the application's input route requires). Otherwise it is answered in DownloadPulse, and nothing of the question but that is shown. The job's projection already says `reason: input_required`, `actionability: operator`. `recipient` (AUDIT-1.0.16 R2-1) is the server DownloadPulse signs in to with an answer (DownloadPulse receives the answer and uses it there): `input_required.challenge_recipient` reads it from the question's bound authentication target, which is the challenge's own `authority`, or else the address its subject resolves to now (the executor's selected candidate, the evidence operation's resolved candidate, or the provider request's resolvable). It is reduced to a bare safe origin by `safe_route_endpoint`, with no path, query, fragment or userinfo. It is `""` when that cannot be established; then the extension offers nothing to type, and DownloadPulse accepts no credentials for it (G9-R F5). Confirming a server's identity carries no credential and needs no recipient (G9-R F7). `binding` (`input_required.challenge_binding`) is a digest of what the decision is about: id, generation, recipient, reason, methods and fields, and server-identity fingerprint (G9-R F3). The extension opens its sign-in window only from the person's own Sign in on the row, never from monitoring, a page or a capture. The window shows the download and this recipient, and its requests are fenced to the connection and token it opened under. |
-| `POST /api/browser/v1/jobs/{id}/input` `{challenge_id, generation, binding, method, username?, password?, private_key?, passphrase?}` | Answers that question through the application's own input command (`ApplicationService.submit_input`), with the generation and this job's demand as fences the engine checks again before the broker receives anything. `{accepted: true}` acknowledges receipt only: the question closes when DownloadPulse says so (the job leaves `input_required`); a refused sign-in is the next generation of the same question. Read as raw bytes (512 KiB at most), as the application's input route reads them; nothing submitted is echoed, kept or logged. `binding` is required: the binding of the presentation the person decided on. Refusals: `input_not_pending`, `input_stale` (another id, generation or binding -- the question changed under the same id, such as a new recipient), `input_elsewhere` (not decidable), `input_not_accepted` (a field outside the method, missing input, a duplicate pending answer, credentials for a question with no recipient, or the demand changed: the broker received nothing), `job_withdrawn` (409); `job_not_found` (404). Cancel is the job's own withdraw. The extension sends an answer only over HTTPS, or to DownloadPulse on this computer once it has proven its identity (§2c) -- never over plain HTTP on a network. |
+| `GET /api/browser/v1/jobs/{id}/input` | The sign-in DownloadPulse holds the job at (1.0.16, WS2.1), or `{awaiting: false}`: `{awaiting, decidable, challenge?}`. `challenge` is the public descriptor the application shows (`input_required.public_challenge`: `id`, `generation`, `subject`, `reason` -- `auth_required` or `server_identity_required` --, `methods` with their fields, `facts`, `authority`, `recipient`, `binding`), included only when `decidable`: this job's request is the transfer's one outstanding demand and the person's role may answer input (`TRANSFERS_OPERATE`, as the application's input route requires). Otherwise it is answered in DownloadPulse, and nothing of the question but that is shown. The job's projection already says `reason: input_required`, `actionability: operator`. `recipient` (AUDIT-1.0.16 R2-1) is the server DownloadPulse signs in to with an answer (DownloadPulse receives the answer and uses it there): `input_required.challenge_recipient` reads it from the question's bound authentication target, which is the challenge's own `authority`, or else the address its subject resolves to now (the executor's selected candidate, the evidence operation's resolved candidate, or the provider request's resolvable). It is reduced to a bare safe origin by `safe_route_endpoint`, with no path, query, fragment or userinfo. It is `""` when that cannot be established; then the extension offers nothing to type, and DownloadPulse accepts no credentials for it (G9-R F5). Confirming a server's identity carries no credential and needs no recipient (G9-R F7). `binding` (`input_required.challenge_binding`) is a digest of what the decision is about: id, generation, recipient, reason, methods and fields, and server-identity fingerprint (G9-R F3). The extension opens its sign-in window only from the person's own Sign in on the row, never from monitoring, a page or a capture. The window shows the download and this recipient, and its requests are fenced to the connection and token it opened under. To a secured connection (1.0.16) the answer is an authenticated `input-challenge` (§2d), and the extension shows nothing it cannot verify DownloadPulse asked. |
+| `POST /api/browser/v1/jobs/{id}/input` `{challenge_id, generation, binding, method, username?, password?, private_key?, passphrase?}` | Answers that question through the application's own input command (`ApplicationService.submit_input`), with the generation and this job's demand as fences the engine checks again before the broker receives anything. `{accepted: true}` acknowledges receipt only: the question closes when DownloadPulse says so (the job leaves `input_required`); a refused sign-in is the next generation of the same question. Read as raw bytes (512 KiB at most), as the application's input route reads them; nothing submitted is echoed, kept or logged. `binding` is required: the binding of the presentation the person decided on. Refusals: `input_not_pending`, `input_stale` (another id, generation or binding -- the question changed under the same id, such as a new recipient), `input_elsewhere` (not decidable), `input_not_accepted` (a field outside the method, missing input, a duplicate pending answer, credentials for a question with no recipient, or the demand changed: the broker received nothing), `job_withdrawn` (409); `job_not_found` (404). Cancel is the job's own withdraw. The extension sends an answer only over HTTPS, or to DownloadPulse on this computer over its secured connection (1.0.16, §2c–§2d) -- never over plain HTTP on a network, and never to a loopback DownloadPulse that cannot secure the connection. From a secured connection the answer arrives sealed to this very question (`jobs.input`, resource `challenge_id|generation`), is opened by the route and handed unchanged to the same `submit_input`; the read limit is doubled for the envelope, and the verdict comes back as an authenticated `input-verdict`. |
 | `GET /api/browser/v1/queue` | This browser's downloads its person may place (1.0.16, WS2.2), first first: `{jobs: [id]}` -- its own jobs whose transfer is still in DownloadPulse's queue and does not hold the operator's queue promotion, and whose one outstanding demand is the job's own, while the person's role may change the queue (`TRANSFERS_OPERATE`). Others' downloads, downloads someone else also needs, and a promoted download are never named. |
 | `POST /api/browser/v1/queue` `{order, expected}` | Rearranges exactly those downloads (`expected`: the order it was shown) within the places they already hold in the queue (`manual_queue_move.rearrange_own`): every other download keeps its place and nothing is promoted. A promoted download is never moved. A rearrangement is refused (`queue_changed`) when it could change what any existing promotion displaces (`manual_queue_move.widens_promoted_displacement`, AUDIT-1.0.16 R1-2). The rule does not predict the displacement planner: it refuses any rearrangement that changes an input the planner reads from the queue order. For every promotion, two things must stay the same: the set of the person's own downloads ranked above it, and the sequence in which the writers below it would yield (`yield_order`, the order `displaced` takes them in). Given identical inputs, the planner's displacement is identical whatever the runtime state: demand, finalizing writers, free slots, writers already being released, and each promotion's confirmed restarts. So the person may reorder their own downloads above every promotion, and their own downloads with no writer within the same stretch between promotions. They may not move one past a promotion, or change the order in which writers below a promotion would yield. The rule is conservative: a refused rearrangement might in fact have displaced no one. The person is not told why a rearrangement was refused. The browser's rearrangement itself displaces or restarts nothing: admission serves the queue in its new order. Committed under the execution-admission lock in one transaction that re-checks the whole queue and each transfer's demand; `queue_changed` (409) with nothing written when anything moved since, and the extension reads the order again. Answers the order now. |
 
@@ -203,14 +321,27 @@ Wayland desktops may flash the taskbar instead). A server has no window: it
 answers `{"desktop": false}` and changes nothing, and the extension opens the
 page in a tab, as it does for an older DownloadPulse (`404`).
 
-## 2c. The server's identity (1.0.8)
+## 2c. The server's identity and the secured connection (1.0.8; 1.0.16, AUDIT-1.0.16 AC-01)
 
 Whatever listens at the address an extension knows (another program on
-`127.0.0.1:8095` while DownloadPulse is stopped, on a shared computer) would
-otherwise receive the browser token and, for a video or a captured download,
-the person's sign-in on that site. A server that advertises
-`capabilities.identity: 1` in its session answer proves it is the one that
-issued the token, before the extension sends the token again:
+`127.0.0.1:8095` while DownloadPulse is stopped, on a shared computer, or one
+relaying to the real DownloadPulse) would otherwise receive the browser token
+and, for a video, a captured download or a sign-in question, the person's
+sign-in. Two mechanisms answer this, by connection:
+
+- an **unsecured** connection proves the server's identity with the token's
+  own digest (identity v1, 1.0.8). This authenticates the server to the
+  extension; it gives **no confidentiality**: anything that relays the check to
+  the real server passes it, and then reads what follows (known limits below);
+- a **secured** connection (the desktop application, 1.0.16) holds a trust key
+  agreed at pairing (§1) that never travels. Its identity proof (v2) is made
+  with that key, and everything sensitive travels sealed under it (§2d).
+
+### Identity v1 (1.0.8): unsecured connections only
+
+A server that advertises `capabilities.identity: 1` in its session answer
+proves it is the one that issued the token, before the extension sends the
+token again:
 
 `POST /api/browser/v1/identity` `{token_id, nonce, origin}` (no credential) →
 `{protocol, identity: 1, proof}`, where
@@ -224,14 +355,19 @@ proof = hex(HMAC-SHA256(key = SHA-256(raw token), message =
   extension sends 128 random bits). `origin`: the server's address exactly as the
   extension knows it (`http://127.0.0.1:8095`), no path.
 - **The key** is the token's own digest -- the `verifier` this server already
-  keeps (`accounts.browser_identity_proof`): nothing new is issued at pairing or
-  stored, the pairing answer is unchanged, and a browser connected before 1.0.8
-  can be proven too. The verifier never leaves the server; the token is never
-  sent for the check.
+  keeps (`accounts.browser_identity_proof`). The verifier never leaves the
+  server; the token is never sent for the check. Any holder of the token can
+  compute the same proof, so a program that has read the token can answer
+  it: this proof is never the protection of a secured connection, and it is
+  **never answered for a secured connection's token** (1.0.16:
+  `browser_identity_proof` returns nothing for a row with a trust key).
 - **Answers.** `404 browser.identity.unknown` for no such browser token (an
-  Integration token's ID too). A revoked browser token is still proven: the
-  extension then sends the token and hears its own `401`, as before.
-  `422 browser.identity.invalid` for a malformed nonce or origin.
+  Integration token's ID too). A secured connection's token is answered only
+  with identity v2 (below), or `404` when the origin is not the current Local
+  Port's. A revoked
+  browser token is still proven: the extension then sends the token and hears
+  its own `401`, as before. `422 browser.identity.invalid` for a malformed nonce
+  or origin.
 - **Limits** (`429 browser.identity.rate_limited`). Proofs: 600 per browser token
   per 10 minutes, counted for that token alone. Refusals (malformed, unknown token
   ID): 60 per peer and 6000 installation-wide per 10 minutes. Behind a reverse
@@ -242,20 +378,24 @@ proof = hex(HMAC-SHA256(key = SHA-256(raw token), message =
   `identity: 1`, it checks before the first request carrying that token every
   30 seconds or after any failed request, and again before every send carrying
   a sign-in. A failed check sends nothing (the server counts as unreachable).
-  It sends a sign-in to DownloadPulse on this computer only once that has
-  proven itself. An extension that does not know the route never calls it; a
-  server that never advertised it keeps working as before, except that no
-  sign-in goes to an unproven loopback address.
+  An extension that does not know the route never calls it; a server that
+  never advertised it keeps working as before. 1.0.16: the extension sends no
+  sign-in (cookies or typed answers) to a loopback DownloadPulse over an
+  unsecured connection at all, proven or not (D-T2, D-T8); the extension keeps
+  its `identity@<origin>` record for a secured connection too, so an older
+  build put back still asks for v1 and is refused (review S7).
 - **What it does not cover.** On a server installation the origin is the
   extension's claim: the server does not check it against its own address (a
   reverse proxy or a container's port mapping would make that wrong). Over HTTPS
   the certificate already proves the server; the check matters for plain HTTP,
   above all on this computer. The desktop application does check it (below).
-- **Known limits** (accepted). *Relay:* a listener on the extension's
-  configured address that can itself reach the real server can pass the
-  extension's `{token_id, nonce, origin}` on and hand back the real server's
-  proof, so the check passes and the extension then sends it the token (and a
-  sign-in). The desktop application does not always hold the extension's
+- **Known limits** (accepted for unsecured connections). *Relay:* a listener on
+  the extension's configured address that can itself reach the real server can
+  pass the extension's `{token_id, nonce, origin}` on and hand back the real
+  server's proof, so the check passes and the extension then sends it the token.
+  On the desktop application this no longer reaches a sign-in: since 1.0.16 a
+  sign-in goes to DownloadPulse on this computer only over a secured
+  connection. The desktop application does not always hold the extension's
   address (1.0.9, AUDIT-1.0.9 R1-1): Local Port may have been taken before it
   started (it then runs on its internal port only), a changed Local Port gives
   the old one up, and it listens on `127.0.0.1` only, where Chromium tries
@@ -276,6 +416,326 @@ proof = hex(HMAC-SHA256(key = SHA-256(raw token), message =
   checks fail -- and it sends nothing -- until the window passes. Other tokens'
   budgets are untouched, and no proof reveals the token.
 
+### Identity v2 and the secured connection (1.0.16)
+
+For a token whose row holds a trust key, and an `origin` that names the
+current Local Port, the same route answers
+`{protocol, identity: 2, epoch, proof}`, where
+`proof = b64(HMAC-SHA256(HKDF(K_root, "DOWNLOADPULSE_BROWSER/1|identity"),
+canon("dp-identity-2", origin_c, token_id, epoch, nonce)))` and `origin_c` is
+the canonical `http://127.0.0.1:<Local Port>` (§1). The same per-token limit
+applies. The extension holding that connection's trust accepts only this
+proof, at its own epoch:
+
+- **proven** -- the connection is secured now, and sealed operations may go;
+- **a correct v1 proof instead** -- this DownloadPulse no longer holds the
+  connection's trust (restored from a backup, its key unrecoverable -- B2 --
+  or rolled back to an older version): the extension marks it *trust lost*,
+  ordinary operations continue, nothing that would be sealed is sent, and the
+  popup says so (`popupSecureLost`) and offers **Secure connection** again
+  where DownloadPulse advertises `trust`. DownloadPulse answers v1 for such a
+  connection only because its key is unrecoverable
+  (`accounts.browser_identity_proof`), and refuses it every sealed operation,
+  plaintext too (`409 browser.trust.lost`, `browser_routes._secured`): a
+  connection once secured is never taken as unsecured;
+- **any other v2 answer** (another epoch, or a proof that is not this trust
+  key's) -- `trust_failed`: something answers as a secured DownloadPulse but
+  cannot prove this connection. Nothing is sent, and the popup shows it as
+  **Secure connection can't be verified** (red; never "unreachable") with
+  **Connect again**, which forgets the connection here without sending its
+  token and starts a new secure pairing; the old entry is removed in
+  **My Account › Connected browsers**;
+- **anything else** (no answer, not DownloadPulse) -- unreachable; nothing is sent.
+
+The popup's four states for a connection to DownloadPulse on this computer:
+unreachable (no answer); awaiting secure enrollment (**Secure connection**,
+`popupSecureOffer`); trust invalid or unavailable (lost: **Secure connection**
+again, `popupSecureLost`; unverifiable: **Connect again**, `popupTrustInvalid`);
+removed or revoked (the token refused: forgotten here, and said so).
+
+**No plaintext fallback.** Once the extension holds a trust key for a
+connection, every submission, links intent and sign-in answer to it goes
+sealed or not at all (`securedConnection` throws `not_secured`; the send is
+reported as "Not sent: this connection to DownloadPulse needs securing again.
+Open the extension's popup to secure it."). A forced legacy pairing (a relay
+stripping `enroll`) can only create a new, unsecured connection, to which no
+sign-in goes; it cannot downgrade one already secured.
+
+**Where the key lives.**
+- *DownloadPulse:* `account_tokens.trust_epoch`, `trust_key` and
+  `trust_enrolled_at`, on the browser token's own row in the 0600 database.
+  `trust_key` is `K_root` **wrapped** (B2, operator option A):
+  `w1.<b64 iv>.<b64 AES-256-GCM(W, K_root, aad=canon("dp-trust-wrap-1",
+  token_id, epoch))>`, where `W` is the installation's 32-byte wrapping key in
+  `browser-trust.key` beside the database (the data root): created on the first
+  secured connection, written whole to a private scratch file (`O_EXCL`, 0600,
+  fsync) and linked to its name, which never replaces an existing file, so
+  concurrent first enrollments agree on one key; read with `O_NOFOLLOW` and
+  refused unless owned by the running account with no group/other access
+  (POSIX) and exactly its magic and 32 bytes. Missing, corrupt, loosened,
+  linked or another installation's (`InvalidTag`) -- or no `trust_key` at all
+  while `trust_epoch` is set (a restore) -- is `TrustUnavailable`: the
+  connection stays secured and is refused everything sensitive until secured
+  again (in place, `/trust/start`, or by connecting again). A transient read
+  failure (EMFILE, ENFILE, EINTR, EAGAIN, ENOMEM, EBUSY, EIO) is `TrustBusy`
+  instead: `503 browser.trust.busy` with `Retry-After`, never trust lost and never the
+  v1 proof (corrective review F-3); a scratch copy a crash left is removed once
+  a minute old. A wrapping key that
+  cannot be made refuses the pairing (`account.browser_trust_unavailable`),
+  never stores a key bare. Revocation nulls the columns in the same `UPDATE`
+  that revokes. No route returns the key or `W`; the journal names the token's
+  id and name only.
+- *Extension:* `trust@<origin>` in the extension origin's IndexedDB:
+  `{tokenDigest, tokenId, epoch, root}`, `root` a non-extractable WebCrypto key;
+  deleted when the connection is removed.
+- *Backups* (`services/backup.py`): a restore point never holds a trust key.
+  `_sqlite_backup` copies the live database into a private scratch file in the
+  data root (never the Backup Folder, whose permissions an Admin chooses),
+  scrubs it there with `PRAGMA secure_delete=ON` (`scrub_trust`: `trust_key`
+  set to `NULL`, wrapped or not; the epoch kept), writes the restore point's database from it with
+  `VACUUM INTO` (a fresh file built from live rows only) and deletes the
+  scratch files (review B1). A restore's staged copy is scrubbed the same way
+  before it is activated (`_scrub_staged`), so a crafted upload can never install
+  a trust key. After any restore, every secured connection is *trust lost*
+  (its epoch without a key): refused every sealed operation, plaintext too,
+  until its person secures it again (D-T6 as conditioned; B2). No backup -- of
+  this version, or of an older one after a rollback -- holds `browser-trust.key`:
+  v1.0.15's backup copies the database, `config.json` and `avatar.<ext>` by
+  name, its Save Backup packages exactly the restore point's members, and no
+  1.0.15 route reads a file from the data root (traced: GATE2-DESIGN.md
+  §18.11; proven by running v1.0.15's own code, relay proof Q5).
+
+**What the secured connection does not cover** (residuals, stated as such):
+
+- **D-T7 (accepted, narrowed).** The browser token still travels in the
+  `Authorization` header over plain HTTP on loopback, on every request. A
+  program that reads it can use the ordinary, unsealed routes (§2d) as that
+  browser: read its jobs' metadata (display names, source summaries without
+  query or credentials), pause, resume, withdraw, answer a playlist selection,
+  reorder its queue, disconnect it. The token alone cannot submit to a secured
+  connection (a plain body is `409 browser.trust.sealed_required`), cannot
+  open a sealed envelope, cannot answer a sign-in, and cannot forge an
+  authenticated answer or an identity v2 proof.
+- **Upgrade prompts a person did not start.** A token holder can start an
+  upgrade (`/trust/start`), superseding a pending one (5 per token per 10
+  minutes: denial of service only). If the person approves a **Secure a
+  connected browser** dialog they did not start, that holder gains the
+  connection's sealed authority. The person's own extension then fails closed:
+  DownloadPulse now proves the connection at an epoch the extension does not
+  hold, so the extension can't prove it and sends nothing more; its popup shows
+  **Secure connection can't be verified** with **Connect again**. It does not
+  secure that connection again in place, because `/trust/start` is itself
+  behind the connection's proof. **Connect again** forgets it here and pairs
+  anew; removing the old one in **Connected browsers** also ends the other
+  holder's use. The same applies if an
+  upgrade's commit answer is lost and not collected before the upgrade expires.
+  The window says "Only connect a browser you started this from yourself,
+  just now."
+- **D-T9 (recorded).** Plain-HTTP servers on the person's network (after the
+  extension's insecure-connection consent) are not secured. The extension never
+  sends them a sign-in -- cookies (`signInMayTravel`) or typed answers
+  (`signInMaySend`) -- but links, captured files and the token cross the
+  network unencrypted, unprotected by the sealed channel.
+- **D-T1 / D-T4 (time-bounded).** The desktop application still accepts
+  plaintext `cookies` in a submission from an **unsecured** token (an older
+  extension), until the next minor release after the new extension is in the
+  stores (release obligation D-T4). This is a legacy acceptance, not a
+  guarantee.
+- **B2 (closed: operator option A).** A rollback of the desktop application
+  to 1.0.15 keeps the `trust_*` columns, and 1.0.15's backup copies the database
+  without scrubbing them -- but the trust key there is wrapped, and the wrapping
+  key file is in no 1.0.15 backup or package. Trust survives the rollback and a
+  re-upgrade on the same installation. Residual (out of scope, as below): a
+  program running as the same OS account can read both the database and the
+  key file. Windows and macOS file protection of `browser-trust.key` is part of
+  the release-blocking S1-W / S1-M proofs.
+- **Out of scope.** Programs running as the same OS account, or as
+  administrator/root, can read the extension's and DownloadPulse's storage and
+  memory. The sealed channel protects data between the extension and
+  DownloadPulse only; it says nothing about what DownloadPulse does with it
+  afterwards (sign-ins and cookies are still held in memory for their download,
+  as before). It is not end-to-end beyond DownloadPulse.
+
+## 2d. Sealed operations and authenticated answers (1.0.16)
+
+A request from a secured connection is recognised by its token
+(`browser_routes._secured`): such a request must carry `X-DP-Nonce`, a fresh
+22-character request nonce of the extension's, which DownloadPulse's
+authenticated answer is bound to (`400 browser.trust.nonce_required`
+otherwise).
+
+**Nonces.** `POST /api/browser/v1/trust/nonce` (the browser token; secured
+connections only, else `409 browser.trust.not_secured`) → `{nonce,
+expires_in: 120}`. Each nonce is held **in memory** only
+(`browser_trust.NonceStore`), bound to the token and epoch, for 120 s, at most 32
+outstanding per token (the oldest dropped). Opening an envelope pops its nonce
+first, whatever the outcome, so it is never tried twice. A restart empties the
+store: every envelope sealed before it is refused (fail closed). A new epoch, a
+revoked token or another connection's nonce is refused alike.
+
+**Sealed request.** The body is exactly `{"sealed": {v: 1, epoch, nonce, salt,
+iv, ct}}` (for `jobs.input` the `sealed` object also names `resource`), nothing
+else; `v` must be 1 and `epoch` the row's. The plaintext is the complete ordinary request body; the route opens it
+and hands it **unchanged** to the same owner, so admission and acceptance are
+the ordinary ones.
+
+```
+key = HKDF-SHA256(K_root, salt = 16 random bytes, info = "DOWNLOADPULSE_BROWSER/1|seal")
+ct  = AES-256-GCM(key, iv = 12 random bytes, plaintext = JSON body,
+      aad = canon("dp-seal-1", op, origin_c, token_id, epoch, nonce, method_path, resource))
+```
+
+`method_path` is the HTTP method and the request's path (`POST
+/api/browser/v1/jobs/<id>/input`). DownloadPulse supplies `origin_c`, the
+authenticated `token_id`, the row's `epoch`, the issued `nonce` and the actual
+`method_path`, so a change of route, job, connection, epoch or operation fails
+the AEAD. Every failure is one refusal, `400 browser.trust.refused`, naming
+nothing; a secured connection's plain body is `409 browser.trust.sealed_required`.
+
+| `op` | Route | Plaintext | `resource` | Answer |
+|---|---|---|---|---|
+| `jobs.submit` | `POST /api/browser/v1/jobs` | the whole submission: `idempotency_key`, `source` (links, magnet, or the `.torrent`/`.nzb`/`.meta4` bytes), `display_name`, `client_reference`, `cookies`, `referrer`, `acquisition_scopes`, `grouping` | `""` | `jobs.submit-receipt` (the job view) |
+| `links.intent` | `POST /api/browser/v1/links/intent` | `{links}` | `""` | `links.intent-answer` (the ordinary intent answer; LI-A) |
+| `jobs.input` | `POST /api/browser/v1/jobs/{id}/input` | `{challenge_id, generation, binding, method, <fields>}` | `challenge_id|generation` as the extension was shown it; after opening, the plaintext's own `challenge_id|generation` must equal it | `input-verdict` |
+
+The idempotency key inside a sealed submission keeps a resend within the
+nonce's lifetime idempotent. A sealed sign-in answer is a sign-in answer like
+any other once opened: `ExternalClients.answer_input` → `submit_input`, with
+the generation, binding and demand fences, held only in memory for that download
+(INPUT_REQUIRED_LIFECYCLE.md).
+
+**Authenticated answers.** To a secured connection these answers are
+`{payload: "<JSON>", auth: {v: 1, epoch, mac}}` (`Secured.answer`), with
+
+```
+mac = b64(HMAC-SHA256(HKDF(K_root, "DOWNLOADPULSE_BROWSER/1|d2e"),
+      canon("dp-d2e-1", type, origin_c, token_id, epoch, request_nonce, method_path, payload)))
+```
+
+where `request_nonce` is the request's `X-DP-Nonce` and, for a sealed request,
+`"<X-DP-Nonce>.<the envelope's issued nonce>"` (AC-01 LI-A): the issued nonce is
+inside the seal's AAD and used once, so an answer to one sealed request never
+verifies for another spliced under its header.
+
+| `type` | Route |
+|---|---|
+| `jobs.submit-receipt` | `POST /api/browser/v1/jobs` |
+| `input-challenge` | `GET /api/browser/v1/jobs/{id}/input` (the complete public challenge: id, generation, reason, recipient, methods and fields, fingerprint, binding) |
+| `input-verdict` | `POST /api/browser/v1/jobs/{id}/input` |
+| `links.intent-answer` | `POST /api/browser/v1/links/intent` (LI-A) |
+
+They are authenticated, **not encrypted**. The extension believes a receipt,
+question, verdict or links intent only once its MAC verifies under the request
+nonce it sent (and the issued nonce it sealed under); otherwise the send counts
+as failed, the question is not shown, and nothing is sent after an intent.
+
+**Ordinary (unsealed) routes**, for a secured connection as for any other,
+with the bearer token and no authenticated answer (the D-T7 residual, §2c):
+`GET`/`DELETE /api/browser/v1/session`, `POST /api/browser/v1/identity`,
+`POST /api/browser/v1/application/show`, `GET /api/browser/v1/jobs`,
+`GET /api/browser/v1/jobs/{id}`, `GET /api/browser/v1/telemetry`,
+`POST …/jobs/{id}/withdraw`, `GET`/`POST …/jobs/{id}/selection`,
+`POST …/jobs/{id}/controls`, `GET`/`POST /api/browser/v1/queue`, and the
+pairing and `trust/*` routes themselves. None of them accepts or returns a
+trust key, a typed credential, cookies or a submission's source body.
+
+## 2e. What goes where (the extension's rule, 1.0.16)
+
+| DownloadPulse reached | Connection | Submissions, links intent | Site cookies | Typed sign-in answers |
+|---|---|---|---|---|
+| desktop application on this computer, 1.0.16+ | secured | sealed | sealed | sealed |
+| the same | unsecured (made before) | in the clear, as before | not sent | not sent |
+| the same | trust lost (restored, or its key unrecoverable) or unverifiable | not sent until secured again; DownloadPulse refuses them (`browser.trust.lost`) | not sent | not sent |
+| a loopback server installation, or a desktop application before 1.0.16 | unsecured (cannot be secured) | in the clear, as before | not sent (D-T2, D-T8) | not sent |
+| a server over HTTPS | -- | over HTTPS, unchanged | over HTTPS | over HTTPS |
+| a plain-HTTP server on the person's network (after consent) | -- | in the clear, unchanged (D-T9) | never sent | never sent |
+
+The popup says, for a loopback connection that cannot be secured: "Sign-ins
+and cookies aren't sent to this DownloadPulse from this browser. Update
+DownloadPulse on this computer, or connect over HTTPS." For one that can be
+secured and is not, it offers **Secure connection**, never as a prompt (D-T3).
+The extension's disclosure changed with this (`CONSENT_VERSION` 4), so every
+connection asks the person's agreement once more.
+
+## 2f. The desktop window: the one place a pairing is approved (1.0.16)
+
+A browser connecting to DownloadPulse on this computer is approved only in
+the native window the supervisor launched, never in a browser tab, which
+anything listening on this computer could serve or open.
+
+- **The window's port is held for the whole run.** `supervisor.bind_window_socket`
+  binds the window's `127.0.0.1` port (the remembered one if free, else any)
+  before the backend starts -- `SO_EXCLUSIVEADDRUSE` on Windows, no
+  `SO_REUSEPORT` on POSIX -- and the supervisor keeps its own copy of the
+  listening socket until the run ends. The backend inherits it
+  (`DOWNLOADPULSE_DESKTOP_SOCKET`; `desktop_serve` runs uvicorn on it). From the
+  first moment the window could load anything to the run's end, no other
+  program can bind that port: a window whose backend is gone waits on a socket
+  nobody answers, never on another listener.
+- **A single-use ticket per shell launch.** The supervisor draws a 128-bit
+  ticket, gives it to the backend on its private control channel (op
+  `window_ticket`), and launches the shell at
+  `http://127.0.0.1:<port>/#dp-window=<ticket>` (`shell_argv`; the fragment is
+  never sent to a server). The page reads it, removes it from the address
+  (`history.replaceState`) and redeems it: `POST /api/desktop/window/session`
+  `{ticket}` → `{credential}` (`Cache-Control: no-store`). The ticket is good
+  for 60 s (`WINDOW_TICKET_SECONDS`) and for one redemption; redeeming it
+  issues a fresh 256-bit credential. A wrong ticket consumes nothing; a new
+  launch's ticket ends the previous credential. Refused: `403
+  desktop.window_credential`.
+- **Redemption admission** (`desktop_listener.window_session_request`, checked
+  before the ticket is looked at; review S6): a direct request to the window's
+  own address, not through Local Port's relay and without forwarding headers
+  (`window_request`); `Host` exactly `127.0.0.1:<window port>`; `Origin`, when
+  sent, exactly `http://127.0.0.1:<window port>`; `Sec-Fetch-Site`, when sent,
+  `same-origin`; and on Linux the peer check below. A page the person has open
+  elsewhere, rebinding a name to `127.0.0.1`, names another `Host` or `Origin`.
+- **The credential** lives only in the window origin's `sessionStorage` (the
+  origin includes the port) and is sent only as the `X-DP-Window` header of the
+  window's own same-origin `fetch` calls, with `redirect: "error"` -- never a
+  cookie (cookies are not port-isolated), a URL, a form or an event-stream
+  address.
+- **Window-only routes** (`_require_window_credential`: `window_request` and a
+  valid `X-DP-Window`): `GET /api/desktop/browser-pairings` (`{pairings: [{ref,
+  kind: pairing|upgrade|legacy, client_name, numbers | code, requested_at}]}`:
+  never a device code, key or token), `POST /api/desktop/browser-pairings/{ref}/approve`
+  `{label}` and `…/deny`. The window polls the list every 2 s and asks about
+  each pairing in turn: numbers for a secure pairing or upgrade, the code for a
+  legacy one.
+- **Linux: the peer's account.** Another account can read the shell's command
+  line, ticket included (`/proc/<pid>/cmdline`). So the redemption also
+  requires that the connection's client end belongs to this backend's account:
+  `peer_owner_uid` reads `/proc/net/tcp` and `/proc/net/tcp6` for the one
+  ESTABLISHED row whose local address is the request's client and whose remote
+  address is this server (the client's socket; DownloadPulse's own accepted
+  socket is the reverse row and is never matched -- review S4). Zero rows,
+  several, or an unreadable table refuse; the row's UID must equal the
+  backend's own.
+- **Windows and macOS: not yet shown.** `window_peer_is_own_account` returns
+  true there, on the premise that another non-admin account cannot read the
+  shell's command line. That premise is a **release-stage proof, release-blocking**
+  (S1-W for Windows/WebView2, S1-M for macOS/WKWebView), not yet demonstrated;
+  if it fails, that platform needs a peer-owner check like Linux's.
+- **Not covered.** A process of the same account can read the ticket and
+  redeem it first; the window then holds no credential and asks nothing
+  (fail closed). There is no fallback to an unauthenticated approval anywhere.
+
+## 2g. Mixed versions (1.0.16)
+
+| Extension / DownloadPulse | Existing connections | New connections |
+|---|---|---|
+| new / new desktop | work; sign-ins and cookies withheld until **Secure connection** (once, in place, same token, new epoch) | secure pairing (§1) |
+| older (1.0.17 and earlier) / new desktop | work as before: identity v1 answered (unsecured tokens only); plaintext cookies still accepted from them (D-T1) until the D-T4 sunset | the older extension opens a tab, which refuses approval ("Approve this browser in the DownloadPulse window."); the window shows a legacy dialog with the `XXXX-XXXX` code; the token is collected in the clear; the connection stays **unsecured**. An older extension cannot pair securely or secure a connection |
+| new / older desktop (1.0.15 and earlier) | work; on loopback no cookies or typed sign-ins (D-T2); the popup says to update DownloadPulse | `enroll` is ignored: a legacy pairing, unsecured; "Secure connection" is offered once DownloadPulse is updated |
+| extension rolled back (new → older) | the older extension still finds its `identity@` record and asks for a proof; for a secured token DownloadPulse answers only v2, which the older extension cannot check, so it counts the server as unreachable and sends nothing; remove and pair again (legacy) | legacy pairing |
+| new / desktop rolled back to 1.0.15 | 1.0.15 answers only v1: the extension treats each secured connection as *trust lost*: ordinary operations continue, no submission, links intent, cookie or sign-in is sent; remove and pair again to send. See also B2 (§2c), open | legacy pairing, unsecured |
+| new / loopback server installation | unsecured: ordinary use and submissions; no sign-ins (D-T8); use HTTPS | legacy tab pairing (the tab approves on a server), unsecured |
+| new / server over HTTPS | unchanged | unchanged (tab) |
+| new / plain-HTTP server on the network | unchanged (D-T9) | unchanged (tab) |
+
+The extension needs Chromium 133 or later (X25519 in WebCrypto) from 1.0.16;
+its Firefox minimum (140; Android 142) already covers Firefox's X25519 (130).
+
 ## 3. Disconnecting
 
 | Who | Route |
@@ -291,7 +751,9 @@ token for someone else; only the person's own approval does.
 
 The journal records `administration.browser_connected` (account, token id and
 name, requesting address) and `administration.browser_disconnected` (by its
-owner or by an Admin). No event holds a secret.
+owner or by an Admin), and (1.0.16) `administration.browser_secured` when an
+existing connection is secured in place. No event holds a secret. Revoking a
+browser token also clears its trust key (§2c).
 
 ## 4. Origins
 

@@ -81,11 +81,19 @@ class Backend:
                 extra[key] = os.environ[key]
         extra.update(self.env)
         (self.root / "data").mkdir(parents=True, exist_ok=True)
+        handed = tuple(ends)
+        if self.supervised:
+            # As the supervisor does (AUDIT-1.0.16 AC-01 P2): the window's socket bound here and
+            # inherited by the backend (application.desktop_serve), held until this backend stops.
+            self.listening = supervisor.bind_window_socket(self.port)
+            self.port = self.listening.getsockname()[1]
+            extra["DOWNLOADPULSE_DESKTOP_SOCKET"] = str(supervisor.socket_handle(self.listening))
+            handed += (self.listening.fileno(),)
         argv = supervisor.backend_argv({"backend": BACKEND}, self.port) if self.supervised else [
             sys.executable, "-m", "uvicorn", "main:app", "--app-dir", str(BACKEND), "--host", "127.0.0.1",
             "--port", str(self.port), "--workers", "1", "--no-access-log"]
         self.owned = await self.processes.spawn("backend", argv, env=self.processes.environment(extra),
-                                                pass_fds=tuple(ends))
+                                                pass_fds=handed)
         if self.channel:
             self.channel.started()
         self.log = asyncio.ensure_future(self._collect())
@@ -138,6 +146,9 @@ class Backend:
             if await self.ended(30) is None:
                 await self.processes.terminate(self.owned, "backend", grace=5)
         self.processes.forget("backend")
+        if getattr(self, "listening", None) is not None:
+            self.listening.close()
+            self.listening = None
 
 
 @pytest.mark.asyncio

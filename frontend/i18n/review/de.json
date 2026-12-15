@@ -34070,6 +34070,14 @@
     "ai-review"
    ]
   },
+  "help.topic.backups.backups.browser_connections": {
+   "source": "476334530cf49916",
+   "translation": "55513bb1a4e10bdd",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
   "help.topic.heading.statistics_snapshots": {
    "source": "5fa4e0c1b4b1ccbe",
    "translation": "d3f60e89a19a0f68",
@@ -35014,6 +35022,14 @@
     "ai-review"
    ]
   },
+  "help.topic.deployment_type.local_port.browsers": {
+   "source": "0c8d6771efccd30c",
+   "translation": "174eb2424942acdf",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
   "help.settings.access_integrations.local_port": {
    "source": "f91b8050d39e9911",
    "translation": "75c2eac5c58fe617",
@@ -35160,6 +35176,66 @@
     "ai-review"
    ]
   },
+  "browser.pairing.field.numbers": {
+   "source": "b0640f0fc46040e7",
+   "translation": "574ff692ac4eaa56",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "browser.pairing.numbers_hint": {
+   "source": "af0c6a6ec1a9ecaa",
+   "translation": "c3440b519c255514",
+   "provenance": [
+    "ai-generated",
+    "ai-review",
+    "ai-back-translation"
+   ],
+   "backTranslation": "Confirm only if your browser shows the same numbers."
+  },
+  "browser.pairing.secure_title": {
+   "source": "0d781e191355b04d",
+   "translation": "8d65eb085a3af241",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "browser.pairing.secure_intro": {
+   "source": "5e6ea5c3d2b385e5",
+   "translation": "9a5ce0d809fc1ef2",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "browser.pairing.secure_approve": {
+   "source": "1bced1d0ce55892e",
+   "translation": "562c265c93287878",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "browser.pairing.secured": {
+   "source": "052946f4c09adca9",
+   "translation": "72f6a8b0fc21d475",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "browser.pairing.legacy_unsecured": {
+   "source": "5a7f2a8fda86a375",
+   "translation": "ed703e2f3f6b0856",
+   "provenance": [
+    "ai-generated",
+    "ai-review",
+    "ai-back-translation"
+   ],
+   "backTranslation": "This browser's extension is an older version, therefore this connection is not secured: what it sends here, including sign-ins and cookies, is not encrypted. Update the extension and then secure the connection from there."
+  },
   "error.browser.pairing.not_found": {
    "source": "0c4068abe1265279",
    "translation": "6e3d35a82b1ff56c",
@@ -35211,6 +35287,14 @@
   "error.account.browser_token_not_found": {
    "source": "798464198eb54095",
    "translation": "377097b2d45b4d1d",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "error.account.browser_trust_unavailable": {
+   "source": "ac5455153d076814",
+   "translation": "e1f40625ce357fad",
    "provenance": [
     "ai-generated",
     "ai-review"
@@ -35656,6 +35740,94 @@
   "error.browser.identity.unknown": {
    "source": "798464198eb54095",
    "translation": "377097b2d45b4d1d",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "error.browser.pairing.approve_in_window": {
+   "source": "ccdd01f6499dbf13",
+   "translation": "e6c115dd37a8685d",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "error.browser.trust.unsupported": {
+   "source": "3e2d33d5bac58f64",
+   "translation": "e3c7306a5d86b8ec",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "error.browser.trust.refused": {
+   "source": "62cc88710a354a2a",
+   "translation": "c26cd71276bae1ea",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "error.browser.trust.nonce_required": {
+   "source": "4382689bf3acba47",
+   "translation": "cde59631ac2d0543",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "error.browser.trust.sealed_required": {
+   "source": "5821670e4e116b1f",
+   "translation": "d3f9a63e18e88067",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "error.browser.trust.unavailable": {
+   "source": "81760e64a6411fc0",
+   "translation": "09263aebadd28185",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "error.browser.trust.rate_limited": {
+   "source": "a6b8fef0e98e83b6",
+   "translation": "89bd6d7abb98519e",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "error.browser.trust.not_secured": {
+   "source": "5797f1dcaa86e9b4",
+   "translation": "5019eb8ca74715ea",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "error.browser.trust.lost": {
+   "source": "b1653d27ebf2b4bc",
+   "translation": "d97d061342b55b2a",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "error.browser.trust.busy": {
+   "source": "a09d6c12e79557c1",
+   "translation": "0c2cf3c346d03b8d",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "error.desktop.window_credential": {
+   "source": "9de007670151a9cd",
+   "translation": "a7b201e4651032fd",
    "provenance": [
     "ai-generated",
     "ai-review"

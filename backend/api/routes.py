@@ -1564,6 +1564,71 @@ def _require_window(request: Request) -> None:
         raise DisplayError(403, "Only the DownloadPulse window can do this.", code="desktop.window_request_only")
 
 
+# ── the desktop window's own credential and its browser approvals (AUDIT-1.0.16 AC-01 P2) ──
+# A browser connecting to DownloadPulse on this computer is approved only here,
+# in the window the supervisor launched: its page redeems the launch's ticket
+# once (``application.desktop_control``) and sends the credential only as the
+# ``X-DP-Window`` header of its own same-origin requests.
+
+class DesktopWindowSession(BaseModel):
+    ticket: str = Field(max_length=64)
+
+
+class DesktopBrowserApproval(BaseModel):
+    label: str = Field(default="", max_length=128)
+
+
+def _require_window_credential(request: Request) -> None:
+    _require_window(request)
+    from application.desktop_control import window_credential_valid
+    if not window_credential_valid(request.headers.get("x-dp-window")):
+        raise DisplayError(403, "Only the DownloadPulse window can do this.", code="desktop.window_credential")
+
+
+@router.post("/desktop/window/session")
+async def desktop_window_session(body: DesktopWindowSession, request: Request):
+    _require_desktop("Only the desktop application has a window.", "desktop.window_only")
+    from application.desktop_control import redeem_window_ticket
+    from application.desktop_listener import window_session_request
+    credential = redeem_window_ticket(body.ticket) if window_session_request(request) else None
+    if credential is None:
+        raise DisplayError(403, "Only the DownloadPulse window can do this.", code="desktop.window_credential")
+    return JSONResponse({"credential": credential}, headers={"Cache-Control": "no-store"})
+
+
+@router.get("/desktop/browser-pairings")
+async def desktop_browser_pairings(request: Request):
+    """The browsers asking to connect, for the window to ask its person:
+    the numbers each shows (a secure pairing or an upgrade), or an older
+    extension's code."""
+    _require_window_credential(request)
+    from auth.browser_pairing import pairing_store
+    return {"pairings": await pairing_store.window_pending()}
+
+
+async def _answer_browser(request: Request, ref: str, approve: bool, label: str):
+    _require_window_credential(request)
+    from auth.accounts import AccountRefused
+    from auth.browser_pairing import PairingRefused, pairing_store
+    try:
+        pairing = await pairing_store.window_answer(ref, approve, request.state.principal.account_id, label)
+    except PairingRefused as exc:
+        raise DisplayError(404, str(exc), code=exc.code) from None
+    except AccountRefused as exc:
+        raise refusal(403 if exc.code == "account.browser_not_permitted" else 422, str(exc), exc) from None
+    return {"ok": True, "status": pairing.status}
+
+
+@router.post("/desktop/browser-pairings/{ref}/approve")
+async def desktop_approve_browser(ref: str, body: DesktopBrowserApproval, request: Request):
+    return await _answer_browser(request, ref, True, body.label)
+
+
+@router.post("/desktop/browser-pairings/{ref}/deny")
+async def desktop_deny_browser(ref: str, request: Request):
+    return await _answer_browser(request, ref, False, "")
+
+
 @router.put("/desktop/window-state")
 async def desktop_window_state(body: DesktopWindowState, request: Request):
     _require_window(request)

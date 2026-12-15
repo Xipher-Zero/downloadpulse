@@ -300,6 +300,14 @@ async def ensure_schema(db) -> None:
     # Every token issued before browser tokens existed is an Integration token.
     await _ensure_column(db, "account_tokens", "kind", "TEXT NOT NULL DEFAULT 'integration'")
     await db.execute("UPDATE account_tokens SET client_id=id WHERE client_id IS NULL")
+    # A connected browser's trust (``auth.browser_trust``, AUDIT-1.0.16 AC-01): the key it
+    # and DownloadPulse agreed in a verified exchange (stored wrapped, B2), its epoch and
+    # when. No epoch: an unsecured connection. An epoch without a recoverable key (a restored
+    # backup, whose every copy ``services.backup`` scrubs of the key): trust lost, refused
+    # everything sensitive until secured again -- never unsecured.
+    await _ensure_column(db, "account_tokens", "trust_epoch", "TEXT")
+    await _ensure_column(db, "account_tokens", "trust_key", "TEXT")
+    await _ensure_column(db, "account_tokens", "trust_enrolled_at", "TEXT")
     await _ensure_column(db, "accounts", "username", "TEXT")
     # NULL: the account never chose Easy or Advanced, which is Advanced
     # (``services.account_appearance.load_presentation``).
@@ -1038,7 +1046,7 @@ async def _revoke_browsers(db, account_id: str, why: str) -> None:
                              (str(account_id), TOKEN_KIND_BROWSER))
     if not rows:
         return
-    await db.execute("UPDATE account_tokens SET revoked_at=? WHERE account_id=? AND kind=? AND revoked_at IS NULL",
+    await db.execute("UPDATE account_tokens SET trust_epoch=NULL, trust_key=NULL, revoked_at=? WHERE account_id=? AND kind=? AND revoked_at IS NULL",
                      (_now(), str(account_id), TOKEN_KIND_BROWSER))
     for row in rows:
         await record(db, JournalEvent(
@@ -1081,7 +1089,7 @@ async def delete_account(actor_id: str, account_id: str) -> list[int]:
         # A removed account's username is released with its password.
         await db.execute("UPDATE accounts SET enabled=0, username=NULL, deleted_at=? WHERE id=?",
                          (_now(), account.id))
-        await db.execute("UPDATE account_tokens SET revoked_at=? WHERE account_id=? AND revoked_at IS NULL",
+        await db.execute("UPDATE account_tokens SET trust_epoch=NULL, trust_key=NULL, revoked_at=? WHERE account_id=? AND revoked_at IS NULL",
                          (_now(), account.id))
         await db.execute("DELETE FROM account_notifications WHERE account_id=?", (account.id,))
         await db.execute("DELETE FROM account_appearance WHERE account_id=?", (account.id,))
@@ -1514,7 +1522,7 @@ async def create_token(account_id: str, label: str, *, succeeds: str | None = No
             if predecessor is None or str(predecessor["account_id"]) not in await _owned_account_ids(db, account.id):
                 raise AccountRefused("The token to succeed does not exist", code="account.token_successor_missing")
             client_id = str(predecessor["client_id"] or predecessor["id"])
-            await db.execute("UPDATE account_tokens SET revoked_at=? WHERE id=? AND revoked_at IS NULL",
+            await db.execute("UPDATE account_tokens SET trust_epoch=NULL, trust_key=NULL, revoked_at=? WHERE id=? AND revoked_at IS NULL",
                              (_now(), predecessor["id"]))
         await db.execute(
             "INSERT INTO account_tokens(id,account_id,label,verifier,created_at,client_id,kind) VALUES(?,?,?,?,?,?,?)",
@@ -1530,14 +1538,18 @@ async def create_token(account_id: str, label: str, *, succeeds: str | None = No
             "client_id": client_id}, raw
 
 
-async def issue_browser_token(account_id: str, label: str, *, requester: str = "") -> tuple[dict, str]:
+async def issue_browser_token(account_id: str, label: str, *, requester: str = "",
+                              trust: tuple[str, str] | None = None) -> tuple[dict, str]:
     """Issue a browser token for a person's own account, at the moment they
     approve a pairing (``auth.browser_pairing``). The raw secret is returned
     once, here, and never stored. The token is its own client, so each
     browser's work stays fenced from every other credential's. Only an active
     Admin or User account may hold one (``BROWSER_ROLES``). The connection is
     journaled in the same transaction, naming the requesting address but never
-    the secret."""
+    the secret. ``trust``: the (epoch, key) a verified secure pairing agreed
+    (``auth.browser_trust``), written on the same row in the same statement --
+    the key wrapped (``browser_trust.wrap_trust``, B2); a wrapping key that
+    cannot be made or read refuses the connection, never stores it bare."""
     label = str(label or "").strip()[:128]
     if not label:
         raise AccountRefused("A connected browser needs a name.", code="account.browser_token_label_required")
@@ -1547,14 +1559,20 @@ async def issue_browser_token(account_id: str, label: str, *, requester: str = "
         account = await _require(db, account_id)
         if not account.active or account.role not in BROWSER_ROLES:
             raise AccountRefused("This account can't connect a browser.", code="account.browser_not_permitted")
+        epoch, key = trust if trust is not None else (None, None)
+        if trust is not None:
+            key = _wrapped(token_id, epoch, key)
         await db.execute(
-            "INSERT INTO account_tokens(id,account_id,label,verifier,created_at,client_id,kind) VALUES(?,?,?,?,?,?,?)",
-            (token_id, account.id, label, _token_verifier(raw), _now(), token_id, TOKEN_KIND_BROWSER))
+            "INSERT INTO account_tokens(id,account_id,label,verifier,created_at,client_id,kind,trust_epoch,trust_key,"
+            "trust_enrolled_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
+            (token_id, account.id, label, _token_verifier(raw), _now(), token_id, TOKEN_KIND_BROWSER, epoch, key,
+             _now() if trust is not None else None))
         from db.event_journal import JournalEvent, record
 
         await record(db, JournalEvent(
             "administration", "administration.browser_connected", "info",
-            "A browser was connected to an account", "account", account.id,
+            ("A browser was connected to an account over a secured connection" if trust is not None
+             else "A browser was connected to an account"), "account", account.id,
             detail=f"token {token_id} ({label}); requested from {str(requester or 'unknown')[:64]}"))
     return {"id": token_id, "account_id": str(account_id), "label": label, "kind": TOKEN_KIND_BROWSER,
             "revoked_at": None, "client_id": token_id}, raw
@@ -1599,7 +1617,7 @@ async def revoke_token(account_id: str, token_id: str, *, kind: str | None = Non
             (str(token_id), str(account_id)))
         if row is None or (kind is not None and str(row["kind"]) != kind):
             return False
-        await db.execute("UPDATE account_tokens SET revoked_at=? WHERE id=? AND revoked_at IS NULL",
+        await db.execute("UPDATE account_tokens SET trust_epoch=NULL, trust_key=NULL, revoked_at=? WHERE id=? AND revoked_at IS NULL",
                          (_now(), row["id"]))
         if str(row["kind"]) == TOKEN_KIND_BROWSER:
             from db.event_journal import JournalEvent, record
@@ -1611,6 +1629,59 @@ async def revoke_token(account_id: str, token_id: str, *, kind: str | None = Non
                  else "A connected browser was disconnected by an Admin"),
                 "account", str(account_id), detail=f"token {row['id']} ({row['label']})"))
         return True
+
+
+def _wrapped(token_id: str, epoch: str, key: str) -> str:
+    """A trust key (unpadded base64) as stored: wrapped (B2). No wrapping key: refused."""
+    from auth import browser_trust
+
+    try:
+        return browser_trust.wrap_trust(str(token_id), str(epoch), browser_trust.unb64(key, 32))
+    except (browser_trust.TrustUnavailable, browser_trust.TrustBusy, browser_trust.TrustRefused):
+        raise AccountRefused("DownloadPulse can't secure this browser's connection now.",
+                             code="account.browser_trust_unavailable") from None
+
+
+async def browser_trust(token_id: str) -> tuple[str, bytes] | None:
+    """A connected browser's trust (epoch, key), while its token is active; None:
+    an unsecured connection (never secured), a revoked one, or no such browser
+    token. A connection once secured whose key cannot be recovered -- missing
+    (a restored backup holds none), or not unwrappable (B2) -- raises
+    ``browser_trust.TrustUnavailable``: it is never an unsecured one. A
+    transient failure to read the wrapping key raises ``TrustBusy``."""
+    from auth.browser_trust import unwrap_trust
+    from db.database import get_db
+
+    async with get_db() as db:
+        row = await db.fetchone("SELECT trust_epoch, trust_key FROM account_tokens "
+                                "WHERE id=? AND kind=? AND revoked_at IS NULL", (str(token_id), TOKEN_KIND_BROWSER))
+    if row is None or not row["trust_epoch"]:
+        return None
+    epoch = str(row["trust_epoch"])
+    return epoch, unwrap_trust(str(token_id), epoch, row["trust_key"])
+
+
+async def secure_browser(account_id: str, token_id: str, epoch: str, key: str) -> str | None:
+    """Secure an existing connection in place (its one-time upgrade): its trust
+    replaced by the one a verified exchange agreed, at a new epoch, so every
+    earlier envelope, MAC and nonce is void. The connection's name, its work
+    and its token are unchanged. Its label when done; None: no longer active.
+    The key is stored wrapped (B2); no wrapping key: AccountRefused."""
+    wrapped = _wrapped(token_id, epoch, key)
+    async with _transaction() as db:
+        row = await db.fetchone("SELECT label FROM account_tokens WHERE id=? AND account_id=? AND kind=? "
+                                "AND revoked_at IS NULL", (str(token_id), str(account_id), TOKEN_KIND_BROWSER))
+        if row is None:
+            return None
+        await db.execute("UPDATE account_tokens SET trust_epoch=?, trust_key=?, trust_enrolled_at=? "
+                         "WHERE id=? AND revoked_at IS NULL", (epoch, wrapped, _now(), str(token_id)))
+        from db.event_journal import JournalEvent, record
+
+        await record(db, JournalEvent(
+            "administration", "administration.browser_secured", "info",
+            "A connected browser's connection was secured", "account", str(account_id),
+            detail=f"token {token_id} ({row['label']})"))
+        return str(row["label"])
 
 
 # A browser's identity proof (``api.browser_routes.prove_browser_identity``, 1.0.8): what the
@@ -1630,9 +1701,22 @@ async def browser_identity_proof(token_id: str, nonce: str, origin: str) -> str 
     from db.database import get_db
 
     async with get_db() as db:
-        row = await db.fetchone("SELECT verifier, kind FROM account_tokens WHERE id=?", (str(token_id),))
+        row = await db.fetchone("SELECT verifier, kind, trust_epoch, trust_key FROM account_tokens WHERE id=?",
+                                (str(token_id),))
     if row is None or str(row["kind"] or "") != TOKEN_KIND_BROWSER:
         return None
+    if row["trust_epoch"] or row["trust_key"]:
+        # A secured connection is answered only by its trust key (``browser_trust``,
+        # identity v2): this proof, which any holder of the token can compute, never --
+        # unless its key cannot be recovered here (a restored backup, B2), when this proof
+        # tells the extension that DownloadPulse no longer holds it, to be secured again.
+        # Nothing sensitive is taken from it meanwhile (``api.browser_routes._secured``).
+        from auth.browser_trust import TrustUnavailable, unwrap_trust
+        try:
+            unwrap_trust(str(token_id), str(row["trust_epoch"] or ""), row["trust_key"])
+            return None
+        except TrustUnavailable:
+            pass
     message = "\n".join((BROWSER_IDENTITY_CONTEXT, nonce, origin)).encode("utf-8")
     return hmac.new(bytes.fromhex(str(row["verifier"])), message, hashlib.sha256).hexdigest()
 

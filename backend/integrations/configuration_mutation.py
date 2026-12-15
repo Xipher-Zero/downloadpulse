@@ -135,7 +135,7 @@ async def mutate_integration_configuration(
             # provider), and only as its owner's schema allows: an integer
             # 0-100, never coerced (``IntegrationSettings.preference``).
             if preference is not None and not definition.provider_preference:
-                raise InvalidIntegrationOptions("This integration has no provider priority",
+                raise InvalidIntegrationOptions("This service has no provider priority.",
                                                 code="integration.preference_unsupported")
             # Only a schema refusal is a refused option: anything else is a
             # failure of this code, not of the operator's input, and is not

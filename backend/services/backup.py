@@ -153,7 +153,14 @@ _COPY_CHUNK = 1024 * 1024
 #   table and its FTS5 table, both empty until its catch-up rebuilds them
 #   from the restored requests; only where the runtime has FTS5 trigram) --
 #   no row of the backup is added, changed or removed -- likewise both as a
-#   fresh installation and as one holding those four retained tables.
+#   fresh installation and as one holding those four retained tables;
+# * the released v1.0.15 schema (unchanged on 1.0.16 until browser trust),
+#   which it extends with the three nullable ``account_tokens.trust_*``
+#   columns -- NULL, an unsecured connection, for every browser it holds
+#   (``auth.browser_trust``; a trust key is never restored, ``scrub_trust``) --
+#   likewise both as a fresh installation and as one holding those four
+#   retained tables. (Where the runtime lacks FTS5 trigram, v1.0.15's schema
+#   is v1.0.14's, above.)
 _UPGRADABLE_SCHEMAS = frozenset({
     "sha256:a4d2f83098507bdf25863ca99a69111511929143094b395d67e94da0cf94767d",
     "sha256:4877a1c666288a4fbef8d6b8fdf9c92165cf7c153a246ce3cfbf3dd2727c7078",
@@ -178,6 +185,8 @@ _UPGRADABLE_SCHEMAS = frozenset({
     "sha256:c4d356a4890a2596040d5bfb256c1e7275c547686aa1c1582af60ae9292ce9b4",
     "sha256:97e0b56cf3122e9c11ab01bfa56d25c125cea461f7372a19b129569e4f777f0e",
     "sha256:7951d94cbe30b63e62864e146016fb0aa731ec8498fb3df9894752517525f4ea",
+    "sha256:04046f0ae73b92de2ec9ca802174ece8640e4f3fe2c69c2bfbfac9989708a02e",
+    "sha256:bea9993873974cbc86681e30170dc264f6f428ff072b183eb560631baa0c23fb",
 })
 _MAX_MANIFEST_BYTES = 64 * 1024
 CONTENTS_LABEL = "DP State"
@@ -275,14 +284,48 @@ def _chmod_private(path: Path, mode: int) -> None:
         pass
 
 
+def scrub_trust(conn: sqlite3.Connection) -> None:
+    """No connected browser's trust key in any copy of the database
+    (AUDIT-1.0.16 AC-01 P1): every backup is readable by anyone the
+    installation lets manage backups -- on the desktop application, any
+    account on the computer -- so the key that secures a browser's connection
+    never enters one, not even wrapped (B2: the wrapping key itself is never in
+    a backup), and none in a restored copy is ever believed. Its epoch stays: a
+    connection restored from a backup is still a SECURED one whose key
+    DownloadPulse no longer holds (``browser_trust.TrustUnavailable``), refused
+    everything sensitive until its person secures it again in the extension --
+    never an unsecured one."""
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(account_tokens)")}
+    if "trust_key" in columns:
+        conn.execute("UPDATE account_tokens SET trust_key=NULL WHERE trust_key IS NOT NULL")
+        conn.commit()
+
+
 def _sqlite_backup(source: Path, destination: Path) -> None:
-    with closing(_open_live(source)) as src:
-        with closing(sqlite3.connect(str(destination), timeout=30)) as dst:
-            src.backup(dst)
-            # A backup's database is one self-contained file: in rollback
-            # journal mode an ordinary read of it creates no sidecar. The live
-            # schema owner (init_db) returns a restored copy to WAL at start.
-            dst.execute("PRAGMA journal_mode=DELETE")
+    """The live database copied to ``destination`` without any browser trust:
+    copied first into a private scratch file beside the live database (the
+    data root, never the Backup Folder, whose permissions an Admin chooses),
+    scrubbed there with ``secure_delete`` so the old values are overwritten,
+    then written to ``destination`` by ``VACUUM INTO``, which builds a fresh
+    file from live rows only (AUDIT-1.0.16 AC-01 P1)."""
+    scratch = source.parent / f".backup-scrub-{uuid.uuid4().hex}"
+    try:
+        with closing(_open_live(source)) as src:
+            with closing(sqlite3.connect(str(scratch), timeout=30)) as private:
+                _chmod_private(scratch, 0o600)
+                src.backup(private)
+                private.execute("PRAGMA secure_delete=ON")
+                scrub_trust(private)
+                private.execute("PRAGMA journal_mode=DELETE")
+                private.execute("VACUUM INTO ?", (str(destination),))
+    finally:
+        for suffix in ("", "-journal", "-wal", "-shm"):
+            Path(f"{scratch}{suffix}").unlink(missing_ok=True)
+    with closing(sqlite3.connect(str(destination), timeout=30)) as dst:
+        # A backup's database is one self-contained file: in rollback
+        # journal mode an ordinary read of it creates no sidecar. The live
+        # schema owner (init_db) returns a restored copy to WAL at start.
+        dst.execute("PRAGMA journal_mode=DELETE")
     _chmod_private(destination, 0o600)
 
 
@@ -1231,6 +1274,9 @@ async def stage_restore(point_id: str) -> StagedRestore:
             from db import database as canonical
             await canonical.init_db(database)
             await asyncio.to_thread(_settle_staged, database)
+        # Whatever the restore point holds -- one added from elsewhere too -- no
+        # browser trust is restored (``scrub_trust``).
+        await asyncio.to_thread(_scrub_staged, database)
         document = json.loads((point.path / _CONFIG_MEMBER).read_text(encoding="utf-8"))
         document["backup_folder"] = get_settings().backup_folder
         config = config_stage / "restored-config.json"
@@ -1252,6 +1298,13 @@ async def stage_restore(point_id: str) -> StagedRestore:
 def _staged_schema(path: Path) -> str:
     with closing(_open_frozen(path)) as conn:
         return _fingerprint(conn)
+
+
+def _scrub_staged(path: Path) -> None:
+    with closing(sqlite3.connect(str(path))) as conn:
+        conn.execute("PRAGMA secure_delete=ON")
+        scrub_trust(conn)
+        conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
 
 
 def _settle_staged(path: Path) -> None:

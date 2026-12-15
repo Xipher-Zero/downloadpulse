@@ -187,7 +187,11 @@ def test_a_browser_token_holds_the_browser_client_and_nothing_else_whatever_its_
                         "api.browser_routes.get_browser_job_selection",
                         "api.browser_routes.choose_browser_job_selection",
                         "api.browser_routes.get_browser_job_input", "api.browser_routes.answer_browser_job_input",
-                        "api.browser_routes.browser_queue_order", "api.browser_routes.rearrange_browser_queue"}
+                        "api.browser_routes.browser_queue_order", "api.browser_routes.rearrange_browser_queue",
+                        # Securing this connection in place, and its sealed requests' nonces (AUDIT-1.0.16 AC-01).
+                        "api.browser_routes.browser_trust_start", "api.browser_routes.browser_trust_key",
+                        "api.browser_routes.browser_trust_confirm", "api.browser_routes.browser_trust_cancel",
+                        "api.browser_routes.browser_trust_nonce"}
 
 
 @pytest.mark.parametrize("role", ["admin", "user", "readonly", "integration"])

@@ -124,6 +124,13 @@ async def _same_account(account_id):
     return [account_id]
 
 
+async def _address(engine, challenge):
+    """The address the challenged request's own consumer delivers an answer to (its payload)."""
+    record = next(item for item in await engine.repository.requests(challenge.transfer_id)
+                  if item.id == challenge.request_id)
+    return record.resolvable.payload
+
+
 def _answer(challenge, **values):
     return {"challenge_id": challenge["id"], "generation": challenge["generation"], "binding": challenge["binding"],
             "method": "username_password", **values}
@@ -844,7 +851,7 @@ async def test_the_originating_demand_withdrawn_before_consumption_destroys_the_
     # No consumer takes a fenced answer without verifying its authority: an unconditional take leaves it.
     assert await engine.inputs.take(current) is None and await engine.inputs.has(current)
     await _withdraw_only(await _job_demand(job))
-    assert await engine._take_input(current, current.request_id, None) is None
+    assert await engine._take_input(current, current.request_id, None, await _address(engine, current)) is None
     assert not await engine.inputs.has(current)
     assert not _lineage_held(engine, transfer_id)
 
@@ -872,7 +879,7 @@ async def test_no_demand_can_commit_between_the_consumers_check_and_its_take(ask
         return await take(*args, **kwargs)
 
     monkeypatch.setattr(engine.inputs, "take", racing_take)
-    assert await engine._take_input(current, current.request_id, None) is not None
+    assert await engine._take_input(current, current.request_id, None, await _address(engine, current)) is not None
     assert blocked == [True]
 
 
@@ -908,3 +915,21 @@ async def test_a_download_withdrawn_after_the_decision_is_not_moved(queued, monk
         await clients.reorder(_person(), {"order": [jobs["A3"], jobs["A1"], jobs["A2"]],
                                           "expected": [jobs["A1"], jobs["A2"], jobs["A3"]]})
     assert refused.value.code == "queue_changed" and await repository.queue() == before
+
+
+async def test_an_answer_is_consumed_only_for_the_recipient_it_was_accepted_for(asking):
+    """AUDIT-1.0.16 R2-2 / D-R1: the broker retains the recipient the answer was accepted for
+    (``challenge_recipient`` at ``submit_input``); a consumer about to deliver it anywhere else
+    destroys it unused at the consumption boundary -- never lineage material -- and the question
+    stays current. Its own recipient's consumer takes it (the test above)."""
+    _repository, engine, clients, transfer_id, job = asking
+    challenge = (await clients.input(_person(), job))["challenge"]
+    assert challenge["recipient"]
+    await clients.answer_input(_person(), job, _answer(challenge, username=USER, password=SECRET))
+    current = await engine.challenges.current(transfer_id)
+    assert await engine._take_input(current, current.request_id, None,
+                                    "https://substituted.invalid/file.bin") is None
+    assert not await engine.inputs.has(current)
+    assert not _lineage_held(engine, transfer_id)
+    still = await engine.challenges.current(transfer_id)
+    assert (still.id, still.generation) == (current.id, current.generation)

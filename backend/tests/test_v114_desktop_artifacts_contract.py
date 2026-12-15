@@ -714,7 +714,8 @@ def test_every_interpreter_the_application_starts_writes_no_bytecode():
     sys.path.insert(0, str(ROOT / "desktop"))
     import supervisor
     argv = supervisor.backend_argv({"backend": ROOT / "backend"}, 8123)
-    assert argv[1:4] == ["-I", "-B", "-m"]
+    # Run by path (application.desktop_serve, AUDIT-1.0.16 AC-01 P2), isolated and without bytecode.
+    assert argv[1:3] == ["-I", "-B"] and argv[3].endswith("desktop_serve.py")
     read = lambda path: (ROOT / path).read_text(encoding="utf-8")  # noqa: E731
     assert 'exec "$here/runtime/python/bin/python3" -I -B "$here/desktop/supervisor.py"' in read(
         "packaging/desktop/macos/build-app.sh")

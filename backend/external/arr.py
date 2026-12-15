@@ -53,8 +53,11 @@ BROWSER_JOBS_PATH = "/api/browser/v1/jobs"
 UPLOAD_CEILINGS = {**{path: MAX_NZB_BYTES + 64 * 1024 for path in SABNZBD_API_PATHS},
                    **{path: MAX_TORRENT_BYTES + 64 * 1024 for path in QBITTORRENT_ADD_PATHS},
                    NATIVE_JOBS_PATH: (MAX_TORRENT_BYTES * 4) // 3 + 64 * 1024,
-                   BROWSER_JOBS_PATH: (max(MAX_TORRENT_BYTES, MAX_METALINK_BYTES, MAX_NZB_BYTES) * 4) // 3
-                   + 128 * 1024}
+                   # Sealed on a secured connection (AUDIT-1.0.16 AC-01): that JSON encrypted
+                   # (+16 bytes) and base64 again, in its envelope -- so sealing never lowers
+                   # what a browser can send. The intake's own source limits still judge it.
+                   BROWSER_JOBS_PATH: ((((max(MAX_TORRENT_BYTES, MAX_METALINK_BYTES, MAX_NZB_BYTES) * 4) // 3
+                                         + 128 * 1024 + 16) * 4) // 3 + 4 * 1024)}
 
 
 def adapter_of(path: str) -> str | None:

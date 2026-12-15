@@ -125,6 +125,7 @@ class ObservationBatch(dict):
         super().__init__()
         self.writes: dict[str, int] = {}
 
+from core.presentation_safety import safe_route_endpoint
 from transfers.canonical import CanonicalOwnership, LocalMaterial
 from transfers.contracts import (
     AccountIdentitySource, CandidateRefresh, Cleanup, DiscoveryResolution, Inventory, ProviderInputContinuation,
@@ -2606,7 +2607,8 @@ class TransferEngine:
             async with self._resolution_slot():
                 if not await self._live(challenge.transfer_id, admission=True):
                     return
-                submitted = await self._take_input(challenge, record.id, auth_scope(record.resolvable.payload))
+                submitted = await self._take_input(challenge, record.id, auth_scope(record.resolvable.payload),
+                                                    record.resolvable.payload)
                 if submitted is None:
                     return
                 secrets = submitted.secret_values()
@@ -2725,7 +2727,8 @@ class TransferEngine:
         record, candidates, candidate, executor = target
         # Evidence acquisition is not provider-resolution I/O.
         self._resolution_slot_released()
-        submitted = await self._take_input(challenge, record.id, self._input_scope(candidate))
+        submitted = await self._take_input(challenge, record.id, self._input_scope(candidate),
+                                            self._input_address(candidate))
         if submitted is None:
             return
         secrets = submitted.secret_values()
@@ -3453,7 +3456,10 @@ class TransferEngine:
             self._waiting_rank = rank if self._waiting_rank is None else min(self._waiting_rank, rank)
 
     async def _displace_for(self, transfer, artifact: Artifact, occupied: int) -> None:
-        """Called by the real capacity check, under the admission lock, once
+        """(Its order-dependent inputs are the ones ``manual_queue_move.widens_promoted_displacement``
+        keeps unchanged for a browser's rearrangement, AUDIT-1.0.16 N-13: a new one belongs there too.)
+
+        Called by the real capacity check, under the admission lock, once
         ``artifact`` is proven to wait for nothing but a slot: if its transfer
         holds the operator's queue promotion, the writers ranked below it, by
         current rank and actual occupancy, that yield it their slots
@@ -4029,7 +4035,8 @@ class TransferEngine:
                     )
                     if occupied >= max(1, self.policy.max_active_executions) or not await self.runtime.admit(executor):
                         return
-                    submitted = await self._take_input(challenge, artifact.request_id, self._input_scope(candidate))
+                    submitted = await self._take_input(challenge, artifact.request_id, self._input_scope(candidate),
+                                                        self._input_address(candidate))
                     if submitted is None:
                         return
                     await self.inputs.mark_use(artifact.transfer_id, artifact.request_id, str(candidate.id),
@@ -4073,7 +4080,8 @@ class TransferEngine:
                 )
                 if occupied >= max(1, self.policy.max_active_executions) or not await self.runtime.admit(executor):
                     return
-                submitted = await self._take_input(challenge, artifact.request_id, self._input_scope(candidate))
+                submitted = await self._take_input(challenge, artifact.request_id, self._input_scope(candidate),
+                                                        self._input_address(candidate))
                 if submitted is None:
                     return
                 await self.inputs.mark_use(artifact.transfer_id, artifact.request_id, str(candidate.id),
@@ -4734,6 +4742,7 @@ class TransferEngine:
         if challenge.origin == InputOrigin.EVIDENCE and await self._evidence_target(challenge) is None:
             await self.challenges.clear(challenge)
             raise InputSubmissionRejected("Input challenge is stale")
+        recipient = None
         if binding is not None or (require_recipient and credential_bearing(method)):
             recipient = await challenge_recipient(self.repository, challenge)
             if require_recipient and credential_bearing(method) and not recipient:
@@ -4741,11 +4750,12 @@ class TransferEngine:
             if binding is not None and binding != challenge_binding(challenge, recipient):
                 raise InputChallengeChanged("Input challenge changed")
         if expected_demand is None:
-            await self.inputs.submit(challenge, method, values)
+            await self.inputs.submit(challenge, method, values, recipient=recipient)
         else:
             authority = frozenset(str(item) for item in expected_demand)
             held, _ = await self.repository.under_sole_demand(
-                transfer_id, authority, lambda: self.inputs.submit(challenge, method, values, authority=authority))
+                transfer_id, authority,
+                lambda: self.inputs.submit(challenge, method, values, authority=authority, recipient=recipient))
             if not held:
                 raise InputSubmissionRejected("The transfer's requests changed")
         # An answer is resolution work now: a running cycle serves it at its
@@ -4763,6 +4773,11 @@ class TransferEngine:
             chain.append(current.id)
             current = records.get(current.parent_id) if current.parent_id else None
         return tuple(chain) or (str(request_id),)
+
+    @staticmethod
+    def _input_address(candidate):
+        """The address a candidate's consumer delivers an answer to: its first endpoint."""
+        return candidate.endpoints[0].address if candidate is not None and candidate.endpoints else ""
 
     @staticmethod
     def _input_scope(candidate):
@@ -4820,7 +4835,7 @@ class TransferEngine:
             await self.challenges.record(artifact.transfer_id, "proven_access_used", scope.family if scope else "")
         return submitted
 
-    async def _take_input(self, challenge: InputChallenge, request_id, scope):
+    async def _take_input(self, challenge: InputChallenge, request_id, scope, address):
         """THE consumption of an answer, for every continuation (provider, evidence,
         executor). An answer given under a retained demand authority (a browser's,
         1.0.16 WS2) is taken only while that authority is still exactly the
@@ -4829,18 +4844,26 @@ class TransferEngine:
         meanwhile can slip between them. One that no longer holds is destroyed
         unused (``discard``) -- never lineage material, confirmed identity, leased
         input or proven access -- and the challenge stays current, to be answered
-        again by whoever may now."""
+        again by whoever may now.
+
+        ``address``: the address this consumer is about to use (the request's
+        payload, or the candidate's first endpoint). The answer is delivered only
+        to the recipient it was accepted for (``challenge_recipient`` at
+        ``submit_input``); one accepted for another is destroyed unused in the
+        same take (AUDIT-1.0.16 R2-2), the question staying current."""
         scope = self._requirement_scope(challenge, scope)
+        recipient = safe_route_endpoint(challenge.authority or (address if isinstance(address, str) else ""))[0] or ""
         chain = await self._lineage(challenge.transfer_id, request_id)
         pending, authority = await self.inputs.authority(challenge)
         if not pending:
             return None
         if authority is None:
-            submitted = await self.inputs.take(challenge, chain=chain, scope=scope)
+            submitted = await self.inputs.take(challenge, chain=chain, scope=scope, recipient=recipient)
         else:
             held, submitted = await self.repository.under_sole_demand(
                 challenge.transfer_id, authority,
-                lambda: self.inputs.take(challenge, chain=chain, scope=scope, authority=authority))
+                lambda: self.inputs.take(challenge, chain=chain, scope=scope, authority=authority,
+                                         recipient=recipient))
             if not held:
                 await self.inputs.discard(challenge.id, authority=authority)
                 return None

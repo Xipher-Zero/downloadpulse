@@ -681,6 +681,7 @@
           'help.topic.deployment_type.local_port.change',
           'help.topic.deployment_type.local_port.in_use',
           'help.topic.deployment_type.local_port.taken',
+          'help.topic.deployment_type.local_port.browsers',
         ]},
         {when: offDesktop, text: [
           'help.topic.deployment_type.intro.deployment_type_decides',
@@ -819,6 +820,7 @@
             when: omitted('backup-additional-settings')},
           {text: 'help.topic.backups.backups.restoring_resetting_database', when: shown('database-reset')},
           {text: 'help.topic.backups.backups.restoring_makes_safety', when: omitted('database-reset')},
+          {text: 'help.topic.backups.backups.browser_connections', when: onDesktop},
         ]},
         {heading: 'help.topic.heading.statistics_snapshots', when: shown('backup-additional-settings'), list: [
           'help.topic.backups.statistics_snapshots.separately_downloadpulse_saves',

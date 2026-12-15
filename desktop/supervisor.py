@@ -73,6 +73,7 @@ import os
 import re
 import secrets
 import signal
+import socket
 import stat
 import sys
 import time
@@ -1483,13 +1484,17 @@ def shell_bundle(shell_dir: Path) -> Path:
     return path
 
 
-def shell_argv(binary: Path, shell_dir: Path, port: int, platform: str = sys.platform) -> list[str]:
+def shell_argv(binary: Path, shell_dir: Path, port: int, platform: str = sys.platform, *,
+               ticket: str = "") -> list[str]:
     """The native shell's command line: its resources from its bundle
     (``shell_bundle``, checked first), never its folder (``--load-dir-res``);
-    its page, the backend's own interface; on Linux and macOS
-    (``DROP_PLATFORMS``) the window's native drop capture (``filesDropped``)."""
+    its page, the backend's own interface, with this launch's single-use
+    window ticket in the fragment (never sent to any server; its page redeems
+    it, AUDIT-1.0.16 AC-01 P2); on Linux and macOS (``DROP_PLATFORMS``) the
+    window's native drop capture (``filesDropped``)."""
     shell_bundle(shell_dir)
-    argv = [str(binary), f"--path={shell_dir}", "--res-mode=bundle", f"--url=http://127.0.0.1:{port}/"]
+    fragment = f"#dp-window={ticket}" if ticket else ""
+    argv = [str(binary), f"--path={shell_dir}", "--res-mode=bundle", f"--url=http://127.0.0.1:{port}/{fragment}"]
     if platform.startswith(DROP_PLATFORMS):
         argv.append("--window-emit-drop-events=true")
     return argv
@@ -1642,11 +1647,53 @@ def open_methods(*, hidden: bool, minimized: bool) -> tuple[str, ...]:
 
 
 def backend_argv(paths: dict[str, Path], port: int) -> list[str]:
-    # -B, as on every interpreter command line the application builds: nothing
-    # writes bytecode into the program files (macOS: the signed bundle).
-    return [sys.executable, "-I", "-B", "-m", "uvicorn", "main:app", "--app-dir", str(paths["backend"]),
-            "--host", "127.0.0.1", "--port", str(port), "--workers", "1", "--no-access-log", "--no-proxy-headers",
-            "--timeout-graceful-shutdown", str(GRACEFUL_SECONDS)]
+    """The backend: uvicorn serving the window's listening socket, which the
+    supervisor bound (``bind_window_socket``) and the backend inherits
+    (``application.desktop_serve``). ``port`` is that socket's port, named in
+    the environment, never bound again by the backend.
+
+    -B, as on every interpreter command line the application builds: nothing
+    writes bytecode into the program files (macOS: the signed bundle)."""
+    return [sys.executable, "-I", "-B", str(paths["backend"] / "application" / "desktop_serve.py"),
+            "--no-access-log", "--no-proxy-headers", "--timeout-graceful-shutdown", str(GRACEFUL_SECONDS)]
+
+
+def bind_window_socket(port: int) -> socket.socket:
+    """The window's listening socket, bound here by the supervisor before the
+    backend starts and held by it for the whole run (AUDIT-1.0.16 AC-01 P2):
+    no other program can take the window's port in between, nor after the
+    backend ends -- its page then waits on a socket nobody answers, never on
+    another listener. Exclusive on Windows; on POSIX no ``SO_REUSEPORT``, so
+    no other account can share it. The remembered ``port`` if it is still
+    free, else any free one (``window_port`` records which)."""
+    def bound(chosen: int) -> socket.socket:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        try:
+            if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+                sock.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+            else:
+                sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            sock.bind(("127.0.0.1", chosen))
+            sock.listen(2048)
+            return sock
+        except OSError:
+            sock.close()
+            raise
+    try:
+        return bound(port)
+    except OSError:
+        logger.warning("the window's port %s was taken before it could be held; using another", port)
+        return bound(0)
+
+
+def socket_handle(sock: socket.socket) -> int:
+    """The listening socket made inheritable for the backend alone: its
+    descriptor (POSIX) or its handle (Windows)."""
+    if os.name == "nt":
+        os.set_handle_inheritable(sock.fileno(), True)
+    else:
+        os.set_inheritable(sock.fileno(), True)
+    return sock.fileno()
 
 
 class ChildLog:
@@ -1940,6 +1987,10 @@ async def _run(paths: dict[str, Path], root: Path, config_path: Path, words: Wor
         directory.mkdir(parents=True, exist_ok=True)
     processes = ProcessOwnership(root / "desktop-runtime")
     port = window_port(root / "desktop-runtime")
+    # Held from here to the run's end (``bind_window_socket``): the window's
+    # address is never anyone else's while this supervisor lives.
+    listening = bind_window_socket(port)
+    port = listening.getsockname()[1]
     drops = root / "desktop-runtime" / DROPS
     clear_drops(drops)
     channel = Channel()
@@ -1947,6 +1998,8 @@ async def _run(paths: dict[str, Path], root: Path, config_path: Path, words: Wor
     env = processes.environment({
         "DB_PATH": str(db_path), "CONFIG_PATH": str(config_path), "STATIC_DIR": str(paths["static"]),
         "DOWNLOADPULSE_DESKTOP": "1", "DOWNLOADPULSE_DESKTOP_CONTROL": f"{request_end},{answer_end}",
+        # The window's listening socket, inherited (application.desktop_serve).
+        "DOWNLOADPULSE_DESKTOP_SOCKET": str(socket_handle(listening)),
         # The window's own port, which Local Port relays to (application.desktop_listener).
         "DOWNLOADPULSE_DESKTOP_PORT": str(port),
         # Where a file dropped on the window waits for its page (op ``dropped``).
@@ -1966,7 +2019,12 @@ async def _run(paths: dict[str, Path], root: Path, config_path: Path, words: Wor
             await processes.terminate(None, stale, grace=10)
         processes.forget(stale)
     backend = await processes.spawn(BACKEND_ID, backend_argv(paths, port), env=env,
-                                    pass_fds=(request_end, answer_end))
+                                    pass_fds=(request_end, answer_end, listening.fileno()))
+    # The supervisor's own copy stays open, but never reaches another child.
+    if os.name == "nt":
+        os.set_handle_inheritable(listening.fileno(), False)
+    else:
+        os.set_inheritable(listening.fileno(), False)
     channel.started()
     logs = [ChildLog(root / "logs" / "backend.log")]
     drains = [asyncio.ensure_future(_drain(stream, logs[0]))
@@ -1982,8 +2040,16 @@ async def _run(paths: dict[str, Path], root: Path, config_path: Path, words: Wor
             logs.append(ChildLog(root / "logs" / "shell.log"))
             async def appearance() -> str | None:
                 return (await channel.ask("appearance")).get("mode")
+
+            async def window_ticket() -> str:
+                # One per shell launch (AUDIT-1.0.16 AC-01 P2): its page redeems it once for
+                # the window's own credential (application.desktop_control op window_ticket).
+                ticket = secrets.token_urlsafe(16)
+                if not (await channel.ask("window_ticket", ticket=ticket)).get("ok"):
+                    raise RuntimeError("the backend refused the window's ticket")
+                return ticket
             window = Window(session=session, processes=processes, paths=paths, root=root, port=port, log=logs[1],
-                            appearance=appearance)
+                            appearance=appearance, ticket=window_ticket)
             try:
                 await window.spawn(time.monotonic() + READY_SECONDS)
                 if sys.platform.startswith("linux"):
@@ -2021,6 +2087,8 @@ async def _run(paths: dict[str, Path], root: Path, config_path: Path, words: Wor
             task.cancel()
         for log in logs:
             log.close()
+        # Only now, with the backend and the shell gone, is the window's port let go.
+        listening.close()
 
 
 def clear_cookie_store(runtime: Path) -> None:
@@ -2055,10 +2123,12 @@ class Window:
     current one's end can mean Quit."""
 
     def __init__(self, *, session=None, processes=None, paths=None, root: Path | None = None, port: int = 0,
-                 events: asyncio.Queue | None = None, log: "ChildLog | None" = None, appearance=None):
+                 events: asyncio.Queue | None = None, log: "ChildLog | None" = None, appearance=None, ticket=None):
         self.session, self.processes, self.paths, self.root, self.port = session, processes, paths, root, port
         # ``appearance() -> mode``: the interface's mode, asked at each spawn (the backend's op).
         self.appearance = appearance
+        # ``ticket() -> str``: this launch's single-use window ticket (the backend's op), or None.
+        self.ticket = ticket
         self.events: asyncio.Queue = events if events is not None else asyncio.Queue()
         self.log, self.drains = log, []
         self.shell: Shell | None = None
@@ -2099,7 +2169,8 @@ class Window:
             runtime = self.root / "desktop-runtime"
             private_directory(runtime)
             env["DOWNLOADPULSE_COOKIE_STORE"] = str(runtime / COOKIE_STORE)
-        argv = shell_argv(binary, self.paths["shell"], self.port)
+        argv = shell_argv(binary, self.paths["shell"], self.port,
+                          ticket=await self.ticket() if self.ticket is not None else "")
         if relaunch:
             argv += relaunch_arguments(self.geometry)
         owned = await self.processes.spawn(SHELL_ID, argv, env=env)

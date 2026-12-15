@@ -80,11 +80,22 @@ id and generation are unchanged, for example when a recipient derived from a
 subject has moved. The browser route requires a binding. The app's route sends
 one whenever its modal shows the question. The binding is checked up to
 acceptance. Once an answer is accepted, the broker holds it by challenge id,
-with the demand it was authorized against. The authentication scope is
-derived again when the answer is consumed. A same-id, same-generation recipient change
-between acceptance and consumption is not re-checked against the binding.
-No path producing one is known (AUDIT-1.0.16 G9-R round 2, R2-2: an open Low
-awaiting operator disposition).
+with the demand it was authorized against and the recipient it was accepted
+for (`challenge_recipient` at `submit_input`, when one was established). The
+authentication scope is derived again when the answer is consumed.
+
+**Recipient checked at consumption** (AUDIT-1.0.16 R2-2, operator decision
+D-R1). The one consumer, `_take_input`, names the recipient it is about to
+deliver the answer to: `safe_route_endpoint` of the challenge's `authority`,
+or else of the address that continuation is about to use. The broker's `take`
+compares it with the recipient retained with the answer. An answer accepted for
+one recipient and about to be delivered to another is destroyed unused
+(`SubmittedInput.discard`), never delivered, and the question stays current, to
+be answered again for its present recipient. So a same-id, same-generation
+recipient change between acceptance and consumption can no longer carry an
+answer to a server the person was not shown. An answer accepted with no
+recipient established (confirming a server's identity, or an engine-internal
+answer) is taken as before.
 
 Credentials (every method but `server_identity`) are accepted only for a
 question whose recipient can be established (`InputRecipientUnknown`). The
@@ -329,7 +340,27 @@ the check or after the answer was taken. An answer whose authority no longer
 holds is destroyed unused (`discard`): it never becomes lineage material, a
 confirmed identity, leased input or proven access, and the challenge stays
 current for whoever may answer it now. The application's own answers carry no
-authority and are consumed exactly as before.
+authority and are consumed exactly as before. The recipient check (D-R1,
+above) applies to every answer, the application's and a browser's alike, in
+the same `take`.
+
+**Sealed browser answers** (AUDIT-1.0.16 AC-01). From a connection secured
+with DownloadPulse on this computer (`BROWSER_CLIENT.md` §2c–§2d), the
+extension sends the answer sealed: one AES-256-GCM envelope under the
+connection's trust key, a single-use nonce DownloadPulse issued, and bound to
+the route, the connection, its epoch and this question's
+`challenge_id|generation`. The browser input route opens it (any failure is one
+refusal, and nothing reaches the broker), requires the opened answer's own
+challenge id and generation to be the ones it was sealed to, and hands the
+unchanged answer to the same `submit_input`: the same generation, binding,
+recipient and demand fences, the same broker, the same single use. Opening adds
+no store and no lifetime; the route clears the opened body when it returns. The
+question the extension shows, and the verdict on its answer, come back
+authenticated (MAC) under the same key, bound to the extension's own request
+nonce; they are not encrypted. A loopback connection that is not secured is
+sent no answer at all (the window says "This connection can't carry a sign-in
+safely. Sign in for this download in DownloadPulse."); over HTTPS the answer
+travels as before, and over plain HTTP on a network never.
 
 The demand fence governs a browser's answer up to its consumption and nothing
 after it. Once taken, the answer is the transfer's sign-in material, like an

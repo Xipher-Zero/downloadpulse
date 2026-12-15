@@ -65,3 +65,13 @@ def test_the_largest_file_the_intake_accepts_fits_the_browser_path():
 def test_the_browser_path_has_its_own_ceiling_above_the_default(over, admitted):
     assert UPLOAD_CEILINGS[BROWSER_JOBS_PATH] > 20 * 1024 * 1024
     assert _admitted(BROWSER_JOBS_PATH, UPLOAD_CEILINGS[BROWSER_JOBS_PATH] + over) is admitted
+
+
+def test_the_largest_submission_sealed_still_fits_the_browser_path():
+    """AUDIT-1.0.16 AC-01: a secured connection seals the whole submission --
+    encrypted (+16 bytes) and base64 again, in its envelope -- so sealing never
+    lowers what a browser can send."""
+    plain = _largest_submission()
+    envelope = {"sealed": {"v": 1, "epoch": "e" * 22, "nonce": "n" * 22, "salt": "s" * 22, "iv": "i" * 16,
+                           "ct": "c" * (((plain + 16 + 2) // 3) * 4)}}
+    assert _admitted(BROWSER_JOBS_PATH, len(json.dumps(envelope).encode()))

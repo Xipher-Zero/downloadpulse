@@ -210,6 +210,16 @@ ACTIONS: dict[str, Capability] = {
     # signed-in person; the browser-client API needs a browser token.
     "api.browser_routes.start_browser_pairing": _P,
     "api.browser_routes.poll_browser_pairing": _P,
+    # A secure pairing (AC-01): the device code is the proof, as for the poll.
+    "api.browser_routes.browser_pairing_key": _P,
+    "api.browser_routes.browser_pairing_confirm": _P,
+    "api.browser_routes.browser_pairing_cancel": _P,
+    # Securing an existing connection, and a secured connection's single-use nonces.
+    "api.browser_routes.browser_trust_start": _BCL,
+    "api.browser_routes.browser_trust_key": _BCL,
+    "api.browser_routes.browser_trust_confirm": _BCL,
+    "api.browser_routes.browser_trust_cancel": _BCL,
+    "api.browser_routes.browser_trust_nonce": _BCL,
     # A connected browser's check that this is the server that issued its token,
     # made before it sends the token: no credential, the proof is the answer.
     "api.browser_routes.prove_browser_identity": _P,
@@ -385,6 +395,10 @@ ACTIONS: dict[str, Capability] = {
     "api.routes.local_port": _A,                             # the desktop application's Local Port
     "api.routes.desktop_frame": _A,                          # the desktop window's frame in the page's theme
     "api.routes.desktop_quit": _A,                           # Quit, confirmed in the desktop window's own page
+    "api.routes.desktop_window_session": _A,                 # the desktop window's own credential (AC-01)
+    "api.routes.desktop_browser_pairings": _A,               # browsers asking to connect, in the window
+    "api.routes.desktop_approve_browser": _A,                # ... approved there, with the window's credential
+    "api.routes.desktop_deny_browser": _A,
     "api.routes.desktop_window_state": _A,                   # the desktop window's release answer and kept state
     "api.routes.desktop_window_parked": _A,                  # the parked desktop window page's wait for Open
     "api.routes.desktop_window_restore": _A,                 # the state a released desktop window comes back to
