@@ -148,7 +148,8 @@ from transfers.filesystem import (
     verify_materialization,
 )
 from transfers.input_required import (
-    AccessProof, AuthOutcome, EphemeralInputBroker, InputChallengeStore, InputSubmissionRejected, authenticated,
+    AccessProof, AuthOutcome, EphemeralInputBroker, InputChallengeChanged, InputChallengeStore, InputRecipientUnknown,
+    InputSubmissionRejected, authenticated, challenge_binding, challenge_recipient, credential_bearing,
     split_user_supplied,
 )
 from transfers.requests import auth_scope, direct_link_host
@@ -4706,14 +4707,23 @@ class TransferEngine:
         await self._aggregate(transfer_id)
 
     async def submit_input(self, transfer_id: int, challenge_id: str, method: str, values, *,
-                           generation: int | None = None, expected_demand=None):
+                           generation: int | None = None, expected_demand=None, binding: str | None = None,
+                           require_recipient: bool = False):
         """``generation``: the challenge generation the answer was given for, when the
         caller knows it (a browser's answer). ``expected_demand``: the outstanding
         demand the answer was authorized against (a browser answers only while its
         own request is the transfer's one demand); ``None`` is the application's own
         unconditional answer. The broker receives a fenced answer only while that
         demand is exactly the transfer's outstanding demand (``under_sole_demand``),
-        and retains it with the answer: its consumer verifies it again (``_take_input``)."""
+        and retains it with the answer: its consumer verifies it again (``_take_input``).
+
+        ``binding``: the presentation the answer was given for (``challenge_binding``:
+        id, generation, recipient, methods, server identity); when given, it must still
+        be the question's current one. ``require_recipient``: credentials are accepted
+        only for a question whose recipient can be established (AUDIT-1.0.16 R2-1);
+        confirming a server's identity carries none and needs no recipient. The
+        application's input command -- the one way a person's answer reaches the
+        engine, from the app and from a browser -- always requires it."""
         transfer = await self.repository.get(transfer_id)
         if transfer is None:
             raise KeyError(transfer_id)
@@ -4724,6 +4734,12 @@ class TransferEngine:
         if challenge.origin == InputOrigin.EVIDENCE and await self._evidence_target(challenge) is None:
             await self.challenges.clear(challenge)
             raise InputSubmissionRejected("Input challenge is stale")
+        if binding is not None or (require_recipient and credential_bearing(method)):
+            recipient = await challenge_recipient(self.repository, challenge)
+            if require_recipient and credential_bearing(method) and not recipient:
+                raise InputRecipientUnknown("No recipient can be established for this question")
+            if binding is not None and binding != challenge_binding(challenge, recipient):
+                raise InputChallengeChanged("Input challenge changed")
         if expected_demand is None:
             await self.inputs.submit(challenge, method, values)
         else:

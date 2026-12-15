@@ -37,7 +37,7 @@ function item(id, state, label, badge) {
     size_bytes: 1024, source: 'manual', hash: '', label: '', created_at: '2026-09-08T00:00:00Z',
     current_source_identity: {kind: 'link'}, providers: [], historical_providers: [], delivering_provider_ids: [],
     input_required: state === 'input_required' ? {
-      id:'phase4-input', generation:1, reason:'auth_required', origin:'provider',
+      id:'phase4-input', generation:1, recipient:'https://files.example', reason:'auth_required', origin:'provider',
       methods:[{method:'username_password',fields:[{name:'username',required:true},{name:'password',required:true}]}],
     } : null,
   };

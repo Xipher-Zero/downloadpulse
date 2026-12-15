@@ -42,7 +42,7 @@ from transfers.read_models import active_execution_projection
 from transfers.display_name import transfer_display_name
 from transfers.runtime_telemetry import acquisition_eta_payload
 from transfers.errors import Category, TransferError
-from transfers.input_required import public_challenge
+from transfers.input_required import challenge_recipient, public_challenge
 from transfers.manual_failover import DiscardConfirmationRequired
 from transfers.presentation_repository import (
     ARTIFACT_PRESENTATION_SNAPSHOT_KEYS,
@@ -752,7 +752,12 @@ async def list_operational_torrents(
         input_required = isinstance(challenge_row, dict)
         # The modal acts on this: the same canonical public projection the
         # single-transfer API returns -- descriptors and facts, never input.
-        projected["input_required"] = public_challenge(challenge_row) if input_required else None
+        # ``recipient``: who an answer goes to, from the engine's own canonical
+        # facts (the repository it keys and consumes answers by).
+        repository = getattr(getattr(application, "engine", None), "repository", None)
+        projected["input_required"] = public_challenge(
+            challenge_row, await challenge_recipient(repository, challenge_row) if repository is not None else ""
+        ) if input_required else None
         projected["active_execution_progress"], projected["active_execution_basis"] = active_execution_projection(
             projected, prefix="_")
         for name in ("completed", "total", "writers", "acquiring", "bytes_known", "units_known",

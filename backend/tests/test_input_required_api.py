@@ -10,9 +10,11 @@ from api.routes import submit_transfer_input
 class StubApplication:
     def __init__(self):
         self.received = None
+        self.binding = None
 
-    async def submit_input(self, transfer_id, *, challenge_id, method, values):
+    async def submit_input(self, transfer_id, *, challenge_id, method, values, binding=None):
         self.received = (transfer_id, challenge_id, method, dict(values))
+        self.binding = binding
         return {"ok": True, "accepted": True, "id": transfer_id, "challenge_id": challenge_id}
 
 
@@ -64,3 +66,26 @@ async def test_input_api_rejects_unknown_top_level_fields_without_forwarding_the
     assert caught.value.status_code == 400
     assert app.received is None
     assert "sentinel" not in str(caught.value.detail)
+
+
+@pytest.mark.asyncio
+async def test_input_api_refuses_a_malformed_binding_and_forwards_a_valid_one():
+    """AUDIT-1.0.16 G9-R round 2 R2-7 / partial disposition N-4: a binding that
+    is present but not a non-empty string (at most 128 characters) is refused,
+    never silently dropped; a valid one is forwarded to the input command."""
+    base = {"challenge_id": "challenge-public-id", "method": "username_password",
+            "username": "api-user-sentinel", "password": "api-password-sentinel"}
+    for binding in (7, "", "x" * 129, ["b"], None):
+        app = StubApplication()
+        payload = {**base, "binding": binding}
+        if binding is None:
+            await submit_transfer_input(7, request_with_json(payload), app)
+            assert app.received is not None and app.binding is None
+            continue
+        with pytest.raises(HTTPException) as caught:
+            await submit_transfer_input(7, request_with_json(payload), app)
+        assert caught.value.status_code == 400 and app.received is None
+        assert "sentinel" not in str(caught.value.detail)
+    app = StubApplication()
+    await submit_transfer_input(7, request_with_json({**base, "binding": "b" * 32}), app)
+    assert app.binding == "b" * 32

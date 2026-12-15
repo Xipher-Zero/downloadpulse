@@ -6957,6 +6957,48 @@
     }
    ]
   },
+  "auth_required.download": {
+   "source": "dcbfb8be6d926226",
+   "translation": "86d367bc6197b01d",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "auth_required.recipient_note": {
+   "source": "76b33032c37684d3",
+   "translation": "3067302ae644a8d4",
+   "provenance": [
+    "ai-generated",
+    "ai-review",
+    "ai-back-translation"
+   ],
+   "backTranslation": "DownloadPulse will use the credentials you enter here to verify with the displayed server. Please enter that server's credentials, not your DownloadPulse account credentials.",
+   "findings": [
+    {
+     "kind": "meaning",
+     "note": "G9-R F1 (AUDIT-1.0.16 correctives): the earlier text said input was sent to the server, not to DownloadPulse; DownloadPulse receives and uses it. Re-worded in English and every locale.",
+     "status": "resolved",
+     "resolution": "Corrected wording, blind back-translated and independently reviewed (AI-only)."
+    },
+    {
+     "kind": "style",
+     "note": "Blind back-translator: '向...進行驗證' (verify toward the server) is slightly less explicit than 身份驗證 (identity verification) in zh-Hans, but fine.",
+     "status": "resolved",
+     "resolution": "Independent reviewer: accepted. '向顯示的伺服器進行驗證' is standard Traditional Chinese UI phrasing for authenticating. DownloadPulse is the agent, and the contrast is explicit."
+    }
+   ]
+  },
+  "auth_required.recipient_unknown": {
+   "source": "bd0d4523721b8cee",
+   "translation": "e2c228bb80ac291e",
+   "provenance": [
+    "ai-generated",
+    "ai-review",
+    "ai-back-translation"
+   ],
+   "backTranslation": "DownloadPulse cannot judge which server would receive the sign-in information for this download, so it cannot be entered here. If you did not anticipate this download, please cancel it."
+  },
   "auth_required.fingerprint_of": {
    "source": "3634ea5763afc223",
    "translation": "064424d60708e4ea",

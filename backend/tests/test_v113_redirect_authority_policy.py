@@ -91,6 +91,69 @@ async def test_no_path_query_or_capability_ever_reaches_a_durable_question(lab):
     assert stored["authority"] == "https://other.example" and "capability-sentinel" not in repr(stored)
 
 
+async def test_the_recipient_is_the_asking_authority_and_follows_a_reissued_question(lab):  # noqa: F811
+    """AUDIT-1.0.16 R2-1: the public descriptor names who receives an answer -- the
+    question's bound target as a bare origin -- and a reissued question for another
+    server names that one; nothing secret-bearing crosses."""
+    from transfers.input_required import challenge_recipient
+    repository, _registry, engine, *_rest = lab
+    transfer = await engine.submit((TransferRequest("vault", "vault://locked.example/solo.bin"),), deduplicate=False)
+    record = next(item for item in await repository.requests(transfer.id))
+    attempt = await repository.begin_resolution(record.id, "locked-source")
+    await engine.challenges.wait_provider(attempt, auth_required(
+        username_password(), authority="https://cdn.example:8443/signed/x?token=capability-sentinel#frag"), "locked-source")
+    current = await engine.challenges.current(transfer.id)
+    shown = public_challenge(current, await challenge_recipient(repository, current))
+    assert shown["recipient"] == "https://cdn.example:8443"
+    assert "capability-sentinel" not in repr(shown) and "signed" not in repr(shown)
+    await engine.challenges.replace(current, auth_required(username_password(),
+                                                           authority="https://other.example/p?sig=capability-sentinel"))
+    current = await engine.challenges.current(transfer.id)
+    shown = public_challenge(current, await challenge_recipient(repository, current))
+    assert shown["recipient"] == "https://other.example" and "capability-sentinel" not in repr(shown)
+
+
+async def test_without_an_asking_authority_the_recipient_is_the_subjects_own_current_address():
+    """The subject's own target, per origin, reduced to a bare origin; ``""`` --
+    nobody asked to type -- whenever it cannot be established."""
+    from transfers.input_required import challenge_recipient
+    from transfers.models import InputChallenge, InputOrigin
+    secret = "https://user:pw@files.example:8443/private/report.pdf?X-Amz-Signature=capability-sentinel#f"
+
+    def candidate(id_, address):
+        return SimpleNamespace(id=id_, endpoints=(SimpleNamespace(address=address),))
+
+    def asked(origin, operation_id="o", **extra):
+        return InputChallenge("c", 1, 1, InputReason.AUTH_REQUIRED, origin, "p", operation_id, (username_password(),),
+                              **extra)
+
+    known = SimpleNamespace(
+        artifacts=AsyncMock(return_value=(SimpleNamespace(selected=1, candidates=(
+            candidate(1, "https://earlier.example/x"), candidate(2, secret))),)),
+        resolved_candidates=AsyncMock(return_value=(candidate(7, "sftp://other.example/x"),
+                                                    candidate(8, "sftp://user@box.example:2222/home/f"))),
+        requests=AsyncMock(return_value=(SimpleNamespace(id="r1", resolvable=SimpleNamespace(
+            payload="ftp://mirror.example/pub/f.iso?token=capability-sentinel")),)))
+    # The executor's selected candidate (not an earlier one), the evidence operation's own candidate, the
+    # provider request's resolvable -- each as its bare origin, never its path, query or user information.
+    assert await challenge_recipient(known, asked(InputOrigin.EXECUTOR, artifact_id=5)) == "https://files.example:8443"
+    assert await challenge_recipient(known, asked(InputOrigin.EVIDENCE, "8", request_id="r1")) == "sftp://box.example:2222"
+    assert await challenge_recipient(known, asked(InputOrigin.PROVIDER, request_id="r1")) == "ftp://mirror.example"
+    # The authority that asked is the target whenever there is one.
+    assert await challenge_recipient(known, asked(InputOrigin.EXECUTOR, artifact_id=5,
+                                                  authority="https://cdn.example")) == "https://cdn.example"
+    nothing = SimpleNamespace(artifacts=AsyncMock(return_value=()), resolved_candidates=AsyncMock(return_value=()),
+                              requests=AsyncMock(return_value=()))
+    for origin, extra in ((InputOrigin.EXECUTOR, {"artifact_id": 5}), (InputOrigin.EXECUTOR, {}),
+                          (InputOrigin.EVIDENCE, {"operation_id": "8", "request_id": "r1"}),
+                          (InputOrigin.PROVIDER, {"request_id": "r1"})):
+        assert await challenge_recipient(nothing, asked(origin, **extra)) == ""
+    opaque = SimpleNamespace(requests=AsyncMock(return_value=(SimpleNamespace(id="r1", resolvable=SimpleNamespace(
+        payload="vault://locked.example/x")),)))
+    assert await challenge_recipient(opaque, asked(InputOrigin.PROVIDER, request_id="r1")) == ""
+    assert await challenge_recipient(known, None) == ""
+
+
 async def test_leased_input_carries_its_scope_and_a_release_is_no_verdict():
     broker = EphemeralInputBroker()
     scope = auth_scope("https://dav.example/dir/")

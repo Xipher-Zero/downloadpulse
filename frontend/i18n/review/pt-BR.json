@@ -6673,6 +6673,43 @@
     "ai-review"
    ]
   },
+  "auth_required.download": {
+   "source": "dcbfb8be6d926226",
+   "translation": "dcbfb8be6d926226",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ],
+   "identical": "'Download' is the established term for the item in this language's interface (as in the existing sign-in strings); the label and placeholder are otherwise language-neutral."
+  },
+  "auth_required.recipient_note": {
+   "source": "76b33032c37684d3",
+   "translation": "4118e68bd26226b7",
+   "provenance": [
+    "ai-generated",
+    "ai-review",
+    "ai-back-translation"
+   ],
+   "backTranslation": "DownloadPulse uses the credentials you enter here to authenticate itself on the displayed server. Enter the credentials of that server, not those of your DownloadPulse account.",
+   "findings": [
+    {
+     "kind": "meaning",
+     "note": "G9-R F1 (AUDIT-1.0.16 correctives): the earlier text said input was sent to the server, not to DownloadPulse; DownloadPulse receives and uses it. Re-worded in English and every locale.",
+     "status": "resolved",
+     "resolution": "Corrected wording, blind back-translated and independently reviewed (AI-only)."
+    }
+   ]
+  },
+  "auth_required.recipient_unknown": {
+   "source": "bd0d4523721b8cee",
+   "translation": "0651c5c8ea31fa43",
+   "provenance": [
+    "ai-generated",
+    "ai-review",
+    "ai-back-translation"
+   ],
+   "backTranslation": "DownloadPulse cannot determine which server would receive a login for this download, so it is not possible to enter it here. Cancel the download if you were not expecting it."
+  },
   "auth_required.fingerprint_of": {
    "source": "3634ea5763afc223",
    "translation": "0bc65ab56dee1b2e",

@@ -1916,7 +1916,7 @@ async def submit_transfer_input(torrent_id: int, request: Request, application: 
         raw = b""
     if not isinstance(body, dict):
         raise DisplayError(400, "Authentication input must be a JSON object", code="auth_input.not_object")
-    allowed_fields = {"challenge_id", "method", "username", "password", "private_key", "passphrase"}
+    allowed_fields = {"challenge_id", "method", "binding", "username", "password", "private_key", "passphrase"}
     if set(body) - allowed_fields:
         body.clear()
         raise DisplayError(400, "Authentication input contains unsupported fields", code="auth_input.unsupported_fields")
@@ -1926,8 +1926,15 @@ async def submit_transfer_input(torrent_id: int, request: Request, application: 
         body.clear()
         raise DisplayError(400, "challenge_id and method are required", code="auth_input.fields_required")
     values = {name: body[name] for name in ("username", "password", "private_key", "passphrase") if name in body}
+    # The presentation answered (``challenge_binding``), when the client sends it: the app's own modal always does.
+    binding = body.get("binding")
+    if binding is not None and (not isinstance(binding, str) or not binding or len(binding) > 128):
+        body.clear()
+        values.clear()
+        raise DisplayError(400, "Authentication input contains unsupported fields", code="auth_input.unsupported_fields")
     try:
-        return await application.submit_input(torrent_id, challenge_id=challenge_id, method=method, values=values)
+        return await application.submit_input(torrent_id, challenge_id=challenge_id, method=method, values=values,
+                                              binding=binding)
     except KeyError:
         raise DisplayError(404, "Transfer not found", code="transfer.not_found") from None
     except ValueError:

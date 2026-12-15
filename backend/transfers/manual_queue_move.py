@@ -192,6 +192,14 @@ def overtakes(queue: tuple[int, ...], proposed: tuple[int, ...]) -> frozenset[in
     return frozenset(overtaking)
 
 
+def yield_order(writers, rank: dict[int, int], transfer_id: int) -> list[dict]:
+    """The writers ranked below ``transfer_id``, in the order they would yield
+    to it: lowest-ranked first, then the later artifact. THE order ``displaced``
+    takes them in."""
+    return sorted((writer for writer in writers if rank.get(writer["transfer_id"], -1) > rank[transfer_id]),
+                  key=lambda item: (-rank[item["transfer_id"]], -int(item["artifact_id"])))
+
+
 def displaced(writers, rank: dict[int, int], transfer_id: int, *, wanted: int, free: int, capacity: int,
               executor_of, restartable: frozenset[str] | None = None,
               releasing: frozenset[str] = frozenset()) -> tuple[list[dict], bool, list[dict]]:
@@ -206,12 +214,12 @@ def displaced(writers, rank: dict[int, int], transfer_id: int, *, wanted: int, f
     to free theirs) count first. Writers are taken lowest-ranked first; a
     restart is taken only for an attempt in ``restartable`` (``None``: any,
     to preview what a move would need confirmed)."""
-    lower = [writer for writer in writers if rank.get(writer["transfer_id"], -1) > rank[transfer_id]]
+    lower = yield_order(writers, rank, transfer_id)
     finalizing = sum(1 for writer in lower if writer["attempt_id"] not in releasing
                      and writer["state"] == "running" and writer["progress"].get("acquiring") is False)
     needed = max(0, min(wanted, max(1, capacity)) - free - len(releasing) - finalizing)
     victims, withheld = [], []
-    for writer in sorted(lower, key=lambda item: (-rank[item["transfer_id"]], -int(item["artifact_id"]))):
+    for writer in lower:
         if len(victims) >= needed:
             break
         if writer["attempt_id"] in releasing:
@@ -342,6 +350,57 @@ def rearranged(queue: tuple[int, ...], own: tuple[int, ...], order: tuple[int, .
     return tuple(next(places) if member in wanted else member for member in queue)
 
 
+async def widens_promoted_displacement(engine, queue: tuple[int, ...], proposed: tuple[int, ...],
+                                       own: frozenset[int]) -> bool:
+    """Whether putting ``proposed`` in ``queue``'s place (a rearrangement of the
+    ``own`` transfers among their own places) could change what any existing
+    queue promotion displaces -- and so could introduce or widen the
+    displacement of someone else's writer.
+
+    This neither predicts nor re-derives the displacement planner: it refuses
+    any rearrangement that changes an input the planner reads from the queue
+    order. The planner (``_engine_base._displace_for`` and ``displaced``) reads,
+    for each promoted transfer:
+
+    * which transfers rank at or above it. Its demand (``wanted``) is the
+      capacity-only waiters among them, and the pass consumes free slots for
+      them before it reaches the promotion. Both depend on that set, never on
+      its internal order;
+    * the writers ranked below it, in yield order (lowest-ranked first, by
+      ``(-rank, -artifact_id)``). Finalizing, eligibility, confirmed restarts
+      and slots already being released all read that sequence.
+
+    Promoted transfers never move (``rearrange_own`` refuses them), and neither
+    does anything outside ``own``, so their priorities, the walk across
+    promotions and ``_yield_due``'s comparisons are the same in both orders.
+    When, for every promotion, the own transfers above it are the same set and
+    the writers below it are the same sequence, the planner gets identical
+    inputs whatever the runtime state: how many artifacts wait, which writers
+    are finalizing, how many slots are free, which writers an earlier
+    promotion is already releasing, which restarts each promotion confirmed.
+    Its displacement is then identical. Anything else is refused.
+
+    So a rearrangement may reorder own downloads above every promotion, and own
+    downloads with no writer within the same stretch between promotions. It may
+    not move an own download past a promotion, or change the order in which
+    writers below a promotion would yield. Conservative by design: a refused
+    rearrangement might in fact have displaced no one. Judged at commit, under
+    the admission lock."""
+    promotions = await engine.repository.promoted_queue_members()
+    promoted = [member for member in queue if member in promotions]
+    if not promoted:
+        return False
+    writers = await engine.repository.queue_writers()
+
+    def inputs(order: tuple[int, ...], beneficiary: int):
+        rank = {member: index for index, member in enumerate(order)}
+        above = frozenset(member for member in own if rank[member] < rank[beneficiary])
+        below = tuple(writer["attempt_id"] for writer in yield_order(writers, rank, beneficiary))
+        return above, below
+
+    return any(inputs(queue, beneficiary) != inputs(proposed, beneficiary) for beneficiary in promoted)
+
+
 async def rearrange_own(engine, order: tuple[int, ...], *, expected: tuple[int, ...],
                         demand_fence: dict[int, frozenset[str]]) -> bool:
     """A browser's reordering of its person's own transfers (WS2.2): ``order``
@@ -349,6 +408,11 @@ async def rearrange_own(engine, order: tuple[int, ...], *, expected: tuple[int, 
     order the browser was shown. They take each other's places only; no other
     member moves, nothing is promoted, so no writer is displaced or restarted
     for it -- execution admission simply serves the queue in its new order.
+    A transfer holding the operator's queue promotion is never the browser's to
+    move, and a rearrangement that would introduce or widen the displacement of
+    anyone else's writer by an existing promotion is refused
+    (``widens_promoted_displacement``, AUDIT-1.0.16 R1-2); every other
+    rearrangement -- above, around or below a promotion -- stands.
 
     Planned under the execution-admission lock and committed in one
     transaction that re-checks the whole queue and that each transfer's
@@ -362,9 +426,13 @@ async def rearrange_own(engine, order: tuple[int, ...], *, expected: tuple[int, 
         queue = await repository.queue()
         if tuple(member for member in queue if member in frozenset(expected)) != tuple(expected):
             return False
+        if frozenset(expected) & await repository.promoted_queue_members():
+            return False
         proposed = rearranged(queue, tuple(expected), tuple(order))
         if proposed == queue:
             return True
+        if await widens_promoted_displacement(engine, queue, proposed, frozenset(expected)):
+            return False
         moved = [member for index, member in enumerate(proposed) if queue[index] != member]
         # Each transfer whose place changed, by its new neighbour (the next one; the last by the one before).
         events = tuple(je.queue_moved(member, before_id=proposed[index + 1] if index + 1 < len(proposed) else None,

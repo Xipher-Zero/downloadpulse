@@ -6739,6 +6739,56 @@
     "ai-review"
    ]
   },
+  "auth_required.download": {
+   "source": "dcbfb8be6d926226",
+   "translation": "a23dc1989d49ec7a",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "auth_required.recipient_note": {
+   "source": "76b33032c37684d3",
+   "translation": "1e24b342cb99994e",
+   "provenance": [
+    "ai-generated",
+    "ai-review",
+    "ai-back-translation"
+   ],
+   "backTranslation": "The authentication information entered here is used by DownloadPulse for authentication at the displayed server. Please enter that server's authentication information, not the DownloadPulse account.",
+   "findings": [
+    {
+     "kind": "meaning",
+     "note": "G9-R F1 (AUDIT-1.0.16 correctives): the earlier text said input was sent to the server, not to DownloadPulse; DownloadPulse receives and uses it. Re-worded in English and every locale.",
+     "status": "resolved",
+     "resolution": "Corrected wording, blind back-translated and independently reviewed (AI-only)."
+    },
+    {
+     "kind": "style",
+     "note": "Blind back-translator: Second sentence literally contrasts 'not the DownloadPulse account' with 'that server's authentication information' (slightly elliptical, but clear). First sentence's topic/subject structure is a little awkward ('...は、DownloadPulse が...使用します') but unambiguous.",
+     "status": "resolved",
+     "resolution": "Independent reviewer: accepted. Topic-comment structure ('認証情報は、DownloadPulse が…認証に使用します') states that DownloadPulse uses the credentials, which is correct. The second sentence's contrast ('DownloadPulse のアカウントではなく、そのサーバーの認証情報') is slightly elliptical but unambiguous in context. Polite register; no material issue."
+    }
+   ]
+  },
+  "auth_required.recipient_unknown": {
+   "source": "bd0d4523721b8cee",
+   "translation": "7996005e6be4b6fb",
+   "provenance": [
+    "ai-generated",
+    "ai-review",
+    "ai-back-translation"
+   ],
+   "backTranslation": "Because DownloadPulse cannot determine which server will receive the sign-in information for this download, it cannot be entered here. If you have no idea what this is about, please cancel the download.",
+   "findings": [
+    {
+     "kind": "ambiguity",
+     "note": "Blind back-translator (AUDIT-1.0.16 correctives): 'Kokoroatari ga nai' = 'doesn't ring a bell / you don't recognize it'; referent unstated (the download or the request). Meaning close to 'not expecting it'.",
+     "status": "resolved",
+     "resolution": "Independent reviewer: accepted as is. '心当たりがない場合' (if you don't recognize it) is a natural equivalent of 'if you did not expect this'. Cancel advice present."
+    }
+   ]
+  },
   "auth_required.fingerprint_of": {
    "source": "3634ea5763afc223",
    "translation": "ed4d5261d8d2fa8e",

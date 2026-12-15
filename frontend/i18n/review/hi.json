@@ -6771,6 +6771,50 @@
     "ai-review"
    ]
   },
+  "auth_required.download": {
+   "source": "dcbfb8be6d926226",
+   "translation": "5c6eb334acadd889",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "auth_required.recipient_note": {
+   "source": "76b33032c37684d3",
+   "translation": "d7f04d326385f86f",
+   "provenance": [
+    "ai-generated",
+    "ai-review",
+    "ai-back-translation"
+   ],
+   "backTranslation": "DownloadPulse uses the sign-in information entered here for authentication with the shown server. Enter that server's sign-in information, not your DownloadPulse account's.",
+   "findings": [
+    {
+     "kind": "meaning",
+     "note": "G9-R F1 (AUDIT-1.0.16 correctives): the earlier text said input was sent to the server, not to DownloadPulse; DownloadPulse receives and uses it. Re-worded in English and every locale.",
+     "status": "resolved",
+     "resolution": "Corrected wording, blind back-translated and independently reviewed (AI-only)."
+    }
+   ]
+  },
+  "auth_required.recipient_unknown": {
+   "source": "bd0d4523721b8cee",
+   "translation": "e3037c992a70fa99",
+   "provenance": [
+    "ai-generated",
+    "ai-review",
+    "ai-back-translation"
+   ],
+   "backTranslation": "DownloadPulse cannot tell which server will receive the sign-in information for this download, so nothing at all can be entered here. If you were not expecting this, cancel the download.",
+   "findings": [
+    {
+     "kind": "ambiguity",
+     "note": "Blind back-translator (AUDIT-1.0.16 correctives): 'Kuch bhi' = 'anything at all': broader than just credentials, but in a sign-in dialog it reads fine. 'Iski' (this) is ambiguous: could refer to the download or to the sign-in request.",
+     "status": "resolved",
+     "resolution": "Independent reviewer: accepted as is. 'कुछ भी' (anything) is broader than the source but correct for the dialog: nothing can be entered. 'इसकी' is as ambiguous as English 'this'. Cancel advice present."
+    }
+   ]
+  },
   "auth_required.fingerprint_of": {
    "source": "3634ea5763afc223",
    "translation": "b3fd6584caa89462",

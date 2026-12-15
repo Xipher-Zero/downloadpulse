@@ -257,7 +257,7 @@ function challengeItem(id, reason, facts = [], origin = 'executor') {
   return {
     id, name:`Challenge fixture ${id}`, status:'input_required', progress:0, size_bytes:0, source:'direct_link',
     hash:'', label:'', created_at:'2026-09-21T00:00:00Z', error:null, error_message:null,
-    input_required:{id:`challenge-${id}`, generation:1, reason, origin, methods:[PASSWORD_METHOD], facts},
+    input_required:{id:`challenge-${id}`, generation:1, recipient:'sftp://files.example', reason, origin, methods:[PASSWORD_METHOD], facts},
   };
 }
 

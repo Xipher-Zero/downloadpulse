@@ -391,7 +391,7 @@ function challengeItem(id, methods) {
   return rsyncItem({
     id, status: 'input_required', presentation_status: 'input_required',
     input_required: {id: `challenge-${id}`, generation: 1, reason: 'auth_required', origin: 'provider',
-      methods, facts: []},
+      methods, facts: [], recipient: 'rsync+ssh://files.example'},
   });
 }
 

@@ -6880,6 +6880,51 @@
     "ai-review"
    ]
   },
+  "auth_required.download": {
+   "source": "dcbfb8be6d926226",
+   "translation": "dcbfb8be6d926226",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ],
+   "identical": "'Download' is the established term for the item in this language's interface (as in the existing sign-in strings); the label and placeholder are otherwise language-neutral."
+  },
+  "auth_required.recipient_note": {
+   "source": "76b33032c37684d3",
+   "translation": "fbcea9ce24343219",
+   "provenance": [
+    "ai-generated",
+    "ai-review",
+    "ai-back-translation"
+   ],
+   "backTranslation": "DownloadPulse uses the sign-in data entered here to authenticate itself to the displayed server. Enter the sign-in data for this server, not those of your DownloadPulse account.",
+   "findings": [
+    {
+     "kind": "meaning",
+     "note": "G9-R F1 (AUDIT-1.0.16 correctives): the earlier text said input was sent to the server, not to DownloadPulse; DownloadPulse receives and uses it. Re-worded in English and every locale.",
+     "status": "resolved",
+     "resolution": "Corrected wording, blind back-translated and independently reviewed (AI-only)."
+    }
+   ]
+  },
+  "auth_required.recipient_unknown": {
+   "source": "bd0d4523721b8cee",
+   "translation": "6dd094423718b602",
+   "provenance": [
+    "ai-generated",
+    "ai-review",
+    "ai-back-translation"
+   ],
+   "backTranslation": "DownloadPulse cannot determine which server would receive a sign-in for this download, so none can be entered here. Cancel the download if you did not expect it.",
+   "findings": [
+    {
+     "kind": "ambiguity",
+     "note": "Blind back-translator (AUDIT-1.0.16 correctives): 'Eine Anmeldung erhalten' (receive a sign-in/login) is slightly unusual phrasing but understandable as login credentials; 'Anmeldung' can also mean registration.",
+     "status": "resolved",
+     "resolution": "Independent reviewer: accepted as is. 'Anmeldung erhalten' matches existing signinInsecure usage ('Anmeldung ... übertragen'); context makes the login sense clear. Unknown recipient and nothing-enterable both conveyed. Cancel advice present."
+    }
+   ]
+  },
   "auth_required.fingerprint_of": {
    "source": "3634ea5763afc223",
    "translation": "53179cfa823037e2",

@@ -92,16 +92,18 @@ async def _db_text() -> str:
         return json.dumps({name: await db.fetchall(f"SELECT * FROM {name}") for name in names}, sort_keys=True, default=str)
 
 
-@pytest_asyncio.fixture
-async def asking(base, monkeypatch):
-    """A download sent by account-1's browser that DownloadPulse holds at a sign-in."""
+# The address a sign-in is asked for: its recipient (AUDIT-1.0.16 R2-1) is this server's origin.
+SOURCE = "https://parcel.example/files/parcel.bin"
+
+
+async def _asking(base, monkeypatch, source=SOURCE):
     from application.service import ApplicationService
     from auth import accounts
     repository, registry, engine, _now = base
     registry.register_provider(AuthParcelProvider())
     executor = MemoryExecutor(repository.authorize_execution)
     registry.register_executor(executor)
-    transfer = await engine.submit((TransferRequest("auth-parcel", "opaque-source", name="parcel.bin"),),
+    transfer = await engine.submit((TransferRequest("auth-parcel", source, name="parcel.bin"),),
                                    demand=SubmissionDemand("account-1"))
     await engine.tick()
     assert (await repository.get(transfer.id)).state == TransferState.INPUT_REQUIRED
@@ -112,24 +114,32 @@ async def asking(base, monkeypatch):
     return repository, engine, ExternalClients(service), transfer.id, await _job(transfer.id)
 
 
+@pytest_asyncio.fixture
+async def asking(base, monkeypatch):
+    """A download sent by account-1's browser that DownloadPulse holds at a sign-in."""
+    return await _asking(base, monkeypatch)
+
+
 async def _same_account(account_id):
     return [account_id]
 
 
 def _answer(challenge, **values):
-    return {"challenge_id": challenge["id"], "generation": challenge["generation"], "method": "username_password",
-            **values}
+    return {"challenge_id": challenge["id"], "generation": challenge["generation"], "binding": challenge["binding"],
+            "method": "username_password", **values}
 
 
 # ── WS2.1 at the owner ───────────────────────────────────────────────────────
 
 async def test_the_browser_sees_the_applications_own_question_and_its_answer_continues_the_same_transfer(asking):
-    from transfers.input_required import public_challenge
+    from transfers.input_required import challenge_recipient, public_challenge
     repository, engine, clients, transfer_id, job = asking
     view = await clients.input(_person(), job)
     assert view["awaiting"] is True and view["decidable"] is True
-    # The same public descriptor the application's Downloads read model carries, nothing more.
-    assert view["challenge"] == public_challenge(await engine.challenges.current(transfer_id))
+    # The same public descriptor the application's Downloads read model carries, nothing more -- with
+    # the recipient core derives from the question's own bound target (AUDIT-1.0.16 R2-1).
+    current = await engine.challenges.current(transfer_id)
+    assert view["challenge"] == public_challenge(current, await challenge_recipient(repository, current))
     assert [method["method"] for method in view["challenge"]["methods"]] == ["username_password"]
     assert await clients.answer_input(_person(), job, _answer(view["challenge"], username=USER, password=SECRET)) \
         == {"accepted": True}
@@ -183,6 +193,66 @@ async def test_only_the_questions_own_fields_are_taken_and_none_is_echoed(asking
         assert not await engine.inputs.has(await engine.challenges.current(transfer_id))
 
 
+async def test_an_answer_names_the_exact_presentation_it_was_given_for(asking):
+    """AUDIT-1.0.16 G9-R F3: an answer carries the binding of the question it was
+    shown (id, generation, recipient, methods, server identity); without one, or
+    for another presentation of the same id and generation, the broker receives
+    nothing. The binding changes with the recipient and with the methods."""
+    from transfers.input_required import challenge_binding, username_private_key
+    _repository, engine, clients, transfer_id, job = asking
+    challenge = (await clients.input(_person(), job))["challenge"]
+    assert challenge["recipient"] == "https://parcel.example"
+    for body, code in (({key: value for key, value in _answer(challenge, username=USER, password=SECRET).items()
+                         if key != "binding"}, "invalid_request"),
+                       ({**_answer(challenge, username=USER, password=SECRET), "binding": "0" * 32}, "input_stale")):
+        with pytest.raises(ExternalRefused) as refused:
+            await clients.answer_input(_person(), job, dict(body))
+        assert refused.value.code == code
+        assert not await engine.inputs.has(await engine.challenges.current(transfer_id))
+    current = await engine.challenges.current(transfer_id)
+    assert challenge_binding(current, "https://parcel.example") == challenge["binding"]
+    assert challenge_binding(current, "https://elsewhere.example") != challenge["binding"]
+    from dataclasses import replace
+    assert challenge_binding(replace(current, methods=(username_private_key(),)), "https://parcel.example") \
+        != challenge["binding"]
+    assert await clients.answer_input(_person(), job, _answer(challenge, username=USER, password=SECRET)) \
+        == {"accepted": True}
+
+
+async def test_credentials_for_a_question_whose_recipient_is_unknown_are_never_accepted(base, monkeypatch):
+    """G9-R F5: at the application's input command, not only in the clients: a
+    question whose recipient cannot be established (an opaque source) takes no
+    credentials, from a browser or from the app's own route."""
+    _repository, engine, clients, transfer_id, job = await _asking(base, monkeypatch, source="opaque-source")
+    challenge = (await clients.input(_person(), job))["challenge"]
+    assert challenge["recipient"] == ""
+    with pytest.raises(ExternalRefused) as refused:
+        await clients.answer_input(_person(), job, _answer(challenge, username=USER, password=SECRET))
+    assert refused.value.code == "input_not_accepted"
+    with pytest.raises(ValueError):
+        await clients.application.submit_input(transfer_id, challenge_id=challenge["id"], method="username_password",
+                                               values={"username": USER, "password": SECRET})
+    assert not await engine.inputs.has(await engine.challenges.current(transfer_id))
+    from transfers.input_required import credential_bearing
+    assert credential_bearing("username_password") and not credential_bearing("server_identity")
+
+
+async def test_confirming_a_servers_identity_needs_no_recipient(base, monkeypatch):
+    """G9-R round 2 R2-4: the recipient rule is for credentials only. The same
+    recipient-less question, asking only to confirm the server's identity, is
+    accepted through the application's input command."""
+    from transfers.input_required import server_identity_confirmation, server_identity_required
+    _repository, engine, clients, transfer_id, job = await _asking(base, monkeypatch, source="opaque-source")
+    current = await engine.challenges.current(transfer_id)
+    identity = await engine.challenges.replace(current, server_identity_required(
+        server_identity_confirmation(), host="server.neutral.example", algorithm="ed25519",
+        fingerprint="SHA256:fake-fingerprint-for-tests"))
+    assert (await clients.input(_person(), job))["challenge"]["recipient"] == ""
+    await clients.application.submit_input(transfer_id, challenge_id=identity.id, method="server_identity", values={},
+                                           generation=identity.generation)
+    assert await engine.inputs.has(await engine.challenges.current(transfer_id))
+
+
 async def test_a_download_someone_else_also_needs_is_answered_only_in_downloadpulse(asking):
     _repository, engine, clients, transfer_id, job = asking
     await _another_demand(transfer_id)
@@ -191,7 +261,7 @@ async def test_a_download_someone_else_also_needs_is_answered_only_in_downloadpu
     challenge = await engine.challenges.current(transfer_id)
     with pytest.raises(ExternalRefused) as refused:
         await clients.answer_input(_person(role="admin"), job, {"challenge_id": challenge.id,
-                                   "generation": challenge.generation, "method": "username_password",
+                                   "generation": challenge.generation, "binding": "any", "method": "username_password",
                                    "username": USER, "password": SECRET})
     assert refused.value.code == "input_elsewhere"
     assert not await engine.inputs.has(challenge)
@@ -350,6 +420,323 @@ async def test_a_demand_arriving_after_the_decision_is_refused_at_the_commit(que
     assert await repository.queue() == before
 
 
+async def _promote(repository, ids, name):
+    """The operator's standing promotion of ``name``, in place (as an operator move leaves it)."""
+    queue = await repository.queue()
+    await repository.commit_queue_move(ids[name], expected=queue, proposed=queue,
+                                       promotions={ids[name]: {"restart": []}}, events=())
+
+
+async def test_a_promoted_download_is_never_the_browsers_to_move_but_ordinary_rearrangement_below_it_stands(queued):
+    """AUDIT-1.0.16 R1-2 (direct), narrowed (D-2): the person's own A1 holds the
+    operator's promotion. It is not offered, and an order naming it is refused
+    unchanged, at the edge and at the owner; the person's A2 and A3, both ranked
+    below it and changing nothing that promotion does to anyone, still trade
+    places, and the promotion stands."""
+    repository, _engine, clients, ids, jobs = queued
+    await _promote(repository, ids, "A1")
+    assert (await clients.queue_order(_person()))["jobs"] == [jobs["A2"], jobs["A3"]]
+    before = await repository.queue()
+    with pytest.raises(ExternalRefused) as refused:
+        await clients.reorder(_person(), {"order": [jobs["A2"], jobs["A1"], jobs["A3"]],
+                                          "expected": [jobs["A1"], jobs["A2"], jobs["A3"]]})
+    assert refused.value.code == "queue_changed" and await repository.queue() == before
+    from transfers.manual_queue_move import rearrange_own
+    fence = {ids[name]: frozenset({await _job_demand(jobs[name])}) for name in ("A1", "A2")}
+    assert await rearrange_own(_engine, (ids["A2"], ids["A1"]), expected=(ids["A1"], ids["A2"]),
+                               demand_fence=fence) is False
+    assert await repository.queue() == before
+    answer = await clients.reorder(_person(), {"order": [jobs["A3"], jobs["A2"]], "expected": [jobs["A2"], jobs["A3"]]})
+    assert answer == {"jobs": [jobs["A3"], jobs["A2"]]}
+    assert await _named_queue(repository, ids) == ["A1", "B1", "A3", "B2", "A2"]
+    assert await repository.queue_promotion(ids["A1"]) == {"restart": []}
+
+
+async def test_places_above_every_promotion_stay_the_browsers_and_the_promotion_is_untouched(queued):
+    """Another person's B2 holds the operator's promotion: the person's own A1
+    and A2, both ranked above it, are still theirs to swap (A3, below it, is
+    offered too); B2 keeps its place and its promotion."""
+    repository, _engine, clients, ids, jobs = queued
+    await _promote(repository, ids, "B2")
+    assert (await clients.queue_order(_person()))["jobs"] == [jobs["A1"], jobs["A2"], jobs["A3"]]
+    answer = await clients.reorder(_person(), {"order": [jobs["A2"], jobs["A1"], jobs["A3"]],
+                                               "expected": [jobs["A1"], jobs["A2"], jobs["A3"]]})
+    assert answer == {"jobs": [jobs["A2"], jobs["A1"], jobs["A3"]]}
+    assert await _named_queue(repository, ids) == ["A2", "B1", "A1", "B2", "A3"]
+    assert await repository.queue_promotion(ids["B2"]) == {"restart": []}
+    assert [await repository.queue_promotion(ids[name]) for name in ("A1", "A2", "A3", "B1")] == [None] * 4
+
+
+async def test_rearranging_around_another_persons_promotion_never_makes_one_more_writer_yield(tmp_path, monkeypatch):
+    """AUDIT-1.0.16 R1-2 (indirect, V1 3.6), on the real admission planner with
+    real writers that yield resumably. Three slots, held by the person's own
+    A1 and another person's X and Y; the operator promoted that person's P
+    (paused, so it waits for nothing yet) above the person's own waiting A2:
+    [A1, P, A2, X, Y]. Swapping A1 and A2 would rank a capacity-waiting
+    download above P, so P would take one more slot when it resumes -- X's.
+    The browser may not make that swap; when P resumes exactly the one writer
+    the operator's promotion already displaced (Y) yields, and X keeps running."""
+    import external.service as owner
+    from test_v113_downloads_queue_priority import calls, queue_lab, running, tick
+    from transfers.models import SubmissionDemand
+
+    core = await queue_lab(tmp_path, monkeypatch, slots=3)
+    monkeypatch.setattr(owner, "owned_account_ids", _same_account)
+    clients, ids = ExternalClients(core.application), {}
+
+    async def send(name, source, account):
+        transfer = await core.engine.submit((TransferRequest("spool", source, name=name),),
+                                            demand=SubmissionDemand(account))
+        ids[name] = transfer.id
+        return transfer.id
+
+    for name, source, account in (("A1", "one", "account-1"), ("X", "two", "account-2"),
+                                  ("Y", "three", "account-2")):
+        await send(name, source, account)
+    await core.engine.tick()
+    handles = {name: await running(core, ids[name], completed=10) for name in ("A1", "X", "Y")}
+    await core.application.pause(await send("P", "four", "account-2"))
+    await send("A2", "first", "account-1")
+    await core.engine.tick()
+    await core.repository.commit_queue_move(
+        ids["P"], expected=await core.repository.queue(),
+        proposed=tuple(ids[name] for name in ("A1", "P", "A2", "X", "Y")),
+        promotions={ids["P"]: {"restart": []}}, events=())
+    jobs = {name: await _job(ids[name]) for name in ("A1", "A2")}
+    await tick(core)
+    assert not any(handles[name].attempt_id in calls(core.spool, "cancel") for name in handles)
+
+    assert (await clients.queue_order(_person()))["jobs"] == [jobs["A1"], jobs["A2"]]
+    before = await core.repository.queue()
+    with pytest.raises(ExternalRefused) as refused:
+        await clients.reorder(_person(), {"order": [jobs["A2"], jobs["A1"]], "expected": [jobs["A1"], jobs["A2"]]})
+    assert refused.value.code == "queue_changed" and await core.repository.queue() == before
+
+    await core.application.resume(ids["P"])
+    await tick(core, 3)
+    cancelled = calls(core.spool, "cancel")
+    assert handles["Y"].attempt_id in cancelled
+    assert handles["X"].attempt_id not in cancelled and handles["A1"].attempt_id not in cancelled
+    assert await core.repository.queue_promotion(ids["P"]) == {"restart": []}
+
+
+async def test_trading_places_below_a_promotion_that_would_make_another_persons_writer_yield_is_refused(tmp_path,
+                                                                                                    monkeypatch):
+    """D-2, the narrowed rule's discriminator below a promotion, on the real
+    planner: two slots, held by another person's X and the person's own A;
+    the operator promoted that person's P (paused) at the top: [P, B, X, A],
+    the person's B waiting. As it stands, P takes A's slot (the lowest-ranked
+    writer). Trading A and B ([P, A, X, B]) would leave X the lowest-ranked
+    writer, so P would take X's slot instead: refused, unchanged. Trading
+    nothing of anyone else's -- the same two transfers kept as they are -- stands."""
+    import external.service as owner
+    from test_v113_downloads_queue_priority import queue_lab, running
+    from transfers.manual_queue_move import widens_promoted_displacement
+    from transfers.models import SubmissionDemand
+
+    core = await queue_lab(tmp_path, monkeypatch, slots=2)
+    monkeypatch.setattr(owner, "owned_account_ids", _same_account)
+    clients, ids = ExternalClients(core.application), {}
+
+    async def send(name, source, account):
+        transfer = await core.engine.submit((TransferRequest("spool", source, name=name),),
+                                            demand=SubmissionDemand(account))
+        ids[name] = transfer.id
+
+    for name, source, account in (("X", "one", "account-2"), ("A", "two", "account-1")):
+        await send(name, source, account)
+    await core.engine.tick()
+    for name in ("X", "A"):
+        await running(core, ids[name], completed=10)
+    await send("P", "three", "account-2")
+    await core.application.pause(ids["P"])
+    await send("B", "four", "account-1")
+    await core.repository.commit_queue_move(
+        ids["P"], expected=await core.repository.queue(), proposed=tuple(ids[name] for name in ("P", "B", "X", "A")),
+        promotions={ids["P"]: {"restart": []}}, events=())
+    jobs = {name: await _job(ids[name]) for name in ("B", "A")}
+    queue = await core.repository.queue()
+    own = frozenset({ids["A"], ids["B"]})
+    assert await widens_promoted_displacement(core.engine, queue, queue, own) is False
+    assert await widens_promoted_displacement(
+        core.engine, queue, tuple(ids[name] for name in ("P", "A", "X", "B")), own) is True
+    assert (await clients.queue_order(_person()))["jobs"] == [jobs["B"], jobs["A"]]
+    with pytest.raises(ExternalRefused) as refused:
+        await clients.reorder(_person(), {"order": [jobs["A"], jobs["B"]], "expected": [jobs["B"], jobs["A"]]})
+    assert refused.value.code == "queue_changed" and await core.repository.queue() == queue
+
+
+async def test_trading_a_one_file_download_for_a_three_file_one_across_a_promotion_is_refused(tmp_path, monkeypatch):
+    """G9-R round 2 R2-1: a promotion's demand is counted per waiting artifact,
+    as the planner counts it, never per transfer. Two slots held by another
+    person's X and Y; the person's one-file S ranks above the promoted P, their
+    three-file M below it: [S, P, M, X, Y]. Trading S and M keeps one own
+    transfer above P but raises its waiting artifacts from 1 to 3 -- two more
+    slots P's promotion would take from X and Y: refused, unchanged."""
+    import external.service as owner
+    from test_v113_downloads_queue_priority import queue_lab, running
+    from transfers.manual_queue_move import widens_promoted_displacement
+    from transfers.models import SubmissionDemand
+
+    core = await queue_lab(tmp_path, monkeypatch, slots=2)
+    monkeypatch.setattr(owner, "owned_account_ids", _same_account)
+    clients, ids = ExternalClients(core.application), {}
+
+    async def send(name, sources, account):
+        transfer = await core.engine.submit(tuple(TransferRequest("spool", source, name=f"{name}-{source}")
+                                                  for source in sources), demand=SubmissionDemand(account))
+        ids[name] = transfer.id
+
+    await send("X", ("one",), "account-2")
+    await send("Y", ("two",), "account-2")
+    await core.engine.tick()
+    for name in ("X", "Y"):
+        await running(core, ids[name], completed=10)
+    await send("S", ("three",), "account-1")
+    await send("P", ("four",), "account-2")
+    await core.application.pause(ids["P"])
+    await send("M", ("first", "second", "third"), "account-1")
+    await core.engine.tick()
+    waiting = {name: sum(1 for artifact in await core.repository.artifacts(ids[name])
+                         if artifact.state == "queued" and artifact.execution is None) for name in ("S", "M")}
+    assert waiting == {"S": 1, "M": 3}
+    await core.repository.commit_queue_move(
+        ids["P"], expected=await core.repository.queue(),
+        proposed=tuple(ids[name] for name in ("S", "P", "M", "X", "Y")),
+        promotions={ids["P"]: {"restart": []}}, events=())
+    queue = await core.repository.queue()
+    own = frozenset({ids["S"], ids["M"]})
+    assert await widens_promoted_displacement(core.engine, queue, queue, own) is False
+    assert await widens_promoted_displacement(
+        core.engine, queue, tuple(ids[name] for name in ("M", "P", "S", "X", "Y")), own) is True
+    jobs = {name: await _job(ids[name]) for name in ("S", "M")}
+    assert (await clients.queue_order(_person()))["jobs"] == [jobs["S"], jobs["M"]]
+    with pytest.raises(ExternalRefused) as refused:
+        await clients.reorder(_person(), {"order": [jobs["M"], jobs["S"]], "expected": [jobs["S"], jobs["M"]]})
+    assert refused.value.code == "queue_changed" and await core.repository.queue() == queue
+
+
+async def _promotion_lab(tmp_path, monkeypatch, plan, slots=3):
+    """Two-account queue on the real planner: ``plan`` is (name, sources,
+    account, "run" | "pause" | "wait") in submission order."""
+    import external.service as owner
+    from test_v113_downloads_queue_priority import queue_lab, running
+    from transfers.models import SubmissionDemand
+    core = await queue_lab(tmp_path, monkeypatch, slots=slots)
+    monkeypatch.setattr(owner, "owned_account_ids", _same_account)
+    ids = {}
+    for name, sources, account, what in plan:
+        transfer = await core.engine.submit(tuple(TransferRequest("spool", source, name=f"{name}-{source}")
+                                                  for source in sources), demand=SubmissionDemand(account))
+        ids[name] = transfer.id
+        if what == "pause":
+            await core.application.pause(transfer.id)
+        await core.engine.tick()
+        if what == "run":
+            await running(core, transfer.id, completed=10)
+    return core, ids
+
+
+async def test_an_own_finalizing_writer_moved_above_a_promotion_is_refused(tmp_path, monkeypatch):
+    """Partial disposition N-1: a finalizing writer ranked below a promotion
+    frees a slot the promotion counts on. Three slots held by the person's E
+    (acquiring) and F (finalizing) and another person's X; that person's P is
+    promoted (paused, so assumed to want its slot): [E, P, F, X]. Trading E and
+    F moves the finalizing writer above P, so P would take X's slot: refused.
+    No own waiting file moves and the yield order is the same, so neither the
+    per-transfer nor the per-artifact count saw it."""
+    from transfers.manual_queue_move import widens_promoted_displacement
+    core, ids = await _promotion_lab(tmp_path, monkeypatch, (
+        ("E", ("one",), "account-1", "run"), ("F", ("two",), "account-1", "run"),
+        ("X", ("three",), "account-2", "run"), ("P", ("four",), "account-2", "pause")))
+    await core.repository.commit_queue_move(
+        ids["P"], expected=await core.repository.queue(), proposed=tuple(ids[name] for name in ("E", "P", "F", "X")),
+        promotions={ids["P"]: {"restart": []}}, events=())
+    present = core.repository.queue_writers
+
+    async def finalizing_f():   # F's writer reports it is no longer acquiring (finalizing)
+        return tuple({**writer, "progress": {**writer["progress"], "acquiring": False}}
+                     if writer["transfer_id"] == ids["F"] else writer for writer in await present())
+    monkeypatch.setattr(core.repository, "queue_writers", finalizing_f)
+    queue, own = await core.repository.queue(), frozenset({ids["E"], ids["F"]})
+    assert await widens_promoted_displacement(core.engine, queue, queue, own) is False
+    assert await widens_promoted_displacement(
+        core.engine, queue, tuple(ids[name] for name in ("F", "P", "E", "X")), own) is True
+
+
+async def test_a_paused_download_traded_for_one_waiting_for_a_slot_across_a_promotion_is_refused(tmp_path,
+                                                                                               monkeypatch):
+    """Partial disposition N-2: demand is the planner's own -- its
+    capacity-only waiters -- never every queued file. The person's paused Q
+    (two queued files) ranks above another person's promoted P, their R (one
+    file, waiting only for a slot) below it; three slots held by that other
+    person's X, Y, Z: [Q, P, R, X, Y, Z]. Trading Q and R lowers the queued
+    files above P (2 -> 1) but raises the demand the planner acts on now
+    (0 -> 1), and P would take Z's slot: refused."""
+    from transfers.manual_queue_move import widens_promoted_displacement
+    core, ids = await _promotion_lab(tmp_path, monkeypatch, (
+        ("X", ("one",), "account-2", "run"), ("Y", ("two",), "account-2", "run"),
+        ("Z", ("three",), "account-2", "run"), ("Q", ("first", "second"), "account-1", "pause"),
+        ("P", ("four",), "account-2", "wait"), ("R", ("third",), "account-1", "wait")))
+    await core.repository.commit_queue_move(
+        ids["P"], expected=await core.repository.queue(),
+        proposed=tuple(ids[name] for name in ("Q", "P", "R", "X", "Y", "Z")),
+        promotions={ids["P"]: {"restart": []}}, events=())
+    await core.application.pause(ids["P"])   # P holds the promotion but asks nothing this pass
+    await core.engine.tick()
+    blocked = set((await core.repository.artifact_transfers(core.engine.capacity_only_blocked_ids())).values())
+    assert ids["R"] in blocked and ids["Q"] not in blocked
+    queue, own = await core.repository.queue(), frozenset({ids["Q"], ids["R"]})
+    assert await widens_promoted_displacement(core.engine, queue, queue, own) is False
+    assert await widens_promoted_displacement(
+        core.engine, queue, tuple(ids[name] for name in ("R", "P", "Q", "X", "Y", "Z")), own) is True
+    # N-9: the planner's capacity-only set is emptied at the start of every pass and
+    # refilled as the walk proceeds; a reorder committed meanwhile is judged the same.
+    monkeypatch.setattr(core.engine, "capacity_only_blocked_ids", lambda: frozenset())
+    assert await widens_promoted_displacement(
+        core.engine, queue, tuple(ids[name] for name in ("R", "P", "Q", "X", "Y", "Z")), own) is True
+
+
+async def test_with_two_promotions_only_rearrangement_leaving_every_promotions_inputs_unchanged_stands(
+        tmp_path, monkeypatch):
+    """Partial disposition N-10: promotions are judged as the planner walks them,
+    in sequence, each with its own confirmed restarts. Another person's X and Y
+    hold both slots; that person's P1 and P2 are promoted, with different
+    confirmed restarts: [Q1, P1, Q2, Q3, P2, X, Y], Q1-Q3 the person's own,
+    waiting. Trading Q1 and Q2 changes what P1 counts above it: refused,
+    whatever runtime state the planner later finds. Trading Q2 and Q3, inside
+    the same stretch, changes nothing any promotion reads: it stands, through
+    the browser's own reorder."""
+    from test_v113_downloads_queue_priority import writer
+    from transfers.manual_queue_move import widens_promoted_displacement
+    core, ids = await _promotion_lab(tmp_path, monkeypatch, (
+        ("X", ("one",), "account-2", "run"), ("Y", ("two",), "account-2", "run"),
+        ("Q1", ("three",), "account-1", "wait"), ("Q2", ("four",), "account-1", "wait"),
+        ("Q3", ("first",), "account-1", "wait"), ("P1", ("second",), "account-2", "pause"),
+        ("P2", ("third",), "account-2", "pause")), slots=2)
+    y_attempt = (await writer(core, ids["Y"])).attempt_id
+    await core.repository.commit_queue_move(
+        ids["P1"], expected=await core.repository.queue(),
+        proposed=tuple(ids[name] for name in ("Q1", "P1", "Q2", "Q3", "P2", "X", "Y")),
+        promotions={ids["P1"]: {"restart": []}, ids["P2"]: {"restart": [y_attempt]}}, events=())
+    queue, own = await core.repository.queue(), frozenset({ids["Q1"], ids["Q2"], ids["Q3"]})
+    assert await widens_promoted_displacement(
+        core.engine, queue, tuple(ids[name] for name in ("Q2", "P1", "Q1", "Q3", "P2", "X", "Y")), own) is True
+    assert await widens_promoted_displacement(
+        core.engine, queue, tuple(ids[name] for name in ("Q1", "P1", "Q3", "Q2", "P2", "X", "Y")), own) is False
+    clients = ExternalClients(core.application)
+    jobs = {name: await _job(ids[name]) for name in ("Q1", "Q2", "Q3")}
+    assert (await clients.queue_order(_person()))["jobs"] == [jobs["Q1"], jobs["Q2"], jobs["Q3"]]
+    with pytest.raises(ExternalRefused) as refused:
+        await clients.reorder(_person(), {"order": [jobs["Q2"], jobs["Q1"], jobs["Q3"]],
+                                          "expected": [jobs["Q1"], jobs["Q2"], jobs["Q3"]]})
+    assert refused.value.code == "queue_changed" and await core.repository.queue() == queue
+    assert await clients.reorder(_person(), {"order": [jobs["Q1"], jobs["Q3"], jobs["Q2"]],
+                                             "expected": [jobs["Q1"], jobs["Q2"], jobs["Q3"]]}) \
+        == {"jobs": [jobs["Q1"], jobs["Q3"], jobs["Q2"]]}
+    assert await core.repository.queue_promotion(ids["P2"]) == {"restart": [y_attempt]}
+
+
 # ── through the browser routes, as a connected browser reaches them ─────────
 
 async def test_through_the_routes_the_session_offers_both_and_another_browser_reaches_neither(base, monkeypatch):
@@ -365,7 +752,7 @@ async def test_through_the_routes_the_session_offers_both_and_another_browser_re
     una = await accounts.create_local_account("una", "correct horse battery staple", role="user")
     (una_token, una_raw), (_other, other_raw) = (await accounts.issue_browser_token(una.id, "Una's Firefox"),
                                                  await accounts.issue_browser_token(una.id, "Una's other Firefox"))
-    transfer = await engine.submit((TransferRequest("auth-parcel", "opaque-source", name="parcel.bin"),),
+    transfer = await engine.submit((TransferRequest("auth-parcel", SOURCE, name="parcel.bin"),),
                                    demand=SubmissionDemand(una.id))
     await engine.tick()
     job = await _job(transfer.id, client=str(una_token["id"]), account=una.id)

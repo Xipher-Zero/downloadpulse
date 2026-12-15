@@ -51,6 +51,58 @@ A passphrase is **not** an authentication method. It is an optional sensitive
 field belonging to `username_private_key`, so an unencrypted private key is valid
 without one.
 
+### Credential recipient (AUDIT-1.0.16 R2-1)
+
+The public descriptor (`input_required.public_challenge`) also carries
+`recipient` and `binding`. Both are derived on each read and never stored.
+
+`recipient` is the server an answer is used to sign in to. DownloadPulse
+receives the answer and uses it there. `challenge_recipient` reads the recipient
+from the challenge's bound authentication target:
+
+- the challenge's own `authority`, if it has one;
+- otherwise the address its subject resolves to now:
+  - for `executor`, the artifact's selected candidate;
+  - for `evidence`, the operation's resolved candidate;
+  - for `provider`, the request's resolvable.
+
+That address is reduced to a bare safe origin by `safe_route_endpoint`, with no
+path, query, fragment, userinfo or signed material. A redirect, re-resolution
+or replacement challenge therefore names the target current at that moment.
+When no target can be established, `recipient` is `""`.
+
+`binding` (`challenge_binding`) is a digest of everything a decision is about:
+id, generation, recipient, reason, methods and fields, and the server-identity
+fingerprint. A client echoes the binding of the presentation the person
+decided on. `submit_input` accepts the answer only while that binding is still
+the question's current one (`InputChallengeChanged`). This holds even when the
+id and generation are unchanged, for example when a recipient derived from a
+subject has moved. The browser route requires a binding. The app's route sends
+one whenever its modal shows the question. The binding is checked up to
+acceptance. Once an answer is accepted, the broker holds it by challenge id,
+with the demand it was authorized against. The authentication scope is
+derived again when the answer is consumed. A same-id, same-generation recipient change
+between acceptance and consumption is not re-checked against the binding.
+No path producing one is known (AUDIT-1.0.16 G9-R round 2, R2-2: an open Low
+awaiting operator disposition).
+
+Credentials (every method but `server_identity`) are accepted only for a
+question whose recipient can be established (`InputRecipientUnknown`). The
+application's input command enforces this; it is the one way a person's answer
+reaches the engine, from the app or from a browser. Engine-internal callers
+answer without this check, as before.
+
+Confirming a server's identity hands over no credential. It needs no recipient
+and is asked and answered as before, in the app and in the extension. Neither
+shows the credential disclosure for it. The credential presentations, in the
+app's dialog and in the extension's window:
+
+- name the affected download and the recipient;
+- say that DownloadPulse uses what is entered there to authenticate with that
+  server, and that the person enters that server's credentials, not their
+  DownloadPulse account's;
+- show no fields when the recipient is unknown.
+
 ## Generic browser interaction
 
 The browser observes canonical transfer presentation. When a transfer presents
@@ -253,6 +305,19 @@ the challenge's id and generation and by the job's own demand being the
 transfer's only one. It adds no method, field, store or lifetime; its window
 holds the typed values only while it is open.
 
+The extension shows the download as waiting with a Sign in control, and opens
+its window only from that deliberate control. Monitoring, page-placed sends,
+link sends and browser-download capture never open it (AUDIT-1.0.16 R2-1).
+
+The window belongs to the connection, and to the token, it opened under. Every
+step and request re-checks that binding immediately before dispatch, and a
+removed or re-paired connection closes the window (R2-2).
+
+A decision-bearing replacement re-arms the window's controls before an answer
+can be given. A replacement is a change of binding, id, generation,
+fingerprint, recipient or method. An answer names only the presentation it was
+armed for (its `binding`), and core refuses any other (R2-4).
+
 That demand authority travels with the answer. The broker retains it with the
 pending answer (`EphemeralInputBroker.submit(authority=)`), and the one consumer,
 `_take_input` (provider, evidence and executor continuations alike), takes the
@@ -265,6 +330,14 @@ holds is destroyed unused (`discard`): it never becomes lineage material, a
 confirmed identity, leased input or proven access, and the challenge stays
 current for whoever may answer it now. The application's own answers carry no
 authority and are consumed exactly as before.
+
+The demand fence governs a browser's answer up to its consumption and nothing
+after it. Once taken, the answer is the transfer's sign-in material, like an
+answer given in DownloadPulse: it is a lineage root and is reused or lent
+within the established scope by the same adoption and proof-lease rules
+(`adopted_input`, `lease_for_proof`). The browser path adds no separate
+non-lendable class, and it does not promise that no other download is ever
+served by material a person supplied.
 
 ## Current production use and limits
 

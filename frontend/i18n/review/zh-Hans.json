@@ -6714,6 +6714,42 @@
     "ai-review"
    ]
   },
+  "auth_required.download": {
+   "source": "dcbfb8be6d926226",
+   "translation": "ee5984d35a17dd90",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "auth_required.recipient_note": {
+   "source": "76b33032c37684d3",
+   "translation": "75d54fa777d508a0",
+   "provenance": [
+    "ai-generated",
+    "ai-review",
+    "ai-back-translation"
+   ],
+   "backTranslation": "DownloadPulse will use the credentials you enter here to perform identity verification with the displayed server. Please enter that server's credentials, not your DownloadPulse account credentials.",
+   "findings": [
+    {
+     "kind": "meaning",
+     "note": "G9-R F1 (AUDIT-1.0.16 correctives): the earlier text said input was sent to the server, not to DownloadPulse; DownloadPulse receives and uses it. Re-worded in English and every locale.",
+     "status": "resolved",
+     "resolution": "Corrected wording, blind back-translated and independently reviewed (AI-only)."
+    }
+   ]
+  },
+  "auth_required.recipient_unknown": {
+   "source": "bd0d4523721b8cee",
+   "translation": "edb1b2f361f03261",
+   "provenance": [
+    "ai-generated",
+    "ai-review",
+    "ai-back-translation"
+   ],
+   "backTranslation": "DownloadPulse cannot determine which server would receive the login information for this download, so it cannot be entered here. If you did not anticipate this download, please cancel it."
+  },
   "auth_required.fingerprint_of": {
    "source": "3634ea5763afc223",
    "translation": "29ea871e484cd56d",

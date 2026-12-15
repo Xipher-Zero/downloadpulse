@@ -34,6 +34,7 @@ function authItem(id, challengeId, generation, status = 'input_required') {
     input_required: status === 'input_required' ? {
       id: challengeId,
       generation,
+      recipient: 'https://files.example',
       reason: 'auth_required',
       origin: 'provider',
       methods: [passwordMethod()],

@@ -178,7 +178,7 @@ _EFFECTIVE_STATUS_CTES = {
                        'generation', c.generation, 'reason', c.reason, 'origin', c.origin,
                        'integration_id', c.integration_id, 'operation_id', c.operation_id,
                        'request_id', c.request_id, 'artifact_id', c.artifact_id,
-                       'methods', c.methods, 'facts', c.facts
+                       'methods', c.methods, 'facts', c.facts, 'authority', c.authority
                    ) AS challenge
             FROM transfer_input_challenges c JOIN page ON page.id = c.transfer_id
         )""",

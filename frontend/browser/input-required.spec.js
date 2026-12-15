@@ -35,6 +35,7 @@ test('INPUT_REQUIRED remains a neutral nonterminal transfer state while AUTH_REQ
     input_required: {
       id: 'challenge-browser-public-id',
       generation: 1,
+      recipient: 'https://files.example',
       reason: 'auth_required',
       origin: 'provider',
       methods: [

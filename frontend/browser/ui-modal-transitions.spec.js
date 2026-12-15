@@ -411,7 +411,7 @@ test('Lifecycle: an authentication challenge holds keyboard, focus and the page 
   await boot(page);
   const challenge = id => ({id, name: `Auth ${id}`, status: 'input_required', progress: 0, size_bytes: 0, source: 'fixture', hash: '', label: '',
     created_at: '2026-09-02T00:00:00Z', error: null, error_message: null,
-    input_required: {id: `c-${id}`, generation: 1, reason: 'auth_required', origin: 'provider',
+    input_required: {id: `c-${id}`, generation: 1, reason: 'auth_required', origin: 'provider', recipient: 'https://files.example',
       methods: [{method: 'username_password', fields: [{name: 'username', required: true}, {name: 'password', required: true}]}]}});
   const pending = new Map();
   await page.route(url => url.pathname === '/api/torrents' && url.searchParams.get('status') === 'input_required', route =>

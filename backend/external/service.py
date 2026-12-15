@@ -46,6 +46,7 @@ from transfers.request_context import HANDED_OFF, ContextCapacity, ContextRefuse
 from core.settings_constraints import path_within
 from external.profiles import DeliveryProfile, category_key, client_flavor, confined_to
 from transfers.filesystem import member_payload
+from transfers.input_required import InputChallengeChanged
 from transfers.models import SubmissionDemand
 from transfers.runtime_telemetry import acquisition_eta_payload
 from transfers.requests import normalize_direct_links
@@ -1213,12 +1214,17 @@ class ExternalClients:
     # the download may show that same question and answer it, as Select entries'
     # choice is answered above: only this browser's own job (``_owned``); only the
     # current challenge, by its id and generation; decided only while this
-    # browser's request is the transfer's one demand -- so nobody else's download
-    # is ever served by this person's sign-in -- and the person's role may answer
-    # input (``TRANSFERS_OPERATE``, as the application's input route requires).
-    # The answer goes through the application's own input command, fenced again by
-    # that demand, to the one broker that holds it in memory only. Cancel is the
-    # job's own withdrawal. Where the browser may not answer it is answered in
+    # browser's request is the transfer's one demand, and the person's role may
+    # answer input (``TRANSFERS_OPERATE``, as the application's input route
+    # requires). The answer goes through the application's own input command,
+    # fenced again by that demand, to the one broker that holds it in memory
+    # only; the broker takes it only while that demand is still the transfer's
+    # one demand (``_engine_base`` receipt and take fences). That fence governs
+    # the browser's answer up to its consumption, nothing after: once taken, the
+    # answer is the transfer's sign-in material and follows the established
+    # lineage, adoption and proof-lease rules (INPUT_REQUIRED_LIFECYCLE.md),
+    # exactly as an answer given in DownloadPulse does. Cancel is the job's own
+    # withdrawal. Where the browser may not answer it is answered in
     # DownloadPulse, and nothing of the question but that is shown.
 
     _INPUT_REASONS = frozenset({"auth_required", "server_identity_required"})
@@ -1252,7 +1258,7 @@ class ExternalClients:
         ``{"awaiting": false}`` otherwise. ``decidable``: whether this browser
         may answer it; only then is the question itself (its public descriptor,
         the one the application shows) included."""
-        from transfers.input_required import public_challenge
+        from transfers.input_required import challenge_recipient, public_challenge
         row = await self._owned(principal, job_id)
         transfer_id, challenge = await self._pending_challenge(row)
         if challenge is None:
@@ -1260,7 +1266,8 @@ class ExternalClients:
         decidable, _mine = await self._may_answer(row, principal, transfer_id)
         if not decidable:
             return {"awaiting": True, "decidable": False}
-        return {"awaiting": True, "decidable": True, "challenge": public_challenge(challenge)}
+        return {"awaiting": True, "decidable": True,
+                "challenge": public_challenge(challenge, await challenge_recipient(self.repository, challenge))}
 
     async def answer_input(self, principal: Principal, job_id: str, body: dict) -> dict:
         """Answer the job's current question (``{challenge_id, generation, method,
@@ -1270,13 +1277,18 @@ class ExternalClients:
         values: dict = {}
         try:
             row = await self._owned(principal, job_id)
-            if not isinstance(body, dict) or set(body) - {"challenge_id", "generation", "method", *self._INPUT_FIELDS}:
+            if not isinstance(body, dict) \
+                    or set(body) - {"challenge_id", "generation", "method", "binding", *self._INPUT_FIELDS}:
                 raise ExternalRefused("invalid_request", "Only the question's own fields are accepted")
             challenge_id, generation, method = body.get("challenge_id"), body.get("generation"), body.get("method")
+            binding = body.get("binding")
+            # ``binding``: the presentation the browser showed and the person decided on (AUDIT-1.0.16 R2-4):
+            # required, so a browser that cannot show what it is answering cannot answer.
             if not isinstance(challenge_id, str) or not 0 < len(challenge_id) <= 128 \
                     or not isinstance(generation, int) or isinstance(generation, bool) \
-                    or not isinstance(method, str) or not 0 < len(method) <= 64:
-                raise ExternalRefused("invalid_request", "challenge_id, generation and method are required")
+                    or not isinstance(method, str) or not 0 < len(method) <= 64 \
+                    or not isinstance(binding, str) or not 0 < len(binding) <= 128:
+                raise ExternalRefused("invalid_request", "challenge_id, generation, method and binding are required")
             values = {name: body[name] for name in self._INPUT_FIELDS if name in body}
             _admit_mutation(row["client_id"])
             transfer_id, challenge = await self._pending_challenge(row)
@@ -1292,9 +1304,12 @@ class ExternalClients:
                 raise ExternalRefused("input_stale", "This question was replaced", status=409)
             try:
                 await self.application.submit_input(transfer_id, challenge_id=challenge_id, method=method,
-                                                    values=values, generation=generation, expected_demand=mine)
+                                                    values=values, generation=generation, expected_demand=mine,
+                                                    binding=binding)
             except KeyError:
                 raise ExternalRefused("input_not_pending", "Nothing is waiting to be answered", status=409) from None
+            except InputChallengeChanged:
+                raise ExternalRefused("input_stale", "This question was replaced", status=409) from None
             except ValueError:
                 # Stale, a field outside the method, missing input, a duplicate pending answer,
                 # or the transfer's requests changed: the broker received nothing.
@@ -1312,9 +1327,12 @@ class ExternalClients:
     # hold there, and nothing else: only this browser's own jobs; only downloads
     # still in the queue whose one demand is this browser's own request (a
     # download someone else also needs is not this browser's to place); only when
-    # the person's role may change the queue (``TRANSFERS_OPERATE``). Every other
-    # download keeps its place, nothing is promoted, and no running download is
-    # interrupted for it (``manual_queue_move.rearrange_own``).
+    # the person's role may change the queue (``TRANSFERS_OPERATE``); never a
+    # download the operator promoted. Every other download keeps its place,
+    # nothing is promoted, no running download is interrupted for it, and a
+    # rearrangement that would make an existing promotion displace anyone else's
+    # running download, or more of it, is refused (``manual_queue_move.rearrange_own``,
+    # which decides it).
 
     async def _movable(self, principal: Principal) -> list[tuple[dict, int]]:
         """This browser's movable jobs, in the queue's order: ``(job, transfer_id)``."""
@@ -1324,13 +1342,16 @@ class ExternalClients:
         accounts = set(await owned_account_ids(principal.account_id))
         async with get_db() as db:
             rows = await db.fetchall(
-                """SELECT j.*, d.transfer_id AS served_transfer_id FROM external_jobs j
-                   JOIN transfer_demands d ON d.id=j.demand_id AND d.withdrawn_at IS NULL
-                   WHERE j.client_id=? AND j.demand_id IS NOT NULL""", (client_id,))
+                f"""SELECT j.*, {fulfilled.demand_transfer_sql("j.demand_id")} AS served_transfer_id
+                    FROM external_jobs j
+                    WHERE j.client_id=? AND j.demand_id IS NOT NULL
+                      AND {fulfilled.demand_registered_sql("j.demand_id")}
+                      AND NOT {fulfilled.demand_withdrawn_sql("j.demand_id")}""", (client_id,))
         rows = [row for row in rows if str(row["account_id"]) in accounts]
         if not rows:
             return []
-        rank = {member: index for index, member in enumerate(await self.repository.queue())}
+        promoted = await self.repository.promoted_queue_members()
+        rank = {member: index for index, member in enumerate(await self.repository.queue()) if member not in promoted}
         demands = await self.repository.outstanding_demand_many(int(row["served_transfer_id"]) for row in rows)
         movable = []
         for row in rows:

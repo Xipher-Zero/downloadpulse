@@ -45,6 +45,7 @@ function authItem(id, challengeId, generation, methods, status = 'input_required
     input_required: status === 'input_required' ? {
       id: challengeId,
       generation,
+      recipient: 'https://files.example',
       reason: 'auth_required',
       origin: 'provider',
       methods,
@@ -164,6 +165,95 @@ test('password-only AUTH_REQUIRED renders the generic neutral modal without key 
   await expect(modal.locator('[data-dp-auth-cancel]')).toBeVisible();
   await expect(modal.locator('[data-dp-auth-continue]')).toBeVisible();
   await page.screenshot({path:'test-results/checkpoint-auth-password-dark-desktop.png', fullPage:true});
+});
+
+// ── AUDIT-1.0.16 R2-1: the download and who receives what is typed ─────────
+
+test('the modal names the download and the server that receives the sign-in, not DownloadPulse, as text', async ({ page }) => {
+  await isolateExternalFonts(page);
+  const item = authItem(1101, 'challenge-recipient', 1, [passwordMethod()]);
+  item.name = '<img src=x onerror="window.__dpInjected=1">report.pdf';
+  await installFixture(page, [item]);
+  const modal = await openModal(page);
+  await expect(modal.locator('[data-dp-auth-download]')).toHaveText('Download: <img src=x onerror="window.__dpInjected=1">report.pdf');
+  await expect(modal.locator('[data-dp-auth-authority]')).toHaveText('Sign in to https://files.example');
+  await expect(modal.locator('#dp-auth-required-recipient-note'))
+    .toHaveText('DownloadPulse uses the credentials you enter here to authenticate with the displayed server. Enter credentials for that server, not your DownloadPulse account.');
+  await expect(modal.locator('img')).toHaveCount(0);
+  expect(await page.evaluate(() => window.__dpInjected)).toBeUndefined();
+  await expect(modal.locator('[data-dp-auth-username]')).toBeVisible();
+});
+
+test('a sign-in whose recipient core cannot name offers no fields and sends nothing', async ({ page }) => {
+  await isolateExternalFonts(page);
+  const item = authItem(1102, 'challenge-unknown', 1, [passwordMethod(), keyMethod()]);
+  delete item.input_required.recipient;
+  const fixture = await installFixture(page, [item]);
+  const modal = await openModal(page);
+  await expect(modal.locator('[data-dp-auth-recipient-unknown]')).toHaveText(
+    'DownloadPulse cannot tell which server would receive a sign-in for this download, so none can be entered here. Cancel the download if you did not expect this.');
+  await expect(modal.locator('[data-dp-auth-username]')).toHaveCount(0);
+  await expect(modal.locator('[data-dp-auth-secret]')).toHaveCount(0);
+  await expect(modal.locator('[data-dp-auth-key]')).toHaveCount(0);
+  await expect(modal.locator('[data-dp-auth-continue]')).toHaveCount(0);
+  await expect(modal.locator('[data-dp-auth-cancel]')).toBeVisible();
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(300);
+  expect(fixture.submissions).toHaveLength(0);
+});
+
+test('identity confirmation shows no credential disclosure and stays available without a recipient', async ({ page }) => {
+  await isolateExternalFonts(page);
+  const item = authItem(1104, 'challenge-identity', 1, [{method: 'server_identity', fields: []}]);
+  Object.assign(item.input_required, {reason: 'server_identity_required', recipient: '', facts: [
+    {name: 'server_host', value: 'sftp.example'}, {name: 'server_identity_algorithm', value: 'ed25519'},
+    {name: 'server_identity_fingerprint', value: 'SHA256:fake-fingerprint-for-tests'}]});
+  const fixture = await installFixture(page, [item]);
+  await page.goto('/');
+  const modal = page.locator('[data-dp-input-required-modal]');
+  await expect(modal.locator('#dp-auth-required-title')).toHaveText('Verify Server Identity');
+  await expect(modal.locator('#dp-auth-required-recipient-note')).toHaveCount(0);
+  await expect(modal.locator('[data-dp-auth-recipient-unknown]')).toHaveCount(0);
+  await expect(modal.locator('[data-dp-auth-username]')).toHaveCount(0);
+  await modal.locator('[data-dp-auth-continue]').click();
+  await expect.poll(() => fixture.submissions.length).toBe(1);
+  expect(fixture.submissions[0].body).toEqual({challenge_id: 'challenge-identity', method: 'server_identity'});
+});
+
+test('the same question re-bound to another server is a new decision: shown anew, typed fields cleared, its binding sent', async ({ page }) => {
+  await isolateExternalFonts(page);
+  const first = authItem(1105, 'challenge-bound', 1, [passwordMethod()]);
+  first.input_required.binding = 'binding-files';
+  const fixture = await installFixture(page, [first]);
+  const modal = await openModal(page);
+  await modal.locator('[data-dp-auth-username]').fill('first-user-sentinel');
+  // Same id and generation; core's binding changed with the recipient (G9-R R2-3).
+  const moved = structuredClone(first);
+  Object.assign(moved.input_required, {recipient: 'https://mirror.example:8443', binding: 'binding-mirror'});
+  fixture.set(moved);
+  await expect(modal.locator('[data-dp-auth-authority]')).toHaveText('Sign in to https://mirror.example:8443', {timeout: 10_000});
+  await expect(modal.locator('[data-dp-auth-username]')).toHaveValue('');
+  await modal.locator('[data-dp-auth-username]').fill('mirror-user-sentinel');
+  await modal.locator('[data-dp-auth-secret]').fill('mirror-password-sentinel');
+  await modal.locator('[data-dp-auth-continue]').click();
+  await expect.poll(() => fixture.submissions.length).toBe(1);
+  expect(fixture.submissions[0].body.binding).toBe('binding-mirror');
+});
+
+test('a question reissued for another server does not carry what was typed to it', async ({ page }) => {
+  await isolateExternalFonts(page);
+  const moved = authItem(1103, 'challenge-moved', 2, [passwordMethod()]);
+  moved.input_required.recipient = 'https://mirror.example:8443';
+  const fixture = await installFixture(page, [authItem(1103, 'challenge-first', 1, [passwordMethod()])],
+    async ({state}) => state.set(moved));
+  const modal = await openModal(page);
+  await modal.locator('[data-dp-auth-username]').fill('first-user-sentinel');
+  await modal.locator('[data-dp-auth-secret]').fill('first-password-sentinel');
+  await modal.locator('[data-dp-auth-continue]').click();
+  await expect(modal.locator('[data-dp-auth-authority]')).toHaveText('Sign in to https://mirror.example:8443');
+  await expect(modal.locator('[data-dp-auth-username]')).toHaveValue('');
+  await expect(modal.locator('[data-dp-auth-secret]')).toHaveValue('');
+  expect(fixture.submissions).toHaveLength(1);
 });
 
 test('key selection is challenge-driven, validates locally, becomes textual green state, and switches Password to optional Passphrase', async ({ page }) => {

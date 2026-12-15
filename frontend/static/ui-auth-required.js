@@ -59,6 +59,11 @@
     return window.api(method, path, body, timeout);
   }
 
+  // Who receives an answer (core's canonical recipient), or '' when unknown.
+  function recipientOf(challenge) {
+    return text(challenge && challenge.recipient).trim();
+  }
+
   function challengeFact(challenge, name) {
     const facts = Array.isArray(challenge && challenge.facts) ? challenge.facts : [];
     const fact = facts.find(item => item && item.name === name);
@@ -103,8 +108,11 @@
     return !!(field && field.required);
   }
 
+  // The decision a question asks: its id and generation, and core's binding of
+  // everything else it is about (recipient, methods, server identity). A change
+  // in any of them is a new decision, shown anew (AUDIT-1.0.16 G9-R R2-3).
   function currentIdentity(challenge) {
-    return `${text(challenge && challenge.id)}:${Number(challenge && challenge.generation || 0)}`;
+    return `${text(challenge && challenge.id)}:${Number(challenge && challenge.generation || 0)}:${text(challenge && challenge.binding)}`;
   }
 
   // Whether two questions ask about the same source of a transfer (a refused
@@ -207,9 +215,14 @@
       : fieldRequired(active.challenge, METHOD_PRIVATE_KEY, 'passphrase');
     const showKey = allowed.key;
     const identity = identityChallenge(active.challenge);
-    // The server asking, when it is not the source's own (a server the
-    // source moved to): the backend's safe origin, shown as text only.
-    const authority = text(active.challenge && active.challenge.authority).trim();
+    // The server DownloadPulse signs in to with what is typed here (AUDIT-1.0.16
+    // R2-1; DownloadPulse receives it and uses it there) -- core's canonical recipient, its bare safe origin,
+    // shown as text only. When core cannot establish it, nothing is typed.
+    const authority = recipientOf(active.challenge);
+    const blind = !authority && active.mode !== 'identity';
+    // The credential disclosure belongs to credential entry only: confirming a
+    // server's identity hands DownloadPulse nothing to use.
+    const disclose = Boolean(authority) && active.mode !== 'identity';
 
     if (!state.overlay) {
       // A challenge presented while the previous one is still fading out
@@ -242,13 +255,16 @@
                data-dp-auth-transfer-id="${active.transferId}"
                role="dialog" aria-modal="true"
                aria-labelledby="dp-auth-required-title"
-               aria-describedby="${authority ? 'dp-auth-required-authority ' : ''}${identity ? 'dp-auth-required-identity-note ' : ''}dp-auth-required-error">
+               aria-describedby="dp-auth-required-download ${authority ? `dp-auth-required-authority ${disclose ? 'dp-auth-required-recipient-note ' : ''}` : blind ? 'dp-auth-required-recipient-unknown ' : ''}${identity ? 'dp-auth-required-identity-note ' : ''}dp-auth-required-error">
         <header class="dp-modal-header dp-auth-required-header">
           <div class="dp-modal-title" id="dp-auth-required-title" ${keyed(identity ? 'auth_required.title_identity' : 'auth_required.title')}</div>
         </header>
         <div class="dp-modal-body dp-auth-required-body">
+          <p class="dp-auth-required-identity-note" id="dp-auth-required-download" data-dp-auth-download></p>
           ${authority ? `
-            <p class="dp-auth-required-identity-note" id="dp-auth-required-authority" data-dp-auth-authority></p>` : ''}
+            <p class="dp-auth-required-identity-note" id="dp-auth-required-authority" data-dp-auth-authority></p>${disclose ? `
+            <p class="dp-auth-required-identity-note" id="dp-auth-required-recipient-note" ${keyed('auth_required.recipient_note')}</p>` : ''}` : blind ? `
+            <p class="dp-auth-required-identity-note" id="dp-auth-required-recipient-unknown" data-dp-auth-recipient-unknown ${keyed('auth_required.recipient_unknown')}</p>` : ''}
           ${identity ? `
             <div class="dp-auth-required-identity" data-dp-identity>
               <div class="dp-auth-required-identity-server" data-dp-identity-host></div>
@@ -256,7 +272,7 @@
               <code class="dp-auth-required-fingerprint" data-dp-identity-fingerprint></code>
               <p class="dp-auth-required-identity-note" id="dp-auth-required-identity-note" ${keyed('auth_required.identity_note')}</p>
             </div>` : ''}
-          ${active.mode === 'identity' ? `
+          ${blind ? '' : active.mode === 'identity' ? `
             <p class="dp-auth-required-identity-note" data-dp-auth-credentials-held ${keyed('auth_required.credentials_held')}</p>` : `
           <label class="dp-auth-required-field">
             <span class="form-label" ${keyed('auth_required.username')}</span>
@@ -274,19 +290,20 @@
         </div>
         <footer class="dp-modal-footer dp-auth-required-footer">
           ${window.downloadPulseAuth?.mayDestroy(active) === true ? `<button class="btn btn-ghost" type="button" data-dp-auth-cancel ${keyed('common.cancel')}</button>` : ''}
-          ${showKey ? `
+          ${showKey && !blind ? `
             <button class="btn btn-ghost dp-auth-required-key${active.keySelected ? ' is-selected' : ''}"
                     type="button" data-dp-auth-key
                     aria-pressed="${active.keySelected ? 'true' : 'false'}">
               ${escapeText(selectedKeyLabel(active))}
             </button>` : ''}
-          <button class="btn btn-primary" type="button" data-dp-auth-continue>${escapeText(t(identity ? 'auth_required.verify_continue' : 'auth_required.continue'))}</button>
+          ${blind ? '' : `<button class="btn btn-primary" type="button" data-dp-auth-continue>${escapeText(t(identity ? 'auth_required.verify_continue' : 'auth_required.continue'))}</button>`}
         </footer>
-        ${showKey ? '<input type="file" data-dp-auth-key-input hidden>' : ''}
+        ${showKey && !blind ? '<input type="file" data-dp-auth-key-input hidden>' : ''}
       </section>`;
 
     const username = overlay.querySelector('[data-dp-auth-username]');
     const secret = overlay.querySelector('[data-dp-auth-secret]');
+    overlay.querySelector('[data-dp-auth-download]').textContent = t('auth_required.download', {name: active.name});
     if (authority) overlay.querySelector('[data-dp-auth-authority]').textContent = t('auth_required.sign_in_to', {authority});
     if (username) username.value = active.username || '';
     if (secret) secret.value = secretValue || '';
@@ -494,11 +511,16 @@
     }
 
     const challenge = active.challenge;
+    // Nothing typed is sent for a question whose recipient core could not name.
+    if (active.mode !== 'identity' && !recipientOf(challenge)) return;
     const identity = currentIdentity(challenge);
     const session = state.session;
     const method = active.mode === 'identity' ? METHOD_IDENTITY
       : active.mode === 'key' ? METHOD_PRIVATE_KEY : METHOD_PASSWORD;
+    // The presentation decided on (core's ``challenge_binding``): core takes the
+    // answer only while the question is still exactly this one.
     const payload = {challenge_id: text(challenge.id), method};
+    if (text(challenge.binding)) payload.binding = text(challenge.binding);
     if (method !== METHOD_IDENTITY) payload.username = active.username;
     if (method === METHOD_IDENTITY) {
       // Nothing secret is sent: the identity decision is the whole answer.
@@ -567,20 +589,24 @@
     const oldKeyMaterial = active.keyMaterial;
     const oldKeySelected = active.keySelected;
 
+    const sameRecipient = recipientOf(challenge) === recipientOf(active.challenge);
     active.challenge = challenge;
     const allowed = allowedModes(challenge);
 
-    if (!allowed.key) clearSelectedKey(active);
+    // Nothing typed or selected for another server is offered to this one.
+    const keep = sameRecipient;
+    if (!keep) active.username = '';
+    if (!allowed.key || !keep) clearSelectedKey(active);
     else if (oldKeySelected) {
       active.keyMaterial = oldKeyMaterial;
       active.keySelected = true;
     }
 
-    if (oldMode === 'password' && allowed.password) active.password = oldPassword;
-    else if (!allowed.password) active.password = '';
+    if (oldMode === 'password' && allowed.password && keep) active.password = oldPassword;
+    else if (!allowed.password || !keep) active.password = '';
 
-    if (oldMode === 'key' && allowed.key) active.passphrase = oldPassphrase;
-    else if (!allowed.key) active.passphrase = '';
+    if (oldMode === 'key' && allowed.key && keep) active.passphrase = oldPassphrase;
+    else if (!allowed.key || !keep) active.passphrase = '';
 
     active.mode = chooseMode(active);
     renderActive({focus: false, capture: false});
@@ -650,6 +676,8 @@
     const allowed = allowedModes(challenge);
     return {
       transferId: Number(item.id),
+      // The download, as the queue names it: shown as text only.
+      name: text(item.name),
       challenge,
       access: item.access || {},
       username: '',
@@ -717,9 +745,11 @@
     if (secretLabel) secretLabel.textContent = t(active.mode === 'key' ? 'auth_required.passphrase' : 'auth_required.password');
     const keyButton = overlay.querySelector('[data-dp-auth-key]');
     if (keyButton) keyButton.textContent = selectedKeyLabel(active);
-    const authority = text(active.challenge && active.challenge.authority).trim();
+    const authority = recipientOf(active.challenge);
     const authorityNode = overlay.querySelector('[data-dp-auth-authority]');
     if (authority && authorityNode) authorityNode.textContent = t('auth_required.sign_in_to', {authority});
+    const downloadNode = overlay.querySelector('[data-dp-auth-download]');
+    if (downloadNode) downloadNode.textContent = t('auth_required.download', {name: active.name});
     const algorithm = overlay.querySelector('[data-dp-identity-algorithm]');
     if (algorithm) algorithm.textContent = t('auth_required.fingerprint_of', {algorithm: challengeFact(active.challenge, FACT_ALGORITHM).toUpperCase()});
     const error = overlay.querySelector('[data-dp-auth-error]');

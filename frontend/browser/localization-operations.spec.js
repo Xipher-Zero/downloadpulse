@@ -313,7 +313,7 @@ test('L12-WS3b: an open authentication challenge is re-worded while typed creden
   const item = {
     id: 51, name: 'synthetic-30.bin', status: 'input_required', progress: 0, size_bytes: 0, source: 'fixture', hash: '', label: '',
     created_at: '2026-11-09T10:00:00Z', error: null, error_message: null,
-    input_required: {id: 'challenge-51', generation: 1, reason: 'auth_required', origin: 'provider', authority: 'host.example',
+    input_required: {id: 'challenge-51', generation: 1, reason: 'auth_required', origin: 'provider', authority: 'host.example', recipient: 'https://host.example',
       methods: [{method: 'username_password', fields: [{name: 'username', required: true}, {name: 'password', required: true}]}]},
   };
   const posts = [];
@@ -347,7 +347,7 @@ test('L12-WS3b: an open authentication challenge is re-worded while typed creden
   await expect(secret).toBeFocused();
   expect(await setLocale(page, 'en')).toBe('en');
   await expect(modal.locator('#dp-auth-required-title')).toHaveText('Authentication Required');
-  await expect(modal.locator('[data-dp-auth-authority]')).toHaveText('Sign in to host.example');
+  await expect(modal.locator('[data-dp-auth-authority]')).toHaveText('Sign in to https://host.example');
   await expect(username).toHaveValue('synthetic-user');
   await expect(secret).toHaveValue('synthetic-secret');
   await expect(secret).toBeFocused();

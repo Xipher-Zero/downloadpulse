@@ -6561,6 +6561,56 @@
     "ai-review"
    ]
   },
+  "auth_required.download": {
+   "source": "dcbfb8be6d926226",
+   "translation": "488f08c3d1cd8864",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "auth_required.recipient_note": {
+   "source": "76b33032c37684d3",
+   "translation": "738db570ab2cdfae",
+   "provenance": [
+    "ai-generated",
+    "ai-review",
+    "ai-back-translation"
+   ],
+   "backTranslation": "The credentials entered here are used by DownloadPulse to authenticate to the displayed server. Enter the credentials of that server, not the DownloadPulse account.",
+   "findings": [
+    {
+     "kind": "meaning",
+     "note": "G9-R F1 (AUDIT-1.0.16 correctives): the earlier text said input was sent to the server, not to DownloadPulse; DownloadPulse receives and uses it. Re-worded in English and every locale.",
+     "status": "resolved",
+     "resolution": "Corrected wording, blind back-translated and independently reviewed (AI-only)."
+    },
+    {
+     "kind": "style",
+     "note": "Blind back-translator: Same elliptical contrast as ja ('not the DownloadPulse account' rather than 'not the DownloadPulse account's credentials'); clear in context.",
+     "status": "resolved",
+     "resolution": "Independent reviewer: accepted. 'DownloadPulse가 표시된 서버에 인증하는 데 사용합니다' is correct about the agent. The elliptical 'DownloadPulse 계정이 아니라' is natural Korean and clear in context."
+    }
+   ]
+  },
+  "auth_required.recipient_unknown": {
+   "source": "bd0d4523721b8cee",
+   "translation": "2eb9230686cd7e58",
+   "provenance": [
+    "ai-generated",
+    "ai-review",
+    "ai-back-translation"
+   ],
+   "backTranslation": "DownloadPulse cannot know which server will receive the login information for this download, so it cannot be entered here. If this is a request you did not expect, cancel the download.",
+   "findings": [
+    {
+     "kind": "ambiguity",
+     "note": "Blind back-translator (AUDIT-1.0.16 correctives): Says 'request' (요청) rather than 'download': the unexpected thing is the sign-in request, not the download itself. Slight shift in referent.",
+     "status": "resolved",
+     "resolution": "Independent reviewer: accepted as is. '예상하지 못한 요청이라면' refers to the request instead of the download; English 'this' is ambiguous too, and the advice (cancel the download) is intact. Cancel advice present."
+    }
+   ]
+  },
   "auth_required.fingerprint_of": {
    "source": "3634ea5763afc223",
    "translation": "aa007d09aeceb5bb",

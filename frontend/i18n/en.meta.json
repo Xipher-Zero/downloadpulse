@@ -5298,12 +5298,33 @@
   },
   "auth_required.sign_in_to": {
    "category": "label",
-   "context": "Names the server asking, when it is not the source's own.",
+   "context": "Names the server that receives what is entered in this dialog (always shown when known; it is never DownloadPulse).",
    "owner": "frontend/static/ui-auth-required.js",
    "criticality": "normal",
    "args": {
     "authority": "string: the server's origin, e.g. sftp://files.example.com"
    }
+  },
+  "auth_required.download": {
+   "category": "label",
+   "context": "Names the download this sign-in is for, as the queue shows it.",
+   "owner": "frontend/static/ui-auth-required.js",
+   "criticality": "normal",
+   "args": {
+    "name": "string: the download's name"
+   }
+  },
+  "auth_required.recipient_note": {
+   "category": "critical-warning",
+   "context": "Shown under 'Sign in to {authority}' for credential entry only: DownloadPulse receives what is typed or selected in this dialog and uses it to sign in to that server; the person enters that server's credentials, not their DownloadPulse account's.",
+   "owner": "frontend/static/ui-auth-required.js",
+   "criticality": "critical-warning"
+  },
+  "auth_required.recipient_unknown": {
+   "category": "critical-warning",
+   "context": "Shown instead of the sign-in fields when DownloadPulse cannot establish which server would receive the answer; nothing can be typed. 'Cancel' is the dialog's Cancel control (cancels the download).",
+   "owner": "frontend/static/ui-auth-required.js",
+   "criticality": "critical-warning"
   },
   "auth_required.fingerprint_of": {
    "category": "label",

@@ -55,6 +55,41 @@ class InputSubmissionRejected(ValueError):
     """A transient submission is invalid, stale, duplicate, or no longer current."""
 
 
+class InputChallengeChanged(InputSubmissionRejected):
+    """The answer was given for a presentation of the question that is no
+    longer current: another recipient, methods or server identity
+    (``challenge_binding``), though the id and generation may be the same."""
+
+
+class InputRecipientUnknown(InputSubmissionRejected):
+    """Credentials offered for a question whose recipient cannot be
+    established: nobody may be asked for them, so none is accepted."""
+
+
+def credential_bearing(method: str) -> bool:
+    """Whether answering with ``method`` hands DownloadPulse credential material
+    (everything but confirming a server's identity)."""
+    return str(method) != InputMethod.SERVER_IDENTITY.value
+
+
+def challenge_binding(value, recipient: str) -> str:
+    """THE digest of everything a decision about a question is about: its id
+    and generation, the recipient its answer is used to sign in to, the methods
+    and fields it may be answered with, and the server identity it asks to be
+    confirmed. A client echoes the binding it was shown; the engine accepts an
+    answer only while it still equals the question's current binding, so any
+    material change -- even one that keeps the id and generation, as a
+    recipient derived from a subject that moved -- voids the earlier consent.
+    Public data only, no secret."""
+    challenge = value if isinstance(value, InputChallenge) else _challenge(value)
+    fingerprint = next((fact.value for fact in challenge.facts
+                        if fact.name == InputFactName.SERVER_IDENTITY_FINGERPRINT), "")
+    material = [challenge.id, challenge.generation, recipient or "", challenge.reason.value, sorted(
+        [item.method.value, sorted([field.name.value, field.required] for field in item.fields)]
+        for item in challenge.methods), str(fingerprint).strip()]
+    return hashlib.sha256(json.dumps(material, separators=(",", ":")).encode()).hexdigest()[:32]
+
+
 def username_password() -> InputMethodDescriptor:
     return InputMethodDescriptor(InputMethod.USERNAME_PASSWORD, (
         InputFieldDescriptor(InputField.USERNAME, True),
@@ -151,7 +186,50 @@ def _challenge_subject(challenge: InputChallenge) -> str:
     return hashlib.sha256(key.encode()).hexdigest()[:16]
 
 
-def public_challenge(value) -> dict | None:
+async def challenge_recipient(repository, value) -> str:
+    """THE party an answer to a challenge is given to, as its bare safe origin
+    (scheme, host and a non-default port; never a path, query, fragment, user
+    information or other secret), or ``""`` when it cannot be established --
+    then nobody is asked to type a credential for it.
+
+    The same authentication target the engine keys and consumes the answer by
+    (``_engine_base._requirement_scope``, ``_take_input``), from the same
+    canonical facts: the authority that asked when it is not the subject's own
+    (a server the address moved to), else the subject's own address -- the
+    request as its provider resolves it (a provider question), the challenged
+    candidate (an evidence question), or the artifact's selected candidate (an
+    executor question). Never a page title, the submitted link when another
+    server asks, or anything a client says."""
+    if value is None:
+        return ""
+    challenge = value if isinstance(value, InputChallenge) else _challenge(value)
+    address = challenge.authority
+    if not address:
+        try:
+            if challenge.origin == InputOrigin.EXECUTOR:
+                artifacts = await repository.artifacts(challenge.transfer_id, artifact_id=int(challenge.artifact_id)) \
+                    if challenge.artifact_id is not None else ()
+                artifact = artifacts[0] if artifacts else None
+                candidate = artifact.candidates[artifact.selected] if artifact is not None and artifact.candidates else None
+            elif challenge.origin == InputOrigin.EVIDENCE:
+                candidate = next((item for item in await repository.resolved_candidates(challenge.request_id)
+                                  if str(item.id) == challenge.operation_id), None)
+            else:
+                candidate = None
+                record = next((item for item in await repository.requests(challenge.transfer_id)
+                               if item.id == challenge.request_id), None)
+                payload = record.resolvable.payload if record is not None else ""
+                address = payload if isinstance(payload, str) else ""
+            if candidate is not None and candidate.endpoints:
+                address = candidate.endpoints[0].address
+        except (IndexError, TypeError, ValueError):
+            address = ""
+    return safe_route_endpoint(address)[0] or ""
+
+
+def public_challenge(value, recipient: str = "") -> dict | None:
+    """The challenge's public descriptor: what the application and a browser
+    show and answer. ``recipient``: ``challenge_recipient``'s answer."""
     if value is None:
         return None
     challenge = value if isinstance(value, InputChallenge) else _challenge(value)
@@ -172,6 +250,12 @@ def public_challenge(value) -> dict | None:
         # Which server is asking, when it is not the source's own: its bare
         # safe origin only, never a path, query or credential.
         "authority": (safe_route_endpoint(challenge.authority)[0] or "") if challenge.authority else "",
+        # The server an answer is used to sign in to (DownloadPulse receives
+        # the answer and uses it there): always named; "" when it cannot be
+        # established, and then no credential is accepted for it.
+        "recipient": recipient,
+        # What an answer must echo: this presentation of the question.
+        "binding": challenge_binding(challenge, recipient),
     }
 
 

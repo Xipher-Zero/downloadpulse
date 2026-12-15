@@ -18,6 +18,7 @@ function keyChallenge() {
     input_required: {
       id: 'async-key-race',
       generation: 1,
+      recipient: 'https://files.example',
       reason: 'auth_required',
       origin: 'provider',
       methods: [{

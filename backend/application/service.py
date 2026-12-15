@@ -1028,10 +1028,11 @@ class ApplicationService:
         return lan
 
     async def submit_input(self, transfer_id, *, challenge_id, method, values, generation=None,
-                           expected_demand=None):
+                           expected_demand=None, binding=None):
         async with self.application_operation():
             challenge = await self.engine.submit_input(transfer_id, challenge_id, method, values,
-                                                       generation=generation, expected_demand=expected_demand)
+                                                       generation=generation, expected_demand=expected_demand,
+                                                       binding=binding, require_recipient=True)
             self.resolution_wakeup.set()
             self.execution_wakeup.set()
             await self._publish(transfer_id)

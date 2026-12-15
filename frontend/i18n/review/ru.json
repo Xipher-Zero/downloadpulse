@@ -6564,6 +6564,58 @@
     "ai-review"
    ]
   },
+  "auth_required.download": {
+   "source": "dcbfb8be6d926226",
+   "translation": "702a9afe3acc1c68",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ],
+   "findings": [
+    {
+     "kind": "style",
+     "note": "Blind back-translator (AUDIT-1.0.16 correctives): 'Zagruzka' commonly means download, but can also mean loading or upload; context makes it acceptable.",
+     "status": "resolved",
+     "resolution": "Independent reviewer: accepted as is. 'Загрузка' matches existing ext.signinElsewhere ('этой загрузки')."
+    }
+   ]
+  },
+  "auth_required.recipient_note": {
+   "source": "76b33032c37684d3",
+   "translation": "3ae0d993c5646395",
+   "provenance": [
+    "ai-generated",
+    "ai-review",
+    "ai-back-translation"
+   ],
+   "backTranslation": "DownloadPulse uses the account credentials entered here for authentication on the shown server. Enter the credentials of this server, not of your DownloadPulse account.",
+   "findings": [
+    {
+     "kind": "meaning",
+     "note": "G9-R F1 (AUDIT-1.0.16 correctives): the earlier text said input was sent to the server, not to DownloadPulse; DownloadPulse receives and uses it. Re-worded in English and every locale.",
+     "status": "resolved",
+     "resolution": "Corrected wording, blind back-translated and independently reviewed (AI-only)."
+    }
+   ]
+  },
+  "auth_required.recipient_unknown": {
+   "source": "bd0d4523721b8cee",
+   "translation": "43d8dbb6bc9f5abd",
+   "provenance": [
+    "ai-generated",
+    "ai-review",
+    "ai-back-translation"
+   ],
+   "backTranslation": "DownloadPulse cannot determine which server will receive the sign-in data for this download, so they cannot be entered here. Cancel the download if you were not expecting it.",
+   "findings": [
+    {
+     "kind": "ambiguity",
+     "note": "Blind back-translator (AUDIT-1.0.16 correctives): Repeated 'для ... для' ('data for signing in for this download') is slightly clunky but clear.",
+     "status": "resolved",
+     "resolution": "Independent reviewer: accepted as is. Repeated 'для ... для' is slightly clunky (style only); meaning and terminology ('данные для входа') are correct. Cancel advice present."
+    }
+   ]
+  },
   "auth_required.fingerprint_of": {
    "source": "3634ea5763afc223",
    "translation": "75abde98a52e9a8a",

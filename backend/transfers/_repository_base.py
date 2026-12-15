@@ -30,7 +30,7 @@ from transfers.cohorts import (
 )
 from transfers.errors import Category, Domain, NormalizedError, Stage, TransferError
 from transfers.filesystem import safe_name
-from transfers.input_required import public_challenge
+from transfers.input_required import challenge_recipient, public_challenge
 from transfers.mirrors import logical_key
 from transfers.models import (
     BITTORRENT_REQUEST_KINDS, Artifact, CachePresence, CleanupAuthority, ContinuationCapability, ContinuationPlan,
@@ -1717,7 +1717,8 @@ class TransferRepository:
         result["provider_provenance_status"] = "recorded" if delivering_providers else "unknown_legacy" if result["status"] == "completed" else "pending"
         result["providers"] = delivering_providers if result["status"] == "completed" else historical_providers
         result["executors"] = sorted({item["download_client"] for item in files if item["download_client"]})
-        result["input_required"] = public_challenge(input_challenge)
+        result["input_required"] = public_challenge(
+            input_challenge, await challenge_recipient(self, input_challenge) if input_challenge else "")
         targets = sorted({int(item["canonical_transfer_id"]) for item in consolidations})
         complete_consolidation = result["status"] == "consolidated"
         result["consolidation"] = {
@@ -2435,6 +2436,13 @@ class TransferRepository:
                 await journal(db, event)
             await db.commit()
         return count - proposed.index(transfer_id)
+
+    async def promoted_queue_members(self) -> frozenset[int]:
+        """Every queue member that holds the operator's queue promotion."""
+        async with get_db() as db:
+            rows = await db.fetchall(
+                f"SELECT id FROM torrents WHERE queue_promotion IS NOT NULL AND {_QUEUE_MEMBER_SQL}")
+        return frozenset(int(row["id"]) for row in rows)
 
     async def queue_promotion(self, transfer_id: int) -> dict | None:
         """The operator promotion an unfinished transfer holds, if any:

@@ -488,7 +488,7 @@ test('a question from the server a source moved to names that server, as text', 
     input_required: {id: 'challenge-998', generation: 1, reason: 'auth_required', origin: 'provider',
       methods: [{method: 'username_password', fields: [{name: 'username', required: true},
                                                         {name: 'password', required: true}]}],
-      facts: [], authority: 'https://mirror.example:8443'},
+      facts: [], authority: 'https://mirror.example:8443', recipient: 'https://mirror.example:8443'},
   });
   await page.route('**/api/torrents**', async route => {
     const url = new URL(route.request().url());

@@ -6703,6 +6703,50 @@
     "ai-review"
    ]
   },
+  "auth_required.download": {
+   "source": "dcbfb8be6d926226",
+   "translation": "28e7f6f4a9398752",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ],
+   "findings": [
+    {
+     "kind": "style",
+     "note": "Blind back-translator (AUDIT-1.0.16 correctives): Noun is 'pobieranie' (the act of downloading).",
+     "status": "resolved",
+     "resolution": "Independent reviewer: accepted as is. 'Pobieranie' (the act) matches existing ext.signinElsewhere ('tego pobierania')."
+    }
+   ]
+  },
+  "auth_required.recipient_note": {
+   "source": "76b33032c37684d3",
+   "translation": "5de006bb60e32920",
+   "provenance": [
+    "ai-generated",
+    "ai-review",
+    "ai-back-translation"
+   ],
+   "backTranslation": "DownloadPulse uses the login data entered here for authentication on the displayed server. Enter the login data for this server, not for your DownloadPulse account.",
+   "findings": [
+    {
+     "kind": "meaning",
+     "note": "G9-R F1 (AUDIT-1.0.16 correctives): the earlier text said input was sent to the server, not to DownloadPulse; DownloadPulse receives and uses it. Re-worded in English and every locale.",
+     "status": "resolved",
+     "resolution": "Corrected wording, blind back-translated and independently reviewed (AI-only)."
+    }
+   ]
+  },
+  "auth_required.recipient_unknown": {
+   "source": "bd0d4523721b8cee",
+   "translation": "0599370e7f41818c",
+   "provenance": [
+    "ai-generated",
+    "ai-review",
+    "ai-back-translation"
+   ],
+   "backTranslation": "DownloadPulse cannot establish which server would receive the login data for this download, so they cannot be entered here. Cancel the download if it was not expected."
+  },
   "auth_required.fingerprint_of": {
    "source": "3634ea5763afc223",
    "translation": "b661aa06d46023a1",
