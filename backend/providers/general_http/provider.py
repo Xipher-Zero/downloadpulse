@@ -2,7 +2,7 @@
 from pathlib import PurePosixPath
 from urllib.parse import urlparse
 
-from services.artifact_sampling import Located, resolve_location
+from services.artifact_sampling import resolve_location
 from transfers.applicability import ProviderApplicability
 from transfers.errors import Category, Confidence, Domain, EvidenceBasis, NormalizedError, Retryability, Stage, TransferError
 from transfers.filesystem import safe_name
@@ -56,7 +56,10 @@ class GeneralHttpProvider:
             # is, wherever this address leads (a redirect to an endpoint whose own path is an
             # opaque identifier names nothing). A name the input itself declared keeps its
             # authority; one only derived from an address yields to it.
-            served, observed = await self._served_name(request, address)
+            served = await self._served_name(request, address)
+            # Only a valid declared file name is evidence of what the resource is called;
+            # a read that failed, or an answer that declared none, is no such evidence.
+            observed = bool(served)
             name = served or name
         candidate = TransferCandidate(
             name=name,
@@ -69,25 +72,22 @@ class GeneralHttpProvider:
             # material proof -- never equivalent by the address alone.
             resolver_identity_evidence=ResolverArtifactIdentityEvidence(
                 "", 0, object_coordinate=remote_object_coordinate(address)),
-            # Named from its address only because the server could not be asked: no
-            # observation, which a rebuilt artifact does not take as a new name.
+            # Named from its address for want of a declared name: no evidence of what the
+            # resource is called, which a rebuilt artifact does not take as a new name.
             name_unobserved=not observed,
         )
         return ResolutionResult(ResourceState.AVAILABLE, (candidate,))
 
     @staticmethod
-    async def _served_name(request: TransferRequest, address: str) -> tuple[str, bool]:
+    async def _served_name(request: TransferRequest, address: str) -> str:
         """The file name the answering response declares (``Content-Disposition``), read
         by the one guarded location read (``artifact_sampling.resolve_location``: one
         ranged request for a single byte, every hop and redirect decided as for every
         other read, with this request's own sign-in and LAN consent and no credential).
         Only its last path component, made safe; nothing when the read fails or the
-        server declares none -- naming never stops an acquisition. With it, whether the
-        resource was observed at all: only a successful answer is (one that declares no
-        name says the resource has none to give); no answer, or a refusal, is not."""
+        server declares none -- naming never stops an acquisition."""
         facts: dict = {}
-        answered = await resolve_location(address, context=request.context,
-                                          private_lan=request.local_network_consent, facts=facts)
-        observed = isinstance(answered, Located) and 200 <= answered.status < 300
+        await resolve_location(address, context=request.context, private_lan=request.local_network_consent,
+                               facts=facts)
         served = PurePosixPath(str(facts.get("filename") or "").replace("\\", "/")).name.strip()
-        return (safe_name(served) if served.strip(". ") else ""), observed
+        return safe_name(served) if served.strip(". ") else ""

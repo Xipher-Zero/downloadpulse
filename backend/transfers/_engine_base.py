@@ -2958,8 +2958,8 @@ class TransferEngine:
 
         existing = next((item for item in await self.repository.artifacts(record.transfer_id) if item.request_id == record.id), None)
         if existing and existing.candidates and all(item.name_unobserved for item in candidates):
-            # Its provider could not ask what the resource is called this time: no
-            # observation, never evidence that it is now called something else. The
+            # Its provider obtained no authoritative name this time: no observation,
+            # never evidence that it is now called something else. The
             # artifact keeps the name it already has, and with it its coordinate; a name
             # its provider did observe is followed as ever.
             kept = existing.candidates[0].name

@@ -542,9 +542,10 @@ class TransferCandidate:
     # address, and only while the global Local Network Connections policy is
     # on -- enforced at the connection boundary, never by this flag alone.
     private_network_grant: bool = False
-    # Whether ``name`` rests on no observation of the resource: its provider could not
-    # ask what the resource is called this time (a naming read that was unavailable)
-    # and named it from its address instead. That is no evidence of another name: an
+    # Whether ``name`` rests on no observation of what the resource is called: its
+    # provider obtained no authoritative name this time (no declared file name, however
+    # the read went) and named it from its address instead. That is no evidence of
+    # another name: an
     # artifact rebuilt from such a candidate keeps the name it already has
     # (``_engine_base._materialize``). Not identity. Written only when set.
     name_unobserved: bool = field(default=False, metadata={"omit_empty": True})

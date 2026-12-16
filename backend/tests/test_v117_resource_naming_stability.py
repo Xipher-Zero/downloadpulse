@@ -59,7 +59,7 @@ class Storage:
         return web.Response(status=206, body=b"x", headers=headers)
 
 
-async def test_an_unavailable_naming_read_never_renames_a_rebuilt_artifact(tmp_path, monkeypatch, loopback):  # noqa: F811
+async def test_a_naming_read_without_a_declared_name_never_renames_a_rebuilt_artifact(tmp_path, monkeypatch, loopback):  # noqa: F811
     monkeypatch.setattr(database, "DB_PATH", tmp_path / "naming.sqlite3")
     await database.init_db()
     repository, registry = TransferRepository(), IntegrationRegistry()
@@ -92,6 +92,8 @@ async def test_an_unavailable_naming_read_never_renames_a_rebuilt_artifact(tmp_p
         assert (Path(artifact.target).name, artifact.name) == (ASSET, ASSET)
         # The server could not be asked this time: no observation, so nothing is renamed.
         assert await rebuilt("down") == (ASSET, ASSET)
+        # It answers but declares no name: still no evidence of another, so nothing is renamed.
+        assert await rebuilt("plain") == (ASSET, ASSET)
         # It answers and declares the same: unchanged.
         assert await rebuilt("declares") == (ASSET, ASSET)
         # It now declares another name: a real change of the resource, which a rebuild still follows.
