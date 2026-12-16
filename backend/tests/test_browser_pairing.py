@@ -239,6 +239,7 @@ async def test_a_browser_pairs_on_approval_and_collects_its_token_exactly_once(w
                 "capabilities": {"sources": ["links", "magnet", "metalink", "nzb", "nzb_link", "torrent"],
                                  "controls": ["pause", "resume"], "withdraw": True, "estimate": True,
                                  "identity": 1, "submission_intent": 1, "telemetry": 1, "input": 1, "queue_order": 1,
+                                 "resource_naming": 1,
                                  "cookies": {"max_count": 300, "max_bytes": 32768, "sources": ["links"]},
                                  "referrer": {"max_length": MAX_REFERRER, "sources": ["links"]}},
                 "appearance": {"mode": "dark", "dark_palette": "downloadpulse-dark", "light_palette": "downloadpulse-light"}}

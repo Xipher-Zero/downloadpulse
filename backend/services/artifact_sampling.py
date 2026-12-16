@@ -1217,7 +1217,8 @@ class Located:
 
 async def resolve_location(uri: str, *, headers: dict | None = None, credential: Credential = None,
                            timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS, private_lan: bool = False,
-                           on_authenticated: Accepted = None, context=None) -> Located | AccessRequired | None:
+                           on_authenticated: Accepted = None, context=None,
+                           facts: dict | None = None) -> Located | AccessRequired | None:
     """Follow one address's redirects the way every in-process HTTP(S) read
     does (``_guarded_request``) and report where it is finally answered.
 
@@ -1226,7 +1227,12 @@ async def resolve_location(uri: str, *, headers: dict | None = None, credential:
     with the operator credential only when that address is the credential's
     own authority. A Basic challenge is ``AccessRequired`` naming the address
     that asked. ``None`` when nothing answered (the address stays as it is,
-    and the writer reports its own failure)."""
+    and the writer reports its own failure).
+
+    ``facts``: when given, receives ``"filename"`` -- the name a successful
+    answering response declares for its body (``Content-Disposition``),
+    unverified text for the consumer to judge, exactly as ``http_body``
+    reports it."""
     if urlsplit(str(uri or "")).scheme.casefold() not in SAMPLED_FINGERPRINT_SCHEMES:
         return None
     try:
@@ -1251,6 +1257,10 @@ async def resolve_location(uri: str, *, headers: dict | None = None, credential:
                 if (credential is not None and on_authenticated is not None and response.status != 401
                         and auth_scope(answered) == credential[0]):
                     on_authenticated()
+                if facts is not None and 200 <= response.status < 300:
+                    disposition = response.content_disposition
+                    if disposition is not None and disposition.filename:
+                        facts["filename"] = str(disposition.filename)
                 return Located(answered, response.status)
             finally:
                 response.release()

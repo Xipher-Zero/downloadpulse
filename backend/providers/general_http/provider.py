@@ -1,6 +1,8 @@
 """Resolution-only provider for ordinary HTTP and HTTPS resources."""
+from pathlib import PurePosixPath
 from urllib.parse import urlparse
 
+from services.artifact_sampling import resolve_location
 from transfers.applicability import ProviderApplicability
 from transfers.errors import Category, Confidence, Domain, EvidenceBasis, NormalizedError, Retryability, Stage, TransferError
 from transfers.filesystem import safe_name
@@ -48,6 +50,12 @@ class GeneralHttpProvider:
         name = safe_name(request.name or direct_link_filename(address))
         if not name:
             name = direct_link_filename(address)
+        if not request.name_supplied:
+            # The name the resource is served under, when its server declares one: what it
+            # is, wherever this address leads (a redirect to an endpoint whose own path is an
+            # opaque identifier names nothing). A name the input itself declared keeps its
+            # authority; one only derived from an address yields to it.
+            name = await self._served_name(request, address) or name
         candidate = TransferCandidate(
             name=name,
             endpoints=(Endpoint(scheme, address),),
@@ -61,3 +69,17 @@ class GeneralHttpProvider:
                 "", 0, object_coordinate=remote_object_coordinate(address)),
         )
         return ResolutionResult(ResourceState.AVAILABLE, (candidate,))
+
+    @staticmethod
+    async def _served_name(request: TransferRequest, address: str) -> str:
+        """The file name the answering response declares (``Content-Disposition``), read
+        by the one guarded location read (``artifact_sampling.resolve_location``: one
+        ranged request for a single byte, every hop and redirect decided as for every
+        other read, with this request's own sign-in and LAN consent and no credential).
+        Only its last path component, made safe; nothing when the read fails or the
+        server declares none -- naming never stops an acquisition."""
+        facts: dict = {}
+        await resolve_location(address, context=request.context, private_lan=request.local_network_consent,
+                               facts=facts)
+        served = PurePosixPath(str(facts.get("filename") or "").replace("\\", "/")).name.strip()
+        return safe_name(served) if served.strip(". ") else ""

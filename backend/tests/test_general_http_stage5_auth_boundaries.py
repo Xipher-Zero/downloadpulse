@@ -210,7 +210,7 @@ async def test_html_login_form_is_ordinary_content_not_browser_auth_discovery(tm
 # ordinary failure status or an HTML sign-in page seen while SAMPLING is the
 # same fact it always was, never an evidence INPUT_REQUIRED challenge.
 
-async def _evidence(tmp_path, monkeypatch, uri):
+async def _evidence(tmp_path, monkeypatch, uri, state=None):
     import services.network_safety as network_safety
     from unittest.mock import AsyncMock
 
@@ -219,6 +219,9 @@ async def _evidence(tmp_path, monkeypatch, uri):
 
     monkeypatch.setattr(network_safety, "validate_resolved_public_destination", validated)
     candidate = (await GeneralHttpProvider().resolve(TransferRequest("http", uri))).candidates[0]
+    if state is not None:
+        # Resolution's own single-byte read for the served name (1.0.17 F) is not sampling.
+        state["requests"] = 0
     executor = Aria2Executor(SimpleNamespace(url="http://aria2.invalid/jsonrpc"),
                              Aria2Configuration(str(tmp_path)), AsyncMock(return_value=True))
     return await executor.fingerprint(ExecutionSubject.of(candidate))
@@ -229,7 +232,7 @@ async def test_http_failures_seen_by_evidence_sampling_do_not_become_challenges(
     from transfers.models import FingerprintKind, InputRequirement
     server, port, state = await _start_origin(status)
     try:
-        result = await _evidence(tmp_path, monkeypatch, f"http://127.0.0.1:{port}/status-{status}.bin")
+        result = await _evidence(tmp_path, monkeypatch, f"http://127.0.0.1:{port}/status-{status}.bin", state)
         assert not isinstance(result, InputRequirement)
         assert result.kind == FingerprintKind.UNAVAILABLE and result.reason == "range_unsupported"
         assert state["requests"] == 1

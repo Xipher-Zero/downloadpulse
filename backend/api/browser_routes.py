@@ -38,7 +38,7 @@ from application.dependencies import get_application
 from application.service import ApplicationService
 from api.external_routes import _call
 from core.display_errors import DisplayError, refusal
-from external.service import BROWSER_SOURCE_KINDS, ExternalClients
+from external.service import BROWSER_SOURCE_KINDS, RESOURCE_NAMING_VERSION, ExternalClients
 from services import setup_lifecycle
 
 # The browser's submission-intent protocol (session ``capabilities``).
@@ -546,7 +546,11 @@ async def browser_session(request: Request, application: ApplicationService = De
                     # ``GET``/``POST /browser/v1/queue`` (WS2.2): the order of this browser's own
                     # downloads in DownloadPulse's queue, and its person's rearrangement of them within
                     # their own places. Without it, the extension offers no grab handle.
-                    "queue_order": QUEUE_ORDER_VERSION}
+                    "queue_order": QUEUE_ORDER_VERSION,
+                    # A links job's ``resource_addresses`` (1.0.17): where a browser download was
+                    # asked for, when what is sent is where it was led to -- so it is named as the
+                    # resource it is. Without it, the extension sends the link alone.
+                    "resource_naming": RESOURCE_NAMING_VERSION}
     capabilities.update(_request_context_capabilities())
     # ``POST /browser/v1/trust/*`` (AC-01): DownloadPulse on this computer secures this connection;
     # ``secured``: whether it is. Never a reason to send anything in the clear.

@@ -445,6 +445,19 @@ def direct_link_filename(url: str, fallback_index: int = 1) -> str:
 
 
 
+def naming_address(address: str, resource: str = "") -> str:
+    """The address a link's provisional name is derived from: ``address`` itself
+    whenever its own path names something -- what the link is called is never
+    overridden -- and only when it names nothing, ``resource``, the address its
+    resource was asked for at (a browser download's first address, before the
+    redirects that led to ``address``), if that names something. Only naming:
+    ``address`` is still the one acquired."""
+    def names(url) -> bool:
+        return bool(unquote(PurePosixPath(urlparse(str(url or "")).path or "").name).strip())
+
+    return resource if resource and not names(address) and names(resource) else address
+
+
 def _direct_link_collection_base(filename: str) -> str:
     """Return a conservative collection stem for known multipart filenames."""
     name = safe_name(str(filename or "").strip())

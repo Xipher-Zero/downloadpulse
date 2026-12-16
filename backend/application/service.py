@@ -29,7 +29,7 @@ from transfers.read_models import DemandChanged
 from transfers.models import SubmissionDemand, TransferRequest, TransferState
 from transfers.runtime_telemetry import acquisition_eta_payload
 from transfers.requests import (
-    direct_link_collection_name, direct_link_filename, extract_hash,
+    direct_link_collection_name, direct_link_filename, extract_hash, naming_address,
     direct_link_host, normalize_direct_links, torrent_identity,
 )
 from services.network_safety import names_private_lan
@@ -760,7 +760,7 @@ class ApplicationService:
         return self.staged_input.sweep(referenced)
 
     async def submit_links(self, links, *, selection_mode="all", allow_local_network=False, acquisition_scopes=None,
-                           demand=None, grouping=None, member_demand=None):
+                           demand=None, grouping=None, member_demand=None, resource_addresses=None):
         # DP 1.0.12 corrective: one Quick Add batch is one user submission
         # and admits as ONE durable transfer owning N independent root
         # requests -- submission scope is not the same thing as equivalence
@@ -797,21 +797,28 @@ class ApplicationService:
         # operator later confirms are each handed to a transfer of their own
         # (``TransferRepository.hand_off_members``), never grouped instead.
         # ``member_demand(number)`` gives each member's own demand.
+        #
+        # ``resource_addresses``: for a link that is where its resource was led
+        # to (a browser download's redirected address), the address the
+        # resource was asked for at. Naming context only
+        # (``transfers.requests.naming_address``): the link is still what is
+        # acquired, and the address is neither kept nor identity.
         selection_mode = file_selection.normalize_selection_mode(selection_mode)
         grouping = self._grouping(grouping)
         rows, urls, groups = self._link_rows(links)
         scopes = self._acquisition_scopes(urls, groups, acquisition_scopes)
         consented = await self._local_network_consent(urls, allow_local_network=allow_local_network)
         individual = self._individual_collections(urls, scopes) if grouping == "individual" else frozenset()
-        requests = tuple(TransferRequest(urlsplit(url).scheme.lower(), url, name=direct_link_filename(url, index),
+        named = {url: naming_address(url, str((resource_addresses or {}).get(url) or "")) for url in urls}
+        requests = tuple(TransferRequest(urlsplit(url).scheme.lower(), url, name=direct_link_filename(named[url], index),
                                          selection_mode=selection_mode,
                                          local_network_consent=direct_link_host(url) in consented,
                                          acquisition_scope=scopes.get(url, ""),
                                          grouping="individual" if url in individual else "")
                          for index, url in enumerate(urls, 1))
         if grouping == "individual" and len(rows) > 1:
-            return await self._submit_members(rows, requests, member_demand)
-        item = await self.submit(requests, name=direct_link_collection_name([], [row[0] for row in rows]),
+            return await self._submit_members(rows, requests, member_demand, named)
+        item = await self.submit(requests, name=direct_link_collection_name([], [named[row[0]] for row in rows]),
                                  source="direct_link", deduplicate=False, demand=demand,
                                  **({"alternative_groups": groups} if groups else {}))
         return {"ok": True, "id": item["id"], "torrent_id": item["id"], "accepted": len(urls), "items": [item], **item}
@@ -853,7 +860,7 @@ class ApplicationService:
         return frozenset(url for url in urls
                          if scopes.get(url) == "collection" or (not scopes.get(url) and self._names_collection(url)))
 
-    async def _submit_members(self, rows, requests, member_demand) -> dict:
+    async def _submit_members(self, rows, requests, member_demand, named=None) -> dict:
         """Admit each member of an Individual-transfers submission as its own
         transfer, in order, and answer exactly what became of each one.
 
@@ -877,7 +884,8 @@ class ApplicationService:
             # (the demand Quick Add itself records when nobody is signed in).
             demand = member_demand(number) if member_demand else SubmissionDemand(None)
             try:
-                item = await self.submit(member, name=direct_link_collection_name([], [row[0]]), source="direct_link",
+                item = await self.submit(member, name=direct_link_collection_name([], [(named or {}).get(row[0], row[0])]),
+                                         source="direct_link",
                                          deduplicate=False, demand=demand,
                                          **({"alternative_groups": (1,) * len(row)} if len(row) > 1 else {}))
             except Exception as exc:  # noqa: BLE001 - the ledger decides what it meant

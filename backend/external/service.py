@@ -255,6 +255,10 @@ def _lock(table, key) -> asyncio.Lock:
 BROWSER = "browser"
 # What a browser may submit: every kind DownloadPulse's own Quick Add takes.
 BROWSER_SOURCE_KINDS = frozenset({"links", "magnet", "nzb_link", "nzb", "torrent", "metalink"})
+# The longest address a browser link's ``resource_addresses`` may name.
+MAX_RESOURCE_ADDRESS = 8192
+# ``resource_addresses`` on a browser links job (1.0.17): where each link's resource was asked for.
+RESOURCE_NAMING_VERSION = 1
 
 
 def _browser(principal: Principal | None) -> bool:
@@ -496,7 +500,7 @@ class ExternalClients:
         if reference is not None and (not isinstance(reference, str) or len(reference) > 256):
             raise ExternalRefused("invalid_request", "client_reference is at most 256 characters")
         unknown = set(body) - {"source", "display_name", "client_reference", "idempotency_key", "cookies",
-                               "referrer", "acquisition_scopes", "grouping"}
+                               "referrer", "acquisition_scopes", "grouping", "resource_addresses"}
         if unknown:
             raise ExternalRefused("invalid_request", f"Unknown field(s): {', '.join(sorted(unknown))}")
         try:
@@ -544,12 +548,30 @@ class ExternalClients:
                 raise ExternalRefused("invalid_request", "grouping is grouped or individual, with links only")
             if grouping == "individual" and len(source.links) != 1:
                 raise ExternalRefused("invalid_request", "Individual transfers are sent one item per job")
+        # Where each link's resource was asked for, when the link is where it was led to (a
+        # browser download's redirected address): naming context only
+        # (``ApplicationService.submit_links``), links only. Not the request's identity: not in
+        # the digest; never kept.
+        named = body.get("resource_addresses")
+        if named is not None:
+            if source.kind != "links" or not isinstance(named, dict) or len(named) > len(source.links) or not all(
+                    isinstance(link, str) and isinstance(address, str) and len(address) <= MAX_RESOURCE_ADDRESS
+                    for link, address in named.items()):
+                raise ExternalRefused("invalid_request", "resource_addresses maps a submitted link to an address")
+            try:
+                named = {normalize_direct_links([link])[0]: normalize_direct_links([address])[0]
+                         for link, address in named.items()}
+            except (ValueError, IndexError):
+                raise ExternalRefused("invalid_request", "resource_addresses names an address that is not valid") from None
+            if set(named) - set(source.links):
+                raise ExternalRefused("invalid_request", "resource_addresses names a link that was not submitted")
         digest = intake_owner.intent_digest(source, profile_id="", category_key=BROWSER,
                                             display_name=display_name.strip(), client_reference=reference,
                                             acquisition_scopes=scopes, grouping=grouping)
         return {"source": source, "digest": digest, "category": "", "profile": None,
                 "display_name": display_name.strip(), "reference": reference, "context": context,
-                "acquisition_scopes": scopes or None, "grouping": "individual" if grouping == "individual" else None}
+                "acquisition_scopes": scopes or None, "grouping": "individual" if grouping == "individual" else None,
+                "resource_addresses": named or None}
 
     async def submit_live(self, principal: Principal, body: dict) -> tuple[dict, bool]:
         """Submit for a client protocol whose caller supplies no request
@@ -680,7 +702,8 @@ class ExternalClients:
                     raise ExternalRefused("cookie_capacity", "Too many downloads with a sign-in are waiting; retry "
                                           "shortly", status=503, retryable=True) from None
             try:
-                await self._admit(principal, job, source, intent.get("acquisition_scopes"), intent.get("grouping"))
+                await self._admit(principal, job, source, intent.get("acquisition_scopes"), intent.get("grouping"),
+                                  intent.get("resource_addresses"))
             except ExternalRefused:
                 if await self.repository.demand(job["reserved_demand_id"]) is None:
                     request_contexts.release(job["reserved_demand_id"])
@@ -818,7 +841,8 @@ class ExternalClients:
         except Exception as exc:  # noqa: BLE001 - one job never stops the others
             logger.warning("settled external job %s refresh failed: %s", job_id, sanitize_exception(exc))
 
-    async def _admit(self, principal, job: dict, source, acquisition_scopes=None, grouping=None) -> None:
+    async def _admit(self, principal, job: dict, source, acquisition_scopes=None, grouping=None,
+                     resource_addresses=None) -> None:
         """Admit through the existing submission seam with the job's reserved
         demand. A refusal admitted nothing: the reservation is forgotten. An
         unknown outcome keeps it, and a retry (or maintenance) completes it
@@ -833,7 +857,9 @@ class ExternalClients:
                 await application.submit_links(list(source.links), selection_mode="all", demand=demand,
                                                **({"acquisition_scopes": acquisition_scopes}
                                                   if acquisition_scopes else {}),
-                                               **({"grouping": grouping} if grouping else {}))
+                                               **({"grouping": grouping} if grouping else {}),
+                                               **({"resource_addresses": resource_addresses}
+                                                  if resource_addresses else {}))
             elif source.kind == "magnet":
                 await application.submit_magnet(source.magnet, source="external", selection_mode="all", demand=demand)
             elif source.kind == "nzb_link":
