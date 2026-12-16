@@ -119,16 +119,23 @@ body.light #view-settings .dp-settings-auth-kpi.dash-hero-stat {
   left: -1px;
   top: -1px;
   width: calc(100% - 19px);
-  height: 10px;
+  /* The Dashboard accent's geometry (ui-dashboard.css): one 3px edge in one
+     colour round the upper-left corner (two colours or widths meet on a
+     45-degree join there, a visible seam), faded down the side by the mask. */
+  height: 23%;
   border-top: 3px solid var(--c);
-  border-left: 1.5px solid color-mix(in srgb, var(--c) 72%, transparent);
+  border-left: 3px solid var(--c);
   border-top-left-radius: 12px;
   background: transparent;
   box-shadow: 0 -1px 8px color-mix(in srgb, var(--c) 24%, transparent);
-  -webkit-mask-image: linear-gradient(90deg,
-    #000 0%, #000 87%, rgba(0,0,0,.80) 93%, transparent 100%);
-  mask-image: linear-gradient(90deg,
-    #000 0%, #000 87%, rgba(0,0,0,.80) 93%, transparent 100%);
+  -webkit-mask-image:
+    linear-gradient(90deg, #000 0%, #000 87%, rgba(0,0,0,.80) 93%, transparent 100%),
+    linear-gradient(180deg, #000 0%, #000 22%, rgba(0,0,0,.72) 45%, rgba(0,0,0,.36) 70%, transparent 100%);
+  -webkit-mask-composite: source-in;
+  mask-image:
+    linear-gradient(90deg, #000 0%, #000 87%, rgba(0,0,0,.80) 93%, transparent 100%),
+    linear-gradient(180deg, #000 0%, #000 22%, rgba(0,0,0,.72) 45%, rgba(0,0,0,.36) 70%, transparent 100%);
+  mask-composite: intersect;
   pointer-events: none;
 }
 

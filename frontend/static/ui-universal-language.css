@@ -136,29 +136,49 @@ body.light :is(.dp-metric-card, .metric-card, .stat-card, .dash-hero-stat, .dash
   left: -1px;
   top: -1px;
   width: calc(100% - 13px);
-  height: 10px;
+  /* The Dashboard accent's geometry (ui-dashboard.css): one 3px edge in one
+     colour along the top and round the upper-left corner -- two border colours
+     or widths meet on a 45-degree join there, a visible seam -- then down the
+     left side, where the vertical mask fades it out. */
+  height: 23%;
   border: 0;
   border-top: 3px solid var(--dp-metric-color);
-  border-left: 1.5px solid color-mix(in srgb, var(--dp-metric-color) 72%, transparent);
+  border-left: 3px solid var(--dp-metric-color);
   border-top-left-radius: 12px;
   background: transparent;
   box-shadow: 0 -1px 8px color-mix(in srgb, var(--dp-metric-color) 24%, transparent);
-  -webkit-mask-image: linear-gradient(90deg,
-    #000 0%,
-    #000 74%,
-    rgba(0,0,0,.94) 81%,
-    rgba(0,0,0,.78) 87%,
-    rgba(0,0,0,.57) 92%,
-    rgba(0,0,0,.31) 96.5%,
-    transparent 100%);
-  mask-image: linear-gradient(90deg,
-    #000 0%,
-    #000 74%,
-    rgba(0,0,0,.94) 81%,
-    rgba(0,0,0,.78) 87%,
-    rgba(0,0,0,.57) 92%,
-    rgba(0,0,0,.31) 96.5%,
-    transparent 100%);
+  -webkit-mask-image:
+    linear-gradient(90deg,
+      #000 0%,
+      #000 74%,
+      rgba(0,0,0,.94) 81%,
+      rgba(0,0,0,.78) 87%,
+      rgba(0,0,0,.57) 92%,
+      rgba(0,0,0,.31) 96.5%,
+      transparent 100%),
+    linear-gradient(180deg,
+      #000 0%,
+      #000 22%,
+      rgba(0,0,0,.72) 45%,
+      rgba(0,0,0,.36) 70%,
+      transparent 100%);
+  -webkit-mask-composite: source-in;
+  mask-image:
+    linear-gradient(90deg,
+      #000 0%,
+      #000 74%,
+      rgba(0,0,0,.94) 81%,
+      rgba(0,0,0,.78) 87%,
+      rgba(0,0,0,.57) 92%,
+      rgba(0,0,0,.31) 96.5%,
+      transparent 100%),
+    linear-gradient(180deg,
+      #000 0%,
+      #000 22%,
+      rgba(0,0,0,.72) 45%,
+      rgba(0,0,0,.36) 70%,
+      transparent 100%);
+  mask-composite: intersect;
   pointer-events: none;
 }
 
