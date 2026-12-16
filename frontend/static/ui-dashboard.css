@@ -806,11 +806,13 @@ body.light #view-dashboard .dp-dashboard-activity .card-header {
   /* The accent is one edge: the top line, wrapping the upper-left corner
      (the card's own radius) and down the left side, where it fades out; its
      right end tapers to nothing while still on the straight top edge, short
-     of the upper-right corner, which it never rounds. */
+     of the upper-right corner, which it never rounds. One colour on both
+     edges, so the corner turns without a seam (two border colours meet on a
+     45-degree join); the left side's fade is the vertical mask's alone. */
   height: 23% !important;
   border: 0 !important;
   border-top: 3px solid var(--c) !important;
-  border-left: 3px solid color-mix(in srgb, var(--c) 72%, transparent) !important;
+  border-left: 3px solid var(--c) !important;
   border-radius: 12px 0 0 0 !important;
   background: transparent !important;
   box-shadow: 0 -1px 8px color-mix(in srgb, var(--c) 24%, transparent) !important;
