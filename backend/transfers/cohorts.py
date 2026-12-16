@@ -1292,6 +1292,50 @@ async def _completed_material_or_record(engine, record, incoming, context) -> bo
     return landed
 
 
+async def identification_contribution(engine, record, candidates) -> bool:
+    """The equivalence owner's one decision for a request's early
+    IDENTIFICATION (``ResolutionResult.identification``): attach it as a proven
+    alternate of an existing canonical owner, or decide nothing.
+
+    Exactly ``coordinate_collection``'s individual-proof fast path, and
+    nothing else of it: the same targets (``equivalence_targets``), the same
+    mapping and pairing (``_mapping``, ``_name_independent_targets``), the same
+    proof (``proves_individual``) and the same atomic attach and ``recovered``
+    disposition. The identified candidate holds no execution material, and
+    its evidence context binds no authentication, so no proof here samples,
+    issues or unlocks anything: only evidence decided without sampling
+    (strong integrity, resolver attestation, a contradiction) can decide.
+
+    ``True``: attached. ``False``: nothing was decided and nothing is written --
+    no disposition, hold, retry or evidence question -- so the ordinary
+    resolution that follows decides from current truth with its full cohort
+    semantics (``coordinate_collection``), as if no identification had run.
+    An identified source never becomes a canonical owner or a writer."""
+    incoming = _normalized_candidates(record, candidates)
+    if not incoming or await _disposition(record.id):
+        return False
+    canonicals = await engine.canonical.equivalence_targets(record)
+    if not canonicals:
+        return False
+    mapping = await _mapping(canonicals, incoming, engine.registry, EvidenceContext(),
+                             await _name_independent_targets(engine, record, incoming, canonicals))
+    if not mapping.matched or not mapping.evidence.proves_individual:
+        _decision(record, incoming, "identification_unmatched",
+                  mapping.evidence.reason if mapping.evidence is not None else "no_unique_mapping",
+                  evidence=mapping.evidence, mapping_cardinality=mapping.cardinality)
+        return False
+    attached = await engine.canonical.attach(
+        mapping.primary, record, incoming, mapping.evidence.total_bytes, past_name=mapping.past_name,
+    )
+    if attached:
+        await _proof_disposition(
+            record.id, "recovered", mapping.evidence.kind, clear_retry=True, preserve_reason=True,
+        )
+    _decision(record, incoming, "identification_consolidated" if attached else "identification_unmatched",
+              mapping.evidence.kind, evidence=mapping.evidence, mapping_cardinality=1)
+    return attached
+
+
 async def coordinate_collection(engine, record, candidates, context: EvidenceContext | None = None) -> bool:
     """Coordinate one request before ordinary path allocation.
 

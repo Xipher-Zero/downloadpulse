@@ -1475,6 +1475,12 @@
    "owner": "frontend/static/app.js",
    "criticality": "normal"
   },
+  "transfer.route_outcome.identified": {
+   "category": "status-chip",
+   "context": "Outcome of one provider attempt in a transfer's route history (Details): the provider identified the file (its name and exact size) without preparing the download; the download is prepared by a later attempt unless the file joined another transfer as an alternative source.",
+   "owner": "frontend/static/app.js",
+   "criticality": "normal"
+  },
   "transfer.route_outcome.not_applicable": {
    "category": "status-chip",
    "context": "Outcome of one provider or source attempt in a transfer's route history (Details): the provider declined: it cannot serve this item.",

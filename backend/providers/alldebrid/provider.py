@@ -64,7 +64,7 @@ class AllDebridProvider:
             frozenset({Capability.RESOLVE, Capability.REFRESH, Capability.METADATA,
                        Capability.FILE_MANIFEST, Capability.RESOURCE_CREATION,
                        Capability.RESOURCE_LOOKUP, Capability.INVENTORY,
-                       Capability.CLEANUP, Capability.HEALTH}),
+                       Capability.CLEANUP, Capability.HEALTH, Capability.IDENTIFICATION}),
             request_types=frozenset({"magnet", "torrent", "http", "https"}),
             enabled=bool(api_key) or client is not None,
         )
@@ -131,6 +131,38 @@ class AllDebridProvider:
             if matched is not None:
                 return matched == FREE_HOST
         return admitted
+
+    def identifies(self, request: TransferRequest) -> bool | None:
+        """A hoster link is identified (``link/infos``); nothing else is."""
+        return request.kind in {"http", "https"} and request.kind in self.descriptor.request_types
+
+    async def identify(self, request: TransferRequest) -> TransferCandidate | None:
+        """A hoster link's durable candidate from ``link/infos`` alone -- the
+        source ``resolve`` would describe, without unlocking it: AllDebrid's own
+        file name and size in bytes as resolver-attested identity (exactly the
+        facts its unlock asserts), the refresh identity that prepares it when it
+        is ever used, and only the FACT of transient delivery material. ``None``
+        for that link's own error (down, unsupported, password-protected,
+        temporarily unavailable), an incomplete answer or any failure."""
+        if not self.identifies(request):
+            return None
+        try:
+            native = await self._call(self.client.link_infos, str(request.payload))
+        except TransferError:
+            return None
+        if not isinstance(native, dict) or native.get("error"):
+            return None
+        name, size = native.get("filename"), native.get("size")
+        if (not isinstance(name, str) or not name.strip()
+                or not isinstance(size, int) or isinstance(size, bool) or size <= 0):
+            return None
+        return TransferCandidate(
+            name, (Endpoint("https", "", transient=True),), size,
+            provider_id=self.descriptor.id, refresh_request=request,
+            source_identity=SourceIdentity("host", str(urlsplit(str(request.payload)).hostname or "").casefold().removeprefix("www.").rstrip(".")),
+            resolver_identity_evidence=ResolverArtifactIdentityEvidence(resolved_name=name, exact_bytes=size),
+            delivery=DeliveryKind.PROVIDER_ISSUED,
+        )
 
     @normalized_boundary(Stage.RESOLUTION)
     async def resolve(self, request: TransferRequest) -> ResolutionResult:

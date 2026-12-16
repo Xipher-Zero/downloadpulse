@@ -1902,6 +1902,14 @@
     }
    ]
   },
+  "transfer.route_outcome.identified": {
+   "source": "2143ba3947721e5d",
+   "translation": "4247b194a02c0e57",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
   "transfer.route_outcome.not_applicable": {
    "source": "6bb927e1b3bd5863",
    "translation": "e0b98556a2d5061e",

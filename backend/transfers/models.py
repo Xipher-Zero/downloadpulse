@@ -31,6 +31,10 @@ class Capability(StrEnum):
     CLEANUP = "cleanup"
     HEALTH = "health"
     INTEGRITY = "integrity"
+    # Early source identification (``transfers.contracts.SourceIdentification``):
+    # identity facts about a request the provider can state WITHOUT preparing
+    # its acquisition -- nothing unlocked, created or begun.
+    IDENTIFICATION = "identification"
 
 
 class InputReason(StrEnum):
@@ -814,6 +818,15 @@ class ResolutionResult:
     # before it has resolved the request; core then continues the same
     # established provider competition without it.
     declined: bool = False
+    # Core-stamped, never provider-chosen: this answer is the route's early
+    # IDENTIFICATION (``SourceIdentification.identify``), not its preparation.
+    # Its one candidate is the source's durable form -- identity facts and the
+    # refresh identity, no execution material -- so it is never acquisition-ready:
+    # the equivalence owner may attach it as a proven alternate of an existing
+    # canonical owner (``cohorts.identification_contribution``); otherwise the
+    # request returns to the ordinary resolution of the same route, which
+    # prepares it (``TransferRepository.identification_unmatched``).
+    identification: bool = field(default=False, metadata={"omit_empty": True})
 
 
 @dataclass(frozen=True)

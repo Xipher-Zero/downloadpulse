@@ -100,6 +100,31 @@ class CachedResolution(Protocol):
 
 
 @runtime_checkable
+class SourceIdentification(Protocol):
+    """Optional, declared by ``Capability.IDENTIFICATION``: identity facts about
+    ONE request the provider can state without preparing its acquisition --
+    one bounded read that unlocks nothing, creates nothing and begins nothing.
+
+    ``identifies`` is the provider's own I/O-free applicability for this
+    request (like ``RequestEntitlementSource.entitlement_for``): ``False``
+    when it can never identify it, ``True``/``None`` when it may.
+    ``identify`` answers with the source's durable candidate -- the candidate
+    its preparation would describe, holding identity facts only: a
+    resolver-attested ``ResolverArtifactIdentityEvidence`` (the provider's own
+    authoritative name and exact positive byte size), its refresh identity and
+    the FACT of transient execution material (every endpoint transient, no
+    address). ``None`` when it cannot tell: an unsupported, unavailable or
+    refused source, an incomplete answer, any failure. Identification is
+    advisory -- core never fails, retries or charges anything for it, and the
+    ordinary resolution of the same route follows whenever it decides nothing
+    (``TransferEngine._identification``)."""
+
+    def identifies(self, request: TransferRequest) -> bool | None: ...
+
+    async def identify(self, request: TransferRequest) -> TransferCandidate | None: ...
+
+
+@runtime_checkable
 class AvailabilitySource(Protocol):
     """Optional, declared by ``Capability.AVAILABILITY``: for each request in
     order, whether the provider can deliver it now without beginning

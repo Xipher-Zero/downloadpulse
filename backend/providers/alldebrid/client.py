@@ -277,6 +277,16 @@ class AllDebridService:
             logger.error("Restart magnet %s: %s", magnet_id, sanitize_exception(e))
             return False
 
+    async def link_infos(self, link: str) -> Dict:
+        """One link's identity as AllDebrid states it (``link/infos``): its
+        file name and size in bytes, or that link's own ``error`` -- a read that
+        unlocks, generates and creates nothing. The one item asked for."""
+        data = await self._post(API_V4, "link/infos", {"link[]": link})
+        infos = data.get("infos") if isinstance(data, dict) else None
+        if not isinstance(infos, list) or len(infos) != 1 or not isinstance(infos[0], dict):
+            raise Exception("AllDebrid returned no link information")
+        return infos[0]
+
     async def unlock_link(self, link: str) -> Dict:
         result = await self._post(
             API_V4, "link/unlock", {"link": link}

@@ -245,6 +245,7 @@
   "transfer.route_outcome.cancelled": "Cancelled",
   "transfer.route_outcome.superseded": "Superseded",
   "transfer.route_outcome.resolved": "Resolved",
+  "transfer.route_outcome.identified": "Identified",
   "transfer.route_outcome.not_applicable": "Not Applicable",
   "transfer.route_outcome.in_progress": "In Progress",
   "transfer.route_outcome.unknown": "Unknown",

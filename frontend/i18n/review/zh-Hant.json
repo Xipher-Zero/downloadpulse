@@ -1920,6 +1920,14 @@
     "ai-review"
    ]
   },
+  "transfer.route_outcome.identified": {
+   "source": "2143ba3947721e5d",
+   "translation": "d785a1b232f6160a",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
   "transfer.route_outcome.not_applicable": {
    "source": "6bb927e1b3bd5863",
    "translation": "190b16ffcdce91e4",

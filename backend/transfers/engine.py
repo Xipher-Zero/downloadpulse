@@ -23,7 +23,7 @@ from transfers.input_required import split_user_supplied
 from transfers._engine_recovery import TransferEngine as _RecoveryTransferEngine
 from transfers.applicability import ApplicabilityUnresolved
 from transfers.contracts import (
-    ActiveCapacitySource, CachedResolution, Inventory, Manifest, ResourceLookup, UpstreamSelection,
+    ActiveCapacitySource, CachedResolution, Inventory, Manifest, ResourceLookup, SourceIdentification, UpstreamSelection,
 )
 from transfers.errors import (
     Category, Domain, MutationOutcome, Origin, Recovery, Retryability, Stage, TransferError, unknown_failure,
@@ -33,7 +33,7 @@ from transfers.registry import ProviderRoute
 from transfers.models import (
     ActiveCapacity, AvailabilityState, CachePresence, Capability, CleanupAuthority, NormalizedError, Ownership,
     ProviderObservation, ResolutionResult,
-    ResourceState,
+    ResourceState, TransferCandidate,
 )
 
 logger = logging.getLogger(__name__)
@@ -56,6 +56,9 @@ AVAILABILITY_TIMEOUT_SECONDS = 5.0
 AVAILABILITY_ROUND_LIMIT = 100
 # The bound on one provider's read-only active-capacity answer.
 ACTIVE_CAPACITY_TIMEOUT_SECONDS = 5.0
+# Bound on one early identification read (``SourceIdentification.identify``):
+# advisory, so a slow answer is no answer and ordinary resolution follows.
+IDENTIFICATION_TIMEOUT_SECONDS = 15.0
 AVAILABILITY_ROUND_FRESH_SECONDS = 30.0
 # A root whose primary route has begun -- the only root a speculative backup
 # preparation is ever made for.
@@ -241,8 +244,8 @@ class TransferEngine(_RecoveryTransferEngine):
                     return
                 # An operator's explicit route replacement opened this route's
                 # attempt already: resolution adopts it rather than opening another.
-                attempt = (await self.repository.begin_pinned_resolution(record.id, provider.descriptor.id)
-                           or await self.repository.begin_resolution(
+                pinned = await self.repository.begin_pinned_resolution(record.id, provider.descriptor.id)
+                attempt = (pinned or await self.repository.begin_resolution(
                                record.id, provider.descriptor.id, routing_decision=self._route_evidence(record, route),
                                expected_request=record.request, expected_basis=basis,
                            ))
@@ -251,6 +254,12 @@ class TransferEngine(_RecoveryTransferEngine):
                 # The route is chosen; a backup that provider already prepared
                 # for this root is taken over instead of resolving again.
                 result = None if cached else await self._promoted_standby(record, provider)
+                if result is None and not cached and pinned is None:
+                    # Identity before preparation, on this same route, attempt
+                    # and slot: an identified source an existing owner proves
+                    # equal joins it without being prepared; anything else
+                    # returns to exactly this resolution (``_identification``).
+                    result = await self._identification(record, provider, attempt)
                 if result is None:
                     if not cached and not await self._make_primary_room(record, provider):
                         # Full, and not (yet) freed by confirmed cleanup: no
@@ -326,6 +335,56 @@ class TransferEngine(_RecoveryTransferEngine):
             await self._request_failure(
                 record, error, attempts=record.attempts + (1 if attempt else 0), routed=attempt is not None,
             )
+
+    async def _identification(self, record, provider, attempt) -> ResolutionResult | None:
+        """The routed provider's early identification of ``record``, as the
+        route attempt's identity-only answer (``ResolutionResult.identification``),
+        or ``None`` -- and then the ordinary resolution follows in this same
+        attempt, exactly as without identification.
+
+        Core's one orchestration of the capability, whatever the provider: asked
+        only of the provider routing already chose (claims, applicability,
+        entitlement, backoff, pause and the provider slot are all decided), only
+        when it declares ``Capability.IDENTIFICATION`` and does not rule the
+        request out (``identifies``), and only in the request's first route
+        attempt with nothing materialized (``first_route_attempt``: every later
+        resolution -- the preparation that follows, a retry, a provider change,
+        a refresh, a restart -- is ordinary). Advisory:
+        a refusal, failure, timeout, or an answer that is not exactly one
+        identity-only candidate (``_identity_only``) is no answer -- nothing is
+        recorded, failed, retried or charged."""
+        if (Capability.IDENTIFICATION not in provider.descriptor.capabilities
+                or not isinstance(provider, SourceIdentification)
+                or not await self.repository.first_route_attempt(record.id, attempt.id)):
+            return None
+        try:
+            if provider.identifies(record.resolvable) is False:
+                return None
+            identified = await asyncio.wait_for(
+                provider.identify(await self._with_context(record.transfer_id, record.resolvable, provider)),
+                IDENTIFICATION_TIMEOUT_SECONDS)
+        except Exception as exc:
+            logger.debug("identification unavailable provider=%s request=%s: %s",
+                         provider.descriptor.id, record.id, type(exc).__name__)
+            return None
+        if not self._identity_only(provider, identified):
+            return None
+        return ResolutionResult(ResourceState.UNKNOWN, candidates=(identified,), identification=True)
+
+    @staticmethod
+    def _identity_only(provider, candidate) -> bool:
+        """Whether ``candidate`` is an identification ``provider`` may give:
+        its own, resolver-attested (a name and an exact positive byte size the
+        provider itself asserted), refreshable, and holding no execution
+        material at all (every endpoint the transient fact, no address)."""
+        evidence = getattr(candidate, "resolver_identity_evidence", None)
+        size = getattr(evidence, "exact_bytes", None)
+        return (isinstance(candidate, TransferCandidate)
+                and candidate.provider_id in {"", provider.descriptor.id}
+                and evidence is not None and bool(str(evidence.resolved_name or "").strip())
+                and isinstance(size, int) and not isinstance(size, bool) and size > 0
+                and candidate.refresh_request is not None and bool(candidate.endpoints)
+                and all(endpoint.transient and not endpoint.address for endpoint in candidate.endpoints))
 
     def _reconcilable(self, provider, record) -> bool:
         """Whether a creation ``provider`` may have made for ``record`` can be

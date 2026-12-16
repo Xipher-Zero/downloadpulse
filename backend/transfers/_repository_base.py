@@ -1563,11 +1563,13 @@ class TransferRepository:
             elif previous["provider_id"] != provider_id:
                 transition_kind = "provider_change"
                 transition_reason = "route_reselected"
-            elif previous.get("state") == "released" and not previous.get("error"):
+            elif (previous.get("state") == "released" and not previous.get("error")) or previous.get("outcome") == "identified":
                 # The same provider again after its earlier attempt was
                 # RELEASED -- by a route change or a superseded generation,
                 # never by a failure: a renewed resolution, not a retry. The
-                # predecessor stays linked (``previous_attempt_id``).
+                # predecessor stays linked (``previous_attempt_id``). So is the
+                # preparation that follows the same route's early
+                # identification: it continues that route, it retries nothing.
                 transition_kind = None
                 transition_reason = None
             else:
@@ -3780,10 +3782,13 @@ class TransferRepository:
                 # Persist even after Delete so late-created remote resources can
                 # be cleaned up without reviving the transfer.
                 await self._resource(db, row["transfer_id"], result.observation.resource, result.observation.state)
+            # An identification answer is the route's early identity, never its
+            # preparation: its history says so (``identified``), not ``resolved``.
+            ended = "failed" if result.error else "identified" if result.identification else "resolved"
             await db.execute("""UPDATE route_attempt_provenance SET outcome=?,candidate_summary=?,updated_at=CURRENT_TIMESTAMP
                 WHERE resolution_attempt_id=?""",
-                ("failed" if result.error else "resolved", self._candidate_summary(result.candidates), attempt.id))
-            await journal(db, je.route_ended("failed" if result.error else "resolved", transfer_id=row["transfer_id"],
+                (ended, self._candidate_summary(result.candidates), attempt.id))
+            await journal(db, je.route_ended(ended, transfer_id=row["transfer_id"],
                                              request_id=attempt.request_id, attempt_id=attempt.id,
                                              provider_id=attempt.provider_id, error=result.error))
             resource = codec.dump(result.observation.resource) if result.observation else None
@@ -6470,6 +6475,50 @@ class TransferRepository:
                 ORDER BY COALESCE(p.ordinal,0) DESC,a.updated_at DESC,a.id DESC LIMIT 1""", (request_id,))
         result = codec.load(row["result"], {}) if row else {}
         return tuple(codec.candidate(value) for value in result.get("candidates", []))
+
+    async def first_route_attempt(self, request_id: str, attempt_id: str) -> bool:
+        """Whether ``attempt_id`` is the first route attempt ``request`` ever
+        made, and nothing was materialized for it: the one moment early
+        identification may run. Its own identification answer, a retry, a
+        provider change, a refresh or a restart all follow an earlier attempt,
+        so a request is identified at most once and only before anything of it
+        exists (``TransferEngine._identification``)."""
+        async with get_db() as db:
+            row = await db.fetchone(
+                """SELECT (SELECT COUNT(*) FROM resolution_attempts WHERE request_id=? AND id!=?)
+                          + (SELECT COUNT(*) FROM download_files WHERE request_id=?) AS earlier""",
+                (request_id, attempt_id, request_id))
+        return bool(row) and int(row["earlier"] or 0) == 0
+
+    async def identification_pending(self, request_id: str) -> bool:
+        """Whether the decision ``request`` now owes is for its early
+        identification: its latest succeeded answer is identity only."""
+        async with get_db() as db:
+            row = await db.fetchone("""SELECT a.result FROM resolution_attempts a
+                LEFT JOIN route_attempt_provenance p ON p.resolution_attempt_id=a.id
+                WHERE a.request_id=? AND a.state='succeeded'
+                ORDER BY COALESCE(p.ordinal,0) DESC,a.updated_at DESC,a.id DESC LIMIT 1""", (request_id,))
+        return bool(row) and bool(codec.load(row["result"], {}).get("identification"))
+
+    async def identification_unmatched(self, request_id: str, transfer_id: int) -> bool:
+        """An identified source no canonical owner proved equal returns to the
+        ORDINARY resolution of its route (``materializing`` -> ``pending``, due
+        now): nothing failed and nothing is charged -- the one attempt its
+        identification route attempt counted (``begin_resolution``) is given
+        back, so the preparation that follows is counted exactly as a first
+        resolution is; ``error`` and the equivalence disposition are untouched
+        -- and no artifact exists for it. Only while the request is still deciding in a live transfer; a
+        concurrent decision, Pause, Cancel or Delete wins. Returns whether it
+        was requeued."""
+        async with get_db() as db:
+            cursor = await db.execute(
+                """UPDATE transfer_requests SET state='pending',retry_at=0,attempts=MAX(0,attempts-1)
+                   WHERE id=? AND transfer_id=?
+                   AND state='materializing' AND transfer_id IN (SELECT id FROM torrents
+                   WHERE status NOT IN ('completed','consolidated','deleted','cancelled','error'))""",
+                (request_id, transfer_id))
+            await db.commit()
+        return bool(cursor.rowcount)
 
     async def poll_after(self, request_id: str, timestamp: float, *, waiting=False):
         # Generic re-poll scheduling for the provider cadence (PREPARING re-poll,

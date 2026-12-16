@@ -133,6 +133,7 @@ def queue_reaffirmed(transfer_id: int, *, confirmed: int) -> JournalEvent:
 
 _ROUTE_ENDS = {
     "resolved": ("routing.route_resolved", "info", "Route resolved", None),
+    "identified": ("routing.route_identified", "info", "Source identified on this route", "identified"),
     "failed": ("routing.route_failed", "warning", "Route failed", "failed"),
     "declined": ("routing.route_declined", "info", "Provider declined the route", "declined"),
     "exhausted": ("routing.route_exhausted", "warning", "Route exhausted on this provider", "exhausted"),

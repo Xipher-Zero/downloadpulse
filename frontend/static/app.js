@@ -1543,6 +1543,7 @@ function routeOutcomePresentation(value) {
     cancelled: 'cancelled',
     superseded: 'superseded',
     resolved: 'resolved',
+    identified: 'identified',
     declined: 'not_applicable',
     active: 'in_progress',
     started: 'in_progress',

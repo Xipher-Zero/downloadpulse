@@ -14,7 +14,7 @@ from transfers.applicability import (
     assess_provider_applicability,
 )
 from transfers.contracts import (
-    ApplicabilitySource, AvailabilitySource, CandidateRefresh, EntitlementSource, RequestEntitlementSource, CandidateSampling, CandidateSamplingContinuation, Cleanup,
+    ApplicabilitySource, AvailabilitySource, CandidateRefresh, EntitlementSource, RequestEntitlementSource, CandidateSampling, SourceIdentification, CandidateSamplingContinuation, Cleanup,
     ContinuationBoundaryDiscovery, Executor,
     ExecutorAcquisitionGate, ExecutorBandwidthControl, ExecutorInputContinuation,
     ExecutorInputRecovery, RemoteDiscovery,
@@ -35,6 +35,7 @@ _PROVIDER_CAPABILITIES = {
     Capability.INVENTORY: Inventory, Capability.HEALTH: Health,
     Capability.RESOURCE_LOOKUP: ResourceLookup,
     Capability.METADATA: Manifest,
+    Capability.IDENTIFICATION: SourceIdentification,
     # A neutral early file-manifest requires ordinary resource observation; it
     # does not imply provider ownership of selection policy.
     Capability.FILE_MANIFEST: ResourceLookup,

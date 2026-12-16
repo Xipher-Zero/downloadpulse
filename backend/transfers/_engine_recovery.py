@@ -30,7 +30,9 @@ import asyncio
 from transfers._engine_base import TransferEngine as _QualifiedTransferEngine, _EvidenceAuth
 from transfers import provider_choice
 from transfers.applicability import ApplicabilityUnresolved
-from transfers.cohorts import converge_collection_ownership, coordinate_collection, own_routes_to_prove
+from transfers.cohorts import (
+    converge_collection_ownership, coordinate_collection, identification_contribution, own_routes_to_prove,
+)
 from transfers.mirrors import EvidenceContext
 from transfers.models import Artifact, ExecutionSubject
 from transfers.policy import RecoveryContext
@@ -88,6 +90,8 @@ class TransferEngine(_QualifiedTransferEngine):
         return bool(provider and provider.descriptor.enabled)
 
     async def _materialize(self, record, candidates):
+        if await self.repository.identification_pending(record.id):
+            return await self._identification_decision(record, candidates)
         # One evidence context per materialization decision: its
         # authentication boundary, the cohort decision and the canonical
         # attach/allocate step that follows read the same acquisitions.
@@ -144,6 +148,32 @@ class TransferEngine(_QualifiedTransferEngine):
             # now, never held until unrelated resolutions of the pass finish.
             if await self._candidate_signature(record.transfer_id) != before:
                 self._candidates_committed(record.transfer_id)
+
+    async def _identification_decision(self, record, candidates):
+        """The decision a request's early identification owes, under the same
+        cohort lock as every materialization decision of its transfer: the
+        equivalence owner attaches it as a proven alternate of an existing
+        canonical owner (``cohorts.identification_contribution``), or the
+        request returns, unchanged and uncharged, to the ordinary resolution of
+        its route (``identification_unmatched``) -- which prepares it and then
+        decides with the full cohort semantics. Never an artifact of its own,
+        never a writer, never an authentication or evidence question: the
+        identified source holds no execution material to prove or ask about."""
+        lock = self._cohort_locks.setdefault(record.transfer_id, asyncio.Lock())
+        async with lock:
+            if not any(item.id == record.id and item.state == "materializing"
+                       for item in await self.repository.requests(record.transfer_id)):
+                return
+            before = await self._candidate_signature(record.transfer_id)
+            if not await identification_contribution(self, record, candidates):
+                if await self.repository.identification_unmatched(record.id, record.transfer_id):
+                    self._resolution_opportunity(record.transfer_id)
+                return
+            await self._hand_off_proven(record, EvidenceContext())
+        await converge_collection_ownership(self, record.transfer_id)
+        await provider_choice.reconcile(self, (record.transfer_id,))
+        if await self._candidate_signature(record.transfer_id) != before:
+            self._candidates_committed(record.transfer_id)
 
     async def _next_alternate_index(self, artifact: Artifact) -> int | None:
         """First eligible, not-yet-attempted candidate in index order (DP 1.0.12
