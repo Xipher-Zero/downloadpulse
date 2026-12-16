@@ -257,7 +257,8 @@ textarea.input {
 
 /* Inside it the control is drawn bare, so the pair reads as one field while
    the control keeps its own focus, caret, selection and horizontal scroll. */
-.dp-action-field > :is(.input, .dp-field) {
+.dp-action-field > :is(.input, .dp-field),
+.dp-action-field > .runtime-cap-stepper > .input {
   flex: 1 1 auto;
   min-width: 0;
   min-height: 0;
@@ -267,7 +268,9 @@ textarea.input {
   box-shadow: none;
 }
 
-.dp-action-field > :is(.input, .dp-field):focus {
+.dp-action-field > .runtime-cap-stepper { flex: 1 1 auto; align-self: stretch; }
+.dp-action-field > :is(.input, .dp-field):focus,
+.dp-action-field > .runtime-cap-stepper > .input:focus {
   border: 0;
   background: transparent;
   box-shadow: none;

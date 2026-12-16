@@ -453,22 +453,11 @@ body.light #view-settings .dp-settings-auth-kpi.dash-hero-stat {
   min-width: 0;
 }
 
-#view-settings .dp-settings-auth-duration-control > .input {
-  width: 128px;
+/* The hours are the field's unit inside its own border: the compound field
+   and its unit, as every Settings number with a unit. */
+#view-settings .dp-settings-auth-duration-control > .dp-action-field {
+  width: 150px;
   max-width: 100%;
-  padding-inline-end: 62px;
-}
-
-#view-settings .dp-settings-auth-duration-unit {
-  position: absolute;
-  inset-inline-end: 14px;
-  inset-block-start: 50%;
-  transform: translateY(-50%);
-  color: var(--dp-text-muted);
-  font-size: 11px;
-  line-height: 1;
-  pointer-events: none;
-  user-select: none;
 }
 
 /* Canonical Authentication continuation: OIDC presentation belongs to Authentication. */
@@ -1180,13 +1169,10 @@ body.light #view-settings .dp-settings-auth-kpi.dash-hero-stat {
   display: none;
 }
 /* As wide as the largest port (five digits) with room to spare, plus the
-   field's own padding, border and number spinner -- never a clipped digit. */
-#view-settings .dp-settings-local-port-field {
+   field's own border and its minus and plus -- never a clipped digit. */
+#view-settings .dp-settings-local-port > .runtime-cap-stepper {
   flex: 0 0 auto;
-  width: calc(6ch + 46px);
-  min-width: 0;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
+  width: calc(6ch + 70px);
 }
 #view-settings .dp-settings-local-port[data-local-port-fit='stacked'] {
   flex-direction: column;

@@ -353,19 +353,26 @@ body.light .dp-dropdown-menu {
 /* A menu whose number field is its only content has no rule above it. */
 .runtime-cap-custom--only { margin-top: 0; padding-top: 0; border-top: 0; }
 .runtime-cap-custom label { display: block; margin-bottom: 5px; color: var(--text2); font-size: 11px; }
-/* The number field: its value centred, its minus and plus inside its two
-   ends, vertically centred (inline-start and inline-end, so a right-to-left
-   page mirrors them); no native spinner. */
-.runtime-cap-stepper { position: relative; display: flex; align-items: center; }
-.runtime-cap-custom input {
-  min-width: 0; flex: 1; padding: 6px 32px;
-  border: 1px solid var(--border); border-radius: 7px;
-  background: var(--surface2); color: var(--text); font: inherit;
+/* The number field, the application's one (app.js stepNumberField): its
+   value centred, its minus and plus inside its two ends, vertically centred
+   (inline-start and inline-end, so a right-to-left page mirrors them); no
+   native spinner. Wherever it sits -- this menu, a Settings card -- the field
+   keeps its own material; only this arrangement is the stepper's. */
+.runtime-cap-stepper { position: relative; display: flex; align-items: center; min-width: 0; }
+.runtime-cap-stepper > input {
+  min-width: 0; flex: 1 1 auto; padding-inline: 32px;
   text-align: center; font-variant-numeric: tabular-nums;
   appearance: textfield; -moz-appearance: textfield;
 }
-.runtime-cap-custom input::-webkit-inner-spin-button,
-.runtime-cap-custom input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.runtime-cap-stepper > input::-webkit-inner-spin-button,
+.runtime-cap-stepper > input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+/* A field that cannot change offers no step. */
+.runtime-cap-stepper > input:is(:disabled, :read-only) ~ .runtime-cap-step { opacity: .4; pointer-events: none; }
+.runtime-cap-custom input {
+  padding-block: 6px;
+  border: 1px solid var(--border); border-radius: 7px;
+  background: var(--surface2); color: var(--text); font: inherit;
+}
 .runtime-cap-step {
   position: absolute; top: 50%; transform: translateY(-50%);
   display: inline-grid; place-items: center;

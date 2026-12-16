@@ -3881,6 +3881,8 @@
   "settings.provider.priority.hint": "0 is highest; 100 is lowest. Providers with equal priority keep the usual selection behavior. Cached content may take precedence.",
   "settings.provider.priority.decrease": "Decrease priority number",
   "settings.provider.priority.increase": "Increase priority number",
+  "settings.number.decrease": "Decrease {field}",
+  "settings.number.increase": "Increase {field}",
   "settings.provider.priority.invalid": "Enter a whole number from {min} to {max}. Nothing was saved.",
   "settings.provider.priority.not_changed": "Priority could not be changed: {reason}",
   "settings.provider.priority.not_confirmed": "the server did not confirm the new value",

@@ -125,7 +125,7 @@
 
 .dp-usenet-port-ssl > .dp-usenet-field { display: contents; }
 .dp-usenet-field--port > .form-label { grid-column: 1; grid-row: 1; }
-.dp-usenet-field--port > .input { grid-column: 1; grid-row: 2; min-width: 0; }
+.dp-usenet-field--port > .runtime-cap-stepper { grid-column: 1; grid-row: 2; min-width: 0; }
 .dp-usenet-field--ssl > .form-label { grid-column: 2; grid-row: 1; text-align: center; }
 .dp-usenet-ssl { grid-column: 2; grid-row: 2; justify-self: center; }
 

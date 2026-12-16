@@ -34646,6 +34646,22 @@
     "ai-review"
    ]
   },
+  "settings.number.decrease": {
+   "source": "cee1d5be6f92fbe7",
+   "translation": "76a36d35181b734f",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "settings.number.increase": {
+   "source": "a2f82e2869425c7e",
+   "translation": "7714b56364696fea",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
   "settings.provider.priority.invalid": {
    "source": "0f9c24f1f2292c6d",
    "translation": "b04f92e1674b3e98",

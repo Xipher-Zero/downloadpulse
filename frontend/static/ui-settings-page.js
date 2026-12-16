@@ -1044,8 +1044,9 @@
       // in a tuning cell, not a number field (ui-settings-page.css).
       options.selectorWidth ? 'data-control-width="selector"' : '',
     ].filter(Boolean).join(' ');
-    const bare =
+    const field =
       `<input class="input" id="${id}" data-setting="${html(key)}" type="${html(type)}" value="${html(value)}" ${attrs}>`;
+    const bare = type === 'number' ? numberStepper(field, label) : field;
     // A field-local action lives inside the field, through the one primitive.
     const control = options.embedAction
       ? embeddedActionField(bare, options.embedAction, options.controlClass)
@@ -1203,6 +1204,27 @@
    * font-sized thing. */
   function fieldUnit(text) {
     return `<span class="dp-settings-field-unit" aria-hidden="true"${keyed(text)}>${html(text)}</span>`;
+  }
+
+  /* A number field is the application's one number field, ``[-] value [+]``
+   * (app.js stepNumberField, ui-dropdown-contract.css .runtime-cap-stepper):
+   * the control as it was, its minus and plus inside its two ends. The steps
+   * FOLLOW the control in the markup, so a label wrapping the field still
+   * labels the control, and they are no tab stops: the control's own arrow
+   * keys step it, as before. Each is named for its field. */
+  function numberStepper(control, label) {
+    const step = (delta, key) => `<button type="button" class="runtime-cap-step" data-step="${delta}" data-dp-number-step="${delta}" tabindex="-1"${
+      keyed(null, {'aria-label': say(key, {field: label})})}>${window.DPIcons?.svg ? window.DPIcons.svg(delta < 0 ? 'minus' : 'plus') : ''}</button>`;
+    return `<div class="runtime-cap-stepper">${named(control, label)}${step(-1, 'settings.number.decrease')}${step(1, 'settings.number.increase')}</div>`;
+  }
+  /* A stepped input inside a wrapping <label> would take its accessible name from
+   * all of that label's content, its steps' names included ("Port Decrease Port
+   * Increase Port"): one without a name of its own is named by its label alone.
+   * One already named, or already keyed (one data-i18n-attr per element), keeps
+   * what it has. */
+  function named(control, label) {
+    return /\s(?:aria-label|aria-labelledby|data-i18n-attr)=/.test(control)
+      ? control : control.replace(/^<input\b/, `<input${keyed(null, {'aria-label': label})}`);
   }
 
   const CONFIGURED_SECRET_MASK = '•'.repeat(48);
@@ -2088,8 +2110,8 @@
           <div class="dp-usenet-port-ssl">
             <label class="dp-usenet-field dp-usenet-field--port">
               <span class="form-label"${keyed(say('settings.usenet.port'))}>${html(t('settings.usenet.port'))}</span>
-              <input class="input" type="number" min="1" max="65535" data-usenet-field="port" data-commit="changed-blur" data-commit-scope="usenet-server" data-commit-key="port"
-                     value="${html(String(server.port ?? 563))}">
+              ${numberStepper(`<input class="input" type="number" min="1" max="65535" data-usenet-field="port" data-commit="changed-blur" data-commit-scope="usenet-server" data-commit-key="port"
+                     value="${html(String(server.port ?? 563))}">`, say('settings.usenet.port'))}
             </label>
             <label class="dp-usenet-field dp-usenet-field--ssl">
               <span class="form-label"${keyed(say('settings.usenet.ssl'))}>${html(t('settings.usenet.ssl'))}</span>
@@ -2127,14 +2149,14 @@
             <div class="dp-usenet-row dp-usenet-row--tuning">
               <label class="dp-usenet-field">
                 <span class="form-label"${keyed(say('settings.usenet.connections'))}>${html(t('settings.usenet.connections'))}</span>
-                <input class="input" type="number" min="1" max="500" data-usenet-field="connections" data-commit="changed-blur" data-commit-scope="usenet-server" data-commit-key="connections"
-                       value="${html(String(server.connections ?? 8))}">
+                ${numberStepper(`<input class="input" type="number" min="1" max="500" data-usenet-field="connections" data-commit="changed-blur" data-commit-scope="usenet-server" data-commit-key="connections"
+                       value="${html(String(server.connections ?? 8))}">`, say('settings.usenet.connections'))}
               </label>
               <div class="dp-usenet-field dp-usenet-field--priority">
                 <label class="dp-usenet-field-control">
                   <span class="form-label"${keyed(say('settings.usenet.priority'))}>${html(t('settings.usenet.priority'))}</span>
-                  <input class="input" type="number" min="0" max="99" data-usenet-field="priority" data-commit="changed-blur" data-commit-scope="usenet-server" data-commit-key="priority"
-                         value="${html(String(server.priority ?? 0))}">
+                  ${numberStepper(`<input class="input" type="number" min="0" max="99" data-usenet-field="priority" data-commit="changed-blur" data-commit-scope="usenet-server" data-commit-key="priority"
+                         value="${html(String(server.priority ?? 0))}">`, say('settings.usenet.priority'))}
                 </label>
                 <span class="form-hint dp-usenet-priority-hint"${keyed(say('settings.usenet.priority_hint'))}>${html(t('settings.usenet.priority_hint'))}</span>
               </div>
@@ -2142,13 +2164,13 @@
             <div class="dp-usenet-row dp-usenet-row--tuning">
               <label class="dp-usenet-field">
                 <span class="form-label"${keyed(say('settings.usenet.articles_per_request'))}>${html(t('settings.usenet.articles_per_request'))}</span>
-                <input class="input" type="number" min="1" max="20" data-usenet-field="articles_per_request" data-commit="changed-blur" data-commit-scope="usenet-server" data-commit-key="articles_per_request"
-                       value="${html(String(server.articles_per_request ?? 2))}">
+                ${numberStepper(`<input class="input" type="number" min="1" max="20" data-usenet-field="articles_per_request" data-commit="changed-blur" data-commit-scope="usenet-server" data-commit-key="articles_per_request"
+                       value="${html(String(server.articles_per_request ?? 2))}">`, say('settings.usenet.articles_per_request'))}
               </label>
               <label class="dp-usenet-field">
                 <span class="form-label"${keyed(say('settings.usenet.timeout_seconds'))}>${html(t('settings.usenet.timeout_seconds'))}</span>
-                <input class="input" type="number" min="20" max="240" data-usenet-field="timeout_seconds" data-commit="changed-blur" data-commit-scope="usenet-server" data-commit-key="timeout_seconds"
-                       value="${html(String(server.timeout_seconds ?? 60))}">
+                ${numberStepper(`<input class="input" type="number" min="20" max="240" data-usenet-field="timeout_seconds" data-commit="changed-blur" data-commit-scope="usenet-server" data-commit-key="timeout_seconds"
+                       value="${html(String(server.timeout_seconds ?? 60))}">`, say('settings.usenet.timeout_seconds'))}
               </label>
             </div>
             <p class="dp-usenet-advanced-hint"${keyed(say('settings.usenet.advanced_hint'))}>${html(t('settings.usenet.advanced_hint'))}</p>
@@ -4519,12 +4541,11 @@
       <div class="dp-settings-auth-session-row dp-settings-island" role="group"${keyed(null, {'aria-label': say('settings.auth.session_group')})}>
         ${inlineField(lifetimeId, say('settings.auth.session_lifetime'),
           say('settings.auth.session_lifetime_hint'),
-          `<span class="dp-settings-auth-duration-control">
-            <input class="input" id="${lifetimeId}" data-setting="auth_session_lifetime_hours" type="number"
+          `<span class="dp-settings-auth-duration-control">${embeddedActionField(
+            numberStepper(`<input class="input" id="${lifetimeId}" data-setting="auth_session_lifetime_hours" type="number"
                    min="1" max="168" value="${html(a.session_lifetime_hours || 12)}"
-                  ${keyed(null, {'aria-label': say('settings.auth.session_lifetime_label')})} ${commitAttributes('auth_session_lifetime_hours')}>
-            <span class="dp-settings-auth-duration-unit" aria-hidden="true"${keyed(say('settings.unit.hours'))}>${html(t('settings.unit.hours'))}</span>
-          </span>`,
+                  ${keyed(null, {'aria-label': say('settings.auth.session_lifetime_label')})} ${commitAttributes('auth_session_lifetime_hours')}>`, say('settings.auth.session_lifetime')),
+            fieldUnit(say('settings.unit.hours')))}</span>`,
           {className: 'dp-settings-auth-session-lifetime'})}
         ${inlineField('', say('settings.auth.sessions'), say('settings.auth.sessions_hint'),
           `<span class="dp-settings-auth-session-count-value" data-auth-session-count>${html(a.session_count ?? 0)}</span>`,
@@ -5027,9 +5048,9 @@
           <span class="form-label"${keyed(say('settings.local_port.title'))}>${html(t('settings.local_port.title'))}</span>
           <span class="form-hint" data-local-port-hint${keyed(localPortHint)}>${html(localPortHint)}</span>
         </span>
-        <input class="input dp-settings-local-port-field" type="number" inputmode="numeric" min="${LOCAL_PORT_LOWEST}" max="${
+        ${numberStepper(`<input class="input dp-settings-local-port-field" type="number" inputmode="numeric" min="${LOCAL_PORT_LOWEST}" max="${
           LOCAL_PORT_HIGHEST}" step="1" value="${LOCAL_PORT_DEFAULT}" data-local-port-field disabled${
-          keyed(null, {'aria-label': say('settings.local_port.field_label')})}>
+          keyed(null, {'aria-label': say('settings.local_port.field_label')})}>`, say('settings.local_port.title'))}
       </div>`;
     // The installed desktop application is always Standalone (core.config
     // _desktop_is_standalone): it has no Deployment Type to show or switch.
@@ -6723,7 +6744,7 @@
           <span class="form-label"${keyed(say('settings.profiles.path_summary'))}>${html(t('settings.profiles.path_summary'))}</span>
           <div class="dp-profile-path-summary-route" data-profile-path-route></div>
         </div>
-        ${field('retention_hours', say('settings.profiles.column.retention'), embeddedActionField('<input class="input" data-profile-input="retention_hours" type="number" min="1" max="8760" step="1"' + keyed(null, {'aria-label': say('settings.profiles.retention_label')}) + '>', fieldUnit(say('settings.unit.hours'))),
+        ${field('retention_hours', say('settings.profiles.column.retention'), embeddedActionField(numberStepper('<input class="input" data-profile-input="retention_hours" type="number" min="1" max="8760" step="1"' + keyed(null, {'aria-label': say('settings.profiles.retention_label')}) + '>', say('settings.profiles.column.retention')), fieldUnit(say('settings.unit.hours'))),
           say('settings.profiles.retention_hint'))}
         <p class="dp-profile-error" data-profile-error role="alert" hidden></p>
       </div>

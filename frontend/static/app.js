@@ -5993,15 +5993,47 @@ async function applyTopbarSpeedCap(bps) {
   if (applied) closeSpeedCapMenu();
 }
 
-// The custom cap's minus and plus move its draft by the field's own step
-// (stepDown/stepUp, as its arrow keys do); the cap is applied only as before,
-// by Set Custom or Enter.
-function stepSpeedCap(delta) {
-  var input = document.getElementById('runtime-cap-custom-mbps');
-  if (!input) return;
-  if (input.value.trim() === '') input.value = '0';
-  try { if (delta > 0) input.stepUp(); else input.stepDown(); } catch (_) { return; }
+/* The number field ``[-] value [+]`` (ui-dropdown-contract.css
+ * .runtime-cap-stepper) is the application's one number-field presentation:
+ * no native spinner. Its minus and plus move the field's DRAFT by the field's
+ * own step within its own bounds (stepDown/stepUp, exactly as its arrow keys
+ * and the native spinner it replaces did, a fraction such as 0.5 included)
+ * and raise the same input and change events that spinner raised, so every
+ * field keeps its own validation and commit boundary: a Settings value still
+ * commits where it did (its blur, its Save, or its change), and focus stays in
+ * the field. A disabled or read-only field does not move. A control with a
+ * write contract of its own -- the topbar concurrency, a provider's Priority
+ * (numericControl below) -- wires its own steps instead.
+ *
+ * Settings marks its steps ``data-dp-number-step``: one press listener here
+ * serves them wherever they are rendered. A press never takes focus from the
+ * field (mousedown), so it is never a commit boundary of its own. */
+function stepNumberField(input, delta) {
+  if (!input || input.disabled || input.readOnly) return false;
+  // stepUp/stepDown alone: from a blank or out-of-range value they give what
+  // the native spinner gave (never below min, never an invented number past it).
+  var before = input.value;
+  try { if (delta > 0) input.stepUp(); else input.stepDown(); } catch (_) { input.value = before; return false; }
   input.focus({preventScroll: true});
+  if (input.value === before) return false;
+  input.dispatchEvent(new Event('input', {bubbles: true}));
+  input.dispatchEvent(new Event('change', {bubbles: true}));
+  return true;
+}
+document.addEventListener('mousedown', function(event) {
+  if (event.target.closest && event.target.closest('[data-dp-number-step]')) event.preventDefault();
+});
+document.addEventListener('click', function(event) {
+  var step = event.target.closest && event.target.closest('[data-dp-number-step]');
+  if (!step) return;
+  var field = step.closest('.runtime-cap-stepper');
+  stepNumberField(field && field.querySelector('input'), Number(step.dataset.dpNumberStep));
+});
+
+// The custom cap's draft moves as every number field's does; the cap is
+// applied only as before, by Set Custom or Enter.
+function stepSpeedCap(delta) {
+  stepNumberField(document.getElementById('runtime-cap-custom-mbps'), delta);
 }
 
 /* ── Maximum concurrent downloads (the chevron after an Admin's active/max) ──

@@ -36315,6 +36315,22 @@
     "ai-review"
    ]
   },
+  "settings.number.decrease": {
+   "source": "cee1d5be6f92fbe7",
+   "translation": "13342009e53f039c",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "settings.number.increase": {
+   "source": "a2f82e2869425c7e",
+   "translation": "265067501b8a9225",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
   "settings.provider.priority.invalid": {
    "source": "0f9c24f1f2292c6d",
    "translation": "332a5ae13273eb9b",

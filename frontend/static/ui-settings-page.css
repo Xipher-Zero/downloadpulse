@@ -1288,6 +1288,7 @@
    stays a number field. A boolean and a selector are cells of exactly this
    shape: neither is a special layout. */
 #view-settings .dp-settings-tuning-grid .dp-settings-field > .input,
+#view-settings .dp-settings-tuning-grid .dp-settings-field > .runtime-cap-stepper,
 #view-settings .dp-settings-tuning-grid .dp-settings-field > select.input,
 #view-settings .dp-settings-tuning-grid .dp-settings-field > .dp-dropdown-shell {
   width: min(100%, 112px) !important;
@@ -1302,7 +1303,6 @@
    chosen value -- centred in the room beside its chevron. Paths, addresses,
    names and credentials are never tunables: they keep the ordinary alignment. */
 #view-settings .dp-settings-tuning-grid .dp-settings-field > .input,
-:is(#view-settings, .dp-setup-provider-surface) input[type="number"].input,
 #view-settings .dp-dropdown__value {
   text-align: center;
 }
@@ -2184,7 +2184,7 @@
 #settings-form .scard-body { gap: 14px; }
 #settings-form .toggle-row { max-width: 860px; }
 #settings-form .input { width: 100%; }
-#settings-form input[type="number"].input { max-width: 220px; }
+#settings-form .runtime-cap-stepper { max-width: 220px; }
 #settings-form textarea.input { max-width: 100%; }
 
 /* ── The ONE Settings help chip ──────────────────────────────────────────

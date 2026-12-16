@@ -73,7 +73,9 @@ def test_dashboard_canonical_owner_keeps_reviewed_surface_calibration() -> None:
 
     required = (
         "width: calc(100% - 13px) !important",
-        "border-top-left-radius: 12px !important",
+        # The accent rounds only the upper-left corner (the card's own radius);
+        # its right end stays on the straight top edge (1.0.17 K2).
+        "border-radius: 12px 0 0 0 !important",
         "#000 74%",
         "ellipse 105% 88% at 1% -8%",
         "transparent 98%",

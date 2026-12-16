@@ -25301,6 +25301,24 @@
    "owner": "frontend/static/ui-settings-page.js",
    "criticality": "normal"
   },
+  "settings.number.decrease": {
+   "category": "tooltip/aria",
+   "context": "Settings: accessible name of the minus button inside a number field ([-] value [+]); it moves the field's value by the field's own step. {field} is the field's label (Port, Retention, ...).",
+   "owner": "frontend/static/ui-settings-page.js",
+   "criticality": "normal",
+   "args": {
+    "field": "string: the number field's label"
+   }
+  },
+  "settings.number.increase": {
+   "category": "tooltip/aria",
+   "context": "Settings: accessible name of the plus button inside a number field ([-] value [+]); it moves the field's value by the field's own step. {field} is the field's label (Port, Retention, ...).",
+   "owner": "frontend/static/ui-settings-page.js",
+   "criticality": "normal",
+   "args": {
+    "field": "string: the number field's label"
+   }
+  },
   "settings.provider.priority.invalid": {
    "category": "error",
    "context": "Services › a premium provider card's Priority menu: toast when the field holds something that is not a whole number in range; nothing was saved and the saved value is shown again.",

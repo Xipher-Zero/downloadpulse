@@ -351,11 +351,6 @@ body.light #view-dashboard .t-table thead th { background: #f7f9fd; }
     linear-gradient(145deg, rgba(17, 22, 51, .96), rgba(9, 14, 35, .98));
   box-shadow: inset 0 1px rgba(255,255,255,.02), 0 10px 27px rgba(0,0,12,.11);
 }
-#view-dashboard .dash-hero-stat::before {
-  height: 3px;
-  border-radius: 12px 12px 0 0;
-  box-shadow: 0 0 10px color-mix(in srgb, var(--c) 24%, transparent);
-}
 #view-dashboard .dhs-icon {
   grid-column: 1;
   grid-row: 1 / -1;
@@ -808,29 +803,49 @@ body.light #view-dashboard .dp-dashboard-activity .card-header {
   left: -1px !important;
   top: -1px !important;
   width: calc(100% - 13px) !important;
-  height: 10px !important;
+  /* The accent is one edge: the top line, wrapping the upper-left corner
+     (the card's own radius) and down the left side, where it fades out; its
+     right end tapers to nothing while still on the straight top edge, short
+     of the upper-right corner, which it never rounds. */
+  height: 23% !important;
   border: 0 !important;
   border-top: 3px solid var(--c) !important;
-  border-left: 1.5px solid color-mix(in srgb, var(--c) 72%, transparent) !important;
-  border-top-left-radius: 12px !important;
+  border-left: 3px solid color-mix(in srgb, var(--c) 72%, transparent) !important;
+  border-radius: 12px 0 0 0 !important;
   background: transparent !important;
   box-shadow: 0 -1px 8px color-mix(in srgb, var(--c) 24%, transparent) !important;
-  -webkit-mask-image: linear-gradient(90deg,
-    #000 0%,
-    #000 74%,
-    rgba(0,0,0,.94) 81%,
-    rgba(0,0,0,.78) 87%,
-    rgba(0,0,0,.57) 92%,
-    rgba(0,0,0,.31) 96.5%,
-    transparent 100%) !important;
-  mask-image: linear-gradient(90deg,
-    #000 0%,
-    #000 74%,
-    rgba(0,0,0,.94) 81%,
-    rgba(0,0,0,.78) 87%,
-    rgba(0,0,0,.57) 92%,
-    rgba(0,0,0,.31) 96.5%,
-    transparent 100%) !important;
+  -webkit-mask-image:
+    linear-gradient(90deg,
+      #000 0%,
+      #000 74%,
+      rgba(0,0,0,.94) 81%,
+      rgba(0,0,0,.78) 87%,
+      rgba(0,0,0,.57) 92%,
+      rgba(0,0,0,.31) 96.5%,
+      transparent 100%),
+    linear-gradient(180deg,
+      #000 0%,
+      #000 22%,
+      rgba(0,0,0,.72) 45%,
+      rgba(0,0,0,.36) 70%,
+      transparent 100%) !important;
+  -webkit-mask-composite: source-in !important;
+  mask-image:
+    linear-gradient(90deg,
+      #000 0%,
+      #000 74%,
+      rgba(0,0,0,.94) 81%,
+      rgba(0,0,0,.78) 87%,
+      rgba(0,0,0,.57) 92%,
+      rgba(0,0,0,.31) 96.5%,
+      transparent 100%),
+    linear-gradient(180deg,
+      #000 0%,
+      #000 22%,
+      rgba(0,0,0,.72) 45%,
+      rgba(0,0,0,.36) 70%,
+      transparent 100%) !important;
+  mask-composite: intersect !important;
   pointer-events: none;
 }
 

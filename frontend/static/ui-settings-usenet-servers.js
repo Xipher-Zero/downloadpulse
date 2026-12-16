@@ -76,6 +76,16 @@
     if (values) parts.push(`data-i18n-values="${esc(JSON.stringify(values))}"`);
     return parts.join(' ');
   }
+  /* A number field: the application's one, ``[-] value [+]``, exactly as the
+   * page's own server card draws it (ui-settings-page.js numberStepper). */
+  function numberStepper(control, labelKey) {
+    const step = (delta, key) => `<button type="button" class="runtime-cap-step" data-step="${delta}" data-dp-number-step="${delta}" tabindex="-1" ${
+      keyed('', {'aria-label': key}, {field: {$t: labelKey, $v: {}}})}>${window.DPIcons?.svg ? window.DPIcons.svg(delta < 0 ? 'minus' : 'plus') : ''}</button>`;
+    // Named by its label alone, never by its steps too (ui-settings-page.js named).
+    const own = /\s(?:aria-label|aria-labelledby|data-i18n-attr)=/.test(control)
+      ? control : control.replace(/^<input\b/, `<input ${keyed('', {'aria-label': labelKey})}`);
+    return `<div class="runtime-cap-stepper">${own}${step(-1, 'settings.number.decrease')}${step(1, 'settings.number.increase')}</div>`;
+  }
   const said = (tag, key, attrs = '') => `<${tag}${attrs ? ` ${attrs}` : ''} data-i18n="${key}">${esc(t(key))}</${tag}>`;
   // One attribute of `node` said from `key` with `values`; its other keyed attributes stay.
   function sayAttr(node, name, key, values) {
@@ -584,7 +594,7 @@
           <div class="dp-usenet-port-ssl">
             <label class="dp-usenet-field dp-usenet-field--port">
               ${label('settings.usenet.port')}
-              <input class="input" type="number" min="1" max="65535" data-usenet-field="port" data-commit="changed-blur" data-commit-scope="usenet-server" data-commit-key="port" value="563">
+              ${numberStepper(`<input class="input" type="number" min="1" max="65535" data-usenet-field="port" data-commit="changed-blur" data-commit-scope="usenet-server" data-commit-key="port" value="563">`, 'settings.usenet.port')}
             </label>
             <label class="dp-usenet-field dp-usenet-field--ssl">
               ${label('settings.usenet.ssl')}
@@ -623,14 +633,14 @@
             <div class="dp-usenet-row dp-usenet-row--tuning">
               <label class="dp-usenet-field">
                 ${label('settings.usenet.connections')}
-                <input class="input" type="number" min="1" max="500" data-usenet-field="connections" data-commit="changed-blur" data-commit-scope="usenet-server" data-commit-key="connections"
-                       value="8">
+                ${numberStepper(`<input class="input" type="number" min="1" max="500" data-usenet-field="connections" data-commit="changed-blur" data-commit-scope="usenet-server" data-commit-key="connections"
+                       value="8">`, 'settings.usenet.connections')}
               </label>
               <div class="dp-usenet-field dp-usenet-field--priority">
                 <label class="dp-usenet-field-control">
                   ${label('settings.usenet.priority')}
-                  <input class="input" type="number" min="0" max="99" data-usenet-field="priority" data-commit="changed-blur" data-commit-scope="usenet-server" data-commit-key="priority"
-                         value="0">
+                  ${numberStepper(`<input class="input" type="number" min="0" max="99" data-usenet-field="priority" data-commit="changed-blur" data-commit-scope="usenet-server" data-commit-key="priority"
+                         value="0">`, 'settings.usenet.priority')}
                 </label>
                 ${said('span', 'settings.usenet.priority_hint', 'class="form-hint dp-usenet-priority-hint"')}
               </div>
@@ -638,13 +648,13 @@
             <div class="dp-usenet-row dp-usenet-row--tuning">
               <label class="dp-usenet-field">
                 ${label('settings.usenet.articles_per_request')}
-                <input class="input" type="number" min="1" max="20" data-usenet-field="articles_per_request" data-commit="changed-blur" data-commit-scope="usenet-server" data-commit-key="articles_per_request"
-                       value="2">
+                ${numberStepper(`<input class="input" type="number" min="1" max="20" data-usenet-field="articles_per_request" data-commit="changed-blur" data-commit-scope="usenet-server" data-commit-key="articles_per_request"
+                       value="2">`, 'settings.usenet.articles_per_request')}
               </label>
               <label class="dp-usenet-field">
                 ${label('settings.usenet.timeout_seconds')}
-                <input class="input" type="number" min="20" max="240" data-usenet-field="timeout_seconds" data-commit="changed-blur" data-commit-scope="usenet-server" data-commit-key="timeout_seconds"
-                       value="60">
+                ${numberStepper(`<input class="input" type="number" min="20" max="240" data-usenet-field="timeout_seconds" data-commit="changed-blur" data-commit-scope="usenet-server" data-commit-key="timeout_seconds"
+                       value="60">`, 'settings.usenet.timeout_seconds')}
               </label>
             </div>
             ${said('p', 'settings.usenet.advanced_hint', 'class="dp-usenet-advanced-hint"')}

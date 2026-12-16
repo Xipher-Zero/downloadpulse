@@ -512,3 +512,63 @@ async def test_an_unverified_dependant_of_a_withdrawn_target_is_reconsidered_nev
     await _ticks(engine, now, 6)
     assert (await repository.get(dependant.id)).state != TransferState.CONSOLIDATED
     assert (await delivery(dependant.id))[0] != "failed"
+
+
+# ── C: equivalence while execution capacity is full (1.0.17 E) ────────────────
+#
+# Fingerprinting and consolidation are resolution work, not execution: with every
+# execution slot taken (one writer, a materialized canonical queued behind it), a
+# later submission of either one's bytes is proven and attached in the first
+# resolution pass -- before any slot frees, without a second writer -- and a
+# different object of the same shape is never attached.
+
+
+@pytest_asyncio.fixture
+async def capacity_full_world(tmp_path, monkeypatch):
+    from providers.general_http.provider import GeneralHttpProvider
+    monkeypatch.setattr(database, "DB_PATH", tmp_path / "capacity-full.sqlite3")
+    await database.init_db()
+    now = [1000.0]
+    repository = TransferRepository()
+    registry = IntegrationRegistry()
+    policy = TransferPolicy(retry_delay=1, adoption_stability_seconds=0, max_active_executions=1,
+                            resolution_max_attempts=100)
+    engine = TransferEngine(repository, registry, download_root=str(tmp_path / "payloads"), policy=policy,
+                            clock=lambda: now[0])
+    await engine.initialize()
+    registry.register_provider(GeneralHttpProvider())
+    executor = RemoteServers(repository.authorize_execution, objects={
+        "a.example/x.bin": b"object-x: alpha bytes", "c.example/x.bin": b"object-x: alpha bytes",
+        "b.example/y.bin": b"object-y: bravo bytes!", "d.example/y.bin": b"object-y: bravo bytes!",
+        "e.example/y.bin": b"object-z: other bytes!"})
+    registry.register_executor(executor)
+    return repository, engine, executor, now
+
+
+async def _request_ids(repository, transfer):
+    return {request.id for request in await repository.requests(transfer.id)}
+
+
+async def test_equivalents_attach_in_the_first_resolution_pass_while_every_execution_slot_is_full(
+        capacity_full_world):
+    repository, engine, executor, now = capacity_full_world
+    active = await _submit(engine, "https://a.example/x.bin")
+    await _ticks(engine, now, 8)
+    queued = await _submit(engine, "https://b.example/y.bin")
+    await _ticks(engine, now, 8)
+    assert len(executor.writers()) == 1                       # capacity full: the queued canonical waits
+    [active_artifact] = await _material(repository, [active.id])
+    [queued_artifact] = await _material(repository, [queued.id])
+
+    same_as_queued = await _submit(engine, "https://d.example/y.bin")
+    same_as_active = await _submit(engine, "https://c.example/x.bin")
+    different = await _submit(engine, "https://e.example/y.bin")  # same size class, other bytes
+    await engine.resolve_pending()                            # resolution only: no slot frees, no dispatch
+
+    queued_ids, active_ids, different_ids = [await _request_ids(repository, transfer)
+                                             for transfer in (same_as_queued, same_as_active, different)]
+    assert queued_ids and active_ids and different_ids         # a subset of nothing would prove nothing
+    assert queued_ids <= await _origin_requests(engine, queued_artifact["id"])
+    assert active_ids <= await _origin_requests(engine, active_artifact["id"])
+    assert not different_ids & await _origin_requests(engine, queued_artifact["id"])
+    assert len(executor.writers()) == 1
