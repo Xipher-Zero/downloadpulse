@@ -2957,6 +2957,14 @@ class TransferEngine:
         relative = self._materialization_relative(record, candidates[0], transfer)
 
         existing = next((item for item in await self.repository.artifacts(record.transfer_id) if item.request_id == record.id), None)
+        if existing and existing.candidates and all(item.name_unobserved for item in candidates):
+            # Its provider could not ask what the resource is called this time: no
+            # observation, never evidence that it is now called something else. The
+            # artifact keeps the name it already has, and with it its coordinate; a name
+            # its provider did observe is followed as ever.
+            kept = existing.candidates[0].name
+            candidates = tuple(replace(item, name=kept) for item in candidates)
+            relative = self._materialization_relative(record, candidates[0], transfer)
         if existing:
             # An artifact row carries HISTORY and current executable state. Its
             # durable target is the latter: when a new acquisition generation
