@@ -61,6 +61,7 @@ from auth.sessions import CSRF_HEADER, session_store
 from core.branding import APP_METADATA_TITLE, APP_NAME, APP_SHORT_NAME
 from core.config import get_settings as _get_log_settings
 from core.logging_utils import configure_logging, deployment_mode, log_startup_banner, sanitize_log_value
+from core import request_timing
 from transfers.staged_input import MAX_STAGED_INPUT_BYTES
 from external.arr import UPLOAD_CEILINGS, adapter_of
 from external.arr import available as adapter_available
@@ -314,6 +315,15 @@ app = FastAPI(
     # The one authorization policy, applied to every routed action.
     dependencies=[Depends(authorize_request)],
 )
+
+# Qualification-only request timing (core.request_timing): installed only when
+# the process starts with DOWNLOADPULSE_QUALIFICATION_TIMING=1, as the Browser
+# Runtime qualification containers do. Its inner layer is registered before
+# every other middleware, so it is the innermost: it marks the moment a
+# request has passed them all. Its outer layer is registered last (below).
+_QUALIFICATION_TIMING = request_timing.enabled()
+if _QUALIFICATION_TIMING:
+    app.add_middleware(request_timing.InnerTiming)
 
 
 @app.exception_handler(TransferError)
@@ -627,6 +637,11 @@ async def request_id_middleware(request: Request, call_next):
     if static_frontend and "cache-control" not in response.headers:
         response.headers["Cache-Control"] = "no-cache, must-revalidate"
     return response
+
+
+# The outermost layer of the qualification-only request timing (above).
+if _QUALIFICATION_TIMING:
+    app.add_middleware(request_timing.OuterTiming)
 
 
 # Pending OIDC callback is registered first so verified proposed configuration

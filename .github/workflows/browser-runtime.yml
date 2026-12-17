@@ -193,7 +193,10 @@ jobs:
             # the update notice over every spec; update-notice.spec.js answers the
             # record itself.
             echo '{"update_check_interval_hours": 0}' > "${auth_dir}-open/config.json"
-            docker run -d --name "$open_name" -p "127.0.0.1:${open_port}:8095" -v "${auth_dir}-open:/app/config" "$image" || return 1
+            # Qualification-only request timing (backend/core/request_timing.py): slow
+            # requests by phase and event-loop delays, in the container log that
+            # capture_runtime keeps. No query, header, body or address is written.
+            docker run -d --name "$open_name" -p "127.0.0.1:${open_port}:8095" -e DOWNLOADPULSE_QUALIFICATION_TIMING=1 -v "${auth_dir}-open:/app/config" "$image" || return 1
 
             mkdir -p "$auth_dir"
             docker run --rm --entrypoint python "$image" -c '
@@ -208,7 +211,7 @@ jobs:
           }))
           ' > "$auth_dir/config.json" || return 1
 
-            docker run -d --name "$auth_name" -p "127.0.0.1:${auth_port}:8095" -v "$auth_dir:/app/config" "$image" || return 1
+            docker run -d --name "$auth_name" -p "127.0.0.1:${auth_port}:8095" -e DOWNLOADPULSE_QUALIFICATION_TIMING=1 -v "$auth_dir:/app/config" "$image" || return 1
 
             for port in "$open_port" "$auth_port"; do
               ready=0
