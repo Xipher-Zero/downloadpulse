@@ -2756,3 +2756,85 @@ async def test_a_released_backup_restores_and_rebuilds_its_original_resource_ind
     assert len(await original_resource_matches("Fixture_0-a")) == 1
     for hidden in ("fixture-token", "fixture-pass", "token=", "t=7"):
         assert await original_resource_matches(hidden) == []
+
+
+# ── account correspondence (AUDIT-1.0.17 R2-1): absent from 1.0.16 backups ──
+
+# Written by the released v1.0.16 build (5cd47890) with its own backup service
+# (scratch generator, recorded in the 1.0.17 audit-correctives WS2 packet): the
+# default Admin, an Admin (ann) and two Users (pat1, pat2) who share the display
+# name "Pat"; throwaway passwords.
+PRE_CORRESPONDENCE_BACKUP = Path(__file__).parent / "fixtures" / "backup-1.0.16-5cd47890.zip"
+# The same build and backup service on an installation that still holds the
+# four tables a migration from before 1.0.12 keeps.
+PRE_CORRESPONDENCE_RETAINED_BACKUP = (Path(__file__).parent / "fixtures"
+                                      / "backup-1.0.16-5cd47890-retained-legacy-tables.zip")
+
+
+def _correspondence(path) -> dict[str, str | None]:
+    with closing(sqlite3.connect(path)) as conn:
+        return dict(conn.execute("SELECT id, correspondence FROM accounts").fetchall())
+
+
+@pytest.mark.parametrize("fixture", [PRE_CORRESPONDENCE_BACKUP, PRE_CORRESPONDENCE_RETAINED_BACKUP],
+                         ids=["fresh", "retained_legacy_tables"])
+async def test_a_released_1016_backup_restores_with_a_new_correspondence_for_each_account(served, fixture):
+    """Upgraded on the private staged copy only: the backup carries no correspondence to
+    preserve, so each account it holds gets a new value of its own; nothing is taken over
+    from the accounts the restore replaces, and every account comes back as recorded."""
+    from auth import accounts
+
+    _app, client, _composed, _calls = served
+    if fixture is PRE_CORRESPONDENCE_RETAINED_BACKUP:
+        with zipfile.ZipFile(fixture) as package, closing(sqlite3.connect(":memory:")) as scratch:
+            scratch.deserialize(package.read("downloadpulse.db"))
+            kept = [row[0] for row in scratch.execute(
+                "SELECT sql FROM sqlite_master WHERE type='table' AND name IN (?,?,?,?) ORDER BY name",
+                RETAINED_LEGACY_TABLES)]
+        assert len(kept) == 4
+        with closing(sqlite3.connect(database.DB_PATH)) as conn:
+            for ddl in kept:
+                conn.execute(ddl)
+            conn.commit()
+    replaced = set(_correspondence(database.DB_PATH).values())
+    live = backup.schema_version(database.DB_PATH)
+    added = await client.post("/api/admin/backups", content=fixture.read_bytes(), headers={"Content-Type": "application/zip"})
+    assert added.status_code == 200, added.text
+    point = backup.restore_point(added.json()["backup"]["id"])
+    managed = _managed_database(point)
+    before = _digest(managed)
+    with backup._open_frozen(managed) as conn:
+        recorded = backup._fingerprint(conn)
+        assert recorded in backup._UPGRADABLE_SCHEMAS and recorded != live
+        assert "correspondence" not in {row[1] for row in conn.execute("PRAGMA table_info(accounts)")}
+
+    restored = await client.post("/api/admin/backups/restore", json={"id": point.id})
+
+    assert restored.status_code == 200, restored.text
+    assert _digest(managed) == before
+    assert backup.schema_version(database.DB_PATH) == live
+    values = _correspondence(database.DB_PATH)
+    people = {row["username"]: row["id"] for row in await accounts.list_accounts() if row["username"]}
+    assert {"ann", "pat1", "pat2"} <= set(people)
+    assert all(isinstance(value, str) and len(value) == 22 for value in values.values())
+    assert len(set(values.values())) == len(values) and not set(values.values()) & replaced
+    assert values[people["pat1"]] != values[people["pat2"]]       # the same display name, two accounts
+
+
+async def test_a_backup_with_correspondence_brings_it_back_and_a_wipe_keeps_it(served):
+    from auth import accounts
+    from services import db_maintenance
+
+    _app, client, _composed, _calls = served
+    pat = (await accounts.create_local_account("pat", "pat-throwaway", role="user", display_name="Pat")).id
+    recorded = _correspondence(database.DB_PATH)
+    point = await backup.create_restore_point()
+    later = (await accounts.create_local_account("later", "later-throwaway", role="user")).id
+
+    restored = await client.post("/api/admin/backups/restore", json={"id": point.id})
+
+    assert restored.status_code == 200, restored.text
+    assert _correspondence(database.DB_PATH) == recorded          # exactly the backup's, the later account gone
+    assert later not in recorded and recorded[pat]
+    await db_maintenance.wipe_database(verified_quiesced=True)
+    assert _correspondence(database.DB_PATH) == recorded

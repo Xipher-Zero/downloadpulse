@@ -161,6 +161,13 @@ _COPY_CHUNK = 1024 * 1024
 #   likewise both as a fresh installation and as one holding those four
 #   retained tables. (Where the runtime lacks FTS5 trigram, v1.0.15's schema
 #   is v1.0.14's, above.)
+# * the released v1.0.16 schema (5cd47890, unchanged on 1.0.17 until account
+#   correspondence), which it extends with the one nullable
+#   ``accounts.correspondence`` column, its unique index and its fixed-value
+#   trigger -- each account it holds gets a NEW correspondence of its own
+#   (``auth.accounts._initialize_correspondence``): a backup from before
+#   correspondence existed carries none to preserve -- likewise both as a
+#   fresh installation and as one holding those four retained tables.
 _UPGRADABLE_SCHEMAS = frozenset({
     "sha256:a4d2f83098507bdf25863ca99a69111511929143094b395d67e94da0cf94767d",
     "sha256:4877a1c666288a4fbef8d6b8fdf9c92165cf7c153a246ce3cfbf3dd2727c7078",
@@ -187,6 +194,8 @@ _UPGRADABLE_SCHEMAS = frozenset({
     "sha256:7951d94cbe30b63e62864e146016fb0aa731ec8498fb3df9894752517525f4ea",
     "sha256:04046f0ae73b92de2ec9ca802174ece8640e4f3fe2c69c2bfbfac9989708a02e",
     "sha256:bea9993873974cbc86681e30170dc264f6f428ff072b183eb560631baa0c23fb",
+    "sha256:5436059c1479ad9c88dec31126672492ee6560463be75b80b5129c8a142cceb2",
+    "sha256:2eb24136eb42903d6e640d81c2ef10904e5259d94ddb536b4b79c6199833b45b",
 })
 _MAX_MANIFEST_BYTES = 64 * 1024
 CONTENTS_LABEL = "DP State"

@@ -49,6 +49,8 @@ TELEMETRY_VERSION = 1
 INPUT_VERSION = 1
 # The browser's own downloads' queue order, read and rearranged (WS2.2, session ``capabilities``).
 QUEUE_ORDER_VERSION = 1
+# The browser session's ``account.correspondence`` (1.0.17, session ``capabilities``).
+ACCOUNT_CORRESPONDENCE_VERSION = 1
 
 router = APIRouter()
 
@@ -550,7 +552,11 @@ async def browser_session(request: Request, application: ApplicationService = De
                     # A links job's ``resource_addresses`` (1.0.17): where a browser download was
                     # asked for, when what is sent is where it was led to -- so it is named as the
                     # resource it is. Without it, the extension sends the link alone.
-                    "resource_naming": RESOURCE_NAMING_VERSION}
+                    "resource_naming": RESOURCE_NAMING_VERSION,
+                    # ``account.correspondence`` below (1.0.17, AUDIT-1.0.17 R2-1): which account of this
+                    # DownloadPulse the token is, stable across renames and re-pairing, so the browser keeps
+                    # its local history with that account. Without it, the extension restores no history.
+                    "account_correspondence": ACCOUNT_CORRESPONDENCE_VERSION}
     capabilities.update(_request_context_capabilities())
     # ``POST /browser/v1/trust/*`` (AC-01): DownloadPulse on this computer secures this connection;
     # ``secured``: whether it is. Never a reason to send anything in the clear.
@@ -563,7 +569,11 @@ async def browser_session(request: Request, application: ApplicationService = De
         except trust.TrustBusy:
             capabilities["secured"] = True     # still secured: only this moment's read failed (F-3)
     return {"protocol": BROWSER_PROTOCOL, "token": {"id": principal.credential_id, "label": label},
-            "account": {"display_name": principal.display_name},
+            # ``correspondence``: this token's own account's opaque value (``auth.accounts
+            # .account_correspondence``). Only ever this account's; the only browser route naming
+            # it. Not a credential: no route takes it as proof of authority.
+            "account": {"display_name": principal.display_name,
+                        "correspondence": await accounts.account_correspondence(principal.account_id)},
             "capabilities": capabilities,
             # The person's own appearance (services.account_appearance, its one owner): the
             # mode and the palette chosen for each mode, as palette IDs. The extension draws

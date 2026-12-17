@@ -179,7 +179,9 @@ assurances do not cover them by themselves (GATE2-DESIGN §18.5).
 - **Provenance.** A browser token is its own client (`client_id` = its own id),
   attributed to its person and its name.
 - **The first route.** `GET /api/browser/v1/session` →
-  `{protocol: "downloadpulse.browser/1", token: {id, label}, account: {display_name}}`.
+  `{protocol: "downloadpulse.browser/1", token: {id, label}, account: {display_name,
+  correspondence}}` (`correspondence` and its capability
+  `account_correspondence: 1` since 1.0.17, §2h).
   It is how the extension verifies its pairing and the server's protocol, and it
   names what this server offers a browser: `capabilities: {sources, controls,
   withdraw, estimate}`. On the desktop application with Local Port it also
@@ -749,6 +751,114 @@ anything listening on this computer could serve or open.
 
 The extension needs Chromium 133 or later (X25519 in WebCrypto) from 1.0.16;
 its Firefox minimum (140; Android 142) already covers Firefox's X25519 (130).
+
+## 2h. Account correspondence and the extension's history (1.0.17, AUDIT-1.0.17 R2-1/R2-2)
+
+The extension keeps, in its own storage, a removed connection's sent-download
+history and shows it again when the same account of the same DownloadPulse is
+connected again (extension 1.0.19). This section names what links the two.
+
+- **What it is.** `accounts.correspondence`: each account row's own opaque
+  value, 128 cryptographically random bits (`secrets.token_urlsafe(16)`, 22
+  base64url characters). It is made once, by the account owner
+  (`auth.accounts`), when the row is created. A row from before 1.0.17 gets its
+  value once, from the schema pass's backfill (`_initialize_correspondence`).
+  The value is never derived from a name, an id, a time, a credential or a key.
+- **Lifetime.**
+  - Unique (a partial unique index).
+  - Fixed: a trigger refuses any change to a value once set, including
+    clearing it.
+  - It survives renames, username and password changes, token issue and
+    renewal, re-pairing, restarts, merges into or out of other accounts, and
+    anything else that keeps the same row.
+  - A new row has a new value. That covers a deleted account created again, a
+    newly initialized database, and the default accounts of another
+    installation, or of the same installation initialized again.
+- **Backups.**
+  - A restored backup brings back its rows' own values.
+  - A backup from before 1.0.17 carries none. Its accounts get new values on
+    the restore's staged upgrade (`services.backup` `_UPGRADABLE_SCHEMAS`), and
+    no value is taken over from the accounts being replaced.
+  - A database wipe keeps the accounts, and so keeps their values.
+- **Lineage, not uniqueness of copies.** The value is the durable identity
+  lineage of an account row. A copy of a database, such as the same backup
+  restored on two installations, carries the same values. Correspondence does
+  not tell two copies of one backup apart, and nothing claims it does.
+- **Projection.**
+  - Only `GET /api/browser/v1/session` names it, as
+    `account.correspondence`, and only for the token's own (effective) account,
+    with `capabilities.account_correspondence: 1`.
+  - The session answer is an ordinary, unsealed route on every connection,
+    secured or not (§2d "Ordinary (unsealed) routes"). It carries no
+    authenticated answer, so the value's integrity is only that of the
+    bearer-authenticated request and its transport: HTTPS to a server, and
+    loopback or plain HTTP otherwise (the D-T7 residual, §2c). Nothing about
+    the sealed operations changes.
+  - No other browser route, account listing or journal entry names it.
+  - Admin backup packages carry every account's value, because they carry
+    every account row (`GET /api/admin/backups/{id}/package`,
+    `…/package/save`). That is what lets a restore preserve values.
+  - An Admin restore installs the backup's values as restored state. Only the
+    database's own unique index and fixed-value trigger check them; nothing
+    else does. An Admin who restores a crafted backup can therefore give an
+    account another account's earlier value. A browser profile holding that
+    earlier account's local history would then show it to the new account.
+    This lies within the Admin's authority over the whole database, as any
+    restored row does.
+- **Not a credential.** It is not an authentication credential, a pairing
+  proof or an authorization. No route takes it as proof of authority, and
+  presenting it proves nothing (as a bearer it is `401`). Every
+  authentication boundary is unchanged.
+- **The extension.**
+  - History is kept and restored only by origin plus correspondence (key
+    `accountHistory@<origin>#<correspondence>`), never by display name.
+  - It takes a correspondence only from a DownloadPulse that says
+    `account_correspondence: 1`, and only in its 22-character form.
+  - A DownloadPulse that names none (1.0.16 and earlier) gets no history kept
+    or restored.
+  - Each successful session answer to the connection's own token reconciles
+    the value the connection holds. Each popup opening triggers one through
+    the appearance refresh. An answer to a token the connection no longer
+    holds changes nothing, and an unavailable answer is no evidence of
+    anything.
+    - A connection holding no value learns the one the answer establishes.
+      This covers connections saved by an earlier build, or by a DownloadPulse
+      updated since.
+    - An answer that establishes none drops the held value: the capability is
+      absent (DownloadPulse rolled back), or the value is not in its form.
+      Nothing is then restored through a cached value, and the value is
+      learnt again once it is named.
+    - An answer that names another value is never adopted. A browser token
+      keeps working across a restore, because only trust keys are scrubbed,
+      while a backup from before 1.0.17 gives its accounts new values. In
+      that case the held value is dropped and the connection is withheld: no
+      history is kept, restored or learnt for it until it is paired again
+      (pairing saves a new record).
+    - History stays eligible until the first such answer.
+  - History kept by an earlier 1.0.19 candidate, keyed by display name
+    (`history@`), is never shown again, because nothing can tell whose it was.
+    It only ages out under the bound on removed connections (three).
+- **Renewing a saved address as another account (R2-2).**
+  - The popup's Add server for an address already saved replaces that
+    connection. When the new token's account is not provably the same one
+    (both correspondences equal), the outgoing account's state leaves first.
+    It is kept only as that account's own history, and its listed downloads,
+    cursors, notifications seen, queue order, cleared marks and popup focus
+    are dropped, exactly as a removal drops them.
+  - Writes still under way for the outgoing token find the new token and write
+    nothing. That includes a download notification from a listing read with
+    the outgoing token: it is neither raised nor marked seen (the
+    extension's `monitor.ts` `notify`).
+  - A DownloadPulse that names no correspondence cannot vouch for the account,
+    so its renewals are always handled as another account.
+  - The same account renewed keeps its state.
+- **Mixed versions.**
+
+  | Extension / DownloadPulse | History |
+  |---|---|
+  | 1.0.19 / 1.0.17 | kept and restored by correspondence |
+  | 1.0.19 / 1.0.16 and earlier | neither kept nor restored; the extension otherwise works as before |
+  | older extension / 1.0.17 | ignores the new field and capability (the older extensions keep no history) |
 
 ## 3. Disconnecting
 

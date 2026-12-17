@@ -14,9 +14,11 @@ from transfers.request_context import MAX_REFERRER
 import os
 import re
 import socket
+import sqlite3
 import subprocess
 import sys
 import time
+from contextlib import closing
 from pathlib import Path
 
 import aiohttp
@@ -233,13 +235,20 @@ async def test_a_browser_pairs_on_approval_and_collects_its_token_exactly_once(w
 
         for origin in (FIREFOX, CHROMIUM):
             status, session = await extension(world, "GET", "/api/browser/v1/session", collected["token"], origin)
+            # The token's own account's correspondence (AUDIT-1.0.17 R2-1), as this server's
+            # account owner holds it in its own (disposable) database.
+            with closing(sqlite3.connect(world.root / "data" / "downloadpulse.db")) as conn:
+                (correspondence,) = conn.execute(
+                    "SELECT a.correspondence FROM accounts a JOIN account_tokens t ON t.account_id=a.id "
+                    "WHERE t.id=?", (collected["token_id"],)).fetchone()
+            assert len(correspondence) == 22
             assert status == 200 and session == {
                 "protocol": "downloadpulse.browser/1", "token": {"id": collected["token_id"], "label": "Laptop-Firefox"},
-                "account": {"display_name": "Administrator"},
+                "account": {"display_name": "Administrator", "correspondence": correspondence},
                 "capabilities": {"sources": ["links", "magnet", "metalink", "nzb", "nzb_link", "torrent"],
                                  "controls": ["pause", "resume"], "withdraw": True, "estimate": True,
                                  "identity": 1, "submission_intent": 1, "telemetry": 1, "input": 1, "queue_order": 1,
-                                 "resource_naming": 1,
+                                 "resource_naming": 1, "account_correspondence": 1,
                                  "cookies": {"max_count": 300, "max_bytes": 32768, "sources": ["links"]},
                                  "referrer": {"max_length": MAX_REFERRER, "sources": ["links"]}},
                 "appearance": {"mode": "dark", "dark_palette": "downloadpulse-dark", "light_palette": "downloadpulse-light"}}

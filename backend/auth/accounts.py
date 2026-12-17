@@ -315,19 +315,83 @@ async def ensure_schema(db) -> None:
     # NULL: the account never chose a language, so it has the installation's
     # default (``services.account_appearance.load_locale``).
     await _ensure_column(db, "account_appearance", "locale", "TEXT")
+    # The account's correspondence (1.0.17, AUDIT-1.0.17 R2-1; ``account_correspondence``).
+    # NULL only on a row from before it existed, until ``_initialize_correspondence``.
+    await _ensure_column(db, "accounts", "correspondence", "TEXT")
     now = _now()
     await db.execute(
-        "INSERT OR IGNORE INTO accounts(id,role,origin,display_name,protected,created_at,updated_at) "
-        "VALUES(?,?,?,?,?,?,?)",
-        (DEFAULT_ADMIN_ID, Role.ADMIN.value, "local", "Administrator", "default_admin", now, now),
+        "INSERT OR IGNORE INTO accounts(id,role,origin,display_name,protected,correspondence,created_at,updated_at) "
+        "VALUES(?,?,?,?,?,?,?,?)",
+        (DEFAULT_ADMIN_ID, Role.ADMIN.value, "local", "Administrator", "default_admin", _new_correspondence(),
+         now, now),
     )
     await db.execute(
-        "INSERT OR IGNORE INTO accounts(id,role,origin,display_name,protected,created_at,updated_at) "
-        "VALUES(?,?,?,?,?,?,?)",
+        "INSERT OR IGNORE INTO accounts(id,role,origin,display_name,protected,correspondence,created_at,updated_at) "
+        "VALUES(?,?,?,?,?,?,?,?)",
         (DEFAULT_INTEGRATION_ID, Role.INTEGRATION.value, "integration", "Automation",
-         "default_integration", now, now),
+         "default_integration", _new_correspondence(), now, now),
     )
     await _initialize_usernames(db)
+    await _initialize_correspondence(db)
+
+
+# ── account correspondence (1.0.17, AUDIT-1.0.17 R2-1) ──────────────────────
+#
+# Each account row's own opaque value, by which a browser keeps local, display-only
+# history for "this account on this DownloadPulse" across renames, credential changes,
+# token renewal and re-pairing. It is durable account-identity LINEAGE: made once, from
+# 128 cryptographically random bits, when the row is created (or, for a row from before
+# it existed, once by ``_initialize_correspondence``); never derived from a name, an id,
+# a time, a credential or a key; never regenerated or reassigned (the trigger below);
+# unique (the index below). A new row -- a deleted account created again, a database
+# initialized again, the default accounts of another installation -- has a new one; a
+# restored backup brings back its rows' own; a copy of a database carries its lineage,
+# so it does not tell two copies of one backup apart.
+#
+# It is NOT a credential, a pairing proof or an authorization, and nothing takes it as
+# proof of authority. A browser is told only its own account's, in the session answer
+# to its token (``api.browser_routes``). An Admin's backup package carries every row's
+# (as it carries every row), and an Admin restore installs a backup's as restored state.
+
+CORRESPONDENCE_BYTES = 16
+
+
+def _new_correspondence() -> str:
+    return secrets.token_urlsafe(CORRESPONDENCE_BYTES)
+
+
+async def _initialize_correspondence(db) -> None:
+    """Every account row holds its correspondence; idempotent. A row from before it
+    existed gets its own new value once (a pre-1.0.17 backup restored included); one
+    that holds a value keeps it, and the database refuses to change it afterwards."""
+    await db.commit()
+    await db.execute("BEGIN IMMEDIATE")
+    try:
+        pending = await (await db.execute("SELECT id FROM accounts WHERE correspondence IS NULL")).fetchall()
+        for (account_id,) in pending:
+            await db.execute("UPDATE accounts SET correspondence=? WHERE id=? AND correspondence IS NULL",
+                             (_new_correspondence(), account_id))
+        await db.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_accounts_correspondence "
+                         "ON accounts (correspondence) WHERE correspondence IS NOT NULL")
+        await db.execute(
+            "CREATE TRIGGER IF NOT EXISTS accounts_correspondence_fixed BEFORE UPDATE OF correspondence ON accounts "
+            "WHEN OLD.correspondence IS NOT NULL AND NEW.correspondence IS NOT OLD.correspondence "
+            "BEGIN SELECT RAISE(ABORT, 'account correspondence is fixed'); END")
+    except BaseException:
+        await db.rollback()
+        raise
+    await db.commit()
+
+
+async def account_correspondence(account_id: str) -> str:
+    """``account_id``'s correspondence, for its own authenticated browser session only; a
+    read, never a write (every row holds one: each insert makes it, the schema pass fills
+    any older row, and the trigger keeps it). ``""``: no such account."""
+    from db.database import get_db
+
+    async with get_db() as db:
+        row = await db.fetchone("SELECT correspondence FROM accounts WHERE id=?", (str(account_id or ""),))
+    return str(row["correspondence"] or "") if row is not None else ""
 
 
 async def _initialize_usernames(db) -> None:
@@ -776,10 +840,12 @@ async def resolve_oidc(issuer: str, subject: str, claims: Mapping[str, Any], *, 
             now = _now()
             await db.execute(
                 "INSERT INTO accounts(id,role,origin,display_name,username,actual_name,email,email_verified,"
-                "email_verified_known,enabled,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                "email_verified_known,enabled,correspondence,created_at,updated_at) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (account_id, role.value, "oidc", display,
                  await _available_username(db, profile["username"], account_id), profile["actual_name"] or None,
-                 email, int(verified is True), int(verified is not None), int(enabled), now, now),
+                 email, int(verified is True), int(verified is not None), int(enabled), _new_correspondence(),
+                 now, now),
             )
             return account_id
 
@@ -935,8 +1001,10 @@ async def create_local_account(username: str, password: str, *, role, display_na
     async with _locked_mutation([]) as db:
         now = _now()
         await db.execute(
-            "INSERT INTO accounts(id,role,origin,display_name,created_at,updated_at) VALUES(?,?,?,?,?,?)",
-            (account_id, role.value, "local", str(display_name or username).strip()[:256], now, now),
+            "INSERT INTO accounts(id,role,origin,display_name,correspondence,created_at,updated_at) "
+            "VALUES(?,?,?,?,?,?,?)",
+            (account_id, role.value, "local", str(display_name or username).strip()[:256], _new_correspondence(),
+             now, now),
         )
         await _set_username(db, account_id, username)
         await _set_password_row(db, account_id, verifier)
@@ -964,8 +1032,10 @@ async def create_initial_admin(username: str, verifier: str, *, settings, claim)
     async with _mutation([], settings) as db:
         now = _now()
         await db.execute(
-            "INSERT INTO accounts(id,role,origin,display_name,created_at,updated_at) VALUES(?,?,?,?,?,?)",
-            (account_id, Role.ADMIN.value, "local", str(username or "").strip()[:256], now, now),
+            "INSERT INTO accounts(id,role,origin,display_name,correspondence,created_at,updated_at) "
+            "VALUES(?,?,?,?,?,?,?)",
+            (account_id, Role.ADMIN.value, "local", str(username or "").strip()[:256], _new_correspondence(),
+             now, now),
         )
         await _set_username(db, account_id, username)
         await _set_password_row(db, account_id, verifier)
@@ -978,8 +1048,10 @@ async def create_integration_account(display_name: str) -> Account:
     async with _locked_mutation([]) as db:
         now = _now()
         await db.execute(
-            "INSERT INTO accounts(id,role,origin,display_name,created_at,updated_at) VALUES(?,?,?,?,?,?)",
-            (account_id, Role.INTEGRATION.value, "integration", str(display_name or "").strip()[:256], now, now),
+            "INSERT INTO accounts(id,role,origin,display_name,correspondence,created_at,updated_at) "
+            "VALUES(?,?,?,?,?,?,?)",
+            (account_id, Role.INTEGRATION.value, "integration", str(display_name or "").strip()[:256],
+             _new_correspondence(), now, now),
         )
     return await get_account(account_id)
 

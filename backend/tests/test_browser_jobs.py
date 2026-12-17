@@ -201,9 +201,25 @@ async def test_the_session_route_names_what_this_server_offers_a_browser(world):
                                        "controls": ["pause", "resume"], "withdraw": True, "estimate": True,
                                        "identity": 1, "submission_intent": 1, "telemetry": 1,
                                        "input": 1, "queue_order": 1, "resource_naming": 1,
+                                       "account_correspondence": 1,
                                        "cookies": {"max_count": 300, "max_bytes": 32768, "sources": ["links"]},
                                        "referrer": {"max_length": 2048, "sources": ["links"]}}
     status, _ = await anonymous(world, "GET", "/api/browser/v1/jobs")
+    assert status == 401
+
+
+@pytest.mark.asyncio
+async def test_each_browser_is_told_only_its_own_accounts_correspondence(world):
+    """AUDIT-1.0.17 R2-1: the session answer names the token's own account's
+    correspondence -- stable from read to read, another account's never; and it is
+    no credential: as a bearer it authenticates nothing."""
+    _, una = await extension(world, "GET", "/api/browser/v1/session", world.tokens["una"])
+    _, owner = await extension(world, "GET", "/api/browser/v1/session", world.tokens["owner"])
+    _, again = await extension(world, "GET", "/api/browser/v1/session", world.tokens["una"])
+    mine, theirs = una["account"]["correspondence"], owner["account"]["correspondence"]
+    assert len(mine) == 22 and len(theirs) == 22 and mine != theirs
+    assert again["account"]["correspondence"] == mine
+    status, _ = await extension(world, "GET", "/api/browser/v1/session", mine)
     assert status == 401
 
 
