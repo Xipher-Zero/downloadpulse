@@ -3607,30 +3607,37 @@
           "spec": "frontend/browser/desktop-window-blank.spec.js"
         }
       ],
-      "design": "defective: page.evaluate awaits refreshSession({force:true}), whose 401 path calls redirectToLogin() (auth.js:174-183) and navigates the page during the evaluate",
+      "design": "defective: page.evaluate started refreshSession({force:true}) while the test's own route answered the 401 at once; the 401 path calls redirectToLogin() (auth.js:174-183) and navigates the page before the evaluate round trip completes. Awaited (1.0.15) or unawaited (1.0.16, d88277e) the evaluate can still be destroyed",
       "cause": {
         "classification": "the test races the navigation its own call causes; the application behaves as intended",
         "confidence": "established"
       },
-      "materiality": "2 independent executions (49036929334 on 1.0.15; 49093701462 on a dependency branch at v1.0.15 app code)",
-      "rationale": "The source establishes the race; the existing waitForURL and #sign-in assertions keep the invariant.",
+      "materiality": "3 independent executions (49036929334 on 1.0.15; 49093701462 on a dependency branch at v1.0.15 app code; 50137264523/1 on 1.0.18 at 27a9ea73, after the 1.0.16 correction)",
+      "rationale": "The source and the third failure's trace establish the race; the existing waitForURL and #sign-in assertions keep the invariant. Trace of 50137264523 (monotonic ms): boot session check 200 at 33286.8; evaluate start 33585.4; the only 401 (the test's route) 33588.1; /login fulfilled 33599.5; evaluate fails 'Execution context was destroyed' 33606.4. Ruled out: the 60 s interval, the blank recheck, bfcache and event-stream refreshes (stream never connected)",
       "evidence": [
         "ledger: 49036929334/1",
         "ledger: 49093701462/1",
-        "release-1.0.16/evidence/RP13-AND-FAILURE-POPULATION.md"
+        "release-1.0.16/evidence/RP13-AND-FAILURE-POPULATION.md",
+        "run 50137264523 attempt 1, Browser Runtime shard 10/11 (job 154600038300), commit 27a9ea73: L01 desktop-window-lock.spec.js:44 'Execution context was destroyed'; classifier INCONCLUSIVE (exit 22, 0/8 isolated on candidate and anchor); not yet collected into observations.jsonl",
+        "gate9-packets/1.0.18-fh1-desktop-window-race/ (PACKET.md, trace-evidence/trace.zip, focused.log: lock + blank specs whole once, 10 passed, exit 0, 12.9 s; INDEPENDENT-REVIEW.md: APPROVED tree 7c8f1c98)"
       ],
       "correction": {
-        "commit": null,
-        "description": "Start refreshSession without awaiting it inside page.evaluate; keep waitForURL and the sign-in assertions (both specs)."
+        "commit": "15d5376e867bb63d293ed53a8872b4c941367935",
+        "description": "1.0.18 FH-1: once the session is ended the /api/auth/session route waits on a test-owned gate (state.held), armed before state.ended and released only after page.evaluate returns, so the 401 and its navigation follow the evaluate (lock endSession: L01/L02; blank B02). B04 unchanged (its 401 follows the page's own recheck). Assertions unchanged; no sleeps or timeouts. Supersedes the 1.0.16 correction d88277e838616062d2eeb175c527ce06cf4a30d3 (start refreshSession unawaited), which did not hold"
       },
       "closure": null,
-      "residual": "Close as corrected after the 1.0.16 candidate's Browser Runtime run.",
+      "residual": "Open until the exact-candidate remote qualification: a required Browser Runtime run on a 1.0.18 commit containing 15d5376e, with both member specs passing, cited as closure evidence in reviewed work. The run itself closes nothing",
       "related": [],
       "history": [
         {
           "date": "2026-12-15",
           "status": "established-test-defect",
           "note": "1.0.16 release: new family from the known-population review; correction in the 1.0.16 candidate"
+        },
+        {
+          "date": "2026-12-17",
+          "status": "established-test-defect",
+          "note": "1.0.18: the 1.0.16 correction d88277e did not hold (third execution 50137264523, same mechanism, trace-established); FH-1 correction 15d5376e, focused run 10/10 and independent Gate 9 APPROVED; awaiting exact-candidate CI"
         }
       ]
     },
