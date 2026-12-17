@@ -5,6 +5,7 @@
 // selection that never repaginates the page it was made on.
 const { test, expect } = require('@playwright/test');
 const { motionSettled } = require('./motion-settled');
+const { showLocale } = require('./locale-ready');
 
 function clone(value) {
   return JSON.parse(JSON.stringify(value));
@@ -1088,7 +1089,7 @@ test('V4 RTL: the queue disc stays clear of the name at 320, 390 and 780 px', as
       rows = [...places.map((place, index) => transfer(index + 1, {queue_position: place})),
         transfer(9, {status: 'completed', progress: 100, queue_member: false, queue_position: null})];
       await page.goto('/');
-      await page.evaluate(() => window.DPI18n.setLocale('ar', {catalog: '/i18n/ar.js', dir: 'rtl'}));
+      await showLocale(page, 'ar', 'rtl');
       await page.evaluate(async () => { nav(document.querySelector('#sidebar .nav-item[data-view="torrents"]')); await loadTorrents(); });
       await expect(page.locator('#t-tbody tr[data-torrent-id]')).toHaveCount(places.length + 1);
       const g = await page.locator('#t-tbody').evaluate(body => {

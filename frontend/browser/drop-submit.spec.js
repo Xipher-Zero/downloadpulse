@@ -1,5 +1,6 @@
 const { test, expect } = require('@playwright/test');
 const { pauseClockBeforeBoot } = require('./page-clock');
+const { showLocale } = require('./locale-ready');
 
 // DND-01: dropping files or links anywhere on the window (ui-drop-submit.js)
 // submits through the one transfer-file owner (app.js uploadTransferFile), as
@@ -676,7 +677,7 @@ test('right to left and reduced motion: the overlay stays centred, keeps no fade
   await page.emulateMedia({reducedMotion: 'reduce'});
   await boot(page);
   // The page shown in Arabic (this page only: the account's language is shared by other tests).
-  await page.evaluate(() => window.DPI18n.setLocale('ar', {catalog: '/i18n/ar.js', dir: 'rtl'}));
+  await showLocale(page, 'ar', 'rtl');
   await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
   const data = await transfer(page, {files: [{name: 'a.torrent', body: 'd4:infoe'}]});
   await fire(page, '#content', 'dragenter', data);

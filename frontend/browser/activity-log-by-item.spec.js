@@ -1,5 +1,6 @@
 const { test, expect } = require('@playwright/test');
 const { motionSettled } = require('./motion-settled');
+const { showLocale } = require('./locale-ready');
 
 /* DP 1.0.12 WS7 (ENH-03): the Activity Log's By item view. The journal is
  * answered by the page itself -- the GET /events contract, chronological,
@@ -221,7 +222,7 @@ for (const [width, locale] of [[320, 'en'], [780, 'en'], [390, 'ar'], [1280, 'ar
     await page.setViewportSize({width, height: 900});
     await open(page);
     if (locale === 'ar') {
-      await page.evaluate(() => window.DPI18n.setLocale('ar', {catalog: '/i18n/ar.js', dir: 'rtl'}));
+      await showLocale(page, 'ar', 'rtl');
       await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
       await expect(page.locator('#ev-view [data-view="grouped"]')).toHaveText('حسب العنصر');
     }
@@ -273,7 +274,7 @@ for (const [label, viewport, locale] of [['desktop', {width: 1280, height: 800},
     await page.route('**/api/events?**', route => route.fulfill({status: 200, contentType: 'application/json',
       body: JSON.stringify(e07Page(events))}));
     await page.goto('/');
-    if (locale !== 'en') await page.evaluate(code => window.DPI18n.setLocale(code, {catalog: `/i18n/${code}.js`, dir: 'rtl'}), locale);
+    if (locale !== 'en') await showLocale(page, locale, 'rtl');
     await page.evaluate(() => nav(document.querySelector('#sidebar .nav-item[data-view="events"]')));
     const rows = page.locator('#event-list .dp-activity-row');
     await expect(rows).toHaveCount(3);

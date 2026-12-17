@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { showLocale } = require('./locale-ready');
 
 // DP 1.0.14: a downloading transfer's estimated time remaining, beneath its
 // primary bar in Downloads. The browser renders the backend's one estimate
@@ -487,7 +488,7 @@ test('the rate sits immediately before the estimate, mirrored in a right-to-left
   });
   await resize(page, 1280);
   expect(await placement()).toEqual({rtl: false, gap: 8, etaAtEnd: true, sameTop: true, clearOfPct: true});
-  await page.evaluate(() => window.DPI18n.setLocale('ar', {catalog: '/i18n/ar.js', dir: 'rtl'}));
+  await showLocale(page, 'ar', 'rtl');
   await page.evaluate(() => loadTorrents());
   await expect(cell(page, 9921).locator('[data-role="transfer-rate"]')).toHaveAttribute('aria-label', 'سرعة التنزيل 5.20 MB/s');
   expect(await placement()).toEqual({rtl: true, gap: 8, etaAtEnd: true, sameTop: true, clearOfPct: true});
@@ -629,7 +630,7 @@ test('the estimate stands where 1.0.11 put it and the rate holds one place left 
   }, tbody);
   let rated_ = 0;
   for (const locale of ['en', 'ar']) {
-    if (locale === 'ar') await page.evaluate(() => window.DPI18n.setLocale('ar', {catalog: '/i18n/ar.js', dir: 'rtl'}));
+    if (locale === 'ar') await showLocale(page, 'ar', 'rtl');
     for (const [view, tbody] of [['torrents', '#t-tbody'], ['dashboard', '#dash-tbody']]) {
       await page.evaluate(view => nav(document.querySelector(`#sidebar .nav-item[data-view="${view}"]`)), view);
       for (const width of [1280, 780, 390]) {

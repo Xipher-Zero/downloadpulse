@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { showLocale } = require('./locale-ready');
 
 // Torrent/Magnet File-Selection Lifecycle Correction §6 / §24 — the built-in
 // browser is an interactive client and MUST explicitly opt every torrent/magnet
@@ -434,7 +435,7 @@ test('en-XA, right to left and a live language change: every word re-said in pla
   await expectShapes(page, 4);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   if (SHOTS) await settled(page) || await page.screenshot({path: `${SHOTS}/app-en-XA-390.png`});
-  await page.evaluate(() => window.DPI18n.setLocale('ar', {catalog: '/i18n/ar.js', dir: 'rtl'}));
+  await showLocale(page, 'ar', 'rtl');
   await expect(dialog.locator('.dp-modal-title')).toHaveText('اختيار طريقة الإضافة');
   await expect(dialog.locator('.dp-modal-code').first()).toHaveCSS('direction', 'ltr');
   await expectShapes(page, 4);

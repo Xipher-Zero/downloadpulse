@@ -1,6 +1,7 @@
 const { test, expect } = require('@playwright/test');
 const { motionSettled } = require('./motion-settled');
 const { settingsAtRest } = require('./settings-at-rest');
+const { showLocale } = require('./locale-ready');
 
 /* DP 1.0.13 work items J and K -- RENDERED geometry, not selector equality.
  *
@@ -283,7 +284,7 @@ test('a number field with a unit draws [-] value unit [+]; one without keeps [-]
   // At a phone width, in Arabic (right to left): the same order, mirrored.
   await unitFieldsIn(page, 'maintenance');
   await page.setViewportSize({width: 390, height: 900});
-  await page.evaluate(() => window.DPI18n.setLocale('ar', {catalog: '/i18n/ar.js', dir: 'rtl'}));
+  await showLocale(page, 'ar', 'rtl');
   await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
   await motionSettled(page, '#view-settings');
   const rtl = await stepperOrder(page, UNIT_FIELDS.maintenance.map(key => `#view-settings [data-setting="${key}"]`));
