@@ -46,7 +46,9 @@ async function boot(page, width, {fonts = true} = {}) {
   // (The handheld case reads only which cards are shown and where: it needs no particular face.)
   await page.evaluate(() => document.fonts.ready);
   if (!fonts) return;
-  expect(await page.evaluate(() => document.fonts.check('600 16px Outfit') && document.fonts.check('500 12px "JetBrains Mono"')),
+  // fonts.check() is also true when no such face exists at all: require the faces to have loaded.
+  expect(await page.evaluate(async () => (await document.fonts.load('600 16px Outfit')).length > 0
+    && (await document.fonts.load('500 12px "JetBrains Mono"')).length > 0),
     'Outfit and JetBrains Mono must be loaded').toBe(true);
 }
 

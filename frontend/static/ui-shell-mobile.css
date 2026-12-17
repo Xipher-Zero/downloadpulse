@@ -266,7 +266,9 @@
   .runtime-cap-custom input,
   .runtime-cap-custom .btn { min-height: 44px; }
   .runtime-cap-custom input { padding-inline: 46px; }
-  .runtime-cap-step { width: 36px; height: 36px; }
+  /* The menu's own larger steps, matched by its field's 46px padding; a Settings
+     number field keeps its steps inside its own 32px padding. */
+  .runtime-cap-custom .runtime-cap-step { width: 36px; height: 36px; }
 
   /* ── The page: the one scrolling workspace ────────────────────────────
      It ends at the dock's edge, so its own even inset is all the page needs

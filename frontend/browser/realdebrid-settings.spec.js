@@ -199,7 +199,20 @@ test('the Real-Debrid card uses the shipped mark and keeps Additional Settings f
     await expect(control).toHaveAttribute('data-commit', 'changed-blur');
     await expect(control).toHaveAttribute('data-commit-scope', 'integration:realdebrid');
   }
-  await expect(tuning.locator('button')).toHaveCount(0);
+  // Tuning holds no account action: nothing with an action, and the only
+  // buttons are each number field's own two steps ([-] value [+], 1.0.17 N1),
+  // non-submitting and not tab stops (N2).
+  await expect(tuning.locator('[data-action]')).toHaveCount(0);
+  await expect(tuning.locator('button:not(.runtime-cap-step)')).toHaveCount(0);
+  await expect(tuning.locator('input[type="number"][data-setting]')).toHaveCount(5);
+  await expect(tuning.locator('.runtime-cap-stepper')).toHaveCount(5);
+  await expect(tuning.locator('button')).toHaveCount(10);
+  for (const stepper of await tuning.locator('.runtime-cap-stepper').all()) {
+    await expect(stepper.locator(':scope > input[type="number"][data-setting]')).toHaveCount(1);
+    for (const step of ['-1', '1']) {
+      await expect(stepper.locator(`:scope > button.runtime-cap-step[type="button"][tabindex="-1"][data-dp-number-step="${step}"]`)).toHaveCount(1);
+    }
+  }
   expect(await tuning.innerText()).not.toMatch(/authori|connect|token|code/i);
 });
 

@@ -4195,10 +4195,10 @@
     },
     {
       "id": "py-win-local-supervisor-contiguous-transient",
-      "kind": "unknown",
+      "kind": "infrastructure",
       "domain": "pytest",
-      "title": "Windows local desktop set: 14 contiguous supervisor cases failed once, messages lost to a pytest sessionfinish crash",
-      "status": "unresolved",
+      "title": "Windows local desktop set: 14 supervisor cases refused under a harness profile with no Roaming folder",
+      "status": "valid-test",
       "members": [
         {
           "case_id": "tests/test_v114_desktop_supervisor.py::test_the_credential_is_read_once_and_deleted",
@@ -4257,25 +4257,320 @@
           "signature_id": "*"
         }
       ],
-      "design": "unknown: 14 contiguous cases (collection positions 69-82, from test_the_credential_is_read_once_and_deleted to test_the_real_roaming_appdata_is_an_accepted_anchor_path) failed in one run with the real %TEMP%; pytest then crashed in sessionfinish (cleanup_dead_symlinks, WinError 448 untrusted mount point), so no failure message was printed",
+      "design": "valid tests: every member reaches supervisor._win32_api().known_folders(), which asks SHGetKnownFolderPath(FOLDERID_RoamingAppData, 0); without KF_FLAG_DONT_VERIFY Windows refuses a Roaming folder that does not exist",
       "cause": {
-        "classification": "not reproduced: the full set passed twice (125/0, once in the identical environment) and the three-case discriminator passed; ACLs on failing and passing temp roots identical; no Defender events. A trivial write-read-delete case failed in the same block, pointing to transient host interference; mechanism not established",
-        "confidence": "unknown"
+        "classification": "local harness fixture: USERPROFILE was redirected to a new empty folder (no AppData\\Roaming); C:\\Users\\xipher\\dp-1017-desk\\home\\AppData\\Roaming was created at 20:06:19.801 by the PowerShell child of test_a_private_looking_tmp... (started 19.704), after the last refusal (19.578); every later case and run passed",
+        "confidence": "established"
       },
-      "materiality": "one local observation (win11-test VM, release 1.0.17 Q3 on e3fcaf4e); Desktop Artifacts on windows-2025 is the required proof",
-      "rationale": "recorded, not corrected: no defect is established; local host runs are to write JUnit (--junitxml) so a harness crash cannot hide failures",
+      "materiality": "none for the product: a real profile always has its Roaming folder; the supervisor's refusal is the correct fail-closed outcome",
+      "rationale": "tests and product behaved correctly; the harness was not a valid profile. Local host runs redirect a profile only to a folder with the known folders a real profile has, and always write JUnit",
       "evidence": [
         "release-1.0.17/QUALIFICATION.md (Q3 Windows)"
       ],
       "correction": null,
-      "closure": null,
+      "closure": {
+        "rationale": "cause established from source and the folder's creation time; no defect"
+      },
       "related": [],
-      "residual": "Reopen with evidence if any supervisor case fails on Desktop Artifacts windows-2025 or recurs locally with messages.",
+      "residual": "test_the_real_roaming_appdata_is_an_accepted_anchor_path takes its expected profile from os.environ['USERPROFILE'] rather than the account's profile; sound on CI and real profiles (nonblocking)",
       "history": [
         {
           "date": "2026-12-16",
           "status": "unresolved",
           "note": "1.0.17 release local qualification Q3 Windows attempt 1"
+        },
+        {
+          "date": "2026-12-16",
+          "status": "valid-test",
+          "note": "source-first review: harness profile lacked AppData\\Roaming; closed, no defect"
+        }
+      ]
+    },
+    {
+      "id": "pw-1017-stepper-stale-dom-oracles",
+      "kind": "deterministic",
+      "domain": "browser",
+      "status": "established-test-defect",
+      "title": "Settings specs assumed the pre-1.0.17 number field DOM (no step buttons; the input's parent is its cell)",
+      "members": [
+        {
+          "case_id": "realdebrid-settings.spec.js › the Real-Debrid card uses the shipped mark and keeps Additional Settings for tuning alone",
+          "signature_id": "*"
+        },
+        {
+          "case_id": "settings-services-batch2.spec.js › Maximum Active Torrents hints read Max, whole, on all three providers",
+          "signature_id": "*"
+        },
+        {
+          "case_id": "settings-services-batch2.spec.js › every Request Timeout hint states what it is and its default",
+          "signature_id": "*"
+        },
+        {
+          "case_id": "settings-providers-layout.spec.js › the AllDebrid card header rail carries state, Test and Enable › expanded: exactly four compact tuning cells, each still bound to its setting",
+          "signature_id": "*"
+        }
+      ],
+      "design": "stale oracles: 'no button in the tuning body' proxied 'no account action'; xpath=.. took the input's parent as its cell; the Max fit used input.clientWidth - padding, which Chromium reports without the padding (probe D3: rectW 112, clientWidth 46, padding 32/32)",
+      "cause": {
+        "classification": "1.0.17 Objective N wraps every number field in .runtime-cap-stepper with two step buttons (d1264a4); no browser spec was updated and Browser Runtime never ran on the 1.0.17 branch",
+        "confidence": "established"
+      },
+      "materiality": "deterministic Browser Runtime failures on the release candidate",
+      "rationale": "assert the real invariants: no [data-action] and no button but each number field's two non-submitting, untabbable steps; the hint as the stepper's next sibling in the cell; the placeholder's room from the border box, and clear of both steps",
+      "evidence": [
+        "release-1.0.17/QUALIFICATION.md (Q2, Q2-P probe)"
+      ],
+      "correction": {
+        "commit": null,
+        "description": "realdebrid-settings, settings-providers-layout and settings-services-batch2 oracles"
+      },
+      "closure": null,
+      "related": [],
+      "residual": "Close as corrected when the release candidate's Browser Runtime passes the cases.",
+      "history": [
+        {
+          "date": "2026-12-16",
+          "status": "established-test-defect",
+          "note": "1.0.17 release local qualification Q2 (e3fcaf4e image, --network none pods); corrected for the release candidate"
+        }
+      ]
+    },
+    {
+      "id": "pw-auth-header-rail-subpixel-rows",
+      "kind": "deterministic",
+      "domain": "browser",
+      "status": "established-test-defect",
+      "title": "Authentication header rail rows counted by 4px buckets of sub-pixel centres",
+      "members": [
+        {
+          "case_id": "settings-authentication-mobile-header-kpi.spec.js › every Authentication header is one row with its title beside a whole rail, taking room back in order and giving it back",
+          "signature_id": "*"
+        }
+      ],
+      "design": "incidental oracle: Math.round(mid/4) splits one drawn row into two when parts of different heights straddle a bucket edge; the rail is flex-wrap: nowrap",
+      "cause": {
+        "classification": "the card's absolute position moved with 1.0.17's duration field (a 150px unit field) above it; the rail is drawn on one row (trace frame at 480px)",
+        "confidence": "established"
+      },
+      "materiality": "deterministic for the geometry",
+      "rationale": "a part starts a new row only when it lies wholly below the row before it",
+      "evidence": [
+        "release-1.0.17/QUALIFICATION.md (Q2, Q2-P probe)"
+      ],
+      "correction": {
+        "commit": null,
+        "description": "railRows counts rows by vertical overlap"
+      },
+      "closure": null,
+      "related": [],
+      "residual": "Close as corrected when the release candidate's Browser Runtime passes the case.",
+      "history": [
+        {
+          "date": "2026-12-16",
+          "status": "established-test-defect",
+          "note": "1.0.17 release local qualification Q2 (e3fcaf4e image, --network none pods); corrected for the release candidate"
+        }
+      ]
+    },
+    {
+      "id": "pw-contextual-nav-hit-ignores-clip",
+      "kind": "compatibility",
+      "domain": "browser",
+      "status": "established-test-defect",
+      "title": "Compact-window hit probe ignores the strip's clip-path inset",
+      "members": [
+        {
+          "case_id": "settings-contextual-navigation.spec.js › the compact window holds as many sections as fit, fewer as the header narrows, three wherever three can fit, and every one it shows opens its section",
+          "signature_id": "*"
+        }
+      ],
+      "design": "defective probe: the hit point is the middle of the tab within the strip box, not within what the clipped window shows (the same file's expectEndpoint applies the inset); a cut tab's middle can lie under Next",
+      "cause": {
+        "classification": "exposed where tab widths differ from CI's (local fallback fonts: the pods could not load Google Fonts)",
+        "confidence": "established"
+      },
+      "materiality": "latent on CI; deterministic with other font metrics",
+      "rationale": "the probe reads the window's own inset, as expectEndpoint does",
+      "evidence": [
+        "release-1.0.17/QUALIFICATION.md (Q2, Q2-P probe)"
+      ],
+      "correction": {
+        "commit": null,
+        "description": "hit point from the clip inset"
+      },
+      "closure": null,
+      "related": [],
+      "residual": "Close as corrected when the release candidate's Browser Runtime passes the case.",
+      "history": [
+        {
+          "date": "2026-12-16",
+          "status": "established-test-defect",
+          "note": "1.0.17 release local qualification Q2 (e3fcaf4e image, --network none pods); corrected for the release candidate"
+        }
+      ]
+    },
+    {
+      "id": "pw-statistics-font-guard-vacuous",
+      "kind": "compatibility",
+      "domain": "browser",
+      "status": "established-test-defect",
+      "title": "Statistics KPI font guard passes when the web fonts never loaded",
+      "members": [
+        {
+          "case_id": "statistics-kpi-composition.spec.js › at 1026px both KPI rows show the same 3 cards in their own order, whole, inside the page and in the established hierarchy",
+          "signature_id": "*"
+        }
+      ],
+      "design": "vacuous guard: document.fonts.check() is true when no matching face exists; the widths are then measured in a fallback font",
+      "cause": {
+        "classification": "local pods had no egress (ERR_INTERNET_DISCONNECTED for fonts.googleapis.com); iconClearance 2.359 < 2.5 in fallback Noto; the KPI accent change is an absolutely positioned ::before, no layout effect",
+        "confidence": "established"
+      },
+      "materiality": "environmental locally; the guard would hide the same on CI if Google Fonts failed",
+      "rationale": "require the faces to load (document.fonts.load(...).length > 0); the case then cannot pass in an environment without the fonts, which is true",
+      "evidence": [
+        "release-1.0.17/QUALIFICATION.md (Q2, Q2-P probe)"
+      ],
+      "correction": {
+        "commit": null,
+        "description": "font guard loads the faces"
+      },
+      "closure": null,
+      "related": [],
+      "residual": "CI's dependence on live Google Fonts is itself uncontrolled (vendoring the faces would remove it; not in 1.0.17 scope). Close as corrected when the release candidate's Browser Runtime passes the case.",
+      "history": [
+        {
+          "date": "2026-12-16",
+          "status": "established-test-defect",
+          "note": "1.0.17 release local qualification Q2 (e3fcaf4e image, --network none pods); corrected for the release candidate"
+        }
+      ]
+    },
+    {
+      "id": "pw-setup-wizard-end-race-locale-leak",
+      "kind": "intermittent",
+      "domain": "browser",
+      "status": "established-test-defect",
+      "title": "setup-wizard end() waits a fixed 400 ms; R13 then leaks the Arabic account language to the rest of the shard",
+      "members": [
+        {
+          "case_id": "setup-wizard-structure.spec.js › R13: Arabic (right to left): Welcome's language row and the service rows mirror, nothing overflows",
+          "signature_id": "*"
+        },
+        {
+          "case_id": "setup-wizard-structure.spec.js › R16: the header's artwork is a still, hazy starfield behind everything the header holds, quietest beneath each of its contents, clipped by the header (light)",
+          "signature_id": "*"
+        },
+        {
+          "case_id": "setup-wizard-structure.spec.js › R29: a rerun's Administrator guidance reads centred above Open Users & Access",
+          "signature_id": "*"
+        },
+        {
+          "case_id": "setup-wizard-structure.spec.js › R24: Getting Started's steps: a list of three, each its number in a rail-coloured circle, its title on its own line, its words beneath, indented farther than the title on every line, in the reading direction",
+          "signature_id": "*"
+        },
+        {
+          "case_id": "setup-wizard-structure.spec.js › R28: at 1280px the Help sits at the header's lower inline end, clear of the title, reading, badge and indicator",
+          "signature_id": "*"
+        },
+        {
+          "case_id": "setup-wizard-structure.spec.js › R28: at 375px the Help sits at the header's lower inline end, clear of the title, reading, badge and indicator",
+          "signature_id": "*"
+        },
+        {
+          "case_id": "setup-wizard-structure.spec.js › R28: at 320px the Help sits at the header's lower inline end, clear of the title, reading, badge and indicator",
+          "signature_id": "*"
+        },
+        {
+          "case_id": "setup-wizard-structure.spec.js › R30: page turns slide the body only: Next forward, Back backward, a view or a service in forward and out backward; focus returns; a quick second turn ends the first",
+          "signature_id": "*"
+        },
+        {
+          "case_id": "setup-wizard-structure.spec.js › R32: right to left, the turns mirror (forward leaves toward the right); with reduced motion a turn is immediate, with no slide",
+          "signature_id": "*"
+        },
+        {
+          "case_id": "status-explanations.spec.js › Ready and Done say their Help definitions on both lists; other statuses keep their words",
+          "signature_id": "*"
+        },
+        {
+          "case_id": "status-explanations.spec.js › each list's help chip opens the status words and moves nothing at 320px",
+          "signature_id": "*"
+        },
+        {
+          "case_id": "status-explanations.spec.js › each list's help chip opens the status words and moves nothing at 780px",
+          "signature_id": "*"
+        },
+        {
+          "case_id": "status-explanations.spec.js › each list's help chip opens the status words and moves nothing at 1280px",
+          "signature_id": "*"
+        },
+        {
+          "case_id": "status-explanations.spec.js › on a touch screen › a tap on Done or Ready shows its definition and opens nothing; a second tap opens the row",
+          "signature_id": "*"
+        }
+      ],
+      "design": "defective helper and cleanup: a preview's Close reopens its rerun only after /api/setup/state and readData answer; end() re-counted after 400 ms, saw none, exited, and then found the reopened dialog. R13 and R32 restored the account language on their last line without try/finally",
+      "cause": {
+        "classification": "R13 trace: cancel, setup/state answered after 297 ms, readData to about +490 ms, count read 0 at +450 ms; the leaked 'ar' explains R24, R28 x3, R29, R30 and status-explanations (English names and left-to-right geometry); spec, wizard and owner unchanged since 1.0.16; exposed by host load",
+        "confidence": "established"
+      },
+      "materiality": "intermittent under load; one failure cascades to the shard's later cases",
+      "rationale": "end() waits for each state its Close leads to; R13 and R32 restore the language in finally",
+      "evidence": [
+        "release-1.0.17/QUALIFICATION.md (Q2, Q2-P probe)"
+      ],
+      "correction": {
+        "commit": null,
+        "description": "end() state waits; R13/R32 try/finally"
+      },
+      "closure": null,
+      "related": [],
+      "residual": "Close as corrected when the release candidate's Browser Runtime passes the cases.",
+      "history": [
+        {
+          "date": "2026-12-16",
+          "status": "established-test-defect",
+          "note": "1.0.17 release local qualification Q2 (e3fcaf4e image, --network none pods); corrected for the release candidate"
+        }
+      ]
+    },
+    {
+      "id": "pw-1017-stepper-intrinsic-width-handheld-overlap",
+      "kind": "deterministic",
+      "domain": "browser",
+      "status": "established-product-defect",
+      "title": "1.0.17 number field: steps widened a content-sized field (N3) and covered its value below 780px (N2)",
+      "members": [
+        {
+          "case_id": "settings-notifications-maintenance-mobile.spec.js › Report Window and the interval take their titles above their controls together at the hint-suppressed step",
+          "signature_id": "*"
+        }
+      ],
+      "design": "valid test: the 1.0.14 approved layout keeps Report Window and the interval inline at 390px (N3: surrounding layout unchanged)",
+      "cause": {
+        "classification": "probe Q2-P: the stepper's 64px padding added around Chromium's intrinsic number-input width grew stats_report_interval_hours from 84 to 124px (the only content-sized one of 49 Settings number fields), so 390px reached the hint-suppressed step (fit 4); ui-shell-mobile's unscoped 36px .runtime-cap-step covered 8px of the value at each end in Settings below 780px",
+        "confidence": "established"
+      },
+      "materiality": "visible layout change on handhelds and steps over the value; contrary to the locked N2/N3",
+      "rationale": "at the stepper owner: a content-sized number field is 5ch of value room plus its steps' padding (probe: fit 3 at 390, 4 at 360/320); the 36px steps are the top-bar menu's own (its 46px padding). Container-sized fields unchanged",
+      "evidence": [
+        "release-1.0.17/QUALIFICATION.md (Q2, Q2-P probe)"
+      ],
+      "correction": {
+        "commit": null,
+        "description": "ui-dropdown-contract.css width rule; ui-shell-mobile.css step size scoped to .runtime-cap-custom; spec asserts the steps clear of the value at every handheld width"
+      },
+      "closure": null,
+      "related": [
+        "pw-1017-stepper-stale-dom-oracles"
+      ],
+      "residual": "Close as corrected when the release candidate's Browser Runtime passes the case.",
+      "history": [
+        {
+          "date": "2026-12-16",
+          "status": "established-product-defect",
+          "note": "1.0.17 release local qualification Q2 (e3fcaf4e image, --network none pods); corrected for the release candidate"
         }
       ]
     }

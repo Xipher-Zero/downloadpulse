@@ -70,16 +70,30 @@ test('Maximum Active Torrents hints read Max, whole, on all three providers', as
       const card = await expand(page, provider);
       const field = card.locator(`[data-setting="${provider}_max_active_torrents"]`);
       await expect(field).toHaveAttribute('placeholder', 'Max');
+      // Measured at rest: the card body's disclosure motion has finished.
+      await expect.poll(() => card.locator(':scope > .card-body').evaluate(body => body.getAnimations().length)).toBe(0);
       const fit = await field.evaluate(input => {
         const style = getComputedStyle(input);
         const context = document.createElement('canvas').getContext('2d');
         context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
-        const room = input.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-        return {text: context.measureText(input.placeholder).width, room};
+        const box = input.getBoundingClientRect();
+        // The text room is the content box: the border box less border and padding
+        // (an input's clientWidth is not its padding box in every engine).
+        const room = box.width - parseFloat(style.borderLeftWidth) - parseFloat(style.borderRightWidth)
+          - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+        const text = context.measureText(input.placeholder).width;
+        const [start, end] = [...input.parentElement.querySelectorAll(':scope > .runtime-cap-step')]
+          .map(step => step.getBoundingClientRect()).sort((a, b) => a.left - b.left);
+        const centre = box.left + box.width / 2;   // the value is centred
+        return {text, room, clearStart: centre - text / 2 - start.right, clearEnd: end.left - (centre + text / 2)};
       });
       expect(fit.text, `${provider} at ${width}`).toBeLessThan(fit.room);
+      // Whole and clear of both steps (1.0.17 N2/N3).
+      expect(fit.clearStart, `${provider} at ${width}`).toBeGreaterThan(0);
+      expect(fit.clearEnd, `${provider} at ${width}`).toBeGreaterThan(0);
       // The explanation stays beneath the field.
-      await expect(field.locator('xpath=..')).toContainText('Leave empty to follow');
+      await expect(card.locator('.dp-settings-field', {has: page.locator(`[data-setting="${provider}_max_active_torrents"]`)})
+        .locator(':scope > .runtime-cap-stepper + .form-hint')).toContainText('Leave empty to follow');
     }
   }
 });
@@ -189,7 +203,12 @@ test('every Request Timeout hint states what it is and its default', async ({ pa
   for (const provider of ['realdebrid', 'torbox', 'debridlink', 'premiumize']) {
     const card = await expand(page, provider);
     const field = card.locator(`[data-setting="${provider}_request_timeout_seconds"]`);
-    await expect(field.locator('xpath=..').locator('.form-hint'))
+    // The control is the cell's number field ([-] value [+]); its hint is still
+    // the cell's own, directly beneath it (1.0.17 N3).
+    const cell = card.locator('.dp-settings-field', {has: page.locator(`[data-setting="${provider}_request_timeout_seconds"]`)});
+    await expect(cell).toHaveCount(1);
+    await expect(cell.locator(`:scope > .runtime-cap-stepper > [data-setting="${provider}_request_timeout_seconds"]`)).toHaveCount(1);
+    await expect(cell.locator(':scope > .runtime-cap-stepper + .form-hint'))
       .toHaveText('Time allowed for this provider to respond to a request. Defaults to 30 seconds.');
     await expect(field).toHaveValue('30');
   }

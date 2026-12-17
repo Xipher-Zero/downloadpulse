@@ -359,8 +359,14 @@ body.light .dp-dropdown-menu {
    native spinner. Wherever it sits -- this menu, a Settings card -- the field
    keeps its own material; only this arrangement is the stepper's. */
 .runtime-cap-stepper { position: relative; display: flex; align-items: center; min-width: 0; }
+/* Its own width, where nothing around it sets one (a field sized by its
+   content): room for a five-digit value -- the largest any number field takes
+   -- and its two steps' padding and border. A field its container sizes keeps
+   that size; the steps never widen a field that had room only for a native
+   spinner beyond what its value and steps need. */
 .runtime-cap-stepper > input {
   min-width: 0; flex: 1 1 auto; padding-inline: 32px;
+  width: calc(5ch + 66px);
   text-align: center; font-variant-numeric: tabular-nums;
   appearance: textfield; -moz-appearance: textfield;
 }

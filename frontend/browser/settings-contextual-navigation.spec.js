@@ -397,9 +397,12 @@ test('the compact window holds as many sections as fit, fewer as the header narr
         if (part < TARGET || j === h.index) continue;
         const hit = await page.evaluate(j => {
           const strip = document.querySelector('#view-settings .dp-settings-tabs');
-          const tab = strip.querySelectorAll('[data-tab]')[j];
-          const s = strip.getBoundingClientRect(), t = tab.getBoundingClientRect();
-          const x = (Math.max(t.left, s.left) + Math.min(t.right, s.right)) / 2;
+          const t = strip.querySelectorAll('[data-tab]')[j].getBoundingClientRect();
+          const box = strip.getBoundingClientRect();
+          const inset = (/inset\(([^)]+)\)/.exec(getComputedStyle(strip).clipPath)?.[1] || '0').split(/\s+/).map(parseFloat);
+          const [top, right = top, , left = right] = inset;
+          // The middle of what the window shows of it (the strip is clipped to the window), as expectEndpoint reads it.
+          const x = (Math.max(t.left, box.left + left) + Math.min(t.right, box.right - right)) / 2;
           return document.elementFromPoint(x, (t.top + t.bottom) / 2)?.closest('[data-tab]')?.dataset.tab;
         }, j);
         expect(hit, `${order[j]} at ${width}px`).toBe(order[j]);

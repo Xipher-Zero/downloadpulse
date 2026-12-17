@@ -96,8 +96,15 @@ const header = (page, selector) => page.locator(selector).evaluate(card => {
     lines: new Set(lines.map(box => Math.round(box.bottom))).size,
     collides: lines.some(box => parts.some(part => hit(box, part))),
     oneRow: r(rail).top < r(group).bottom && r(rail).left >= r(group).right - 0.5,
-    railRows: new Set([help, test, toggle, status].filter(node => node && rail.contains(node)).map(r).filter(Boolean)
-      .map(p => Math.round((p.top + p.bottom) / 2 / 4))).size,
+    // Rows the rail's drawn parts take: a part starts a new row only when it lies
+    // wholly below the row before it -- never by sub-pixel centring.
+    railRows: [help, test, toggle, status].filter(node => node && rail.contains(node)).map(r).filter(Boolean)
+      .sort((a, b) => a.top - b.top)
+      .reduce((rows, p) => {
+        if (rows.length && p.top < rows[rows.length - 1] - 0.5) rows[rows.length - 1] = Math.max(rows[rows.length - 1], p.bottom);
+        else rows.push(p.bottom);
+        return rows;
+      }, []).length,
     overflow: head.scrollWidth > head.clientWidth + 1 || group.scrollWidth > group.clientWidth + 1,
     helpIn: help.parentElement === rail ? 'header' : help.parentElement === slot ? 'body' : 'elsewhere',
     // Lent, it sits at its box's trailing edge, covering nothing in the body:

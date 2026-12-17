@@ -214,14 +214,24 @@ test('Report Window and the interval take their titles above their controls toge
         centred: Math.abs((control.left + control.right) / 2 - (field.getBoundingClientRect().left + field.getBoundingClientRect().right) / 2) <= 1};
     })};
   });
+  // The interval's own [-] value [+] (1.0.17): its steps inside the field's ends, never over its value.
+  const stepsClear = () => page.locator('.dp-settings-statistics-cadence-group .runtime-cap-stepper > input').evaluate(input => {
+    const s = getComputedStyle(input), box = input.getBoundingClientRect();
+    const [start, end] = [...input.parentElement.querySelectorAll(':scope > .runtime-cap-step')]
+      .map(step => step.getBoundingClientRect()).sort((x, y) => x.left - y.left);
+    return start.right <= box.left + parseFloat(s.borderLeftWidth) + parseFloat(s.paddingLeft) + 0.5
+      && end.left >= box.right - parseFloat(s.borderRightWidth) - parseFloat(s.paddingRight) - 0.5;
+  });
   for (const width of [320, 340, 360]) {
     await resize(page, width);
+    expect(await stepsClear(), `@${width}: steps clear of the value`).toBe(true);
     const {fit, fields} = await read();
     expect(fit, `@${width}`).toBe('4');
     expect(fields, `@${width}`).toEqual([{above: true, centred: true}, {above: true, centred: true}]);
   }
   for (const width of [390, 560, 779]) {
     await resize(page, width);
+    expect(await stepsClear(), `@${width}: steps clear of the value`).toBe(true);
     const {fields} = await read();
     expect(fields.map(field => field.above), `@${width}`).toEqual([false, false]);
   }

@@ -189,7 +189,21 @@ test.describe('the AllDebrid card header rail carries state, Test and Enable', (
         await expect(card(page).locator(`[data-setting="${key}"]`)).toHaveCount(0);
       }
       // No Test, no Save, no footer inside the tuning region.
-      await expect(optionBody(page).locator('button')).toHaveCount(0);
+      const tuning = optionBody(page);
+      // Tuning holds no account action: nothing with an action, and the only
+      // buttons are each number field's own two steps ([-] value [+], 1.0.17 N1),
+      // non-submitting and not tab stops (N2).
+      await expect(tuning.locator('[data-action]')).toHaveCount(0);
+      await expect(tuning.locator('button:not(.runtime-cap-step)')).toHaveCount(0);
+      await expect(tuning.locator('input[type="number"][data-setting]')).toHaveCount(2);
+      await expect(tuning.locator('.runtime-cap-stepper')).toHaveCount(2);
+      await expect(tuning.locator('button')).toHaveCount(4);
+      for (const stepper of await tuning.locator('.runtime-cap-stepper').all()) {
+        await expect(stepper.locator(':scope > input[type="number"][data-setting]')).toHaveCount(1);
+        for (const step of ['-1', '1']) {
+          await expect(stepper.locator(`:scope > button.runtime-cap-step[type="button"][tabindex="-1"][data-dp-number-step="${step}"]`)).toHaveCount(1);
+        }
+      }
     });
 
   test('the tuning cards are bounded, centred in their lanes and never overflow',

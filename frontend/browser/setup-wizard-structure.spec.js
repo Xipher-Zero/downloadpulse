@@ -102,11 +102,22 @@ async function previewAt(page, pageClass, {type = 'server'} = {}) {
   await expect(wizard(page).locator(pageClass)).toBeVisible();
 }
 
-/* Close every wizard: a preview's Close returns to the rerun it came from, which closes too. */
+/* Close every wizard: a view's Cancel returns to its page, and a preview's Close
+ * returns to the rerun it came from (a new dialog, opened only once the preview's
+ * own has closed and the setup state is read again), which closes too. Each
+ * Close waits for the state it leads to, never a fixed time. */
 async function end(page) {
-  for (let i = 0; i < 3 && await wizard(page).count(); i += 1) {
+  const views = '.dp-setup-language-view, .dp-setup-directory-view, .dp-setup-provider';
+  for (let i = 0; i < 4 && await wizard(page).count(); i += 1) {
+    const inView = await wizard(page).locator(views).count() > 0;
+    const inPreview = await wizard(page).locator('.dp-setup-preview-note').count() > 0;
+    const closing = await wizard(page).elementHandle();
     await page.evaluate(() => document.querySelector('.dp-setup-dialog [data-modal-cancel]')?.click());
-    await page.waitForTimeout(400);
+    if (inView) { await expect(wizard(page).locator(views)).toHaveCount(0); continue; }
+    // The dialog itself leaves (after its exit motion, if any) ...
+    await page.waitForFunction(dialog => !dialog.isConnected, closing);
+    // ... and a preview's rerun is opened in its place.
+    if (inPreview) await expect(wizard(page)).toBeVisible();
   }
   await expect(wizard(page)).toHaveCount(0);
   await call(page, 'DELETE', '/api/setup/rerun');
@@ -633,23 +644,27 @@ test('R13: Arabic (right to left): Welcome\'s language row and the service rows 
   await load(page, {width: 375, height: 740});
   const own = (await call(page, 'GET', '/api/account/locale')).body;
   expect((await call(page, 'PUT', '/api/account/locale', {locale: 'ar'})).status).toBe(200);
-  await load(page, {width: 375, height: 740});
-  await expect(page.locator('html')).toHaveAttribute('lang', 'ar');
-  await preview(page);
-  await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
-  const row = await wizard(page).locator('.dp-setup-language-row').evaluate(node => {
-    const copy = node.querySelector('.dp-setup-language-copy').getBoundingClientRect();
-    const button = node.querySelector('[data-setup-language]').getBoundingClientRect();
-    return {buttonAtEnd: button.right <= copy.left + 1 || button.top >= copy.bottom - 1};
-  });
-  expect(row.buttonAtEnd).toBe(true);
-  await previewAtFrom(page);
-  const mirrored = await wizard(page).locator('[data-service="usenet"]').evaluate(node =>
-    node.querySelector('.dp-setup-service-art').getBoundingClientRect().left >= node.querySelector('.dp-setup-service-copy').getBoundingClientRect().right - 1);
-  expect(mirrored).toBe(true);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
-  await end(page);
-  await call(page, 'PUT', '/api/account/locale', {locale: own.preference ?? null});
+  try {
+    await load(page, {width: 375, height: 740});
+    await expect(page.locator('html')).toHaveAttribute('lang', 'ar');
+    await preview(page);
+    await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
+    const row = await wizard(page).locator('.dp-setup-language-row').evaluate(node => {
+      const copy = node.querySelector('.dp-setup-language-copy').getBoundingClientRect();
+      const button = node.querySelector('[data-setup-language]').getBoundingClientRect();
+      return {buttonAtEnd: button.right <= copy.left + 1 || button.top >= copy.bottom - 1};
+    });
+    expect(row.buttonAtEnd).toBe(true);
+    await previewAtFrom(page);
+    const mirrored = await wizard(page).locator('[data-service="usenet"]').evaluate(node =>
+      node.querySelector('.dp-setup-service-art').getBoundingClientRect().left >= node.querySelector('.dp-setup-service-copy').getBoundingClientRect().right - 1);
+    expect(mirrored).toBe(true);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+    await end(page);
+  } finally {
+    // This account's own language back, whatever happened above: later cases read it.
+    await call(page, 'PUT', '/api/account/locale', {locale: own.preference ?? null});
+  }
 });
 
 /* From the preview's Welcome on to Premium Services (Server roster). */
@@ -1391,13 +1406,17 @@ test('R32: right to left, the turns mirror (forward leaves toward the right); wi
   await load(page, {width: 375, height: 740});
   const own = (await call(page, 'GET', '/api/account/locale')).body;
   expect((await call(page, 'PUT', '/api/account/locale', {locale: 'ar'})).status).toBe(200);
-  await load(page, {width: 375, height: 740, motion: true});
-  await preview(page);
-  await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
-  expect(await turn(page, () => accept(page))).toEqual({...forward, leaves: 1});
-  expect(await turn(page, () => wizard(page).locator('[data-modal-action="back"]').click())).toEqual({...backward, leaves: -1});
-  await end(page);
-  await call(page, 'PUT', '/api/account/locale', {locale: own.preference ?? null});
+  try {
+    await load(page, {width: 375, height: 740, motion: true});
+    await preview(page);
+    await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
+    expect(await turn(page, () => accept(page))).toEqual({...forward, leaves: 1});
+    expect(await turn(page, () => wizard(page).locator('[data-modal-action="back"]').click())).toEqual({...backward, leaves: -1});
+    await end(page);
+  } finally {
+    // This account's own language back, whatever happened above: later cases read it.
+    await call(page, 'PUT', '/api/account/locale', {locale: own.preference ?? null});
+  }
   await page.emulateMedia({reducedMotion: 'reduce'});
   await load(page, {width: 375, height: 740});
   await preview(page);
