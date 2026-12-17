@@ -266,7 +266,9 @@ def test_ws5_a_well_formed_planned_catalog_passes_and_its_gaps_are_debt_not_erro
     # 1.0.5 WS9: Help's Provider Status gains the <b>Blue:</b> (Idle) span.
     # 1.0.12 WS7: Help's Activity Log gains the <b>By item</b> control span.
     # 1.0.16 WS3: Help's provider priority names <b>Priority</b> (twice) and <b>Additional Settings</b>.
-    assert report["labels"] == {"spans": 816, "control": 546, "term": 40, "emphasis": 106, "control-unmapped": 123, "unresolved": 1}
+    # 1.0.18 C4: Help's status words gain the <b>Consolidated · Match pending:</b> control span
+    # (status.consolidated_match_pending in en.labels.json).
+    assert report["labels"] == {"spans": 817, "control": 547, "term": 40, "emphasis": 106, "control-unmapped": 123, "unresolved": 1}
 
 
 def _mutated(**change):
