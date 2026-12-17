@@ -20,8 +20,10 @@ const READY = 'Waiting for a free place under Maximum Concurrent Downloads.';
 const DONE = 'This download is finished.';
 const READY_HELP = 'Ready, Queued, Waiting for execution slot: ready, but waiting for a free place under Maximum Concurrent Downloads.';
 const DONE_HELP = 'Done: finished. Completed with errors or Partial: finished, but some files did not arrive. '
-  + 'Consolidated: merged into another download of the same thing. Consolidated · Unverified: DownloadPulse could not '
-  + 'prove it is the same thing, so nothing was downloaded for it yet; Retry on its unverified source in the other '
+  + 'Consolidated: merged into another download proven to be the same thing. Consolidated · Match pending: merged, '
+  + 'but not yet proven to be the same thing; a later check is scheduled to decide it, and nothing was downloaded for '
+  + 'it yet. Consolidated · Unverified: DownloadPulse could not prove it is the same thing and is not waiting on a '
+  + 'scheduled check to decide it, so nothing was downloaded for it yet; Retry on its unverified source in the other '
   + 'download\'s details checks again.';
 const TITLE = 'What the status words mean';
 const PROGRESS_TITLE = 'Understanding download progress';

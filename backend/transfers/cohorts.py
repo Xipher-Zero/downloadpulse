@@ -538,6 +538,14 @@ def unverified_association_sql(alias: str = "") -> str:
     return f"{column}state='materializing' AND {column}equivalence_disposition='{_UNVERIFIED_DISPOSITION}'"
 
 
+def scheduled_proof_sql(alias: str = "") -> str:
+    """An UNVERIFIED association still owed proof (``unverified_association_sql``)
+    whose next proof attempt is scheduled (``retry_at`` set): proof work the
+    equivalence owner will still do, not a terminal outcome."""
+    column = f"{alias}." if alias else ""
+    return f"{unverified_association_sql(alias)} AND COALESCE({column}retry_at,0)>0"
+
+
 async def unverified_association_count(transfer_id: int) -> int:
     """How many of ``transfer_id``'s requests are terminal UNVERIFIED
     associations -- the one fact an operator-reconsideration trigger needs to

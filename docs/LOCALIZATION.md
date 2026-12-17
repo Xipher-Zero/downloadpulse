@@ -293,8 +293,11 @@ it by the identifier, keeping the server's English where the catalog has no
 such identifier, so API clients and a newer server are unaffected:
 
 - a transfer's `presentation_label` is a function of its `presentation_status`
-  (`status.<presentation_status>`; a consolidation still owed proof, which the
-  server marks by `unverified_association_count`, is
+  (`status.<presentation_status>`); a consolidation reads by the server's
+  `consolidation_presentation`: `match_pending` is
+  `status.consolidated_match_pending`, `unverified` is
+  `status.consolidated_unverified`, `established` is `status.consolidated`
+  (a payload without it: a positive `unverified_association_count` is
   `status.consolidated_unverified`);
 - a failed transfer's category (`error.category`) is `error_category.<category>`;
 - Provider Status's tier and group headings are `integration.tier.<id>` and

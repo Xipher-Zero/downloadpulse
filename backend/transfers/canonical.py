@@ -21,7 +21,8 @@ from transfers._repository_base import (
     _retire_transfer_auxiliary_state_in_db, bound_candidate_origin, terminal_unverified_association,
 )
 from transfers.cohorts import (
-    COMPLETED_REUSE_LIMIT, _FAILED_CONTRIBUTION_DISPOSITION, _PROVEN_DISTINCT_DISPOSITIONS, _UNVERIFIED_DISPOSITION, target_gone_sql,
+    COMPLETED_REUSE_LIMIT, _FAILED_CONTRIBUTION_DISPOSITION, _PROVEN_DISTINCT_DISPOSITIONS, _UNVERIFIED_DISPOSITION,
+    scheduled_proof_sql, target_gone_sql,
 )
 from transfers.models import Artifact, ArtifactFingerprint, FingerprintKind, RequestRecord, SizeKnowledge, TransferCandidate
 from transfers.policy import SIDE_STATE_RETIRING_TRANSFER_STATES, dead_source
@@ -43,6 +44,16 @@ _FROZEN_OWNER = "f.status='completed' AND t.status NOT IN ('deleted','cancelled'
 # The ``consolidated`` application event detail of a transfer whose every
 # consolidation landed on already-completed material.
 COMPLETED_MATERIAL_SETTLEMENT = "completed_material"
+
+# What a CONSOLIDATED transfer's settlement is shown as
+# (``consolidation_presentation``), from its settled material leaves:
+# every leaf proven (an ``artifact_consolidations`` row); every unproven leaf
+# an unverified association whose proof is still scheduled; or anything else
+# -- a terminal unverified association, or a leaf with no consolidation
+# evidence at all. The lifecycle status stays ``consolidated`` in every case.
+CONSOLIDATION_ESTABLISHED = "established"
+CONSOLIDATION_MATCH_PENDING = "match_pending"
+CONSOLIDATION_UNVERIFIED = "unverified"
 
 
 def _sole_material_owner_sql(owner: str) -> str:
@@ -128,6 +139,18 @@ class CandidateOrigin:
     candidate_id: str
     provider_id: str
     source: object | None
+
+
+async def consolidation_presentation(transfer_id: int) -> str:
+    """How a CONSOLIDATED transfer's settlement reads, decided per settled
+    material leaf by the same walk and predicates its settlement used
+    (``CanonicalOwnership._full_consolidation``): ``established`` only when
+    every such leaf is a proven member; ``match_pending`` when every unproven
+    leaf is an unverified association whose proof is still scheduled
+    (``transfers.cohorts.scheduled_proof_sql``); otherwise ``unverified``.
+    Never established from the lifecycle status alone. Read-only."""
+    async with get_db() as db:
+        return await CanonicalOwnership._presentation_of(db, int(transfer_id))
 
 
 class CanonicalOwnership:
@@ -303,14 +326,19 @@ class CanonicalOwnership:
         return None
 
     @staticmethod
-    async def _full_consolidation(db, transfer_id: int) -> bool:
+    async def _material_leaves(db, transfer_id: int) -> list[dict]:
+        """The leaves whose settlement decides a transfer's consolidation, in
+        durable order: every leaf except a skipped one, a failed contribution
+        and one whose artifact is blocked. The one leaf walk shared by
+        ``_full_consolidation`` (the lifecycle decision) and
+        ``consolidation_presentation`` (what that settlement is shown as)."""
         leaves = await db.fetchall(
             """SELECT r.id,r.state FROM transfer_requests r WHERE r.transfer_id=?
                 AND NOT EXISTS(SELECT 1 FROM transfer_requests child WHERE child.parent_id=r.id)
                 ORDER BY r.ordinal,r.id""",
             (transfer_id,),
         )
-        material = 0
+        material = []
         for request in leaves:
             if request["state"] == "skipped":
                 continue
@@ -325,11 +353,23 @@ class CanonicalOwnership:
             )
             if artifact and bool(artifact.get("blocked")):
                 continue
-            material += 1
-            if await db.fetchone(
-                "SELECT contributing_artifact_id FROM artifact_consolidations WHERE source_request_id=?",
-                (request["id"],),
-            ):
+            material.append(request)
+        return material
+
+    @staticmethod
+    async def _consolidated_leaf(db, request_id: str) -> bool:
+        """The leaf is a proven member of a canonical artifact: it has its
+        ``artifact_consolidations`` row (written only by ``attach``)."""
+        return bool(await db.fetchone(
+            "SELECT contributing_artifact_id FROM artifact_consolidations WHERE source_request_id=?",
+            (request_id,),
+        ))
+
+    @staticmethod
+    async def _full_consolidation(db, transfer_id: int) -> bool:
+        material = await CanonicalOwnership._material_leaves(db, transfer_id)
+        for request in material:
+            if await CanonicalOwnership._consolidated_leaf(db, request["id"]):
                 continue
             # A terminal UNVERIFIED association (``transfers.cohorts``) to a
             # canonical artifact owned by ANOTHER transfer leaves this leaf
@@ -340,7 +380,27 @@ class CanonicalOwnership:
             # origin or consolidation row from it.
             if not await terminal_unverified_association(db, request["id"]):
                 return False
-        return material > 0
+        return bool(material)
+
+    @staticmethod
+    async def _presentation_of(db, transfer_id: int) -> str:
+        """``consolidation_presentation`` over an open connection."""
+        material = await CanonicalOwnership._material_leaves(db, transfer_id)
+        pending = unproven = 0
+        for request in material:
+            if await CanonicalOwnership._consolidated_leaf(db, request["id"]):
+                continue
+            if (await db.fetchone(
+                    f"SELECT 1 AS ok FROM transfer_requests WHERE id=? AND {scheduled_proof_sql()}", (request["id"],))
+                    and await terminal_unverified_association(db, request["id"])):
+                pending += 1
+            else:
+                unproven += 1
+        if material and not pending and not unproven:
+            return CONSOLIDATION_ESTABLISHED
+        if pending and not unproven:
+            return CONSOLIDATION_MATCH_PENDING
+        return CONSOLIDATION_UNVERIFIED
 
     @staticmethod
     async def _failed_contribution(db, request_id: str) -> bool:

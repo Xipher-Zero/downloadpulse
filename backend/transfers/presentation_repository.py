@@ -18,6 +18,9 @@ from transfers._repository_base import (
     active_execution_progress_sql, active_execution_projection, canonical_artifact_membership_sql,
     is_canonical_artifact_row,
 )
+from transfers.canonical import (
+    CONSOLIDATION_ESTABLISHED, CONSOLIDATION_MATCH_PENDING, consolidation_presentation,
+)
 from transfers.cohorts import unverified_association_count
 from transfers.display_name import SubmittedRoots, TransferDisplayName, transfer_display_name
 from transfers.manual_failover import switch_eligible
@@ -109,6 +112,7 @@ def waiting_for_provider_override(presentation_status, current_resource_state):
 
 
 _UNVERIFIED_CONSOLIDATION_LABEL = "Consolidated · Unverified"
+_MATCH_PENDING_CONSOLIDATION_LABEL = "Consolidated · Match pending"
 _INPUT_REQUIRED = ("input_required", "Input Required", "input_required")
 _REQUIRES_ATTENTION = ("requires_attention", "Requires attention", "error")
 _RECOVERING = ("recovering", "Recovering", "processing")
@@ -1088,17 +1092,30 @@ class TransferRepository(_CanonicalTransferRepository):
                 and (selected[0].category.value, selected[1]) == (result["presentation_error_category"],
                                                                   result.get("presentation_retry_at")) else None)
         if str(result.get("status") or "").lower() == "consolidated":
-            # A settled contributor whose association is still owed proof
-            # (``transfers.cohorts.unverified_association_sql``) is not a
-            # verified merge: the same terminal ``consolidated`` presentation
+            # A settled contributor reads as a verified merge only when every
+            # settled material leaf is a proven member
+            # (``transfers.canonical.consolidation_presentation``, the
+            # settlement's own leaf walk): never from the lifecycle status
+            # alone. Otherwise the same terminal ``consolidated`` presentation
             # status (filters, Statistics and notifications read the raw
-            # status, untouched), shown with the caution tone and saying so.
-            # Its operator Retry reconsiders it.
-            unverified = await unverified_association_count(transfer_id)
-            result["unverified_association_count"] = unverified
-            if unverified:
-                result["presentation_label"] = _UNVERIFIED_CONSOLIDATION_LABEL
+            # status, untouched), in the caution tone, saying which: proof
+            # still scheduled for every unproven leaf ("Match pending"), or
+            # not verified. ``unverified_association_count`` stays the durable
+            # count of associations an operator Retry reconsiders -- never
+            # derived from the label.
+            shown = await consolidation_presentation(transfer_id)
+            result["consolidation_presentation"] = shown
+            result["unverified_association_count"] = await unverified_association_count(transfer_id)
+            if shown != CONSOLIDATION_ESTABLISHED:
+                result["presentation_label"] = (_MATCH_PENDING_CONSOLIDATION_LABEL
+                                                if shown == CONSOLIDATION_MATCH_PENDING
+                                                else _UNVERIFIED_CONSOLIDATION_LABEL)
                 result["presentation_badge_status"] = "partial"
+            # ``consolidation`` (Details' relation, the Activity Log group
+            # head and ``CanonicalOwnership.consolidation``) stays the
+            # lifecycle relation: "complete" once settled, with the proven
+            # members in ``artifact_mappings``. What the settlement is shown
+            # as is ``consolidation_presentation`` alone.
         result["retained_bytes"] = total_retained
         result["active_execution_progress"], result["active_execution_basis"] = active_execution_projection(
             execution_row)

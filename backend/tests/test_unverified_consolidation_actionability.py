@@ -254,6 +254,9 @@ async def test_a_verified_consolidation_keeps_its_presentation_and_offers_no_ret
         late = await detail(client, lab.late.id)
         assert shown(late) == ("consolidated", "consolidated", "Consolidated", "consolidated")
         assert late["unverified_association_count"] == 0
+        # 1.0.18 C4 positive control: every settled leaf proven.
+        assert late["consolidation_presentation"] == "established"
+        assert late["consolidation"]["state"] == "complete" and len(late["consolidation"]["artifact_mappings"]) == 1
         assert not any(row.get("reconsider_available") for row in (await detail(client, lab.target.id))["route_attempts"])
 
 
@@ -273,3 +276,88 @@ async def test_a_removed_target_leaves_the_contribution_truthful_and_its_retry_d
             await cycle(lab.engine, lab.clock, 60.0)
         assert (await detail(client, lab.late.id))["status"] == "downloading"
         assert len(await lab.repository.executions(lab.late.id)) == 1 and await authorized(lab.late.id) == 1
+
+
+async def leaf_facts(transfer_id):
+    """The late transfer's settled leaf, as settlement reads it."""
+    async with database.get_db() as db:
+        rows = [dict(row) for row in await db.fetchall(
+            """SELECT r.state,r.equivalence_disposition,COALESCE(r.retry_at,0) AS retry_at,
+                EXISTS(SELECT 1 FROM artifact_consolidations a WHERE a.source_request_id=r.id) AS consolidated
+                FROM transfer_requests r WHERE r.transfer_id=?""", (transfer_id,))]
+    return rows
+
+
+async def test_a_same_name_source_still_proving_reads_match_pending_until_its_series_ends(tmp_path, monkeypatch):
+    """1.0.18 C4: a same-name source whose content is not the held file's
+    (``same=False``) settles on an association whose proof is still
+    scheduled. Mid-series it is neither a verified merge nor a terminal
+    unverified one: "Consolidated · Match pending", the same in the list and
+    Details, with the Retry and count that durable state holds. After the
+    series it reads as the existing terminal "Consolidated · Unverified"."""
+    monkeypatch.setitem(BODIES, "other.example/movie.bin", b"diff")
+    http = DebridLinkHTTP("maxData", warm={"https://hoster.example/f/movie.bin": 1})
+    engine, repository, _executor, clock = await start(tmp_path, monkeypatch, http, attested=False)
+    target = await engine.submit((TransferRequest("https", HERE, "movie.bin"),), name="movie")
+    await engine.tick()
+    began = clock()
+    late = await engine.submit((TransferRequest("https", THERE, "movie.bin"),), name="movie-elsewhere")
+    while clock() < began + 1800 and str((await repository.get(late.id)).state.value) != "consolidated":
+        await cycle(engine, clock, 60.0)
+    [leaf] = await leaf_facts(late.id)
+    assert (leaf["state"], leaf["equivalence_disposition"], leaf["consolidated"]) == ("materializing", "unverified", 0)
+    assert leaf["retry_at"] > clock()
+    async with api(engine) as (client, _caller):
+        before = await canonical_consumers(client)
+        shown_late = await detail(client, late.id)
+        assert shown(shown_late) == ("consolidated", "consolidated", "Consolidated · Match pending", "partial")
+        assert shown_late["consolidation_presentation"] == "match_pending"
+        assert shown_late["unverified_association_count"] == 1
+        # The lifecycle relation is untouched: settled, with no proven member.
+        assert shown_late["consolidation"]["state"] == "complete" and shown_late["consolidation"]["artifact_mappings"] == []
+        [diagnostic] = (await client.get("/api/torrents", params={"status": "consolidated"})).json()["items"]
+        assert shown(diagnostic) == shown(shown_late)
+        assert diagnostic["consolidation_presentation"] == "match_pending"
+        [row] = contributed_rows(await detail(client, target.id), late.id)
+        assert (row["relation"], row["verification_state"], row["reconsider_available"]) == (
+            "unverified", "unverified", True)
+        # Presentation only: classification, Statistics and events unchanged.
+        assert await canonical_consumers(client) == before
+        assert before[1]["by_status"].get("consolidated") == 1
+    while clock() < began + 4 * 3600:
+        await cycle(engine, clock, 300.0)
+    [leaf] = await leaf_facts(late.id)
+    assert (leaf["equivalence_disposition"], leaf["retry_at"], leaf["consolidated"]) == ("unverified", 0, 0)
+    async with api(engine) as (client, _caller):
+        terminal = await detail(client, late.id)
+        assert shown(terminal) == ("consolidated", "consolidated", "Consolidated · Unverified", "partial")
+        assert terminal["consolidation_presentation"] == "unverified"
+        assert terminal["unverified_association_count"] == 1
+
+
+async def test_a_settled_contributor_without_consolidation_evidence_never_reads_as_verified(tmp_path, monkeypatch):
+    """1.0.18 C4, the negative control: a ``consolidated`` transfer whose
+    settled leaf has neither a consolidation row nor an association. This is
+    the state the source-established reopen window leaves: the reopen commits
+    (``cohorts.reopen_unverified_associations``) and the transition that
+    should follow it does not happen. It must not read as a verified merge.
+    It must also not gain an association count or a Retry offer that durable
+    state does not hold."""
+    from transfers.cohorts import reopen_unverified_associations
+
+    lab = await exhausted(tmp_path, monkeypatch)
+    assert await reopen_unverified_associations(lab.late.id) == 1      # the window's first commit, alone
+    [leaf] = await leaf_facts(lab.late.id)
+    assert (leaf["state"], leaf["equivalence_disposition"], leaf["consolidated"]) == ("materializing", "", 0)
+    async with api(lab.engine) as (client, _caller):
+        before = await canonical_consumers(client)
+        late = await detail(client, lab.late.id)
+        assert late["status"] == "consolidated"
+        assert shown(late) == ("consolidated", "consolidated", "Consolidated · Unverified", "partial")
+        assert late["consolidation_presentation"] == "unverified"
+        assert late["consolidation"]["state"] == "complete" and late["consolidation"]["artifact_mappings"] == []
+        assert late["unverified_association_count"] == 0
+        [diagnostic] = (await client.get("/api/torrents", params={"status": "consolidated"})).json()["items"]
+        assert shown(diagnostic) == shown(late) and diagnostic["unverified_association_count"] == 0
+        assert not contributed_rows(await detail(client, lab.target.id), lab.late.id)
+        assert await canonical_consumers(client) == before

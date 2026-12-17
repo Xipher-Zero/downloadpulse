@@ -336,3 +336,17 @@ test('L10-WS3a: a consolidation is unverified by its association count, never by
   expect(shown.worded).not.toContain('Unverified');
   expect(shown.unknown).toContain('A Future Status');                                // the server's words, for a status the catalog does not know
 });
+
+test('L10-C4: a consolidation reads as the server\'s consolidation_presentation, which decides over the count', async ({page}) => {
+  await boot(page);
+  const shown = await page.evaluate(() => {
+    const row = (presentation, count) => window.badge('consolidated', {presentation_status: 'consolidated',
+      presentation_badge_status: 'partial', presentation_label: 'Any words at all',
+      consolidation_presentation: presentation, unverified_association_count: count});
+    return {pending: row('match_pending', 1), unverified: row('unverified', 0), established: row('established', 3)};
+  });
+  expect(shown.pending).toContain('Consolidated · Match pending');
+  expect(shown.unverified).toContain('Consolidated · Unverified');                    // no association counted, still not verified
+  expect(shown.established).toContain('>Consolidated<');
+  expect(shown.established).not.toContain('Unverified');
+});

@@ -1763,6 +1763,15 @@
     "reason": "Displayed status word(s) in the status glossary; colon-suffixed or combined span has no exact key."
    },
    {
+    "text": "Consolidated · Match pending:",
+    "kind": "control",
+    "keys": [
+     "status.consolidated_match_pending"
+    ],
+    "suffix": ":",
+    "reason": "Consolidated · Match pending: the only interface key with this text (a lead-in colon)"
+   },
+   {
     "text": "Consolidated · Unverified:",
     "kind": "control",
     "keys": [

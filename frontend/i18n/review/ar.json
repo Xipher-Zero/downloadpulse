@@ -3841,6 +3841,16 @@
     }
    ]
   },
+  "status.consolidated_match_pending": {
+   "source": "ffd00a86da84c912",
+   "translation": "d68fbb3953c94aca",
+   "provenance": [
+    "ai-generated",
+    "ai-review",
+    "ai-back-translation"
+   ],
+   "backTranslation": "Unified · Matching pending"
+  },
   "status.unrecognized": {
    "source": "b764cdc0eab71374",
    "translation": "d44d443520df9771",
@@ -25071,8 +25081,8 @@
    ]
   },
   "help.howitworks.what_status_words.done": {
-   "source": "a88050cc5069210b",
-   "translation": "6475287e467af839",
+   "source": "46f423c1bb52cf66",
+   "translation": "82f6f87605112080",
    "provenance": [
     "ai-generated",
     "ai-review"

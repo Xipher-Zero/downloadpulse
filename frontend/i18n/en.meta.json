@@ -3046,6 +3046,13 @@
    "criticality": "normal",
    "geometry": "Status badge in Downloads and Dashboard rows: one to three short words; glyph alone where the column is narrow."
   },
+  "status.consolidated_match_pending": {
+   "category": "status-chip",
+   "context": "A transfer's status: merged into an existing download, and the check that it really is the same thing is scheduled but has not finished. Not a failure.",
+   "owner": "frontend/static/app.js",
+   "criticality": "normal",
+   "geometry": "Status badge in Downloads and Dashboard rows: one to three short words; glyph alone where the column is narrow."
+  },
   "status.unrecognized": {
    "category": "status-chip",
    "context": "A transfer's status when the server sent none.",

@@ -1834,6 +1834,14 @@ function statusGlyph(s, detail) {
   const shown = statusShown(s, detail);
   return window.DPIcons.statusGlyph(shown.tone, shown.label, shown.category, shown.reason);
 }
+// The status key of a consolidated row (see statusShown).
+function consolidationKey(detail) {
+  const shown = String(detail?.consolidation_presentation || '');
+  if (shown === 'match_pending') return 'consolidated_match_pending';
+  if (shown === 'unverified') return 'consolidated_unverified';
+  if (shown === 'established') return 'consolidated';
+  return Number(detail?.unverified_association_count) > 0 ? 'consolidated_unverified' : 'consolidated';
+}
 // What a row's status shows: its tone, label and failure category, and with a
 // projected status the failure its reason names (the server's one selection,
 // presentation_error_category) with that failure's real schedule.
@@ -1852,11 +1860,11 @@ function statusShown(s, detail) {
     // in the page's language by that status's key, its English label where
     // the catalog has no such status.
     const served = String(detail?.presentation_label || '').trim();
-    // The server sets the unverified label only together with a positive
-    // unverified_association_count (presentation_repository, one branch), so the
-    // count alone decides it; the words never classify a status.
-    const unverified = projected === 'consolidated' && Number(detail?.unverified_association_count) > 0;
-    const key = `status.${unverified ? 'consolidated_unverified' : projected}`;
+    // A consolidation's reading is the server's consolidation_presentation
+    // (transfers.canonical, from each settled leaf: established, match_pending
+    // or unverified); a payload without it reads by its positive
+    // unverified_association_count. The words never classify a status.
+    const key = `status.${projected === 'consolidated' ? consolidationKey(detail) : projected}`;
     const label = DPI18n.has(key) ? DPI18n.t(key) : served;
     const semantics = window.DPFailureSemantics;
     const named = String(detail?.presentation_error_category || '');
