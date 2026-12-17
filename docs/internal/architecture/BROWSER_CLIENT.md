@@ -184,7 +184,8 @@ assurances do not cover them by themselves (GATE2-DESIGN §18.5).
   `account_correspondence: 1` since 1.0.17, §2h).
   It is how the extension verifies its pairing and the server's protocol, and it
   names what this server offers a browser: `capabilities: {sources, controls,
-  withdraw, estimate}`. On the desktop application with Local Port it also
+  withdraw, estimate}`, with each later field the version it came with names
+  (among them `resource_naming: 1` since 1.0.17: `resource_addresses`, §2a). On the desktop application with Local Port it also
   says `trust: 1` (this DownloadPulse secures connections) and `secured`
   (whether this token's connection is secured now) -- never a reason for the
   extension to send anything in the clear.
@@ -209,7 +210,7 @@ withdrawal and the per-client limits. Its pause and resume are its person's own 
 
 | Route | Does |
 |---|---|
-| `POST /api/browser/v1/jobs` `{idempotency_key, source, display_name?, client_reference?, cookies?, referrer?}` | Submit. `201` new, `200` the same key and intent again; another intent under that key is `409 idempotency_conflict`. `cookies` and `referrer` (links only) are the submission's request context (below); neither is part of the intent. From a secured connection (1.0.16) the whole body arrives sealed (`jobs.submit`, §2d) and the job view comes back as an authenticated `jobs.submit-receipt`. |
+| `POST /api/browser/v1/jobs` `{idempotency_key, source, display_name?, client_reference?, cookies?, referrer?, acquisition_scopes?, grouping?, resource_addresses?}` | Submit. `201` new, `200` the same key and intent again; another intent under that key is `409 idempotency_conflict`. `cookies` and `referrer` (links only) are the submission's request context (below); neither is part of the intent. `resource_addresses` (links only, 1.0.17) is naming context (below), not part of the intent either. From a secured connection (1.0.16) the whole body arrives sealed (`jobs.submit`, §2d) and the job view comes back as an authenticated `jobs.submit-receipt`. |
 | `POST /api/browser/v1/links/intent` `{links}` | The choices DownloadPulse would offer for these links, before anything is admitted (1.0.15): `{members, links: [{index, choices: [{scope, label}]}], collections: [index], groupings: ["grouped", "individual"]}`. Reads only. Route capability `browser.client`; the session advertises `capabilities.submission_intent: 1`, and an older server, without it, is never asked. From a secured connection (1.0.16) `{links}` arrives sealed (`links.intent`, §2d; review B3); its answer is not authenticated. |
 | `GET /api/browser/v1/jobs?after&limit&phase` | This browser's jobs by change cursor. |
 | `GET /api/browser/v1/jobs/{id}` | One of them; another client's is `404`. |
@@ -253,6 +254,34 @@ withdrawal and the per-client limits. Its pause and resume are its person's own 
   taken (`sources: ["links"]`, with their bounds); a cookie for any other site, a non-links
   source or a malformed value is `422 invalid_request` naming the field, never a value. Too
   many jobs holding context at once is `503 cookie_capacity` (retryable).
+- **Naming context (1.0.17, F; AUDIT-1.0.17 R2-D2/R2-D3).** A links submission may carry
+  `resource_addresses`: `{<submitted link>: <address>}`, for a link that is where its
+  resource was led to (a browser download's redirected address), the address the
+  resource was asked for at. The session advertises it as `capabilities.resource_naming: 1`.
+  - **Contract** (`external/service.py`): an object of at most one entry per submitted
+    link; every key a submitted link; every address a string of at most
+    `MAX_RESOURCE_ADDRESS` (8192) characters that `normalize_direct_links` accepts (a
+    direct-link scheme, a host, a valid port). Any violation refuses the **whole job**
+    `422 invalid_request` (nothing admitted). A server before 1.0.17 refuses the field
+    itself as unknown, the same way.
+  - **Use:** naming only (`transfers.requests.naming_address`): the address names the
+    job's provisional file only when the acquired link's own path names nothing, and
+    the link is still what is acquired. Never fetched and never part of the idempotency
+    digest; only the name derived from it is kept.
+  - **The extension (1.0.19)** sends it only from browser-download capture (Chromium:
+    the captured link is `DownloadItem.finalUrl` and the address sent beside it
+    `DownloadItem.url`; Firefox gives no `finalUrl`, so the two are the same and it is never sent), for the
+    one captured link, only to a server whose session advertises `resource_naming`, and
+    only when the address is http(s), at most 8192 characters, has a host and a valid
+    port, and is already in its serialized form (`resourceAddress`); otherwise the link
+    goes alone, never truncated or rewritten. Its own send identity (`sent-keys.ts`
+    `keyFor`) leaves it out, as the server's digest does. A refusal `invalid_request` of a
+    send that carried it makes the extension read the session again once; if the server no
+    longer advertises `resource_naming` (rolled back), the same send goes once more without
+    it, under the same idempotency key. No other refusal or failure is resent for it.
+  - Plaintext on a plain-HTTP server connection, as every field of a submission; sealed
+    with the rest of the submission on a secured connection (§2d). Like the file's own
+    address, it may carry a signed or time-limited key a site put in it.
 - **The job view:** `id`, `revision`, `cursor`, the timestamps, `display_name`,
   `client_reference`, `name` (the transfer's title as DownloadPulse shows it:
   the Downloads list's derived display name, so a media download's resolved
@@ -596,7 +625,7 @@ nothing; a secured connection's plain body is `409 browser.trust.sealed_required
 
 | `op` | Route | Plaintext | `resource` | Answer |
 |---|---|---|---|---|
-| `jobs.submit` | `POST /api/browser/v1/jobs` | the whole submission: `idempotency_key`, `source` (links, magnet, or the `.torrent`/`.nzb`/`.meta4` bytes), `display_name`, `client_reference`, `cookies`, `referrer`, `acquisition_scopes`, `grouping` | `""` | `jobs.submit-receipt` (the job view) |
+| `jobs.submit` | `POST /api/browser/v1/jobs` | the whole submission: `idempotency_key`, `source` (links, magnet, or the `.torrent`/`.nzb`/`.meta4` bytes), `display_name`, `client_reference`, `cookies`, `referrer`, `acquisition_scopes`, `grouping`, `resource_addresses` (1.0.17) | `""` | `jobs.submit-receipt` (the job view) |
 | `links.intent` | `POST /api/browser/v1/links/intent` | `{links}` | `""` | `links.intent-answer` (the ordinary intent answer; LI-A) |
 | `jobs.input` | `POST /api/browser/v1/jobs/{id}/input` | `{challenge_id, generation, binding, method, <fields>}` | `challenge_id|generation` as the extension was shown it; after opening, the plaintext's own `challenge_id|generation` must equal it | `input-verdict` |
 
@@ -752,6 +781,16 @@ anything listening on this computer could serve or open.
 The extension needs Chromium 133 or later (X25519 in WebCrypto) from 1.0.16;
 its Firefox minimum (140; Android 142) already covers Firefox's X25519 (130).
 
+### Mixed versions: DownloadPulse 1.0.17 and extension 1.0.19
+
+| Extension / DownloadPulse | Naming context (`resource_addresses`) | Kept history (§2h) |
+|---|---|---|
+| 1.0.19 / 1.0.17 | sent for a redirected browser download, when valid (§2a) | kept and restored by account correspondence |
+| 1.0.19 / 1.0.16 and earlier | never sent: no `resource_naming` | none kept or restored: no correspondence |
+| 1.0.19 / 1.0.17 rolled back to 1.0.16, capabilities read before | the first such send is refused (`invalid_request`, unknown field), the session read again, and the same send made once without it; later sends without it | the held correspondence is dropped at the next successful session read; nothing restored (§2h) |
+| 1.0.18 and earlier / 1.0.17 | never sent (not known to it) | none: an older extension keeps no history |
+| 1.0.19 / any, Firefox | never sent (no first address) | as for Chromium |
+
 ## 2h. Account correspondence and the extension's history (1.0.17, AUDIT-1.0.17 R2-1/R2-2)
 
 The extension keeps, in its own storage, a removed connection's sent-download
@@ -798,9 +837,16 @@ connected again (extension 1.0.19). This section names what links the two.
   - Admin backup packages carry every account's value, because they carry
     every account row (`GET /api/admin/backups/{id}/package`,
     `…/package/save`). That is what lets a restore preserve values.
-  - An Admin restore installs the backup's values as restored state. Only the
-    database's own unique index and fixed-value trigger check them; nothing
-    else does. An Admin who restores a crafted backup can therefore give an
+  - An Admin restore installs the backup's values as restored state: the
+    backup's own database file replaces the live one (`services.backup`, the
+    staged swap), so the values are whatever that file holds. The restore's
+    schema check (`_fingerprint`: table/column pairs and migration markers, plus
+    `integrity_check`) does not cover indexes or triggers, and nothing compares
+    the values with the database being replaced. The unique index and the
+    fixed-value trigger are created at start-up only if absent (`IF NOT EXISTS`,
+    `auth.accounts`), so a crafted file can carry its own objects of those names
+    and defeat both; the trigger in any case only refuses later changes to a
+    row and plays no part in a restore. An Admin who restores a crafted backup can therefore give an
     account another account's earlier value. A browser profile holding that
     earlier account's local history would then show it to the new account.
     This lies within the Admin's authority over the whole database, as any
