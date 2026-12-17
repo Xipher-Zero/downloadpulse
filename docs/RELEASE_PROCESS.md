@@ -29,8 +29,9 @@ the tree, the tag and the published image all name the same artifact.
    requests), never on `main` or a `v*`/`internal-v*` tag: the fast-forward of `main` and the
    tag push publish the same, already-qualified SHA and start only Release Promotion, which
    accepts each required workflow's successful push run for that exact SHA on any qualifying
-   branch. A new release line updates the branch named in every workflow's triggers (and the
-   testing alias) in its release-identity commit.
+   branch. A new release line adds its branch to every workflow's triggers (and moves the
+   testing alias to it) when the branch is initialized, before development relies on its CI.
+   That is separate from, and earlier than, the release-identity commit, which never retargets CI.
 6. Prefer the immutable candidate image (`sha-<full-git-sha>`) for local runtime validation,
    and verify the OCI label `org.opencontainers.image.revision` exactly equals the expected
    full candidate SHA before replacing a deployed image.
