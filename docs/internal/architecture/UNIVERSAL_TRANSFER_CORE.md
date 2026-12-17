@@ -328,6 +328,28 @@ A provider that can suspend for external input returns the neutral `InputRequire
 and implements `resolve_with_input`; submitted values are delivered only to that
 provider for the current challenge. The registry validates advertised protocol
 implementations at registration.
+
+**Early identification (1.0.17).** A provider may also advertise the optional
+`Capability.IDENTIFICATION` and implement `SourceIdentification` (`identifies`,
+`identify`): a fact about a source -- its name and exact positive byte size, asserted by
+the provider, with no execution material -- given without preparing it. Core alone decides
+whether to ask (only the routed provider, only in a request's first route attempt) and
+alone classifies the answer: `ResolutionResult.identification` is stamped by core at the
+one provider-result boundary (`_authoritative_provider_result`) from core's own
+classification, never from the provider. A provider result that sets the flag itself is
+an invalid adapter answer (`INVALID_ADAPTER_RESPONSE`), as a provider-set `declined` is;
+the capability and the provider's facts are not that classification.
+
+**Call-scoped local-network permission (1.0.17).** A request's private-LAN admission
+consent (`TransferRequest.local_network_consent`) is a durable fact of the submission,
+not a standing permission. A provider's own read of the source uses only
+`TransferRequest.local_network_permitted`, which core attaches to the copy it hands the
+provider for one call (`_with_context`): the consent while the Local Network Connections
+policy (`TransferPolicy.private_lan_connections`) is on at that moment. Like `context`
+and `speculative` it is never persisted, compared or shown, and `_without_context` strips
+it. Executors keep their own check of the same policy at the connection boundary
+(`private_network_grant` with the egress guard's live setting).
+
 Provider selection first filters by enabled state, registered health, supported request kind, and capability. URL-shaped requests then pass through the provider-neutral applicability classifier. The currently implemented initial rule is `SPECIALIZED > GENERIC`: when one or more specialized claims match, generic handlers are suppressed; when no specialized match survives, matching generic handlers remain eligible. Magnet/torrent request-type routes remain static. Only the surviving same-class provider set reaches the neutral optional preference, priority, then stable-ID ordering. Health affects routing when observations are registered with `mark_health`; selection itself does not make an implicit network call or refresh provider state.
 
 In the current tree, each premium debrid provider (AllDebrid, Debrid-Link, Premiumize, Real-Debrid and TorBox) translates its own validated runtime host facts into request-aware `SPECIALIZED` HTTP(S) claims, Media Downloads claims `SPECIALIZED` only the addresses an installed yt-dlp extractor recognizes, and General HTTP & HTTPS contributes `GENERIC` `http`/`https` applicability; the other direct-source providers (FTP & SFTP, SCP, rsync, WebDAV, Multimeta) declare applicability for their own schemes and descriptors. These are integration facts, not concrete provider-name branches in the classifier or core. This rule is the initial routing policy; failover after a provider is exhausted is a separate policy (`docs/internal/ROUTE_PROVIDER_PROVENANCE.md`).

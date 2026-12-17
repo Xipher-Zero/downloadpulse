@@ -254,12 +254,14 @@ class TransferEngine(_RecoveryTransferEngine):
                 # The route is chosen; a backup that provider already prepared
                 # for this root is taken over instead of resolving again.
                 result = None if cached else await self._promoted_standby(record, provider)
+                identified = False
                 if result is None and not cached and pinned is None:
                     # Identity before preparation, on this same route, attempt
                     # and slot: an identified source an existing owner proves
                     # equal joins it without being prepared; anything else
                     # returns to exactly this resolution (``_identification``).
                     result = await self._identification(record, provider, attempt)
+                    identified = result is not None
                 if result is None:
                     if not cached and not await self._make_primary_room(record, provider):
                         # Full, and not (yet) freed by confirmed cleanup: no
@@ -306,7 +308,8 @@ class TransferEngine(_RecoveryTransferEngine):
                         domain=Domain.RESOLUTION, retryability=Retryability.BACKOFF)):
                     self._resolution_opportunity(record.transfer_id)
                 return
-            await self._apply_resolution(record, attempt, provider, result)
+            # Core's own classification of the answer, stamped where every provider answer is.
+            await self._apply_resolution(record, attempt, provider, result, identification=identified)
         except ApplicabilityUnresolved:
             return
         except Exception as exc:
@@ -369,7 +372,8 @@ class TransferEngine(_RecoveryTransferEngine):
             return None
         if not self._identity_only(provider, identified):
             return None
-        return ResolutionResult(ResourceState.UNKNOWN, candidates=(identified,), identification=True)
+        # Its classification is core's, stamped by ``_apply_resolution`` (``identification=``).
+        return ResolutionResult(ResourceState.UNKNOWN, candidates=(identified,))
 
     @staticmethod
     def _identity_only(provider, candidate) -> bool:

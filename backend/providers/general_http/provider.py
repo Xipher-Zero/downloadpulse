@@ -1,4 +1,5 @@
 """Resolution-only provider for ordinary HTTP and HTTPS resources."""
+import asyncio
 from pathlib import PurePosixPath
 from urllib.parse import urlparse
 
@@ -11,6 +12,9 @@ from transfers.models import (
     ResourceState, SourceIdentity, TransferCandidate, TransferRequest,
 )
 from transfers.requests import direct_link_filename, remote_object_coordinate
+
+# The whole advisory naming read, collectively: every lookup, hop and response.
+NAMING_DEADLINE_SECONDS = 5.0
 
 
 class GeneralHttpProvider:
@@ -81,13 +85,27 @@ class GeneralHttpProvider:
     @staticmethod
     async def _served_name(request: TransferRequest, address: str) -> str:
         """The file name the answering response declares (``Content-Disposition``), read
-        by the one guarded location read (``artifact_sampling.resolve_location``: one
-        ranged request for a single byte, every hop and redirect decided as for every
-        other read, with this request's own sign-in and LAN consent and no credential).
-        Only its last path component, made safe; nothing when the read fails or the
-        server declares none -- naming never stops an acquisition."""
+        by the one guarded location read (``artifact_sampling.resolve_location``): a
+        ranged request for a single byte whose body is never read, every hop and
+        redirect (at most three) and every address validated as for every other read,
+        with this request's own sign-in and referrer (``request.context``), the
+        local-network permission core gives this call (``local_network_permitted``),
+        and no credential; it never asks for a sign-in.
+
+        It runs while the resolution holds one of core's shared resolution slots, so
+        the WHOLE read -- every DNS lookup, connection, hop and response -- has
+        ``NAMING_DEADLINE_SECONDS`` together. At the deadline it is cancelled (its
+        session and any connection closed; a lookup still running in the resolver's
+        worker thread finishes there, and its answer starts nothing) and the name is
+        unobserved. Only the declared name's last path component, made safe; nothing
+        when the read fails, is refused, runs out of time or the server declares none
+        -- naming never stops an acquisition, and has no retry of its own."""
         facts: dict = {}
-        await resolve_location(address, context=request.context, private_lan=request.local_network_consent,
-                               facts=facts)
+        try:
+            async with asyncio.timeout(NAMING_DEADLINE_SECONDS):
+                await resolve_location(address, context=request.context,
+                                       private_lan=request.local_network_permitted, facts=facts)
+        except TimeoutError:
+            return ""
         served = PurePosixPath(str(facts.get("filename") or "").replace("\\", "/")).name.strip()
         return safe_name(served) if served.strip(". ") else ""

@@ -588,9 +588,17 @@ class TransferEngine:
 
     @classmethod
     def _authoritative_provider_result(cls, provider_id: str, result: ResolutionResult, *,
-                                       request_kind: str, lan_host: str = "") -> ResolutionResult:
+                                       request_kind: str, lan_host: str = "",
+                                       identification: bool = False) -> ResolutionResult:
         """Validate and stamp provider output with the selected route identity
         and the canonical request class each candidate was resolved for.
+
+        ``identification`` is core's classification of this answer (only
+        ``engine._identification`` gives it): ``ResolutionResult.identification``
+        is stamped from it here and from nothing else. A provider that sets the
+        flag itself returned an invalid answer, refused like any other
+        (``INVALID_ADAPTER_RESPONSE``) -- never reset and accepted, so a misuse
+        is seen; a provider's identification capability or facts are no such flag.
 
         Also the ONE writer of ``private_network_grant``: a candidate carries it
         only when the request lineage holds the operator's local-network consent
@@ -598,7 +606,7 @@ class TransferEngine:
         delivery whose every endpoint names exactly that host. Whatever a
         provider put there is overwritten, so no provider-returned or
         redirected endpoint ever inherits a private-LAN permission."""
-        if not isinstance(result, ResolutionResult):
+        if not isinstance(result, ResolutionResult) or result.identification:
             raise TransferError(cls._error(
                 Category.INVALID_ADAPTER_RESPONSE, Stage.RESOLUTION, domain=Domain.PROVIDER,
                 retryability=Retryability.NEVER,
@@ -640,14 +648,16 @@ class TransferEngine:
         discovery = result.discovery
         if discovery is not None and getattr(discovery, "alternate", None) is not None:
             discovery = replace(discovery, alternate=cls._without_context(discovery.alternate))
-        return replace(result, candidates=tuple(candidates), observation=observation, discovery=discovery)
+        return replace(result, candidates=tuple(candidates), observation=observation, discovery=discovery,
+                       identification=bool(identification))
 
     @staticmethod
     def _without_context(request):
         """``request`` without the call-scoped facts core attached for one call
-        (its submission context, the speculative flag)."""
-        if isinstance(request, TransferRequest) and (request.context or request.speculative):
-            return replace(request, context=None, speculative=False)
+        (its submission context, the speculative flag, its local-network permission)."""
+        if isinstance(request, TransferRequest) and (request.context or request.speculative
+                                                     or request.local_network_permitted):
+            return replace(request, context=None, speculative=False, local_network_permitted=False)
         return request
 
     @staticmethod
@@ -697,7 +707,8 @@ class TransferEngine:
     async def _with_context(self, transfer_id: int | None, request, provider=None):
         """``request`` as core hands it to a provider: carrying its transfer's
         submission context when core holds one (``transfers.request_context``),
-        and -- for a provider that reads staged input
+        the local-network permission in force for this call
+        (``TransferRequest.local_network_permitted``), and -- for a provider that reads staged input
         (``staged_request_kinds``) -- an inline payload staged by core first,
         so no integration ever stages anything. The record's own request is
         never changed: both live only on this in-memory copy (the staged
@@ -718,7 +729,14 @@ class TransferEngine:
                 raise TransferError(self._error(Category.INVALID_REQUEST, Stage.RESOLUTION, domain=Domain.REQUEST,
                                                 retryability=Retryability.NEVER)) from exc
         context = await self._request_context(transfer_id)
-        return replace(request, context=context) if context else request
+        # The local-network permission for this one call, always decided here: what
+        # admission consented to, only while the operator's Local Network Connections
+        # policy is on now -- whatever the copy it was given said.
+        permitted = bool(request.local_network_consent and self.policy.private_lan_connections)
+        call = {"context": context} if context else {}
+        if permitted != request.local_network_permitted:
+            call["local_network_permitted"] = permitted
+        return replace(request, **call) if call else request
 
     async def _start_converged(self, executor, request: ExecutionRequest, handle, start):
         """Start ``request`` through ``start`` once its input is canonical
@@ -2251,10 +2269,12 @@ class TransferEngine:
         raise NotImplementedError("_resolve is implemented by transfers.engine.TransferEngine")
 
     async def _apply_resolution(self, record: RequestRecord, attempt: ResolutionAttempt, provider, result: ResolutionResult,
-                                *, challenge: InputChallenge | None = None, submitted=None):
+                                *, challenge: InputChallenge | None = None, submitted=None,
+                                identification: bool = False):
         lan_host = await self._consented_lan_host(record)
         result = self._authoritative_provider_result(provider.descriptor.id, result,
-                                                     request_kind=record.resolvable.kind, lan_host=lan_host)
+                                                     request_kind=record.resolvable.kind, lan_host=lan_host,
+                                                     identification=identification)
         if result.declined:
             # A decline is only ever the answer to a core-run probe.
             raise TransferError(self._error(Category.INVALID_ADAPTER_RESPONSE, Stage.RESOLUTION))

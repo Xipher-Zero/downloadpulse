@@ -395,6 +395,12 @@ class TransferRequest:
     # that the backup could not be made now, so a provider must not contract the
     # account's entitlement, or record any other lasting account fact, from them.
     speculative: bool = field(default=False, compare=False, metadata={"call_scoped": True})
+    # and the local-network permission in force for this call: the admission consent
+    # above, only while the global Local Network Connections policy is on NOW (core's
+    # policy, read as core hands the request over, ``_engine_base._with_context``). A
+    # provider's own read of a private-LAN source uses this, never the consent alone;
+    # the consent itself is left exactly as admission recorded it.
+    local_network_permitted: bool = field(default=False, compare=False, metadata={"call_scoped": True})
 
     def as_submitted(self) -> tuple[str, "str | bytes | StagedPayload"]:
         """``(kind, payload)`` of the resource as its operator submitted it: for

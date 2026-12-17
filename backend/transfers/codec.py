@@ -65,10 +65,11 @@ def load(value: str | None, default=None):
 
 def request(value: dict) -> TransferRequest:
     data = dict(value)
-    # Never restored from storage (``_value`` writes none): a request's context is
-    # attached by core, in memory, for one call.
+    # Never restored from storage (``_value`` writes none): a request's context, and
+    # the other call-scoped facts, are attached by core, in memory, for one call.
     data.pop("context", None)
     data.pop("speculative", None)
+    data.pop("local_network_permitted", None)
     payload = data["payload"]
     if isinstance(payload, dict) and "$staged" in payload:
         data["payload"] = StagedPayload.from_context(payload["$staged"])
