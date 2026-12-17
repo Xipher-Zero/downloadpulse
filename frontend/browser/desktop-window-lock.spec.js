@@ -13,7 +13,7 @@ const { test, expect } = require('@playwright/test');
  * page's own behaviour is what they prove. */
 
 async function open(page, {desktopWindow}) {
-  const state = {ended: false};
+  const state = {ended: false, held: Promise.resolve()};
   await page.route(url => url.pathname === '/ui-theme-bootstrap.js', async route => {
     const response = await route.fetch();
     route.fulfill({response, body: (await response.text())
@@ -21,9 +21,12 @@ async function open(page, {desktopWindow}) {
   });
   await page.route(url => url.pathname === '/api/settings/test-aria2',
     route => route.fulfill({status: 200, contentType: 'application/json', body: '{"ok":true}'}));
-  await page.route(url => url.pathname === '/api/auth/session', route => (state.ended
-    ? route.fulfill({status: 401, contentType: 'application/json', body: '{"detail":"Not authenticated"}'})
-    : route.fallback()));
+  // Once ended, the session answer is the 401 -- given only once ``state.held`` is released (endSession).
+  await page.route(url => url.pathname === '/api/auth/session', async route => {
+    if (!state.ended) return route.fallback();
+    await state.held;
+    return route.fulfill({status: 401, contentType: 'application/json', body: '{"detail":"Not authenticated"}'});
+  });
   await page.route(url => url.pathname === '/login', route => route.fulfill({
     status: 200, contentType: 'text/html',
     body: '<!doctype html><title>Sign in</title><main id="sign-in">Sign in</main>'}));
@@ -38,10 +41,15 @@ async function open(page, {desktopWindow}) {
 }
 
 async function endSession(page, state) {
+  // The check's own 401 path navigates this page away. Its answer is held until the call that asks
+  // for it has returned: an evaluate still in flight when the page leaves loses its execution
+  // context, and starting the check unawaited alone still raced it (ledger
+  // br-desktop-window-signout-refresh-race; 1.0.18 Browser Runtime 50137264523). Ordered, not timed.
+  let answer;
+  state.held = new Promise(resolve => { answer = resolve; });
   state.ended = true;
-  // Started, not awaited: the check's own 401 path navigates this page away, so a
-  // page promise awaited across it races the navigation ("Execution context was destroyed").
   await page.evaluate(() => { void window.downloadPulseAuth.refreshSession({force: true}).catch(() => {}); });
+  answer();
   await page.waitForURL(url => url.pathname === '/login');
   await expect(page.locator('#sign-in')).toBeVisible();
 }
