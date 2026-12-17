@@ -1,5 +1,41 @@
 # Changelog
 
+## [1.0.17] — Downloads named after the file they deliver
+
+### Added
+
+- **A download takes the name its server gives the file.** When the server answering a direct link
+  names the file it sends, as many download pages do, DownloadPulse names the download after that
+  file instead of after the link, unless you gave it a name. If the server names nothing, or does
+  not answer within a few seconds, the name comes from the link as before. The check asks the server
+  for one byte, with only the cookies and referrer the download was sent with, never a password.
+  - When a download caught in the browser was redirected, the browser extension (1.0.19 or later)
+    also sends the address it was first requested at. DownloadPulse uses that address only to name a
+    download whose own link names nothing, and does not keep it.
+- **A mirror of a file already in your list joins it sooner with AllDebrid.** When a hoster link
+  sent to AllDebrid is, by AllDebrid's own file name and exact size, the same file as a download
+  already in your list from another host, it joins that download straight away as another source,
+  without being unlocked. So it is not held up when your AllDebrid account has no download free.
+  This applies when AllDebrid is the first provider tried for the link; a link that cannot be matched
+  this way is unlocked and handled as before. Other providers work as before.
+- **The browser extension keeps your downloads' history when you reconnect.** With extension 1.0.19
+  or later, the downloads a removed connection sent are shown again when the same account of the
+  same DownloadPulse is connected again. Each account has its own private, random identifier for
+  this, which proves nothing about the account and is never accepted as a sign-in. Restoring a
+  backup made before 1.0.17 gives its accounts new identifiers, so history the extension kept for
+  them before the restore is not shown again.
+
+### Changed
+
+- **Number fields have − and + buttons** throughout Settings and in the Usenet server form, the same
+  everywhere.
+- **The server image takes Debian's shadow-utils security update** (login.defs and passwd).
+
+### Fixed
+
+- **The coloured accent on Dashboard, Statistics and Authentication cards** turns its corner in one
+  colour, without a seam.
+
 ## [1.0.16] — Secure browser connections and sign-ins from the extension
 
 ### Added
