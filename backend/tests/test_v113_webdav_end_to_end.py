@@ -120,8 +120,11 @@ async def test_an_interactive_collection_materializes_only_the_chosen_members(st
     routes = await _routes(transfer.id)
     assert {provider for root, provider, _outcome in routes if root} == {"general_webdav"}
     assert {provider for root, provider, _outcome in routes if not root} == {"general_http"}
-    # The collection was listed once, by PROPFIND only; nothing re-lists it.
-    assert [(method, path, depth) for method, path, depth, _auth in origin.requests] == [("PROPFIND", "/dav/", "1")]
+    # The collection was listed once, by PROPFIND only; nothing re-lists it. The chosen
+    # member's HTTP route then makes its own naming read (1.0.17: one single-byte GET for
+    # a served file name, ``GeneralHttpProvider._served_name``): a GET of that member only,
+    # never a listing.
+    assert origin.requests == [("PROPFIND", "/dav/", "1", None), ("GET", "/dav/b.txt", None, None)]
 
 
 async def test_selection_all_materializes_every_discovered_member(stage):
@@ -293,7 +296,9 @@ async def test_a_plain_url_without_a_slash_never_reaches_webdav(stage):
     await _ticks(engine, now, repository=repository, transfer_id=transfer.id)
     assert (await repository.get(transfer.id)).state == TransferState.COMPLETED
     assert [provider for _root, provider, _outcome in await _routes(transfer.id)] == ["general_http"]
-    assert origin.requests == []  # no speculative probe of an ordinary file URL
+    # No speculative WebDAV probe of an ordinary file URL: the only request is the HTTP
+    # route's own naming read (1.0.17: one single-byte GET for a served file name).
+    assert origin.requests == [("GET", "/plain/x.bin", None, None)]
 
 
 async def test_an_explicit_alias_without_webdav_fails_and_never_tries_plain_http(stage):

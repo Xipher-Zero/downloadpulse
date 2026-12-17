@@ -3749,6 +3749,11 @@
           "date": "2026-12-15",
           "status": "deferred-nonblocking",
           "note": "1.0.16 release local qualification on a host where /media -> run/media"
+        },
+        {
+          "date": "2026-12-16",
+          "status": "deferred-nonblocking",
+          "note": "observed again in 1.0.17 release local qualification Q1 (contract 7/8, e3fcaf4e) on the same host; unchanged, nonblocking"
         }
       ]
     },
@@ -4101,6 +4106,176 @@
           "date": "2026-12-16",
           "status": "established-test-defect",
           "note": "1.0.17 release intake; corrected for the release candidate"
+        }
+      ]
+    },
+    {
+      "id": "be-1017-naming-read-stale-request-oracles",
+      "kind": "deterministic",
+      "domain": "pytest",
+      "title": "Request-list oracles not updated for the intentional 1.0.17 naming read (never run in Tests before the release candidate)",
+      "status": "established-test-defect",
+      "members": [
+        {
+          "case_id": "tests/test_v113_multimeta_end_to_end.py::test_a_remote_descriptor_feeds_ordinary_routes_into_one_canonical_artifact",
+          "signature_id": "*"
+        },
+        {
+          "case_id": "tests/test_v113_webdav_end_to_end.py::test_an_interactive_collection_materializes_only_the_chosen_members",
+          "signature_id": "*"
+        },
+        {
+          "case_id": "tests/test_v113_webdav_end_to_end.py::test_a_plain_url_without_a_slash_never_reaches_webdav",
+          "signature_id": "*"
+        }
+      ],
+      "design": "defective (stale) oracles: each pinned the exact requests an origin receives as of 1.0.16; 1.0.17 Objective F (7f267fd8) adds the HTTP route's one single-byte naming read (GeneralHttpProvider._served_name) for every HTTP(S) request without name_supplied",
+      "cause": {
+        "classification": "deterministic on 7f267fd8, 6c0e2335, 13a4f317 and e3fcaf4e, passing on its parent ccc4892d and on 5cd47890; the extra request is exactly one credential-free GET of the HTTP route's own address. The product behaviour is the audited 1.0.17 design (AUDIT-1.0.17 R1: every HTTP(S) request without name_supplied reads the served name; precedence name_supplied (NZB only), served name, link path). The 1.0.17 branch was never pushed, so Tests never ran these modules on it",
+        "confidence": "established"
+      },
+      "materiality": "would fail Tests contract 3/8 deterministically on the release candidate; found by release local qualification Q1",
+      "rationale": "each oracle keeps its invariant (the descriptor read once by GET; the collection listed once by PROPFIND and never re-listed; no WebDAV probe of a plain URL) and now names the one naming read exactly (method, path, no Depth, no credential)",
+      "evidence": [
+        "release-1.0.17/QUALIFICATION.md (Q1, discriminator across 5cd47890, ccc4892d, 7f267fd8, 6c0e2335, 13a4f317, e3fcaf4e)"
+      ],
+      "correction": {
+        "commit": null,
+        "description": "the three request-list assertions name the naming read GET exactly; no product change"
+      },
+      "closure": null,
+      "related": [
+        "be-1016-stale-contract-oracles"
+      ],
+      "residual": "Close as corrected when the 1.0.17 release candidate's Tests run passes the cases.",
+      "history": [
+        {
+          "date": "2026-12-16",
+          "status": "established-test-defect",
+          "note": "1.0.17 release local qualification Q1; corrected for the release candidate"
+        }
+      ]
+    },
+    {
+      "id": "py-restart-browse-free-bytes-two-moments",
+      "kind": "intermittent",
+      "domain": "pytest",
+      "title": "Restart-composition oracle requires two free-space readings taken at different moments to be equal",
+      "status": "established-test-defect",
+      "members": [
+        {
+          "case_id": "tests/test_finalization_s1_restart_composition.py::test_browse_confirm_authoritative_save_persists_and_restart_reconstructs_same_download_truth",
+          "signature_id": "*"
+        }
+      ],
+      "design": "defective oracle: DiskCapacity.check() and the folder browse each read the selected folder's filesystem usage (shutil.disk_usage, statvfs on POSIX); free bytes is a live reading and any other writer on that filesystem moves it between the two calls",
+      "cause": {
+        "classification": "observed 12594651136 vs 12594720768 (68 KiB apart) on a tmpfs shared with seven other parallel shards; total_bytes equal; the product reports each live reading correctly",
+        "confidence": "established"
+      },
+      "materiality": "one local observation (release local qualification Q1 contract 3/8 on e3fcaf4e); possible on CI wherever the runner writes to the same filesystem between the two calls",
+      "rationale": "assert the invariant: the same filesystem (equal total_bytes, the same resolved path) and each free reading within (0, total]",
+      "evidence": [
+        "release-1.0.17/QUALIFICATION.md (Q1)"
+      ],
+      "correction": {
+        "commit": null,
+        "description": "free-bytes equality replaced by bounds on each reading; total and path equality kept"
+      },
+      "closure": null,
+      "related": [],
+      "residual": "Close as corrected when the 1.0.17 release candidate's Tests run passes the case.",
+      "history": [
+        {
+          "date": "2026-12-16",
+          "status": "established-test-defect",
+          "note": "1.0.17 release local qualification Q1; corrected for the release candidate"
+        }
+      ]
+    },
+    {
+      "id": "py-win-local-supervisor-contiguous-transient",
+      "kind": "unknown",
+      "domain": "pytest",
+      "title": "Windows local desktop set: 14 contiguous supervisor cases failed once, messages lost to a pytest sessionfinish crash",
+      "status": "unresolved",
+      "members": [
+        {
+          "case_id": "tests/test_v114_desktop_supervisor.py::test_the_credential_is_read_once_and_deleted",
+          "signature_id": "*"
+        },
+        {
+          "case_id": "tests/test_v114_desktop_supervisor.py::test_a_fresh_and_an_existing_private_path_are_accepted",
+          "signature_id": "*"
+        },
+        {
+          "case_id": "tests/test_v114_desktop_supervisor.py::test_an_unexpected_explicit_trustee_fails_closed[data home-(M)]",
+          "signature_id": "*"
+        },
+        {
+          "case_id": "tests/test_v114_desktop_supervisor.py::test_an_unexpected_explicit_trustee_fails_closed[app directory-(R)]",
+          "signature_id": "*"
+        },
+        {
+          "case_id": "tests/test_v114_desktop_supervisor.py::test_an_unexpected_explicit_trustee_fails_closed[.tmp-(R)]",
+          "signature_id": "*"
+        },
+        {
+          "case_id": "tests/test_v114_desktop_supervisor.py::test_read_and_traverse_for_someone_else_above_the_credential_is_accepted",
+          "signature_id": "*"
+        },
+        {
+          "case_id": "tests/test_v114_desktop_supervisor.py::test_a_junction_in_the_credential_path_fails_closed[app directory]",
+          "signature_id": "*"
+        },
+        {
+          "case_id": "tests/test_v114_desktop_supervisor.py::test_a_junction_in_the_credential_path_fails_closed[.tmp]",
+          "signature_id": "*"
+        },
+        {
+          "case_id": "tests/test_v114_desktop_supervisor.py::test_the_credential_is_read_by_handle_and_deleted_and_a_linked_one_fails_closed",
+          "signature_id": "*"
+        },
+        {
+          "case_id": "tests/test_v114_desktop_supervisor.py::test_a_credential_not_yet_written_is_waited_for_not_refused",
+          "signature_id": "*"
+        },
+        {
+          "case_id": "tests/test_v114_desktop_supervisor.py::test_a_private_data_home_under_a_parent_another_account_could_replace_it_in_is_refused",
+          "signature_id": "*"
+        },
+        {
+          "case_id": "tests/test_v114_desktop_supervisor.py::test_an_intermediate_reparse_point_above_the_data_home_is_refused",
+          "signature_id": "*"
+        },
+        {
+          "case_id": "tests/test_v114_desktop_supervisor.py::test_a_data_home_outside_the_accounts_profile_is_not_supported",
+          "signature_id": "*"
+        },
+        {
+          "case_id": "tests/test_v114_desktop_supervisor.py::test_the_real_roaming_appdata_is_an_accepted_anchor_path",
+          "signature_id": "*"
+        }
+      ],
+      "design": "unknown: 14 contiguous cases (collection positions 69-82, from test_the_credential_is_read_once_and_deleted to test_the_real_roaming_appdata_is_an_accepted_anchor_path) failed in one run with the real %TEMP%; pytest then crashed in sessionfinish (cleanup_dead_symlinks, WinError 448 untrusted mount point), so no failure message was printed",
+      "cause": {
+        "classification": "not reproduced: the full set passed twice (125/0, once in the identical environment) and the three-case discriminator passed; ACLs on failing and passing temp roots identical; no Defender events. A trivial write-read-delete case failed in the same block, pointing to transient host interference; mechanism not established",
+        "confidence": "unknown"
+      },
+      "materiality": "one local observation (win11-test VM, release 1.0.17 Q3 on e3fcaf4e); Desktop Artifacts on windows-2025 is the required proof",
+      "rationale": "recorded, not corrected: no defect is established; local host runs are to write JUnit (--junitxml) so a harness crash cannot hide failures",
+      "evidence": [
+        "release-1.0.17/QUALIFICATION.md (Q3 Windows)"
+      ],
+      "correction": null,
+      "closure": null,
+      "related": [],
+      "residual": "Reopen with evidence if any supervisor case fails on Desktop Artifacts windows-2025 or recurs locally with messages.",
+      "history": [
+        {
+          "date": "2026-12-16",
+          "status": "unresolved",
+          "note": "1.0.17 release local qualification Q3 Windows attempt 1"
         }
       ]
     }

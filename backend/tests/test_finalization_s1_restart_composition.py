@@ -118,8 +118,12 @@ async def test_browse_confirm_authoritative_save_persists_and_restart_reconstruc
         assert Path(health["download"]["resolved_path"]).resolve() == selected.resolve()
         assert restarted_browse.current.path == str(selected.resolve())
         assert restarted_browse.current.selectable is True
+        # Both measure the selected folder's own filesystem. Its free space is a live
+        # reading, taken at two moments: any other writer on that filesystem (a parallel
+        # test, a log) moves it in between, so only its bounds are invariant.
         assert restarted_browse.current.capacity.total_bytes == health["download"]["total_bytes"]
-        assert restarted_browse.current.capacity.free_bytes == health["download"]["free_bytes"]
+        assert 0 < restarted_browse.current.capacity.free_bytes <= restarted_browse.current.capacity.total_bytes
+        assert 0 < health["download"]["free_bytes"] <= health["download"]["total_bytes"]
     finally:
         config.apply_settings(prior_settings)
 

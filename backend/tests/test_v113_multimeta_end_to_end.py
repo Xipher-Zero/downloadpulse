@@ -177,9 +177,13 @@ async def test_a_remote_descriptor_feeds_ordinary_routes_into_one_canonical_arti
     # One route wrote the file; which one is the canonical cohort owner's
     # decision (the first route proven), never this provider's.
     assert len(copier.started) == 1
-    # The document was read once, by GET, through the redirect.
-    assert [(method, path) for method, path, _depth, _auth in origin.requests] == [
-        ("GET", "/start.meta4"), ("GET", "/final/list.meta4")]
+    # The document was read once, by GET, through the redirect. The only other request
+    # is the HTTP route's own naming read (1.0.17: the one single-byte location read
+    # for a served file name, ``GeneralHttpProvider._served_name``), sent once to the
+    # mirror and with no credential; it is not a read of the document.
+    assert [(method, path, auth) for method, path, _depth, auth in origin.requests] == [
+        ("GET", "/start.meta4", None), ("GET", "/final/list.meta4", None),
+        ("GET", "/final/mirror/release.iso", None)]
     presentation = await repository.presentation(transfer.id, details=True)
     assert presentation["origin_provider_id"] == "multimeta"
     assert presentation["current_provider_id"] in {"general_ftp", "general_http"}
