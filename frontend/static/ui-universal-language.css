@@ -289,6 +289,9 @@ textarea.input {
 }
 
 .dp-action-field > .runtime-cap-stepper { flex: 1 1 auto; align-self: stretch; }
+/* A stepper that draws its own unit is the field's only content: its plus
+   is the field's last thing, as far from the end as its minus is from the start. */
+.dp-action-field:has(> .runtime-cap-stepper--unit:only-child) { padding-inline-end: 0; }
 .dp-action-field > :is(.input, .dp-field):focus,
 .dp-action-field > .runtime-cap-stepper > .input:focus {
   border: 0;

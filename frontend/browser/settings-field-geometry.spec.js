@@ -189,3 +189,104 @@ async function revealUsenet(page) {
   if ((await disclosure.getAttribute('aria-expanded')) !== 'true') await disclosure.click();
   await expect(card.locator(':scope > .card-body')).toBeVisible();
 }
+
+/* 1.0.18 C7: a number field that carries a unit draws [-] VALUE UNIT [+]: the
+ * unit sits between the value and the plus, inside the one field border, and a
+ * field without a unit keeps [-] VALUE [+]. Read along the field's own inline
+ * direction, so a right-to-left page mirrors it. Rendered geometry of every
+ * unit-bearing number field, not markup. */
+const UNIT_FIELDS = {
+  notifications: ['update_check_interval_hours', 'stats_report_interval_hours'],
+  maintenance: ['backup_interval_hours', 'backup_keep_days', 'backup_max_retained',
+    'stats_snapshot_interval_minutes', 'stats_snapshot_keep_days'],
+  authentication: ['auth_session_lifetime_hours'],
+};
+
+// [-], the value's own content box, the unit (if any) and [+] of each stepper
+// holding one of `selectors`, in inline order, and whether all sit inside the field.
+function stepperOrder(page, selectors) {
+  return page.evaluate(selectors => selectors.map(selector => {
+    const input = document.querySelector(selector);
+    const stepper = input.closest('.runtime-cap-stepper');
+    const field = stepper.closest('.dp-action-field') || stepper;
+    const rtl = getComputedStyle(stepper).direction === 'rtl';
+    const start = box => rtl ? -box.right : box.left, end = box => rtl ? -box.left : box.right;
+    const s = getComputedStyle(input), b = input.getBoundingClientRect();
+    const inset = side => parseFloat(s[`border${side}Width`]) + parseFloat(s[`padding${side}`]);
+    const value = {left: b.left + inset('Left'), right: b.right - inset('Right')};
+    const [minus, plus] = ['-1', '1'].map(step => stepper.querySelector(`:scope > [data-dp-number-step="${step}"]`).getBoundingClientRect());
+    const unitNode = field.querySelector('.dp-settings-field-unit');
+    const unit = unitNode?.getBoundingClientRect();
+    const order = [minus, value, ...(unit ? [unit] : []), plus];
+    const outer = field.getBoundingClientRect();
+    return {
+      selector, unit: unitNode?.textContent.trim() || null, dir: rtl ? 'rtl' : 'ltr',
+      ordered: order.every((box, k) => k === 0 || end(order[k - 1]) <= start(box) + 0.5),
+      inside: [minus, plus, ...(unit ? [unit] : [])].every(box => box.left >= outer.left - 0.5 && box.right <= outer.right + 0.5),
+      unitHidden: unitNode ? unitNode.getAttribute('aria-hidden') === 'true' : null,
+    };
+  }), selectors);
+}
+
+async function openDisclosure(locator) {
+  if ((await locator.getAttribute('aria-expanded')) !== 'true') await locator.click();
+  await expect(locator).toHaveAttribute('aria-expanded', 'true');
+}
+
+async function unitFieldsIn(page, tab) {
+  await openSettings(page, tab);
+  if (tab === 'notifications') await openDisclosure(page.locator('.dp-settings-panel[data-panel="notifications"] .dp-settings-subsection .dp-settings-disclosure'));
+  if (tab === 'maintenance') await openDisclosure(page.locator('#view-settings [data-disclosure-persist="section:backup-retention"]'));
+  await motionSettled(page, '#view-settings');
+  return stepperOrder(page, UNIT_FIELDS[tab].map(key => `#view-settings [data-setting="${key}"]`));
+}
+
+test('a number field with a unit draws [-] value unit [+]; one without keeps [-] value [+]', async ({page}) => {
+  await isolateExternalFonts(page);
+  await page.goto('/');
+  const expected = (selectors, unit) => selectors.map(selector =>
+    ({selector, unit, dir: 'ltr', ordered: true, inside: true, unitHidden: unit === null ? null : true}));
+  const units = {update_check_interval_hours: 'hours', stats_report_interval_hours: 'hours', backup_interval_hours: 'hours',
+    backup_keep_days: 'days', backup_max_retained: 'backups', stats_snapshot_interval_minutes: 'minutes',
+    stats_snapshot_keep_days: 'days', auth_session_lifetime_hours: 'hours'};
+  for (const tab of Object.keys(UNIT_FIELDS)) {
+    const got = await unitFieldsIn(page, tab);
+    expect(got, tab).toEqual(UNIT_FIELDS[tab].map(key =>
+      expected([`#view-settings [data-setting="${key}"]`], units[key])[0]));
+  }
+  // The Delivery Profile editor's Retention shares the same field (read, never saved).
+  await openSettings(page, 'users');
+  await page.locator('[data-user-action="create-profile"]').click();
+  const retention = '.dp-modal-dialog.dp-profile-dialog [data-profile-input="retention_hours"]';
+  await expect(page.locator(retention)).toBeVisible();
+  await motionSettled(page);
+  expect(await stepperOrder(page, [retention])).toEqual(expected([retention], 'hours'));
+  // Its steps still step its value from where they now sit (unsaved: the dialog is dismissed).
+  const stepper = page.locator(retention).locator('xpath=..');
+  await expect(page.locator(retention)).toHaveValue('168');
+  await stepper.locator('[data-dp-number-step="1"]').click();
+  await expect(page.locator(retention)).toHaveValue('169');
+  await stepper.locator('[data-dp-number-step="-1"]').click();
+  await expect(page.locator(retention)).toHaveValue('168');
+  await page.keyboard.press('Escape');
+  await expect(page.locator(retention)).toHaveCount(0);
+  // A number field without a unit (Usenet connections) is unchanged: [-] value [+].
+  await openSettings(page, 'downloads');
+  const plain = await page.evaluate(() => {
+    const input = [...document.querySelectorAll('#view-settings .runtime-cap-stepper > input')]
+      .find(node => node.getClientRects().length && node.dataset.setting && !node.closest('.dp-action-field'));
+    return input && `#view-settings [data-setting="${input.dataset.setting}"]`;
+  });
+  expect(plain).toBeTruthy();
+  expect(await stepperOrder(page, [plain])).toEqual(expected([plain], null));
+
+  // At a phone width, in Arabic (right to left): the same order, mirrored.
+  await unitFieldsIn(page, 'maintenance');
+  await page.setViewportSize({width: 390, height: 900});
+  await page.evaluate(() => window.DPI18n.setLocale('ar', {catalog: '/i18n/ar.js', dir: 'rtl'}));
+  await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
+  await motionSettled(page, '#view-settings');
+  const rtl = await stepperOrder(page, UNIT_FIELDS.maintenance.map(key => `#view-settings [data-setting="${key}"]`));
+  expect(rtl.map(({dir, ordered, inside}) => ({dir, ordered, inside})))
+    .toEqual(UNIT_FIELDS.maintenance.map(() => ({dir: 'rtl', ordered: true, inside: true})));
+});

@@ -321,7 +321,7 @@ def test_update_check_interval_moved_and_states_its_unit_inside_the_field():
     # The interval drives the in-app update notice too (WS27), and 0 turns both off.
     assert says(cells, "Set how often DownloadPulse checks for a newer release and shows the update notice. "
                        "Enter 0 to turn off both the checks and the notice.")
-    assert "embedAction: fieldUnit(say('settings.unit.hours'))" in cells
+    assert "unit: say('settings.unit.hours')" in cells
     # The delivery row no longer holds it.
     delivery = block(card, "dp-settings-notifications-delivery-row", "disclosureSection(")
     assert "update_check_interval_hours" not in delivery
@@ -336,7 +336,7 @@ def test_statistics_reporting_is_three_standard_controls_and_no_disclosure():
     assert labelled(card, "input('stats_report_interval_hours', ", "Automatic Report Interval")
     assert "Automatic Report Interval (Hours Between Reports)" not in source(RUNTIME)
     assert says(card, "Set how often DownloadPulse sends statistics reports. Enter 0 to disable automatic reports.")
-    assert "embedAction: fieldUnit(say('settings.unit.hours'))" in card
+    assert "unit: say('settings.unit.hours')" in card
     assert labelled(card, "selectField('stats_report_window_hours', ", "Report Window")
     assert says(card, "Choose how much recent activity each statistics report includes.")
     for hours, step, words in ((24, "day", "24 hours"), (168, "week", "7 days"), (720, "month", "30 days"), (8760, "year", "1 year")):
@@ -596,6 +596,11 @@ def test_the_in_field_unit_is_a_reading_not_a_control():
     # The unit is aria-hidden and untabbable because the field's own label
     # already names the setting.
     assert 'aria-hidden="true"' in block(source(RUNTIME), "function fieldUnit(text)", "const CONFIGURED_SECRET_MASK")
+    # [-] value unit [+]: the number field draws its unit between its control
+    # and its steps (1.0.18 C7), never after the plus.
+    stepper = block(source(RUNTIME), "function numberStepper(control, label, unit = '')", "function named(")
+    assert "${named(control, label)}${unit}${" in stepper
+    assert "options.unit ? fieldUnit(options.unit) : ''" in source(RUNTIME)
 
 
 def test_this_page_declares_no_lookalike_of_a_shared_primitive():

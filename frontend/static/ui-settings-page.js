@@ -1046,10 +1046,11 @@
     ].filter(Boolean).join(' ');
     const field =
       `<input class="input" id="${id}" data-setting="${html(key)}" type="${html(type)}" value="${html(value)}" ${attrs}>`;
-    const bare = type === 'number' ? numberStepper(field, label) : field;
-    // A field-local action lives inside the field, through the one primitive.
-    const control = options.embedAction
-      ? embeddedActionField(bare, options.embedAction, options.controlClass)
+    const bare = type === 'number' ? numberStepper(field, label, options.unit ? fieldUnit(options.unit) : '') : field;
+    // A field-local action -- or a number field's unit, drawn by its stepper --
+    // lives inside the field's one border, through the one primitive.
+    const control = options.embedAction || options.unit
+      ? embeddedActionField(bare, options.embedAction || '', options.controlClass)
       : bare;
     // The SAME control, in whichever of the two Settings field grammars the
     // caller asked for. Nothing about the control -- its bounds, its commit
@@ -1211,11 +1212,16 @@
    * the control as it was, its minus and plus inside its two ends. The steps
    * FOLLOW the control in the markup, so a label wrapping the field still
    * labels the control, and they are no tab stops: the control's own arrow
-   * keys step it, as before. Each is named for its field. */
-  function numberStepper(control, label) {
+   * keys step it, as before. Each is named for its field.
+   *
+   * A field that carries a UNIT (fieldUnit) draws ``[-] value unit [+]``: the
+   * unit is the stepper's own, between the control and its steps, so the value
+   * reads with its unit and the plus stays the field's last thing. */
+  function numberStepper(control, label, unit = '') {
     const step = (delta, key) => `<button type="button" class="runtime-cap-step" data-step="${delta}" data-dp-number-step="${delta}" tabindex="-1"${
       keyed(null, {'aria-label': say(key, {field: label})})}>${window.DPIcons?.svg ? window.DPIcons.svg(delta < 0 ? 'minus' : 'plus') : ''}</button>`;
-    return `<div class="runtime-cap-stepper">${named(control, label)}${step(-1, 'settings.number.decrease')}${step(1, 'settings.number.increase')}</div>`;
+    return `<div class="runtime-cap-stepper${unit ? ' runtime-cap-stepper--unit' : ''}">${named(control, label)}${unit}${
+      step(-1, 'settings.number.decrease')}${step(1, 'settings.number.increase')}</div>`;
   }
   /* A stepped input inside a wrapping <label> would take its accessible name from
    * all of that label's content, its steps' names included ("Port Decrease Port
@@ -3820,7 +3826,7 @@
           input('update_check_interval_hours', say('settings.notifications.update_interval'), s.update_check_interval_hours ?? 12, {
             type: 'number', min: 0, max: 168, step: 1,
             hint: say('settings.notifications.update_interval_hint'),
-            embedAction: fieldUnit(say('settings.unit.hours')),
+            unit: say('settings.unit.hours'),
             controlClass: 'dp-settings-unit-field',
           }),
         ],
@@ -3849,7 +3855,7 @@
           ${input('stats_report_interval_hours', say('settings.reports.interval'), s.stats_report_interval_hours ?? 0, {
             type: 'number', min: 0, max: 168, step: 1,
             hint: say('settings.reports.interval_hint'),
-            embedAction: fieldUnit(say('settings.unit.hours')),
+            unit: say('settings.unit.hours'),
             controlClass: 'dp-settings-unit-field',
             inline: true, className: 'dp-settings-report-interval-row',
           })}
@@ -4544,8 +4550,8 @@
           `<span class="dp-settings-auth-duration-control">${embeddedActionField(
             numberStepper(`<input class="input" id="${lifetimeId}" data-setting="auth_session_lifetime_hours" type="number"
                    min="1" max="168" value="${html(a.session_lifetime_hours || 12)}"
-                  ${keyed(null, {'aria-label': say('settings.auth.session_lifetime_label')})} ${commitAttributes('auth_session_lifetime_hours')}>`, say('settings.auth.session_lifetime')),
-            fieldUnit(say('settings.unit.hours')))}</span>`,
+                  ${keyed(null, {'aria-label': say('settings.auth.session_lifetime_label')})} ${commitAttributes('auth_session_lifetime_hours')}>`, say('settings.auth.session_lifetime'),
+              fieldUnit(say('settings.unit.hours'))), '')}</span>`,
           {className: 'dp-settings-auth-session-lifetime'})}
         ${inlineField('', say('settings.auth.sessions'), say('settings.auth.sessions_hint'),
           `<span class="dp-settings-auth-session-count-value" data-auth-session-count>${html(a.session_count ?? 0)}</span>`,
@@ -6744,7 +6750,7 @@
           <span class="form-label"${keyed(say('settings.profiles.path_summary'))}>${html(t('settings.profiles.path_summary'))}</span>
           <div class="dp-profile-path-summary-route" data-profile-path-route></div>
         </div>
-        ${field('retention_hours', say('settings.profiles.column.retention'), embeddedActionField(numberStepper('<input class="input" data-profile-input="retention_hours" type="number" min="1" max="8760" step="1"' + keyed(null, {'aria-label': say('settings.profiles.retention_label')}) + '>', say('settings.profiles.column.retention')), fieldUnit(say('settings.unit.hours'))),
+        ${field('retention_hours', say('settings.profiles.column.retention'), embeddedActionField(numberStepper('<input class="input" data-profile-input="retention_hours" type="number" min="1" max="8760" step="1"' + keyed(null, {'aria-label': say('settings.profiles.retention_label')}) + '>', say('settings.profiles.column.retention'), fieldUnit(say('settings.unit.hours'))), ''),
           say('settings.profiles.retention_hint'))}
         <p class="dp-profile-error" data-profile-error role="alert" hidden></p>
       </div>
@@ -7394,29 +7400,29 @@
           input('backup_interval_hours', say('settings.backups.interval'), s.backup_interval_hours ?? 24, {
             type: 'number', min: 1, max: 168,
             hint: say('settings.backups.interval_hint'),
-            embedAction: fieldUnit(say('settings.unit.hours')), controlClass: 'dp-settings-unit-field',
+            unit: say('settings.unit.hours'), controlClass: 'dp-settings-unit-field',
           }),
           input('backup_keep_days', say('settings.backups.keep_days'), s.backup_keep_days ?? 7, {
             type: 'number', min: 1, max: 365,
             hint: say('settings.backups.keep_days_hint'),
-            embedAction: fieldUnit(say('settings.unit.days')), controlClass: 'dp-settings-unit-field',
+            unit: say('settings.unit.days'), controlClass: 'dp-settings-unit-field',
           }),
           input('backup_max_retained', say('settings.backups.max_retained'), s.backup_max_retained ?? 7, {
             type: 'number', min: 1, max: 365,
             hint: say('settings.backups.max_retained_hint'),
-            embedAction: fieldUnit(say('settings.unit.backups')), controlClass: 'dp-settings-unit-field',
+            unit: say('settings.unit.backups'), controlClass: 'dp-settings-unit-field',
           }),
         ),
         tuningGroup(
           input('stats_snapshot_interval_minutes', say('settings.backups.snapshot_interval'), s.stats_snapshot_interval_minutes ?? 60, {
             type: 'number', min: 0, max: 1440,
             hint: say('settings.backups.snapshot_interval_hint'),
-            embedAction: fieldUnit(say('settings.unit.minutes')), controlClass: 'dp-settings-unit-field',
+            unit: say('settings.unit.minutes'), controlClass: 'dp-settings-unit-field',
           }),
           input('stats_snapshot_keep_days', say('settings.backups.snapshot_keep_days'), s.stats_snapshot_keep_days ?? 30, {
             type: 'number', min: 1, max: 365,
             hint: say('settings.backups.snapshot_keep_days_hint'),
-            embedAction: fieldUnit(say('settings.unit.days')), controlClass: 'dp-settings-unit-field',
+            unit: say('settings.unit.days'), controlClass: 'dp-settings-unit-field',
           }),
         ),
       ), false, say('settings.backups.additional_short'))}

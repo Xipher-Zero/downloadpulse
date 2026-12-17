@@ -221,9 +221,10 @@ def test_the_five_settings_keep_every_unit_range_and_hint_they_had():
         assert "type: 'number'" in cell, key
         assert bounds in cell, key
         assert says(cell, hint), key
-        # The unit is carried by the shared in-field unit primitive, which is
-        # why the title no longer has to repeat it in parentheses.
-        assert f"embedAction: fieldUnit(say('settings.unit.{unit}'))" in cell and english(f"settings.unit.{unit}") == unit, key
+        # The unit is carried by the shared number field itself ([-] value unit
+        # [+], numberStepper), which is why the title no longer has to repeat it
+        # in parentheses.
+        assert f"unit: say('settings.unit.{unit}')" in cell and english(f"settings.unit.{unit}") == unit, key
     for verbose in ("(Hours Between Backups)", "(Days to Keep)", "(Minutes Between Snapshots)"):
         assert verbose not in source(RUNTIME), verbose
 
