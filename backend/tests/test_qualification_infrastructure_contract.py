@@ -1043,6 +1043,87 @@ def test_normalization_removes_only_volatile_noise() -> None:
     assert fc.normalize_text("Timeout: 8000ms") != fc.normalize_text("Timeout: 45000ms")
 
 
+# The measured value a browser ordering matcher received and a CPython object address are
+# volatile: one mechanism, one signature (observed splits: ledger observations of
+# dashboard-decorative-pulse, section-navigator-index, ui-motion-navigation, test_v114_transfer_eta
+# and the package/license fullmatch cases). Thresholds, equality operands, labels, versions, code
+# lines and every pytest number are not: a pytest value is never judged incidental, computed or not.
+def _ordering(received, *, matcher="toBeLessThan", expected="< 17.3646", code="expect(h).toBeLessThan(c * 0.99);"):
+    return f"Error: expect(received).{matcher}(expected)\nExpected: {expected}\nReceived: {received}\n{code}"
+
+
+def test_measured_values_of_one_mechanism_share_one_signature() -> None:
+    assert len({fc.normalize_text(_ordering(value)) for value in ("17.39", "17.44", "17.49")}) == 1
+    assert fc.normalize_text(_ordering("17.39")).split("\n")[2] == "Received: <measured>"
+    for matcher in ("toBeGreaterThan", "toBeGreaterThanOrEqual", "toBeLessThan", "toBeLessThanOrEqual", "not.toBeLessThan"):
+        assert fc.normalize_text(_ordering("2", matcher=matcher)) == fc.normalize_text(_ordering("1", matcher=matcher)), matcher
+    assert fc.normalize_text(_ordering("2078.5999999999767", expected="< 1600")) == \
+        fc.normalize_text(_ordering("2070.5999999999767", expected="< 1600"))
+    generator = "failure|assert False\n+ where False = all(<generator object t.<locals>.<genexpr> at {}>)"
+    assert fc.normalize_text(generator.format("0x7472705932a0")) == fc.normalize_text(generator.format("0x75640be2d490"))
+    # Normalizing twice changes nothing (the ledger normalizes the classifier's signature again).
+    for text in (_ordering("17.39"), generator.format("0x7472705932a0")):
+        assert fc.normalize_text(fc.normalize_text(text)) == fc.normalize_text(text)
+
+
+def test_meaningful_numbers_stay_distinct() -> None:
+    # The threshold, the matcher, the code line and a non-finite received state.
+    assert fc.normalize_text(_ordering("17.39")) != fc.normalize_text(_ordering("17.39", expected="< 18.5"))
+    assert fc.normalize_text(_ordering("2", matcher="toBeLessThan")) != fc.normalize_text(_ordering("2", matcher="toBeGreaterThan"))
+    assert fc.normalize_text(_ordering("2", code="expect(grow.between).toBeGreaterThanOrEqual(3);")) != \
+        fc.normalize_text(_ordering("2", code="expect(shrink.between).toBeGreaterThanOrEqual(3);"))
+    assert fc.normalize_text(_ordering("NaN")) != fc.normalize_text(_ordering("17.39"))
+    assert fc.normalize_text(_ordering("Infinity")) != fc.normalize_text(_ordering("17.39"))
+    # Equality matchers: a different received value is a different state, numeric or not.
+    equal = "Error: expect(received).toBe(expected) // Object.is equality\nExpected: 3\nReceived: {}\nexpect(n).toBe(3);"
+    assert fc.normalize_text(equal.format("2")) != fc.normalize_text(equal.format("4"))
+    assert fc.normalize_text(equal.format("2.0000001")) != fc.normalize_text(equal.format("2.0000002"))
+    # Labels a test prints to name its sub-case.
+    label = "Error: help 1480->1640 at {}px a frame\nexpect(received).toBe(expected) // Object.is equality\nExpected: true\nReceived: false"
+    assert fc.normalize_text(label.format("8")) != fc.normalize_text(label.format("16"))
+    # pytest: integers, versions and short authored constants keep their values.
+    assert fc.normalize_text("failure|AssertionError: assert '1.65.2' == '1.62.1'") != \
+        fc.normalize_text("failure|AssertionError: assert '1.66.0' == '1.65.2'")
+    assert fc.normalize_text("failure|assert 3 == 4") != fc.normalize_text("failure|assert 5 == 4")
+    assert fc.normalize_text("failure|assert (0.9 <= (0.6 + 0.25))") != fc.normalize_text("failure|assert (0.9 <= (0.5 + 0.25))")
+    assert fc.normalize_text("failure|assert '1.2.3456789' == 'x'") != fc.normalize_text("failure|assert '1.2.3456788' == 'x'")
+    # pytest: no number is judged incidental -- not by its precision, not because pytest explains
+    # it as computed, not in an ordering comparison. Each keeps its value, byte for byte.
+    assert fc.normalize_text("failure|assert 0.1234567 == 0.5000001") != fc.normalize_text("failure|assert 0.7654321 == 0.5000002")
+    assert fc.normalize_text("failure|assert 0.1234567 == 0.5000001") == "failure|assert 0.1234567 == 0.5000001"
+    computed = "failure|assert {0} >= 0.9\n+ where {0} = float('{0}')"
+    assert fc.normalize_text(computed.format("0.4")) != fc.normalize_text(computed.format("0.6"))
+    timing = "failure|assert ({0} <= (0.6 + 0.25))\n+ where {0} = max([{1}, {0}, 0.5178826320000098])"
+    assert fc.normalize_text(timing.format("2.2408094239999627", "0.5145047669999485")) == \
+        timing.format("2.2408094239999627", "0.5145047669999485")
+    assert fc.normalize_text(timing.format("2.2408094239999627", "0.5145047669999485")) != \
+        fc.normalize_text(timing.format("1.0163327949999257", "0.5115004310000586"))   # ledger split kept
+    explained = "failure|assert ({0} <= {1})\n+ where {0} = max([{0}])"
+    assert fc.normalize_text(explained.format("0.9123456", "0.8500001")) != fc.normalize_text(explained.format("0.9123456", "0.8500002"))
+    assert fc.normalize_text("failure|assert (0.9123456 <= 0.85)") != fc.normalize_text("failure|assert (0.9654321 <= 0.85)")
+    rate = "failure|AssertionError: ({0}, {1})\nassert {0} >= ((4194304 - (1.25 * {1})) - 262144)"
+    assert fc.normalize_text(rate.format("2917770.4545454546", "524980.3315167907")) != \
+        fc.normalize_text(rate.format("2943993.0833333335", "523697.046986245"))   # no explanation: kept (ledger split remains)
+    assert fc.normalize_text("failure|assert 2 >= 3\n+ where 2 = len([404, 503])") != \
+        fc.normalize_text("failure|assert 1 >= 3\n+ where 1 = len([500])")
+    explained_eq = "failure|assert {0} == 0.5\n+ where {0} = max([{0}])"
+    assert fc.normalize_text(explained_eq.format("0.1234567")) != fc.normalize_text(explained_eq.format("0.7654321"))
+    assert fc.normalize_text("failure|AssertionError: status 404") != fc.normalize_text("failure|AssertionError: status 503")
+    # A long float anywhere else keeps its value.
+    assert fc.normalize_text("Error: ratio 0.5145047669999485") != fc.normalize_text("Error: ratio 0.5115004310000586")
+    # An address is only CPython's "<... at 0x...>" form.
+    assert fc.normalize_text("failure|assert 0x7472705932a0 == 0") != fc.normalize_text("failure|assert 0x75640be2d490 == 0")
+
+
+def test_a_reproduction_with_another_measured_value_is_the_same_failure() -> None:
+    # The candidate-vs-anchor comparison counts it as a reproduction, not as an "other" failure.
+    full = fc.normalize_text(_ordering("17.39"))
+    runs = [fc.Outcome("c", "failed", fc.normalize_text(_ordering("17.44"))),
+            fc.Outcome("c", "failed", fc.normalize_text(_ordering("17.39", expected="< 18.5"))),
+            fc.Outcome("c", "passed")]
+    assert fc._split(runs, full) == (3, 1, 1)
+
+
 def test_browser_signature_ignores_call_log_and_stack_but_not_assertion_or_code_line() -> None:
     def signature(error):
         document = pw_doc([(CASE_FILE, CASE_TITLE, error)])

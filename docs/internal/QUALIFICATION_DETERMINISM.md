@@ -124,9 +124,16 @@ Browser: relative spec path, the full test title, and a normalized failure signa
 assertion header without its `Call log`, plus the failing source line). pytest: the exact
 node id and a normalized failure signature. Normalization removes volatile noise only:
 temporary and workspace paths, timestamps, workflow/run ids, commit SHAs, UUID literals,
-localhost ports, ANSI codes, stack-frame paths and line/column numbers. It never removes a
-different assertion, a different exception category, a different failing test, or a
-different expected/actual semantic state.
+localhost ports, ANSI codes, stack-frame paths and line/column numbers, CPython object
+addresses (`<... at 0x...>`), and measured values: the finite number an ordering matcher
+(`toBeGreaterThan[OrEqual]`, `toBeLessThan[OrEqual]`) printed as `Received:` (its matcher,
+`Expected:` threshold and code line stay). No value in a pytest assertion is normalized (object
+addresses aside): neither its precision nor pytest's explanation of it as computed establishes that
+it is incidental, so a pytest measurement that differs between runs still splits its failure (a
+reviewed family decision, §13). It never removes a different assertion, a different exception
+category, a different failing test, a threshold, a sub-case label, an equality operand or an
+equality matcher's received value, a non-finite received value (`NaN`, `Infinity`), or a different
+expected/actual semantic state.
 
 ## 4. Bounded diagnostic budget
 
@@ -508,8 +515,14 @@ a case is never counted twice for one execution.
 **Signatures.** A family is never inferred from a file name, a test name or a broad timeout
 string: the report groups by exact `(case, signature id)`. Note that the generic
 `Test timeout of 45000ms exceeded.` signature is shared by unrelated cases, and that
-normalization keeps numbers, so one mechanism can carry several signature ids (e.g. differing
-received values). Relating them is a reviewed decision recorded as family members.
+normalization keeps every number it is not shown to be volatile (§3, "Normalized failure
+identity"), so one mechanism can still carry several signature ids (e.g. a measured timing or rate
+in a pytest message, a differing count under an equality matcher). Relating them is a reviewed decision recorded as family
+members.
+Observations are immutable: one collected before the measured-value and object-address
+normalization (1.0.18) keeps its signature id, and family members naming those ids keep matching
+them; a later recurrence of the same mechanism carries the new id and joins a family only by a
+reviewed member addition.
 
 **Families** (`families.json`, validated by `validate`): `id`, `title`, `status`
 (`unresolved`, `established-test-defect`, `established-product-defect`, `valid-test`,

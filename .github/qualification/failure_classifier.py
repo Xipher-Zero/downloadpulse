@@ -187,12 +187,23 @@ _WORKSPACE_RE = re.compile(r"(?:[A-Za-z]:)?(?:[\\/][^\s\\/'\":)]+)+?[\\/](?=(?:f
 _LOCATION_RE = re.compile(r":\d+:\d+\b")
 _PYTEST_LOCATION_RE = re.compile(r"(\.py):\d+\b")
 _WS_RE = re.compile(r"[ \t]+")
+# Measured values (QUALIFICATION_DETERMINISM.md "Normalized failure identity"). An ordering
+# matcher's failure is one state -- the measurement fell on the wrong side of its threshold --
+# whatever value was measured: its Received value (a finite number only; NaN or Infinity is a
+# different state) is volatile, while the matcher, the Expected threshold and the code line stay.
+# Equality matchers keep their Received value: there a different value is a different state.
+_ORDERING_MATCHER_RE = re.compile(r"expect\(received\)\.(?:not\.)?toBe(?:GreaterThan|LessThan)(?:OrEqual)?\(expected\)")
+_RECEIVED_NUMBER_RE = re.compile(r"(?m)^([ \t]*Received:[ \t]*)-?\d+(?:\.\d+)?(?:e[+-]?\d+)?[ \t]*$")
+# CPython's default repr names an object by its memory address ("<function f at 0x7f...>"): a
+# per-process value, never part of what failed.
+_OBJECT_ADDRESS_RE = re.compile(r"(?<= at )0x[0-9a-f]{4,16}(?=>)")
 
 
 def normalize_text(text: str | None) -> str:
-    """Strip volatile noise (temp paths, timestamps, ids, ports) and nothing else.
+    """Strip volatile noise (temp paths, timestamps, ids, ports, object addresses, an ordering
+    matcher's received measurement) and nothing else.
 
-    Assertion text, exception categories, expected/actual semantic state and
+    Assertion text, exception categories, expected/actual semantic state, thresholds and
     the failing test identity are deliberately preserved.
     """
     value = (text or "").replace("\r\n", "\n").replace("\r", "\n")
@@ -209,6 +220,9 @@ def normalize_text(text: str | None) -> str:
     value = _RUN_ID_RE.sub(lambda m: f"{m.group(1)}{m.group(2)}<run-id>", value)
     value = _LOCATION_RE.sub(":<line>:<col>", value)
     value = _PYTEST_LOCATION_RE.sub(r"\1:<line>", value)
+    value = _OBJECT_ADDRESS_RE.sub("<address>", value)
+    if _ORDERING_MATCHER_RE.search(value):
+        value = _RECEIVED_NUMBER_RE.sub(r"\1<measured>", value)
     lines = [_WS_RE.sub(" ", line).strip() for line in value.split("\n")]
     return "\n".join(line for line in lines if line)
 

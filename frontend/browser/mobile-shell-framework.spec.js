@@ -348,27 +348,51 @@ test.describe('handheld shell, open runtime (every capability)', () => {
   // The same gap from the desktop sidebar, for a page whose owner keeps state of
   // its own: the Activity Log, chosen before its owner has run, is named at once
   // and, once it has, loads with the session's Auto Refresh choice (on) in force.
-  test('the Activity Log chosen from the sidebar before its owner has loaded is named at once and loads following the journal', async ({page}) => {
-    const errors = [];
-    page.on('pageerror', error => errors.push(error.message));
-    let release;
-    const held = new Promise(resolve => { release = resolve; });
-    await page.route(/\/ui-activity-log-runtime\.js(\?|$)/, async route => { await held; await route.continue(); });
-    await noFonts(page);
-    await noPulse(page);
-    await page.setViewportSize({width: 1280, height: 900});
-    await page.goto('/', {waitUntil: 'commit'});
-    await page.waitForFunction(() => document.querySelector('#shell-dock .dp-shell-dock-item'));
-    expect(await page.evaluate(() => [document.readyState, typeof window.DPActivityLog])).toEqual(['interactive', 'undefined']);
-    await page.locator('#sidebar .nav-item[data-view="events"]').click();
-    await expect(page.locator('#page-title')).toHaveText('Activity Log');
-    await expect(page.locator('#view-events')).toHaveClass(/\bactive\b/);
-    expect(errors).toEqual([]);
-    release();
-    await expect(page.locator('#event-list')).not.toHaveAttribute('aria-busy', 'true');
-    await expect(page.locator('#ev-live')).toBeChecked();
-    expect(errors).toEqual([]);
-  });
+  // Loaded means the journal's answer is on screen: its one row, or, for an
+  // empty journal, the empty state. The shell's "Loading…" (in the markup before
+  // any request), a placeholder or a load failure is neither.
+  for (const {name, items, shown} of [
+    {name: 'one event', items: [{id: 7, severity: 'info', category: 'transfer', type: 'transfer.synthetic',
+                                 message: 'Early press event', transfer_id: 7, occurred_at: '2026-12-17T12:00:00Z'}],
+     shown: {rows: ['Early press event'], empty: null}},
+    {name: 'no events', items: [], shown: {rows: [], empty: 'No events recorded yet.'}},
+  ]) {
+    test(`the Activity Log chosen from the sidebar before its owner has loaded is named at once and loads following the journal (${name})`, async ({page}) => {
+      const errors = [];
+      page.on('pageerror', error => errors.push(error.message));
+      let release;
+      const held = new Promise(resolve => { release = resolve; });
+      await page.route(/\/ui-activity-log-runtime\.js(\?|$)/, async route => { await held; await route.continue(); });
+      await noFonts(page);
+      await noPulse(page);
+      const answered = [];
+      await page.route('**/api/events?**', route => {
+        answered.push(route.request().url());
+        return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({
+          items, limit: 50, snapshot: items.length ? items[0].id : 0, has_more: false, next_before: null,
+          more_after_next: false, newer_available: false, window_start: null,
+          search: {text: 'none', pending: 0, complete: true}})});
+      });
+      await page.setViewportSize({width: 1280, height: 900});
+      await page.goto('/', {waitUntil: 'commit'});
+      await page.waitForFunction(() => document.querySelector('#shell-dock .dp-shell-dock-item'));
+      expect(await page.evaluate(() => [document.readyState, typeof window.DPActivityLog])).toEqual(['interactive', 'undefined']);
+      await page.locator('#sidebar .nav-item[data-view="events"]').click();
+      await expect(page.locator('#page-title')).toHaveText('Activity Log');
+      await expect(page.locator('#view-events')).toHaveClass(/\bactive\b/);
+      expect(errors).toEqual([]);
+      release();
+      const list = page.locator('#event-list');
+      await expect(list.locator('.dp-activity-row .dp-activity-message')).toHaveText(shown.rows);
+      if (shown.empty === null) await expect(list.locator(':scope > .empty')).toHaveCount(0);
+      else await expect(list.locator(':scope > .empty')).toHaveText([shown.empty]);
+      await expect(list.locator('.dp-activity-placeholder')).toHaveCount(0);
+      await expect(list).not.toHaveAttribute('aria-busy', 'true');
+      expect(answered.length).toBeGreaterThan(0);
+      await expect(page.locator('#ev-live')).toBeChecked();
+      expect(errors).toEqual([]);
+    });
+  }
 
   test('the header: the page title, the live speed from the runtime fact, active/max and the cap; no Pause controls', async ({page}) => {
     let live = 5 * 1048576;
