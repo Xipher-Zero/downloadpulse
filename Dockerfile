@@ -60,10 +60,13 @@ LABEL org.opencontainers.image.licenses="GPL-2.0-or-later"
 # CVE-2026-84782, fixed by Trixie security update 3.5.7-1~deb13u3; apt and
 # libapt-pkg7.0 CVE-2026-109518 (3.0.4), zlib1g CVE-2026-85091
 # (1:1.3.dfsg+really1.3.1-1+deb13u1), and glibc (libc6, libc-bin)
-# CVE-2026-136270, fixed by 2.41-12+deb13u6 (found on 1d49860).
+# CVE-2026-136270, fixed by 2.41-12+deb13u6 (found on 1d49860); and
+# shadow-utils (login.defs, passwd) CVE-2026-150246, fixed by
+# 1:4.17.5-0+deb13u1 (found by the scheduled scan of the 1.0.16 image,
+# run 49758686316).
 # Re-querying the registry confirmed no newer manifest-list digest is
 # published for this tag yet, so this is a deliberate, NAMED, --only-upgrade
-# of exactly those twelve packages to whatever the current apt snapshot serves
+# of exactly those fourteen packages to whatever the current apt snapshot serves
 # -- not a blanket upgrade of the whole base layer, and not a version pin
 # (Debian's repository is a moving target regardless; see policy section 2).
 # If a future base-digest refresh already carries these fixes, this line
@@ -103,7 +106,9 @@ RUN printf '%s\n' \
     libapt-pkg7.0 \
     zlib1g \
     libc6 \
-    libc-bin && \
+    libc-bin \
+    login.defs \
+    passwd && \
     apt-get install -y --no-install-recommends \
     /tmp/aria2/aria2_*.deb \
     /tmp/aria2/libaria2-0_*.deb \

@@ -78,7 +78,9 @@ def test_a_ticket_is_redeemed_once_in_time_and_a_new_launch_ends_the_old_credent
     assert not desktop_control.window_ticket_outstanding("a" * 22)
     assert credential and desktop_control.window_credential_valid(credential)
     assert desktop_control.redeem_window_ticket("a" * 22) is None                 # once only
-    assert not desktop_control.window_credential_valid("x" + credential[1:])
+    # A credential differing in its first character (never equal to the real one, whatever it begins with).
+    altered = ("y" if credential[0] == "x" else "x") + credential[1:]
+    assert altered != credential and not desktop_control.window_credential_valid(altered)
     desktop_control.issue_window_ticket("c" * 22)                                 # a new launch
     assert not desktop_control.window_credential_valid(credential)
     now[0] += desktop_control.WINDOW_TICKET_SECONDS

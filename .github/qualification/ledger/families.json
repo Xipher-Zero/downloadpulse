@@ -4065,6 +4065,44 @@
           "note": "second member settings-field-validation (candidate 4); corrected with direct-sources-rsync for candidate 5"
         }
       ]
+    },
+    {
+      "id": "py-ac01-window-credential-tamper-collision",
+      "kind": "intermittent",
+      "domain": "pytest",
+      "title": "The altered-credential check builds 'x' + credential[1:], which is the credential itself when it begins with 'x'",
+      "status": "established-test-defect",
+      "members": [
+        {
+          "case_id": "tests/test_ac01_desktop_window.py::test_a_ticket_is_redeemed_once_in_time_and_a_new_launch_ends_the_old_credential",
+          "signature_id": "sha256:4c2169839b890a1ac3e9c54368baea25517f84582fcbfca689daa2f3b7cafb29"
+        }
+      ],
+      "design": "defective fixture: the 'altered' credential replaced the first character with a fixed 'x'; a random token_urlsafe credential begins with 'x' with probability 1/64, and then the altered value equals the real one and is (correctly) valid",
+      "cause": {
+        "classification": "fixture truth: the failure message shows the altered value 'x' + 'nQS9BMD4…', i.e. the credential was 'xnQS9BMD4…'; window_credential_valid compares with secrets.compare_digest and is correct",
+        "confidence": "established"
+      },
+      "materiality": "one observation (49680214440 contract 2/8, Dependabot PR on 5cd47890 base; classifier INCONCLUSIVE); expected about 1 in 64 executions of the case on any branch",
+      "rationale": "the altered value now differs from the credential by construction (first character 'y' when it is 'x', else 'x') and the test asserts the difference before asserting refusal; every other assertion unchanged",
+      "evidence": [
+        "ledger: 49680214440/1",
+        "release-1.0.17/QUALIFICATION.md"
+      ],
+      "correction": {
+        "commit": null,
+        "description": "test_ac01_desktop_window.py: altered = ('y' if credential[0] == 'x' else 'x') + credential[1:]; assert altered != credential and not valid(altered)"
+      },
+      "closure": null,
+      "related": [],
+      "residual": "Close as corrected when the 1.0.17 release candidate's Tests run passes the case.",
+      "history": [
+        {
+          "date": "2026-12-16",
+          "status": "established-test-defect",
+          "note": "1.0.17 release intake; corrected for the release candidate"
+        }
+      ]
     }
   ]
 }
