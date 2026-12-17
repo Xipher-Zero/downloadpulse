@@ -4573,6 +4573,44 @@
           "note": "1.0.17 release local qualification Q2 (e3fcaf4e image, --network none pods); corrected for the release candidate"
         }
       ]
+    },
+    {
+      "id": "pw-1017-page-entry-before-owners",
+      "kind": "intermittent",
+      "domain": "browser",
+      "status": "established-product-defect",
+      "title": "A page chosen between deferred scripts throws in navigateTo; the heading is never published and the page never loads",
+      "members": [
+        {
+          "case_id": "easy-advanced-presentation.spec.js › the password-auth runtime › E11/E13/E01/E18: a User's bell opens their own Notifications at 320; Easy omits Statistics Reporting there, on every device",
+          "signature_id": "*"
+        }
+      ],
+      "design": "valid test: a User's dock bell opens their Notifications (the press is the person's, as early as the dock is live)",
+      "cause": {
+        "classification": "product: app.js builds the dock and sidebar handlers at top level, but each page's entry work (loadSettings, loadHelp, loadDetailedStats, DPDownloads, DPActivityLog) is defined by a later deferred script; a press between deferred scripts threw ReferenceError inside DPMotion.slide's commit (outside its try), so the companion heading was abandoned and the page's entry work never ran. CI trace pageError 'loadSettings is not defined at navigateTo' at the click; snapshot kept #page-title's first-paint data-i18n (showPageHeading never ran)",
+        "confidence": "established"
+      },
+      "materiality": "user-visible: a page chosen while the app is still loading shows its view without its heading or content",
+      "rationale": "at the navigation owner: the page is shown and named at once, and its entry work waits for DOMContentLoaded (every deferred owner has run; readyState is already 'interactive' then) and runs for the page shown at that moment. Deterministic regression: mobile-shell-framework.spec.js holds ui-settings-page.js and presses in the gap (fails on 4d56b655 with the CI symptom, passes with the fix)",
+      "evidence": [
+        "release-1.0.17/QUALIFICATION.md (Core CI on candidate 3)",
+        "Browser Runtime run 49988888765, browser-runtime 2/11, classification INFRASTRUCTURE_FAILURE (no anchor), isolated candidate 1/8"
+      ],
+      "correction": {
+        "commit": null,
+        "description": "app.js enterPage(); ui-activity-log-runtime.js takes the session's Auto Refresh choice when it arrives on the page shown; mobile-shell-framework.spec.js early-press cases (Settings from the dock, Activity Log from the sidebar)"
+      },
+      "closure": null,
+      "related": [],
+      "residual": "Close as corrected when the release candidate's Browser Runtime passes the case and the new regression case.",
+      "history": [
+        {
+          "date": "2026-12-17",
+          "status": "established-product-defect",
+          "note": "first observation, 1.0.17 release CI on 4d56b655; source-first from the CI trace"
+        }
+      ]
     }
   ]
 }

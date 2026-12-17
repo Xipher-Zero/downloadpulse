@@ -160,16 +160,40 @@ function navigateTo(el, {heading = true, address = 'push'} = {}) {
   document.dispatchEvent(new CustomEvent('downloadpulse:navigation', {detail:{view:v,title}}));
   syncDashboardSparkPulses();
   if (v === 'dashboard') { loadStats(); loadRecent(); }
-  // Every sidebar selection is a new entry: Downloads opens on page 1 (its
-  // search, filter and order are kept), Settings on Services, Help on Quick Start
-  // -- or, a released desktop window, on what it showed (DPWindowState).
+  else enterPage(v);
+  syncShellDock();
+  setSidebarOverlay(false);
+}
+
+/* A page's own entry work, by its owner (a later deferred script than this
+ * one). Every sidebar selection is a new entry: Downloads opens on page 1 (its
+ * search, filter and order are kept), Settings on Services, Help on Quick
+ * Start -- or, a released desktop window, on what it showed (DPWindowState).
+ * The shell is live before every owner has run: deferred scripts run in order,
+ * and a press can arrive between them (a page chosen at once, while later
+ * owners are still arriving). Such a page is shown and named at once, and its
+ * entry work waits for DOMContentLoaded -- dispatched only once every
+ * deferred script has run (readyState is already "interactive" while they
+ * run, so it cannot tell) -- and is done for the page shown then, once. */
+let _pageOwnersLoaded = false;
+document.addEventListener('DOMContentLoaded', () => { _pageOwnersLoaded = true; }, {once: true});
+let _pageEntryHeld = false;
+function enterPage(v) {
+  if (!_pageOwnersLoaded) {
+    if (_pageEntryHeld) return;
+    _pageEntryHeld = true;
+    document.addEventListener('DOMContentLoaded', () => {
+      _pageEntryHeld = false;
+      const shown = document.querySelector('.view.active')?.id?.replace(/^view-/, '');
+      if (shown && shown !== 'dashboard') enterPage(shown);
+    }, {once: true});
+    return;
+  }
   if (v === 'torrents')  window.DPDownloads.enter();
   if (v === 'events')    window.DPActivityLog.load();
   if (v === 'stats')     loadDetailedStats();
   if (v === 'settings')  loadSettings();
   if (v === 'help')      loadHelp();
-  syncShellDock();
-  setSidebarOverlay(false);
 }
 
 /* The address of each page, by view: the server's one list

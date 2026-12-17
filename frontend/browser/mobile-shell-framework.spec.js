@@ -314,6 +314,62 @@ test.describe('handheld shell, open runtime (every capability)', () => {
     expect(await page.evaluate(() => window.__slides)).toEqual([{axis: 'x', direction: -1, distance: 2}, {axis: 'x', direction: 1, distance: 3}]);
   });
 
+  // The dock is live before every page owner has run (deferred scripts run in
+  // order; a press can arrive between them). Held here: Settings' owner, so the
+  // press is certain to come before it. The page is shown and named at once,
+  // nothing throws, and Settings loads once its owner has arrived (CI
+  // 2026-12-17: ReferenceError loadSettings, the heading left unpublished).
+  test('a dock choice made before the page owners have loaded shows and names the page at once, and the page loads once they have', async ({page}) => {
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    let release;
+    const held = new Promise(resolve => { release = resolve; });
+    await page.route(/\/ui-settings-page\.js(\?|$)/, async route => { await held; await route.continue(); });
+    await noFonts(page);
+    await noPulse(page);
+    await page.setViewportSize({width: 390, height: 844});
+    await page.goto('/', {waitUntil: 'commit'});
+    await page.waitForFunction(() => document.querySelector('#shell-dock .dp-shell-dock-item[data-view="settings"]'));
+    // The press comes in the gap: the document is parsed and the deferred
+    // scripts are running ("interactive"), the shell is live, Settings' owner is not.
+    expect(await page.evaluate(() => [document.readyState, typeof window.loadSettings])).toEqual(['interactive', 'undefined']);
+    await page.locator('#shell-dock .dp-shell-dock-item[data-view="settings"]').click();
+    await expect(page.locator('#page-title')).toHaveText('Settings');
+    await expect(page.locator('#view-settings')).toHaveClass(/\bactive\b/);
+    expect(errors).toEqual([]);
+    release();
+    // Its owner arrived: the page's own entry work has run.
+    await expect(page.locator('#view-settings .dp-settings-tabs')).toBeVisible();
+    await still(page);
+    await expect(page.locator('#page-title')).toHaveText('Settings');
+    expect(errors).toEqual([]);
+  });
+
+  // The same gap from the desktop sidebar, for a page whose owner keeps state of
+  // its own: the Activity Log, chosen before its owner has run, is named at once
+  // and, once it has, loads with the session's Auto Refresh choice (on) in force.
+  test('the Activity Log chosen from the sidebar before its owner has loaded is named at once and loads following the journal', async ({page}) => {
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    let release;
+    const held = new Promise(resolve => { release = resolve; });
+    await page.route(/\/ui-activity-log-runtime\.js(\?|$)/, async route => { await held; await route.continue(); });
+    await noFonts(page);
+    await noPulse(page);
+    await page.setViewportSize({width: 1280, height: 900});
+    await page.goto('/', {waitUntil: 'commit'});
+    await page.waitForFunction(() => document.querySelector('#shell-dock .dp-shell-dock-item'));
+    expect(await page.evaluate(() => [document.readyState, typeof window.DPActivityLog])).toEqual(['interactive', 'undefined']);
+    await page.locator('#sidebar .nav-item[data-view="events"]').click();
+    await expect(page.locator('#page-title')).toHaveText('Activity Log');
+    await expect(page.locator('#view-events')).toHaveClass(/\bactive\b/);
+    expect(errors).toEqual([]);
+    release();
+    await expect(page.locator('#event-list')).not.toHaveAttribute('aria-busy', 'true');
+    await expect(page.locator('#ev-live')).toBeChecked();
+    expect(errors).toEqual([]);
+  });
+
   test('the header: the page title, the live speed from the runtime fact, active/max and the cap; no Pause controls', async ({page}) => {
     let live = 5 * 1048576;
     await page.route('**/api/execution/throughput', route => route.fulfill({json: {download_bytes_per_second: live,
