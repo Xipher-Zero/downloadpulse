@@ -439,10 +439,12 @@ def test_the_browser_suite_runs_once_split_by_spec_file_across_runners() -> None
     assert job["timeout-minutes"] == 25 and job["strategy"]["fail-fast"] is False
     shards = job["strategy"]["matrix"]["shard"]
     assert shards == [f"{index}/{len(shards)}" for index in range(1, len(shards) + 1)]
-    # One worker each (QUAL-002); eleven shards keep every planned shard under fifteen
-    # minutes (9033 s measured to 2026-12-06 across 184 spec files; each shard also spends
-    # about five minutes starting its candidate containers). A failing shard's classification
-    # is bound to the job's own deadline (test_the_classification_deadline_is_bound_to_the_job_limit).
+    # One worker each (QUAL-002); eleven shards keep every shard's measured serial time under
+    # fifteen minutes (725-873 s on Browser Runtime 50149545022; the conservative table, each
+    # file's largest measured time, 10128 s across 194 spec files, plans about 921 s per shard;
+    # each shard also spends about 1.5-2.5 minutes on setup before its suite). A failing shard's classification
+    # is bound to the job's own deadline (test_the_classification_deadline_is_bound_to_the_job_limit)
+    # and ends INCONCLUSIVE, with its evidence, when the suite leaves too little of it.
     assert len(shards) == 11
     assert job["env"]["PW_SHARD"] == "${{ matrix.shard }}"
     text = _runs(BROWSER_WORKFLOW)
@@ -706,6 +708,68 @@ def test_a_first_stage_projected_past_the_deadline_is_inconclusive_at_once(tmp_p
     assert anchor_window >= projection["ref_share_seconds"] + fc.SETUP_ALLOWANCE_SECONDS["browser"]["anchor"]
     # A hung case can never take more than its ref's share.
     assert fc.run_timeout_seconds("pytest", 10_000, 120) == 120
+
+
+def _anchor_needed(candidate: Path, anchor: Path) -> int:
+    return fc.main(["anchor-needed", "--domain", "browser", "--candidate-results", str(candidate),
+                    "--anchor-results", str(anchor)])
+
+
+def test_the_anchor_stage_is_skipped_only_when_it_cannot_change_the_verdict(tmp_path) -> None:
+    # The candidate did not reproduce its failure in any of its bounded runs: INCONCLUSIVE whatever
+    # the anchor shows, so no anchor work is started, and the classification says so.
+    candidate, anchor = layout(tmp_path / "quiet", "browser", full=failing(),
+                               candidate_runs=[passing()] * RUNS, anchor_runs=[])
+    assert _anchor_needed(candidate, anchor) == fc.ANCHOR_NOT_NEEDED == 15
+    note = (anchor / "isolated" / fc.ANCHOR_NOT_RUN_NOTE).read_text(encoding="utf-8")
+    assert "no failing case reproduced" in note
+    result = classify(tmp_path / "quiet", "browser", candidate, anchor)
+    assert result["classification"] == "INCONCLUSIVE" and "did not reproduce" in result["reason"]
+    assert result["anchor_runs"] == 0 and result["anchor_not_run"] == note.strip()
+    assert "Anchor stage not run:" in fc.render_summary(result)
+    # The same with a different failure in the candidate's runs: still INCONCLUSIVE whatever the anchor shows.
+    candidate, anchor = layout(tmp_path / "other", "browser", full=failing(),
+                               candidate_runs=[failing(OTHER)] * RUNS, anchor_runs=[])
+    assert _anchor_needed(candidate, anchor) == 15
+
+    # Everything else keeps the anchor stage, and writes no note.
+    cases = {
+        "reproduced once": dict(candidate_runs=[failing()] + [passing()] * (RUNS - 1)),
+        "budget ran out": dict(candidate_runs=[passing()] * 3, budget_exhausted=True),
+        "candidate infrastructure": dict(candidate_runs=[passing()] * RUNS, candidate_infra="pair did not start"),
+        "no candidate run": dict(candidate_runs=[]),
+        "a case never ran": dict(candidate_runs=[passing(title="another case")] * RUNS),
+    }
+    for name, kwargs in cases.items():
+        root = tmp_path / name.replace(" ", "-")
+        candidate, anchor = layout(root, "browser", full=failing(), anchor_runs=[], **kwargs)
+        assert _anchor_needed(candidate, anchor) == 0, name
+        assert not (anchor / "isolated" / fc.ANCHOR_NOT_RUN_NOTE).exists(), name
+    # More failing cases than the budget classifies: nothing to decide here, the anchor path is unchanged.
+    many = [(CASE_FILE, f"case {n}", BAD) for n in range(fc.MAX_CASES_TO_CLASSIFY + 1)]
+    candidate, anchor = layout(tmp_path / "many", "browser", full=many, candidate_runs=[], anchor_runs=[])
+    assert _anchor_needed(candidate, anchor) == 0
+
+
+def test_a_skipped_anchor_can_never_support_a_verdict_the_anchor_was_needed_for(tmp_path) -> None:
+    # Fail closed: if the anchor's runs are missing while the candidate reproduced the failure
+    # (whatever the note says), the case is INCONCLUSIVE and blocking, never a regression or a pass.
+    candidate, anchor = layout(tmp_path, "browser", full=failing(), candidate_runs=[failing()] * RUNS, anchor_runs=[])
+    (anchor / "isolated" / fc.ANCHOR_NOT_RUN_NOTE).write_text("forged\n", encoding="utf-8")
+    result = classify(tmp_path, "browser", candidate, anchor)
+    assert result["classification"] == "INCONCLUSIVE" and result["exit_code"] == 22
+    assert "no anchor isolated runs" in result["reason"]
+
+
+def test_the_browser_workflow_asks_the_classifier_before_any_anchor_work() -> None:
+    text = _runs(BROWSER_WORKFLOW)
+    decision = text.index('python "$classifier" anchor-needed --domain browser --candidate-results "$cand" --anchor-results "$anch"')
+    assert text.index('capture_runtime "$cand/containers-isolated" dp-browser-open dp-browser-auth') < decision
+    guard = text.index('if [ "$?" -ne 15 ]; then', decision)
+    assert guard < text.index('progress "anchor setup"') < text.index('docker build', guard)
+    # Only exit 15 skips: any other answer, an error included, keeps the anchor stage.
+    assert text.count("anchor-needed") == 1 and text.count('-ne 15 ]') == 1
+    assert "anchor-needed" not in _runs(TESTS_WORKFLOW)
 
 
 def test_a_measured_classification_that_fitted_is_still_planned(tmp_path) -> None:

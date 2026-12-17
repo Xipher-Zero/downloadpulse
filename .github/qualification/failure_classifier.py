@@ -37,6 +37,8 @@ Result directory layout consumed by ``classify`` (one directory per ref)::
     <ref>/isolated/budget_exhausted.txt                  written when the wall-time budget ran out, or
                                                          by plan/discriminate when the projected runs
                                                          cannot fit before the effective deadline
+    <anchor-results>/isolated/anchor_not_run.txt         written by anchor-needed when the anchor stage
+                                                         was not run, and why (evidence; no verdict input)
 
 Exit codes (``classify``)::
 
@@ -50,7 +52,8 @@ Exit codes (``classify``)::
 Only 0 and 10 may be treated as success. Usage errors exit 2 (argparse).
 ``plan`` exits 0 (no failures), 11 (failures within budget), 12 (failures over
 budget: too many cases, or the first stage projected past the effective deadline), 13 (results unusable). ``discriminate`` exits 0 (no second stage needed)
-or 14 (the listed cases need the second stage). ``validate-registry`` exits 0 or 3.
+or 14 (the listed cases need the second stage). ``anchor-needed`` exits 0 (run the anchor stage)
+or 15 (the anchor stage cannot change the verdict: no failing case reproduced on the candidate). ``validate-registry`` exits 0 or 3.
 ``resolve-anchor`` exits 0 (resolved) or 1 (unresolved, fail closed).
 """
 from __future__ import annotations
@@ -156,6 +159,7 @@ PLAN_WITHIN_BUDGET = 11
 PLAN_OVER_BUDGET = 12
 PLAN_UNUSABLE = 13
 DISCRIMINATOR_NEEDED = 14
+ANCHOR_NOT_NEEDED = 15
 REGISTRY_INVALID = 3
 ANCHOR_UNRESOLVED = 1
 
@@ -388,6 +392,7 @@ def parse_results_file(domain: str, path: Path) -> ParsedResults:
 _EXTENSION = {"browser": ".json", "pytest": ".xml"}
 INFRA_SENTINEL = "infrastructure_failure.txt"
 BUDGET_SENTINEL = "budget_exhausted.txt"
+ANCHOR_NOT_RUN_NOTE = "anchor_not_run.txt"
 
 
 @dataclass
@@ -399,6 +404,7 @@ class RunSet:
     budget_exhausted: bool = False
     budget_reason: str = ""
     unusable: str = ""
+    not_run_reason: str = ""
     files: int = 0
     by_case: dict[str, list[Outcome]] = field(default_factory=dict)
 
@@ -416,6 +422,8 @@ def load_run_set(domain: str, directory: Path | None) -> RunSet:
         if (root / BUDGET_SENTINEL).is_file():
             runs.budget_exhausted = True
             runs.budget_reason = (root / BUDGET_SENTINEL).read_text(encoding="utf-8", errors="replace").strip()
+        if (root / ANCHOR_NOT_RUN_NOTE).is_file():
+            runs.not_run_reason = (root / ANCHOR_NOT_RUN_NOTE).read_text(encoding="utf-8", errors="replace").strip()
     if not isolated.is_dir():
         return runs
     for path in sorted(isolated.rglob(f"*{_EXTENSION[domain]}")):
@@ -655,6 +663,9 @@ def classify_cases(
         },
     }
 
+    if anchor.not_run_reason:
+        result["anchor_not_run"] = anchor.not_run_reason
+
     def done(classification: str, reason: str) -> dict:
         result["classification"] = classification
         result["reason"] = reason
@@ -834,6 +845,7 @@ def render_summary(result: dict) -> str:
         f"- Reason: {result['reason']}",
         *([f"- State: {result['state']}"] if result.get("state") else []),
         f"- Isolated runs: candidate={result['candidate_runs']} anchor={result['anchor_runs']}",
+        *([f"- Anchor stage not run: {result['anchor_not_run']}"] if result.get("anchor_not_run") else []),
         f"- Budget: {result['budget']['max_cases_to_classify']} cases, "
         f"{result['budget']['isolated_runs_per_ref']} runs per ref (+{result['budget']['discriminator_runs_per_ref']} once, "
         f"only if the first stage cannot discriminate), "
@@ -1139,6 +1151,48 @@ def cmd_discriminate(args: argparse.Namespace) -> int:
     return DISCRIMINATOR_NEEDED if rows else 0
 
 
+def anchor_stage_needed(full: ParsedResults | None, candidate: RunSet) -> tuple[bool, str]:
+    """Whether the anchor's isolated runs can still change the verdict after the candidate's.
+
+    A failing case the candidate did not reproduce in its own bounded runs is INCONCLUSIVE
+    whatever the anchor shows (``classify_cases``), so the anchor's setup and runs add nothing
+    to the decision then. The anchor is skipped only in that one case, and only when the
+    candidate's evidence is complete: no infrastructure or budget marker, nothing unusable, and
+    at least one isolated run of every failing case. Anything else keeps the anchor stage."""
+    if full is None or full.exit_code is None:
+        return True, "the full run's result is incomplete"
+    failed = sorted({item.case_id for item in full.outcomes if item.status == "failed"})
+    if not failed or len(failed) > MAX_CASES_TO_CLASSIFY:
+        return True, "no classifiable failing case"
+    if candidate.infra_reason or candidate.budget_exhausted or candidate.unusable or not candidate.present:
+        return True, "the candidate's isolated evidence is incomplete"
+    signatures: dict[str, str] = {}
+    for item in full.outcomes:
+        if item.status == "failed":
+            signatures.setdefault(item.case_id, item.signature)
+    for case_id in failed:
+        runs, matching, _other = _split(candidate.by_case.get(case_id, []), signatures[case_id])
+        if runs == 0:
+            return True, f"no candidate isolated run of {case_id}"
+        if matching:
+            return True, f"the candidate reproduced {case_id} {matching}/{runs} times"
+    return False, (f"no failing case reproduced in the candidate's bounded isolated runs ({len(failed)} case(s)); "
+                   "a failure the candidate does not reproduce is INCONCLUSIVE whatever the anchor shows, "
+                   "so the anchor's setup and runs were not started")
+
+
+def cmd_anchor_needed(args: argparse.Namespace) -> int:
+    domain = args.domain
+    candidate_dir = Path(args.candidate_results)
+    needed, reason = anchor_stage_needed(load_full_results(domain, candidate_dir), load_run_set(domain, candidate_dir))
+    if not needed:
+        isolated = Path(args.anchor_results) / "isolated"
+        isolated.mkdir(parents=True, exist_ok=True)
+        (isolated / ANCHOR_NOT_RUN_NOTE).write_text(reason + "\n", encoding="utf-8")
+    print(f"anchor-needed: {'yes' if needed else 'no'}: {reason}")
+    return 0 if needed else ANCHOR_NOT_NEEDED
+
+
 def cmd_validate_registry(args: argparse.Namespace) -> int:
     path = Path(args.registry)
     state = load_registry(path, today=_today(args.today), version=_current_version(args.current_version, path))
@@ -1265,6 +1319,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--current-version", default="")
     p.add_argument("--deadline-epoch", type=int, default=None)
     p.set_defaults(func=cmd_discriminate)
+
+    p = sub.add_parser("anchor-needed", help="whether the anchor stage can still change the verdict")
+    p.add_argument("--domain", choices=DOMAINS, required=True)
+    p.add_argument("--candidate-results", required=True)
+    p.add_argument("--anchor-results", required=True)
+    p.set_defaults(func=cmd_anchor_needed)
 
     p = sub.add_parser("record", help="write the interim (interrupted) classification record")
     p.add_argument("--domain", choices=DOMAINS, required=True)

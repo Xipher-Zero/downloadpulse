@@ -164,11 +164,28 @@ effective deadline, it ends at once: no isolated run and no anchor work is start
 reports `INCONCLUSIVE` with the reason ("projected N s ... exceeds the available M s before the job
 deadline"). `discriminate` applies the same projection to the second stage. The allowances are
 calibrated from measured classification runs (about twice the measured cost; see the constants), so
-the projection refuses only work that genuinely cannot fit. Measured on 1.0.14 candidate de976087,
-the full suite leaves only about 5-9 minutes of a shard's 23-minute effective window for
-classification: enough for 8 + 8 runs of a short case, not for slow or hanging cases. That is a
-structural limit; raising a job limit needs a named, bounded operator exception that establishes
-the unresolved assurance requirement it serves, never a silent increase or a pessimistic projection.
+the projection refuses only work that genuinely cannot fit. Classification does **not** always fit.
+Measured on Browser Runtime 50149545022 (1.0.18, 9b14e0b7, eleven shards): setup before the suite
+took 93-137 s (one slow runner: 427 s), the suites 629-1131 s against a planned 846 s each (the
+spec table was stale), so the suites ended 737-1320 s into the job and left 60-643 s of the 1380 s
+before `JOB_DEADLINE_EPOCH`; the first stage of one failing case needs 130 s of setup allowance plus
+16 x (its duration + 3 s). A classification that fitted took 78 s in all (shard 3: 8 + 8 runs of a
+short case, anchor setup 35 s); shard 4's projected 395 s against 61 s left, so it ended
+`INCONCLUSIVE` at once, with its full-run evidence kept. Re-planned on the measured table, the
+same files give shards of 725-873 s, so a suite ends about 1010 s into the job on a typical runner
+(about 370 s left) and about 1300 s on a slow one (about 80 s left). That is a structural limit; an `INCONCLUSIVE` with its evidence
+kept is the correct result when the window is short, and raising a job limit needs a named, bounded
+operator exception that establishes the unresolved assurance requirement it serves, never a silent
+increase or a pessimistic projection.
+
+**The anchor stage runs only when it can change the verdict.** A failing case the candidate did not
+reproduce in its own bounded runs is `INCONCLUSIVE` whatever the anchor shows. After the
+candidate's runs, `anchor-needed` (Browser Runtime) therefore ends the first stage there, starting
+no anchor build, pair, browser install or run, when the candidate's isolated evidence is complete
+(no infrastructure or budget marker, nothing unusable, at least one run of every failing case) and
+no failing case reproduced; it records why in the anchor results (`anchor_not_run.txt`, shown in the
+summary; never a verdict input). Anything else runs the anchor stage as before. The pytest anchor
+(its own virtual environment, about 12 s) keeps running unconditionally.
 
 The full suite runs **once**. On failure only the failing case(s) are run in isolation, at
 most `ISOLATED_RUNS_PER_REF` times per ref, first on the candidate and then on the anchor,
@@ -425,8 +442,12 @@ own candidate containers. Each shard runs a set of **whole** spec files planned 
 splits), so the files of one shard share one backend, and no two shards share
 any. Each shard runs its files with **one** Playwright worker (`--workers=1`), so no two of them
 drive that one backend at once -- the same isolation the classifier's own bounded runs use. The suite runs on
-**nine** runners, so one worker's serial time per shard stays under fifteen minutes and a failing
-shard's bounded classification fits inside the job.
+**eleven** runners. The table is conservative (each file's largest measured time, so it only ever
+rises): it plans about 921 s per shard, while the same files measured 725-873 s per shard on
+Browser Runtime 50149545022, so one worker's measured serial time per shard stays under fifteen
+minutes. The plan is only as good as the table (re-measure it when shard times drift from it), and a failing
+shard's classification fits inside the job only when the suite leaves room for it (section 4:
+otherwise it ends `INCONCLUSIVE` with its evidence).
 
 **Every required test runs exactly once, and that is checked.** Each workflow ends with an
 `inventory` job: Tests compares the inventory that contract shard 1/8 takes of every collected

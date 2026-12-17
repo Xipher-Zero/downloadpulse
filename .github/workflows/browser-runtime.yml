@@ -470,54 +470,61 @@ jobs:
               printf '%s\n' "candidate runtime pair did not become healthy for the bounded runs" > "$cand/isolated/infrastructure_failure.txt"
             fi
             capture_runtime "$cand/containers-isolated" dp-browser-open dp-browser-auth
-            progress "anchor setup"
+            # The anchor matters only if it can still change the verdict; the classifier decides
+            # from the candidate's own bounded runs (exit 15: not needed, and it records why in the
+            # anchor results). Then the anchor's build, pair, browser install and runs are skipped.
+            progress "anchor decision"
+            python "$classifier" anchor-needed --domain browser --candidate-results "$cand" --anchor-results "$anch"
+            if [ "$?" -ne 15 ]; then
+              progress "anchor setup"
 
-            # Anchor: its own tree, its own image, its own locked browser dependencies and
-            # specs, on separate ports. Nothing from the candidate is mixed in.
-            anchor_infra() { printf '%s\n' "$1" > "$anch/isolated/infrastructure_failure.txt"; }
-            anchor_image="downloadpulse-browser-anchor:$QUALIFICATION_ANCHOR_SHA"
-            build_budget=$(( deadline - $(date +%s) ))
-            [ "$build_budget" -ge 1 ] || build_budget=1
-            if ! git -C "$GITHUB_WORKSPACE" archive "$QUALIFICATION_ANCHOR_SHA" | tar -x -C "$anchor_src"; then
-              anchor_infra "could not check out anchor $QUALIFICATION_ANCHOR_SHA"
-            elif ! timeout "$build_budget" docker build \
-                --build-arg APP_VERSION="$(cat "$anchor_src/VERSION")" \
-                --build-arg VCS_REF="$QUALIFICATION_ANCHOR_SHA" \
-                -t "$anchor_image" "$anchor_src" > "$anch/docker-build.log" 2>&1; then
-              anchor_infra "could not build the anchor image from its own tree (see docker-build.log)"
-            elif ! start_runtime "$anchor_image" dp-anchor-open dp-anchor-auth 8082 8083 "$RUNNER_TEMP/dp-anchor-auth-config"; then
-              anchor_infra "anchor runtime pair did not become healthy"
-            elif ! timeout "$(( deadline - $(date +%s) > 1 ? deadline - $(date +%s) : 1 ))" \
-                bash -c 'cd "$1" && npm ci --ignore-scripts && npx playwright install chromium' _ "$anchor_src/frontend/browser" \
-                > "$anch/playwright-install.log" 2>&1; then
-              anchor_infra "anchor browser dependencies could not be installed from its own lockfile (see playwright-install.log)"
-            else
-              progress "anchor isolated runs"
-              run_cases "$anchor_src/frontend/browser" "$anch/isolated" \
-                http://127.0.0.1:8082 http://127.0.0.1:8083 "$anch/pw-output" "$cand/plan.tsv" 1 "$deadline"
-            fi
-            # The anchor's server-side evidence as soon as its runs end, not at the step's end.
-            capture_runtime "$anch/containers" dp-anchor-open dp-anchor-auth
-
-            # Single bounded second stage. Only when the first stage could not discriminate candidate
-            # from anchor, and only for the affected case(s); the classifier owns that decision
-            # (and does not start it when it is projected past the deadline).
-            progress "discriminator decision"
-            python "$classifier" discriminate --domain browser --deadline-epoch "$deadline" \
-              --candidate-sha "$CANDIDATE_SHA" --anchor-sha "$QUALIFICATION_ANCHOR_SHA" \
-              --candidate-results "$cand" --anchor-results "$anch" \
-              --registry .github/qualification/known_flakes.json --output-tsv "$q/discriminate.tsv"
-            if [ "$?" -eq 14 ]; then
-              progress "discriminator stage"
-              half=$(( $(date +%s) + (deadline - $(date +%s)) / 2 ))
-              run_cases "$GITHUB_WORKSPACE/frontend/browser" "$cand/isolated" \
-                http://127.0.0.1:8080 http://127.0.0.1:8081 "$cand/pw-output" "$q/discriminate.tsv" d "$half"
-              capture_runtime "$cand/containers-isolated" dp-browser-open dp-browser-auth
-              run_cases "$anchor_src/frontend/browser" "$anch/isolated" \
-                http://127.0.0.1:8082 http://127.0.0.1:8083 "$anch/pw-output" "$q/discriminate.tsv" d "$deadline"
+              # Anchor: its own tree, its own image, its own locked browser dependencies and
+              # specs, on separate ports. Nothing from the candidate is mixed in.
+              anchor_infra() { printf '%s\n' "$1" > "$anch/isolated/infrastructure_failure.txt"; }
+              anchor_image="downloadpulse-browser-anchor:$QUALIFICATION_ANCHOR_SHA"
+              build_budget=$(( deadline - $(date +%s) ))
+              [ "$build_budget" -ge 1 ] || build_budget=1
+              if ! git -C "$GITHUB_WORKSPACE" archive "$QUALIFICATION_ANCHOR_SHA" | tar -x -C "$anchor_src"; then
+                anchor_infra "could not check out anchor $QUALIFICATION_ANCHOR_SHA"
+              elif ! timeout "$build_budget" docker build \
+                  --build-arg APP_VERSION="$(cat "$anchor_src/VERSION")" \
+                  --build-arg VCS_REF="$QUALIFICATION_ANCHOR_SHA" \
+                  -t "$anchor_image" "$anchor_src" > "$anch/docker-build.log" 2>&1; then
+                anchor_infra "could not build the anchor image from its own tree (see docker-build.log)"
+              elif ! start_runtime "$anchor_image" dp-anchor-open dp-anchor-auth 8082 8083 "$RUNNER_TEMP/dp-anchor-auth-config"; then
+                anchor_infra "anchor runtime pair did not become healthy"
+              elif ! timeout "$(( deadline - $(date +%s) > 1 ? deadline - $(date +%s) : 1 ))" \
+                  bash -c 'cd "$1" && npm ci --ignore-scripts && npx playwright install chromium' _ "$anchor_src/frontend/browser" \
+                  > "$anch/playwright-install.log" 2>&1; then
+                anchor_infra "anchor browser dependencies could not be installed from its own lockfile (see playwright-install.log)"
+              else
+                progress "anchor isolated runs"
+                run_cases "$anchor_src/frontend/browser" "$anch/isolated" \
+                  http://127.0.0.1:8082 http://127.0.0.1:8083 "$anch/pw-output" "$cand/plan.tsv" 1 "$deadline"
+              fi
+              # The anchor's server-side evidence as soon as its runs end, not at the step's end.
               capture_runtime "$anch/containers" dp-anchor-open dp-anchor-auth
+
+              # Single bounded second stage. Only when the first stage could not discriminate candidate
+              # from anchor, and only for the affected case(s); the classifier owns that decision
+              # (and does not start it when it is projected past the deadline).
+              progress "discriminator decision"
+              python "$classifier" discriminate --domain browser --deadline-epoch "$deadline" \
+                --candidate-sha "$CANDIDATE_SHA" --anchor-sha "$QUALIFICATION_ANCHOR_SHA" \
+                --candidate-results "$cand" --anchor-results "$anch" \
+                --registry .github/qualification/known_flakes.json --output-tsv "$q/discriminate.tsv"
+              if [ "$?" -eq 14 ]; then
+                progress "discriminator stage"
+                half=$(( $(date +%s) + (deadline - $(date +%s)) / 2 ))
+                run_cases "$GITHUB_WORKSPACE/frontend/browser" "$cand/isolated" \
+                  http://127.0.0.1:8080 http://127.0.0.1:8081 "$cand/pw-output" "$q/discriminate.tsv" d "$half"
+                capture_runtime "$cand/containers-isolated" dp-browser-open dp-browser-auth
+                run_cases "$anchor_src/frontend/browser" "$anch/isolated" \
+                  http://127.0.0.1:8082 http://127.0.0.1:8083 "$anch/pw-output" "$q/discriminate.tsv" d "$deadline"
+                capture_runtime "$anch/containers" dp-anchor-open dp-anchor-auth
+              fi
+              docker rm -f dp-anchor-open dp-anchor-auth >/dev/null 2>&1
             fi
-            docker rm -f dp-anchor-open dp-anchor-auth >/dev/null 2>&1
           fi
           progress "classify"
 
