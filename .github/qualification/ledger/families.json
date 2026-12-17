@@ -3619,7 +3619,8 @@
         "ledger: 49093701462/1",
         "release-1.0.16/evidence/RP13-AND-FAILURE-POPULATION.md",
         "run 50137264523 attempt 1, Browser Runtime shard 10/11 (job 154600038300), commit 27a9ea73: L01 desktop-window-lock.spec.js:44 'Execution context was destroyed'; classifier INCONCLUSIVE (exit 22, 0/8 isolated on candidate and anchor); not yet collected into observations.jsonl",
-        "gate9-packets/1.0.18-fh1-desktop-window-race/ (PACKET.md, trace-evidence/trace.zip, focused.log: lock + blank specs whole once, 10 passed, exit 0, 12.9 s; INDEPENDENT-REVIEW.md: APPROVED tree 7c8f1c98)"
+        "gate9-packets/1.0.18-fh1-desktop-window-race/ (PACKET.md, trace-evidence/trace.zip, focused.log: lock + blank specs whole once, 10 passed, exit 0, 12.9 s; INDEPENDENT-REVIEW.md: APPROVED tree 7c8f1c98)",
+        "run 50149545022 attempt 1 (commit 9b14e0b7, contains 15d5376e): L01-L04 passed in shard 10/11 (job 154643189863, classification PASS), B01-B04 passed in shard 1/11 (job 154643189774, classification PASS). Positive evidence for the correction only: the run failed overall (shards 3/11 and 4/11), so it is not the required exact-candidate qualification"
       ],
       "correction": {
         "commit": "15d5376e867bb63d293ed53a8872b4c941367935",
@@ -3638,6 +3639,11 @@
           "date": "2026-12-17",
           "status": "established-test-defect",
           "note": "1.0.18: the 1.0.16 correction d88277e did not hold (third execution 50137264523, same mechanism, trace-established); FH-1 correction 15d5376e, focused run 10/10 and independent Gate 9 APPROVED; awaiting exact-candidate CI"
+        },
+        {
+          "date": "2026-12-17",
+          "status": "established-test-defect",
+          "note": "1.0.18 combined push 9b14e0b7: both member specs passed in Browser Runtime 50149545022, but the run failed on other cases; positive evidence recorded, family stays open pending a successful required run"
         }
       ]
     },
@@ -4616,6 +4622,79 @@
           "date": "2026-12-17",
           "status": "established-product-defect",
           "note": "first observation, 1.0.17 release CI on 4d56b655; source-first from the CI trace"
+        }
+      ]
+    },
+    {
+      "id": "br-1018-c7-unit-stepper-alignment-oracle",
+      "title": "Compact tunables oracle requires every tunable centred; 1.0.18 C7 ends a unit-bearing stepper's value at its unit",
+      "status": "established-test-defect",
+      "kind": "deterministic",
+      "domain": "browser",
+      "members": [
+        {
+          "case_id": "settings-services-batch2.spec.js › compact tunables centre their value whatever its type; paths, addresses and credentials do not",
+          "signature_id": "sha256:1095cbeaad3b292d32d54f9357ccaa42649e22eecd6b7f995e8586eb9ef6d27e"
+        }
+      ],
+      "design": "stale oracle: tunables.forEach(field => expect(field.align).toBe('center')) predates C7, which deliberately sets .runtime-cap-stepper--unit > input { text-align: end } (ui-dropdown-contract.css:397) so the value ends where its unit begins (C7 PACKET.md:40, operator-approved design). C7's own qualification did not run this spec",
+      "cause": {
+        "classification": "the oracle contradicts the approved C7 design; the application behaves as designed",
+        "confidence": "established"
+      },
+      "materiality": "1 execution (50149545022/1, shard 3/11, job 154643189076); classifier CANDIDATE_REGRESSION 8/8 candidate vs 0/8 anchor (p=7.77e-05), as expected for an intentional change",
+      "rationale": "Source trace: first failing key update_check_interval_hours (Received \"end\"), the C7 unit-bearing stepper; the rule's selector is the only text-align: end on a tunable input. Deterministic by construction, so no further reproduction",
+      "evidence": [
+        "ledger: 50149545022/1",
+        "gate9-packets/1.0.18-c7-unit-alignment-oracle/ (PACKET.md, focused run)"
+      ],
+      "correction": null,
+      "closure": null,
+      "residual": "Correction candidate (test-only, unit-bearing → logical end, unitless → centre) awaits independent Gate 9 and operator promotion; then a required Browser Runtime run containing it closes the family in reviewed work",
+      "related": [],
+      "history": [
+        {
+          "date": "2026-12-17",
+          "status": "established-test-defect",
+          "note": "1.0.18 combined push 9b14e0b7: new family; oracle correction candidate prepared"
+        }
+      ]
+    },
+    {
+      "id": "br-1018-ar-catalog-timeout-under-server-stall",
+      "title": "Arabic layout case stays English: ar.js arrived after the 3 s catalog timeout during a ~7 s server-side delay",
+      "status": "unresolved",
+      "kind": "intermittent",
+      "domain": "browser",
+      "members": [
+        {
+          "case_id": "activity-log-by-item.spec.js › By item at 390px (ar): every control inside the list, touch targets, and the chevron reads the page's direction",
+          "signature_id": "sha256:0afc28e261f884a7f36e42bbf3d9820b33d71dc0a20ffb2d21180ef401322038"
+        }
+      ],
+      "design": "the case reaches its subject (RTL layout of By item) only through a live catalog fetch that must finish inside the product's CATALOG_TIMEOUT_MS = 3000 (ui-i18n.js:46); on timeout fail('ar') sets wanted = English and a late catalog cannot restore it (by design), so dir stays ltr and the 8 s oracle cannot pass. setLocale's resolved language ('en') is discarded. The same pattern is in downloads-transfer-eta, drop-submit, downloads-operator-queue, settings-field-geometry and file-selection-submission-intent",
+      "cause": {
+        "classification": "failed operation established (catalog latency 6676 ms > 3000 ms timeout → English fallback); the cause of the ~7 s server-side delay is not established",
+        "confidence": "medium"
+      },
+      "materiality": "1 execution (50149545022/1, shard 4/11, job 154643189816); first observation of this case; classifier INCONCLUSIVE (wall-time budget: 395 s projected, 61 s available; no isolated runs)",
+      "rationale": "Trace (artifact browser-qualification-…-shard-3, per-phase HAR timings): ar.js sent 20:32:49.097, server wait 6668.9 ms; /api/storage/health wait 6995 ms, /api/torrents?limit=4 6960 ms, /api/integration-status/media 6881 ms, /api/auth/session 6863 ms (all sent 20:32:48.77-48.91), all completing ~20:32:55.77-55.86. No request of any kind completed between ~20:32:49.05 and 20:32:52.82. /api/execution/throughput (49.305) and /api/execution/runtime-status (49.805) were aborted unanswered at 3000 ms; they carry no phase timings, so whether they waited in the browser or on the server is not known. /api/torrents?status=input_required (51.774) has ~1031 ms before its send and a 3037 ms wait, consistent with browser-side queueing behind the long-held requests (HTTP/1.1 per-host connection limit) -- not established. Requests sent at 52.805 and 53.805 were answered in 15 and 28 ms, while ar.js (an async route that reads no account, auth_routes.py:847) stayed held until the ~55.77 burst: unexplained. html stayed lang=en dir=ltr through all 20 polls. Server log: 'Account locale unavailable at first paint: TimeoutError' (0.5 s read bound, auth_routes.py:782) at 20:32:28, :30, :45 and 20:33:06. Not demonstrated: animation (failure precedes any layout step); shared fixture state is not excluded (the test routes its events, but one backend serves the shard's 191 cases in sequence and this was the 6th); resource contention (no host metrics retained). Server logs are WARNING-level only with no request timing, so the delay is not attributable from the retained evidence. Nothing executed locally: a CI-side delay is not reproducible by a local run, and the trace already discriminates the failed operation",
+      "evidence": [
+        "ledger: 50149545022/1",
+        "gate9-packets/1.0.18-c7-unit-alignment-oracle/evidence/ci/shard4-trace-network-phases.txt (per-phase timings; the trace artifact expires)",
+        "release-1.0.18/STATE.md (Combined push CI 9b14e0b7)"
+      ],
+      "correction": null,
+      "closure": null,
+      "residual": "Open. Undecided: whether to remove the server-latency dependency from the six Arabic-layout specs (the catalog is not their subject) or to first instrument and identify the server-side delay, which that change would hide from these cases. Structural: Browser Runtime shards are planned to 14.1 min with ~6.7 min setup inside a 25 min job less a 120 s reserve, leaving ~2 min for classification against ~395 s needed (QUALIFICATION_DETERMINISM §11 claims it fits, and still says nine runners for 11); recorded, no limit changed",
+      "related": [
+        "br-load-sensitivity-carried-10-1"
+      ],
+      "history": [
+        {
+          "date": "2026-12-17",
+          "status": "unresolved",
+          "note": "1.0.18 combined push 9b14e0b7: new family; failed operation established from trace and source; stall cause open"
         }
       ]
     }
