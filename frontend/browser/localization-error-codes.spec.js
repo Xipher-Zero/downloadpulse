@@ -1,5 +1,6 @@
 // @ts-check
 const {test, expect} = require('@playwright/test');
+const { settingsAtRest } = require('./settings-at-rest');
 
 /* DownloadPulse 1.0.14 localization, WS3e: a refusal the server names by code is
  * said in the reader's language (`error.<code>`, a coded cause inside it too,
@@ -24,6 +25,7 @@ async function openSettings(page, tab) {
   await expect(page.locator('#view-settings .dp-settings-master-card')).toBeVisible();
   await page.locator(`#view-settings .dp-settings-tabs [data-tab="${tab}"]:not([inert])`).click();
   await expect(page.locator(`#view-settings [data-panel="${tab}"]`)).toBeVisible();
+  await settingsAtRest(page);
 }
 
 const setLocale = (page, locale) => page.evaluate(locale => window.DPI18n.setLocale(locale), locale);

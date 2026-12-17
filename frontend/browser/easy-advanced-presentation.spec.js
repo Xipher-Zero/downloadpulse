@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { motionSettled } = require('./motion-settled');
 
 /* DP 1.0.14 Easy / Advanced presentation, Pass 1.
  *
@@ -78,6 +79,7 @@ async function boot(page, width = 1440) {
 async function openSettings(page) {
   await page.locator('#sidebar .nav-item[data-view="settings"]').evaluate(element => element.click());
   await expect(page.locator('#view-settings .dp-settings-tabs')).toBeAttached();
+  await motionSettled(page, '#content');
 }
 
 async function showSection(page, key) {

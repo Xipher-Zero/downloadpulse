@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { motionSettled } = require('./motion-settled');
 const { settingsAtRest } = require('./settings-at-rest');
 
 /* 1.0.13: every Settings subsection card carries one icon-only help chip in
@@ -22,6 +23,7 @@ async function openSettings(page) {
   await page.locator('#sidebar .nav-item[data-view="settings"]').evaluate(element => element.click());
   await expect(page.locator('#view-settings .dp-settings-tabs')).toBeVisible();
   await expect(page.locator('[data-users-mount] .dp-settings-users-card').first()).toBeAttached();
+  await motionSettled(page, '#content');
 }
 
 async function chooseTab(page, name) {

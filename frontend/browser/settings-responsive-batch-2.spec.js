@@ -1,4 +1,6 @@
 const { test, expect } = require('@playwright/test');
+const { settingsAtRest } = require('./settings-at-rest');
+const { motionSettled } = require('./motion-settled');
 const adminSession = require('./acl-admin-session');   // one Admin sign-in per worker (login challenge limit)
 
 /* DP 1.0.14 responsive Settings batch 2, read from the rendered page:
@@ -43,6 +45,9 @@ async function section(page, name) {
   const tab = `#view-settings .dp-settings-tabs [data-tab="${name}"]:not(.dp-motion-still *)`;
   await page.locator(tab).waitFor({state: 'attached'});
   await page.evaluate(tab => document.querySelector(tab).click(), tab);
+  // The Settings slides (the tab's, and a sidebar entry's on #content) have
+  // ended, their paused frames included; then the page at rest, two frames drawn.
+  await settingsAtRest(page);
   await settle(page);
 }
 
@@ -536,6 +541,8 @@ test('a real non-admin User keeps their own Notifications: the same two cards, h
     expect(await page.evaluate(() => window.downloadPulseAuthority?.role)).toBe('user');
     await page.locator('#sidebar .nav-item', {hasText: 'Notifications'}).click();
     await expect(page.locator('#page-title')).toHaveText('Notifications');
+    // Headers are measured and Help pressed in the view: the entry's slide has ended.
+    await motionSettled(page);
     const view = page.locator('#view-settings');
     await expect(view.locator('.dp-settings-discord-card')).toBeVisible();
     await expect(view.locator('.dp-settings-statistics-reporting-card')).toBeVisible();

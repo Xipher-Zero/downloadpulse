@@ -1,4 +1,6 @@
 const { test, expect } = require('@playwright/test');
+const { motionSettled } = require('./motion-settled');
+const { settingsAtRest } = require('./settings-at-rest');
 
 const GIB = 1024 ** 3;
 
@@ -73,9 +75,11 @@ async function openDownloads(page) {
   await page.goto('/');
   await expect(page.locator('.dp-storage-warning[data-storage-domain="download"]')).toBeVisible();
   await page.locator('#sidebar .nav-item[data-view="settings"]').click();
+  await motionSettled(page, '#content');
   const downloads = page.locator('.dp-settings-tabs .stab[data-tab="downloads"]');
   await downloads.click();
   await expect(downloads).toHaveAttribute('aria-selected', 'true');
+  await settingsAtRest(page);
 }
 
 async function openBrowser(page) {

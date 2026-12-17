@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { motionSettled } = require('./motion-settled');
 
 /* The Help & License master header's section navigation, desktop and tablet
  * (780px and wider): one row, through the same section navigator as Settings
@@ -35,12 +36,12 @@ const SECTIONS = [
   ['engines', 'Engines'], ['settings', 'Settings'], ['trouble', 'Troubleshooting'], ['license', 'License'],
 ];
 
-// Two frames drawn, the navigator's window not sliding (DPMotion marks the
-// strip from the choice until its slide is over) and no finite animation
-// running: hit-testing and geometry are the page's own.
+// Every finite animation in the page finished or idle (motion-settled.js: a
+// slide's paused frames before its travel are not rest -- #content's, the
+// strip's and the panel's alike), then two frames drawn (a ResizeObserver fit
+// after a width change lands): hit-testing and geometry are the page's own.
 const settle = async page => {
-  await page.waitForFunction(() => !document.querySelector('#view-help .dp-help-tabs.dp-motion-surface') && document.getAnimations()
-    .every(animation => animation.playState !== 'running' || animation.effect?.getTiming().iterations === Infinity));
+  await motionSettled(page);
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 };
 
@@ -1094,5 +1095,6 @@ test('below 780px the Help handheld header is one row with the same compact navi
   expect(h).toEqual({presentation: 'compact', oneRow: true, ends: true, tabs: 8, overflow: 0});
   await page.locator('#dp-help-tab-license').click();
   await expect(page.locator('#dp-help-panel-license')).toBeVisible();
+  await motionSettled(page, '#view-help');
   await page.locator('#view-help .dp-help-master-header').screenshot({path: 'test-results/checkpoint-help-header-779.png'});
 });

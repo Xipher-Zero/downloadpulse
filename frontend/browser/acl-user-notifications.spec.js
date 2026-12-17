@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { motionSettled } = require('./motion-settled');
 
 /* 1.0.13: a standard User's own Notifications in the Settings slot.
  *
@@ -78,6 +79,7 @@ test('Admin keeps Settings → Notifications unchanged; a User gets their own No
   expect(await navLabels(admin.page)).toContain('Settings');
   expect(await navLabels(admin.page)).not.toContain('Notifications');
   await admin.page.locator('#sidebar .nav-item[data-view="settings"]').click();
+  await motionSettled(admin.page, '#content');
   await expect(admin.page.locator('#page-title')).toHaveText('Settings');
   await expect(admin.page.locator('#view-settings .dp-settings-tabs')).toBeVisible();
   await admin.page.locator('#view-settings [data-tab="notifications"]:not(.dp-motion-still *)').click();
@@ -116,6 +118,7 @@ test('Admin keeps Settings → Notifications unchanged; a User gets their own No
   await expect(page.locator('#sidebar .nav-item[data-view="events"], #sidebar .nav-item[data-view="settings"]:not([data-title])')).toHaveCount(0);
   await expect(page.locator('#sidebar .sidebar-footer')).toHaveCount(0);
   await page.locator('#sidebar .nav-item', {hasText: 'Notifications'}).click();
+  await motionSettled(page, '#content');
   await expect(page.locator('#sidebar .nav-item.active .nav-label')).toHaveText('Notifications');
   await expect(page.locator('#page-title')).toHaveText('Notifications');
   await expect(page.locator('#page-subtitle')).toHaveText('Configure notifications for your downloads.');
@@ -168,6 +171,7 @@ test('Admin keeps Settings → Notifications unchanged; a User gets their own No
   expect(refused.status).toBe(422);
   await page.reload();
   await page.locator('#sidebar .nav-item', {hasText: 'Notifications'}).click();
+  await motionSettled(page, '#content');
   await expect(view.locator('.dp-settings-discord-card')).toContainText('Configured');
   await expect(view.locator('[data-setting="discord_notifications_enabled"]')).toBeChecked();
   const own = await api(page, 'GET', '/account/notifications');

@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { motionSettled } = require('./motion-settled');
 
 /* DP 1.0.14 My Account selector geometry and context-aware Help.
  *
@@ -116,6 +117,7 @@ const settle = page => page.evaluate(() => Promise.all(document.getAnimations().
 async function openHelp(page) {
   await page.locator('#sidebar .nav-item[data-view="help"]').evaluate(element => element.click());
   await expect(page.locator('#view-help .dp-help-tabs')).toBeAttached();
+  await motionSettled(page, '#content');
 }
 
 const helpTabs = page => page.locator('#view-help .dp-help-tab:not(.dp-motion-still *)')
@@ -536,6 +538,7 @@ test('H11/H12/H13: switching presentation while Help is shown recomposes it live
   expect(await manual(page)).toContain('The free-space guard, retries and stalled-download recovery apply to every engine.');
   // One handler per control: an accordion opens once per click, and closes again.
   await page.locator('#view-help .dp-help-tab[data-tab="using"]').click();
+  await motionSettled(page, '#view-help');
   const details = page.locator('#view-help [data-panel="using"] details').first();
   const initially = await details.evaluate(node => node.open);
   await details.locator('summary').click();
@@ -570,7 +573,7 @@ test('H11/H13: a ReadOnly reader has no Settings section; a jump to it lands on 
   for (let step = 0; step < 7; step += 1) {
     order.push(await page.locator('#view-help .dp-help-tab[aria-selected="true"]:not(.dp-motion-still *)').getAttribute('data-tab'));
     const next = page.locator('#view-help [data-help-end="next"]');
-    if (step < 6) { await next.click(); await settle(page); }
+    if (step < 6) { await next.click(); await motionSettled(page, '#view-help'); }
   }
   expect(order).toEqual(SECTIONS.filter(id => id !== 'settings'));
   if (EVIDENCE) await page.screenshot({path: `${EVIDENCE}/help-readonly-320.png`});

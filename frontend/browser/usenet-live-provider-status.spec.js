@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { motionSettled } = require('./motion-settled');
 
 /* DP 1.0.13 -- Provider Status follows the managed Usenet runtime live.
  *
@@ -61,6 +62,7 @@ test('enabled Usenet turns green when its managed service converges, with no GUI
 
     // The operator's one action.
     await page.locator('#sidebar .nav-item[data-view="settings"]').click();
+    await motionSettled(page, '#content');
     const toggle = page.locator('[data-integration-enabled="usenet"]');
     await expect(toggle).not.toBeChecked();
     await page.locator('label[for="dp-settings-integration-usenet-enabled"]').click();

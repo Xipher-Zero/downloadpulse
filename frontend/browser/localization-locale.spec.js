@@ -1,5 +1,6 @@
 // @ts-check
 const {test, expect} = require('@playwright/test');
+const { motionSettled } = require('./motion-settled');
 const fs = require('fs');
 const path = require('path');
 
@@ -79,9 +80,10 @@ async function boot(page, width) {
   await page.evaluate(() => window.DPI18n.ready);
 }
 const go = (page, view) => page.locator(`#sidebar .nav-item[data-view="${view}"]`).evaluate(element => element.click());
-// Finite animations finished (a status pulse runs forever and is not waited for).
-const settled = page => page.waitForFunction(() => document.getAnimations()
-  .every(animation => animation.playState !== 'running' || animation.effect?.getComputedTiming().iterations === Infinity), null, {timeout: 10_000});
+// Finite animations finished or idle (a status pulse runs forever and is not waited for). The shared
+// helper: a slide's animations are held paused for two frames before they travel, and a paused one is
+// not at rest (a "not running" test read that hold as settled and measured the page mid-slide).
+const settled = page => motionSettled(page);
 const stage = (...what) => console.log(`[probe ${LOCALE}]`, ...what);
 
 /* What the shown surface says: English it should not, keys as themselves,
@@ -166,6 +168,8 @@ test(`L18-L21 locale probe (${LOCALE}): every surface the reader has is said in 
     if (before.nav.includes('settings')) {
       await go(page, 'settings');
       await expect(page.locator('#view-settings .dp-settings-tabs')).toBeVisible();
+      // The tabs are pressed on the strip the #content slide moves: it has ended first.
+      await motionSettled(page, '#content');
       const tabs = await page.locator('#view-settings .dp-settings-tabs [data-tab]:not([inert])').evaluateAll(list => list.map(e => e.dataset.tab));
       structure[locale].settingsTabs = tabs;
       for (const tab of tabs) {
@@ -184,6 +188,7 @@ test(`L18-L21 locale probe (${LOCALE}): every surface the reader has is said in 
     // The Field Manual: each section.
     await go(page, 'help');
     await expect(page.locator('#view-help .dp-help-tabs')).toBeVisible();
+    await motionSettled(page, '#content');
     const sections = await page.locator('#view-help .dp-help-tab[data-tab]').evaluateAll(list => list.map(e => e.dataset.tab));
     structure[locale].helpSections = sections;
     for (const id of sections) {

@@ -9,6 +9,7 @@ const { test, expect, request: playwrightRequest } = require('@playwright/test')
 const AUTH = process.env.DP_AUTH_BASE_URL;
 const EXTENSION = 'moz-extension://5b1f0c9e-2d55-4d5e-9b51-6a2f1d0c7e11';
 const adminSession = require('./acl-admin-session');
+const { motionSettled } = require('./motion-settled');
 const run = Date.now().toString(36);
 
 async function extensionClient() {
@@ -153,6 +154,7 @@ test('an Admin sees every connected browser in Integration Accounts, revokes it 
 
     // Integration Accounts lists it with its person, at every width without overflowing.
     await admin.page.locator('#sidebar .nav-item[data-view="settings"]').click();
+    await motionSettled(admin.page, '#content');
     await admin.page.locator('#view-settings [data-tab="users"]:not(.dp-motion-still *)').click();
     const group = admin.page.locator('.dp-settings-users-integrations-card [data-browser-tokens]');
     const row = group.locator('tr', {hasText: `Desk ${run} — Administrator`});
@@ -207,6 +209,7 @@ test('from 780px every token table in Integration Accounts lines its columns up'
     await expect.poll(async () => (await poll(extension, pairing.device_code)).status, {intervals: [2100]}).toBe('approved');
     await admin.page.goto('/');
     await admin.page.locator('#sidebar .nav-item[data-view="settings"]').click();
+    await motionSettled(admin.page, '#content');
     await admin.page.locator('#view-settings [data-tab="users"]:not(.dp-motion-still *)').click();
     // This run's own tables, found by their accounts and its browser: tables an earlier run on
     // the same backend left beside them are measured with them, as every token table is.

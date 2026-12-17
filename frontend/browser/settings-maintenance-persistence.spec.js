@@ -1,4 +1,6 @@
 const { test, expect } = require('@playwright/test');
+const { motionSettled } = require('./motion-settled');
+const { settingsAtRest } = require('./settings-at-rest');
 
 /* DP 1.0.13 terminal Settings migration -- Data & Maintenance, proven against
  * the RENDERED page and the REAL backend.
@@ -24,10 +26,11 @@ const { test, expect } = require('@playwright/test');
 async function openMaintenance(page) {
   await page.locator('#sidebar .nav-item[data-view="settings"]').click();
   await expect(page.locator('#view-settings')).toHaveClass(/\bactive\b/);
+  await motionSettled(page, '#content');
   await page.locator('#view-settings [data-tab="maintenance"]:not(.dp-motion-still *)').click();
   await expect(page.locator('.dp-settings-panel[data-panel="maintenance"]')).toBeVisible();
   // The view's and the panel's slides have ended: the page is drawn at rest.
-  await page.waitForFunction(() => !document.querySelector('.dp-motion-surface'));
+  await settingsAtRest(page);
 }
 
 const field = (page, key) => page.locator(`#dp-settings-field-${key.replaceAll('_', '-')}`);

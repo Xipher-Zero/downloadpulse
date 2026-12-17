@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { motionSettled } = require('./motion-settled');
 
 /* DP 1.0.13 SCP Network Source.
  *
@@ -23,6 +24,7 @@ async function openNetworkSources(page) {
   await page.locator('#sidebar .nav-item[data-view="settings"]').click();
   await expect(page.locator('#view-settings')).toHaveClass(/\bactive\b/);
   await expect(page.locator('.dp-settings-panel[data-panel="sources"]')).toBeVisible();
+  await motionSettled(page, '#content');
   const group = page.locator('.dp-settings-general-sources');
   const disclosure = group.locator('.dp-settings-disclosure');
   if ((await disclosure.getAttribute('aria-expanded')) !== 'true') await disclosure.click();

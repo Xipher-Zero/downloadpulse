@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { motionSettled } = require('./motion-settled');
 
 /* DP 1.0.13 work item G -- the topbar and the browser tab consume ONE neutral
  * aggregate download-throughput fact. Nothing generic polls an executor. */
@@ -197,6 +198,7 @@ test('the quick control and the Settings field stay one accepted value', async (
   const {writes, field} = await openConcurrency(page);
   await page.keyboard.press('Escape');
   await page.locator('#sidebar .nav-item[data-view="settings"]').click();
+  await motionSettled(page, '#content');
   await page.locator('#view-settings [data-tab="downloads"]:not(.dp-motion-still *)').click();
   const setting = page.locator('[data-commit-key="aria2_max_active_downloads"]');
   await expect(setting).toHaveValue('3');

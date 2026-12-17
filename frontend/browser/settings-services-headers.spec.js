@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { motionSettled } = require('./motion-settled');
 
 /* Settings -> Services: the eight governing and premium-provider headers
  * (Premium Services, Usenet, AllDebrid, Debrid-Link, Premiumize, Real-Debrid,
@@ -27,10 +28,10 @@ async function open(page, width, {fallbackFonts = false} = {}) {
 }
 
 // Two frames drawn after every slide (the view's own entry included) and
-// finite animation have finished: the geometry and hit-testing are the page's.
+// finite animation have finished (the canonical settle, motion-settled.js: a
+// slide's paused hold is not rest): the geometry and hit-testing are the page's.
 const frames = async page => {
-  await page.waitForFunction(() => !document.querySelector('.dp-motion-surface') && document.getAnimations()
-    .every(animation => animation.playState !== 'running' || animation.effect?.getTiming().iterations === Infinity));
+  await motionSettled(page);
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 };
 

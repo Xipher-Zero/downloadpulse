@@ -1,5 +1,6 @@
 const { test, expect } = require('@playwright/test');
 const adminSession = require('./acl-admin-session');   // one Admin sign-in per worker (login challenge limit)
+const { settingsAtRest } = require('./settings-at-rest');
 
 /* DP 1.0.14 Users & Access headers below 780px.
  *
@@ -58,6 +59,8 @@ async function open(browser, viewport = {width: 1280, height: 900}, options = {}
   await page.evaluate(() => window.nav(document.querySelector('#sidebar .nav-item[data-view="settings"]')));
   await page.locator('#view-settings .dp-settings-tabs [data-tab="users"]:not(.dp-motion-still *)').first().dispatchEvent('click');
   await expect(page.locator(`#view-settings ${CARDS.profiles}`)).toBeVisible();
+  // Callers press in the deck: the Users tab's slide has ended (its two paused frames included).
+  await settingsAtRest(page);
   return {context, page, releaseAuth};
 }
 

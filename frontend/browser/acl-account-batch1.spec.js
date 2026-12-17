@@ -11,6 +11,8 @@ const run = Date.now().toString(36);
 // The Admin signs in once per worker (acl-admin-session.js: the login
 // challenge limit is shared by every auth-runtime file).
 const adminSession = require('./acl-admin-session');
+const { motionSettled } = require('./motion-settled');
+const { settingsAtRest } = require('./settings-at-rest');
 async function signIn(browser, {username, password}, viewport = {width: 1440, height: 914}, {fresh = false} = {}) {
   const shared = username === ADMIN.username && !fresh;
   const reuse = shared && adminSession.get() !== null;
@@ -58,8 +60,11 @@ async function person(admin, name, role = 'user') {
 
 async function usersTab(page) {
   await page.locator('#sidebar .nav-item[data-view="settings"]').click();
+  // No press lands on a surface a slide is moving (its two paused frames included).
+  await motionSettled(page, '#content');
   await page.locator('#view-settings [data-tab="users"]:not(.dp-motion-still *)').click();
   await expect(page.locator('.dp-settings-users-table')).toBeVisible();
+  await settingsAtRest(page);
 }
 
 test('the session row holds Log Out and the account as two separate controls, at every width', async ({browser}) => {

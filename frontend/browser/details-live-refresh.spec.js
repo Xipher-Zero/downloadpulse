@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { motionSettled } = require('./motion-settled');
 
 /* DP 1.0.3 WS20 -- Details stays live while it is open: a semantic
  * torrent_updated naming the open transfer (or a progress item whose status
@@ -51,6 +52,8 @@ async function boot(page) {
   await page.locator('#sidebar .nav-item[data-view="torrents"]').click();
   await expect(page.locator('#view-torrents tr[data-torrent-id="10"]:visible').first()).toBeVisible();
   await page.evaluate(() => window.__dpFakeEventSource.emit('connected', {}));
+  // Rows are pressed and measured in the view: its slide in has ended (its two paused frames included).
+  await motionSettled(page, '#content');
   return state;
 }
 const emit = (page, payload) => page.evaluate(data => window.__dpFakeEventSource.emit('torrent_updated', data), payload);
@@ -288,8 +291,7 @@ test('a press whose release is lost (the window blurs, no pointerup) does not st
 
 test('a row pressed while the Downloads list refreshes under it opens its Details on release', async ({page}) => {
   const state = await boot(page);
-  // At rest: the view's slide in is not this case's subject.
-  await page.waitForFunction(() => !document.querySelector('.dp-motion-surface, .dp-motion-still'));
+  // At rest (boot() awaits the view's slide in): that slide is not this case's subject.
   // The list's next read parked at the network boundary: every earlier render
   // has finished, and the refresh it starts is answered only once the row is
   // pressed (group-candidates.spec.js parkOwnerRead).
@@ -332,7 +334,7 @@ test('a Dashboard Recent row pressed while Recent refreshes under it opens its D
   const state = await boot(page);
   await page.locator('#sidebar .nav-item[data-view="dashboard"]').click();
   await expect(page.locator('#dash-tbody tr[data-torrent-id="10"]')).toBeVisible();
-  await page.waitForFunction(() => !document.querySelector('.dp-motion-surface, .dp-motion-still'));
+  await motionSettled(page, '#content');
   // Recent's next read (no offset: not the Downloads list's) parked at the network
   // boundary; the paint it makes is awaited in the page, so "drawn" is a fact, not a time.
   let markAsked, answer;

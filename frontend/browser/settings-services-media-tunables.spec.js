@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { motionSettled } = require('./motion-settled');
 const { settingsAtRest } = require('./settings-at-rest');
 
 /* DP 1.0.13 Services viewport, Media Downloads identity and acquisition tunables.
@@ -29,6 +30,7 @@ async function openSettings(page, tab) {
   await page.goto('/');
   await page.locator('#sidebar .nav-item[data-view="settings"]').click();
   await expect(page.locator('#view-settings')).toHaveClass(/\bactive\b/);
+  await motionSettled(page, '#content');
   await page.locator(`#view-settings [data-tab="${tab}"]:not(.dp-motion-still *)`).click();
   await expect(page.locator(`.dp-settings-panel[data-panel="${tab}"]`)).toBeVisible();
   // No press below lands while the tab's slide is in flight (G37/G38: a lost
@@ -190,6 +192,7 @@ test('desktop: the deck is fixed, Network Sources is pinned with one full row, e
     const before = {premium: await premium(page).evaluate(node => node.scrollTop),
                     network: await network(page).evaluate(node => node.scrollTop)};
     await page.locator('#view-settings [data-tab="downloads"]:not(.dp-motion-still *)').click();
+    await settingsAtRest(page);
     const downloads = await page.evaluate(() => ({
       panelsMax: getComputedStyle(document.querySelector('#view-settings .dp-settings-panels:not(.dp-motion-still *)')).maxHeight,
       deckScrolls: (node => node.scrollHeight > node.clientHeight + 1)(document.querySelector('#view-settings .dp-settings-scroll:not(.dp-motion-still *)')),
@@ -197,6 +200,7 @@ test('desktop: the deck is fixed, Network Sources is pinned with one full row, e
     expect(downloads.panelsMax).toBe('none');
     expect(downloads.deckScrolls).toBe(true);
     await page.locator('#view-settings [data-tab="sources"]:not(.dp-motion-still *)').click();
+    await settingsAtRest(page);
     expect(await premium(page).evaluate(node => node.scrollTop)).toBe(before.premium);
     expect(await network(page).evaluate(node => node.scrollTop)).toBe(before.network);
   });

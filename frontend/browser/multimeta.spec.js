@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { motionSettled } = require('./motion-settled');
 
 /* DP 1.0.13 Multimeta: one more Network Sources peer, an upload kind, and the
  * origin it keeps in every compact transfer presentation.
@@ -18,6 +19,8 @@ test('Multimeta has no Transfer Method Settings card', async ({page}) => {
   await isolateExternalFonts(page);
   await page.goto('/');
   await page.locator('#sidebar .nav-item[data-view="settings"]').click();
+  // The tab strip moves with #content: its slide has ended before the press.
+  await motionSettled(page, '#content');
   await page.locator('#view-settings [data-tab="downloads"]:not(.dp-motion-still *)').click();
   const panel = page.locator('.dp-settings-panel[data-panel="downloads"]');
   await expect(panel).toBeVisible();

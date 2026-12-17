@@ -4,6 +4,7 @@
 // (row menu and bulk action, one request), the context-menu policy, and a
 // selection that never repaginates the page it was made on.
 const { test, expect } = require('@playwright/test');
+const { motionSettled } = require('./motion-settled');
 
 function clone(value) {
   return JSON.parse(JSON.stringify(value));
@@ -155,6 +156,7 @@ async function installQueue(page, initial, {victims = {}, consent = {}, topVicti
 async function openDownloads(page) {
   await page.locator('#sidebar .nav-item[data-view="torrents"]').click();
   await expect(page.locator('#view-torrents')).toHaveClass(/\bactive\b/);
+  await motionSettled(page, '#content');
   await expect(page.locator('#t-tbody .dp-downloads-detail-row').first()).toBeVisible();
 }
 

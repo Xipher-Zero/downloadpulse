@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { motionSettled } = require('./motion-settled');
 
 /* DP 1.0.12 WS7 (ENH-03): the Activity Log's By item view. The journal is
  * answered by the page itself -- the GET /events contract, chronological,
@@ -149,6 +150,7 @@ test('By item: one group per transfer in newest-match order, standalone events b
   await page.reload();
   await page.evaluate(() => { settingsData.activity_log_page_size = 50; });
   await page.locator('#sidebar .nav-item[data-view="events"]').click();
+  await motionSettled(page, '#content');
   await expect(page.locator('#ev-view').getByRole('button', {name: 'By item'})).toHaveAttribute('aria-pressed', 'true');
   await page.locator('#ev-view').getByRole('button', {name: 'Everything'}).click();
   await expect(page.locator('#event-list > .dp-activity-group')).toHaveCount(0);

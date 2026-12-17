@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { motionSettled } = require('./motion-settled');
 
 /* DP 1.0.14 handheld shell (below 780px): one header, the page as the one
  * scrolling workspace and one themed dock, for every role. Only the shell is
@@ -14,10 +15,14 @@ const adminSession = require('./acl-admin-session');
 
 const noFonts = page => page.route(/^https:\/\/fonts\.(googleapis|gstatic)\.com\//, route => route.abort());
 const noPulse = page => page.route('**/api/events/stream', () => {});
-// The view region's slide (DPMotion) has ended: no surface in flight, and no
-// sheet still closing (a page chosen while More is drawn opens once More has
-// closed: DPShellSheet in app.js).
-const still = page => page.waitForFunction(() => !document.querySelector('.dp-motion-surface, [data-dp-sheet-exit]'));
+// No sheet still closing (a page chosen while More is drawn opens once More has
+// closed: DPShellSheet in app.js), then the view region's slide (DPMotion) has
+// ended -- at document scope, as the page heading's companion is outside
+// #content -- through the canonical settle (motion-settled.js).
+const still = async page => {
+  await page.waitForFunction(() => !document.querySelector('[data-dp-sheet-exit]'));
+  await motionSettled(page);
+};
 // The dock's items, not its decorative signal field (aria-hidden).
 const dock = page => page.locator('#shell-dock > :not(dp-signal-field)').evaluateAll(items => items.map(item => ({
   tag: item.localName, label: item.querySelector('.dp-shell-label')?.textContent || '', name: item.getAttribute('aria-label'),

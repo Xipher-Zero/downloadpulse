@@ -1,4 +1,6 @@
 const { test, expect } = require('@playwright/test');
+const { motionSettled } = require('./motion-settled');
+const { settingsAtRest } = require('./settings-at-rest');
 
 /* DP 1.0.14 Users & Access: one Edit entry per person, and the one Edit User
  * dialog -- the username in its title with the pencil beside it, role and
@@ -77,13 +79,15 @@ async function isolate(page, {answer = () => null, listing = () => null, impact 
 async function openUsers(page) {
   await page.goto('/');
   await page.locator('#sidebar .nav-item[data-view="settings"]').click();
+  await motionSettled(page, '#content');
   await page.locator('#view-settings [data-tab="users"]:not(.dp-motion-still *)').click();
   await expect(page.locator('.dp-settings-users-table')).toBeVisible();
+  await settingsAtRest(page);
 }
 
-// Geometry is read once the page's own motion has finished.
-const settled = page => page.waitForFunction(() => document.getAnimations()
-  .every(animation => animation.playState !== 'running' || animation.effect?.getTiming().iterations === Infinity));
+// Geometry is read once the page's own motion has finished (the canonical
+// settle, motion-settled.js: a paused animation is not at rest).
+const settled = page => motionSettled(page);
 
 // How far a control's right edge (or a text's) sits from its cell's content edge, in one read.
 const rightGap = (locator, text = false) => locator.evaluate((node, text) => {

@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { settingsAtRest } = require('./settings-at-rest');
 
 /* DP 1.0.14 Settings header Test control (ui-settings-page.js
  * headerTestControls).
@@ -64,6 +65,7 @@ async function openTab(page, tab) {
   await page.evaluate(id => document.querySelectorAll(
     `#view-settings [data-panel="${id}"] .dp-settings-group-card > .card-header .dp-settings-disclosure[aria-expanded="false"]`)
     .forEach(button => button.click()), tab);
+  await settingsAtRest(page);
 }
 
 const header = (page, card) => page.locator(`#view-settings ${card} > .card-header`);

@@ -1,4 +1,6 @@
 const { test, expect } = require('@playwright/test');
+const { motionSettled } = require('./motion-settled');
+const { settingsAtRest } = require('./settings-at-rest');
 
 /* DP 1.0.14 Username & Password and OpenID Connect bodies below 780px.
  *
@@ -47,9 +49,10 @@ async function open(page, auth = AUTH) {
   await page.setViewportSize({width: 1280, height: 1000});
   await page.goto('/');
   await page.locator('#sidebar .nav-item[data-view="settings"]').click();
+  await motionSettled(page, '#content');
   await page.locator('#view-settings [data-tab="authentication"]:not(.dp-motion-still *)').first().click();
   await expect(page.locator('#view-settings [data-panel="authentication"]')).toBeVisible();
-  await settle(page);
+  await settingsAtRest(page);
 }
 
 async function resize(page, width) {

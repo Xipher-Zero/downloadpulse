@@ -1,5 +1,6 @@
 // @ts-check
 const {test, expect} = require('@playwright/test');
+const { motionSettled } = require('./motion-settled');
 
 /* DownloadPulse 1.0.14 localization, WS4a: the Field Manual (the Help page), the
  * License viewer's own words and the shared section navigator's tooltip are
@@ -24,11 +25,12 @@ async function boot(page, width = 1440) {
   await page.evaluate(() => window.DPI18n.ready);
   await page.locator('#sidebar .nav-item[data-view="help"]').evaluate(element => element.click());
   await expect(page.locator(live('.dp-help-tabs'))).toBeVisible();
+  await motionSettled(page, '#content');
 }
 
 const setLocale = (page, locale) => page.evaluate(locale => window.DPI18n.setLocale(locale), locale);
-const settled = page => page.waitForFunction(() => !document.querySelector('#view-help .dp-motion-surface')
-  && document.getAnimations().every(animation => animation.playState !== 'running'));
+// The canonical settle: a slide's paused two-frame hold is motion not yet ended (motion-settled.js).
+const settled = page => motionSettled(page);
 
 async function chooseSection(page, id) {
   await page.locator(live(`.dp-help-tab[data-tab="${id}"]`)).click();

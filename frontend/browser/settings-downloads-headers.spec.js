@@ -1,4 +1,6 @@
 const { test, expect } = require('@playwright/test');
+const { motionSettled } = require('./motion-settled');
+const { settingsAtRest } = require('./settings-at-rest');
 
 /* Settings -> Downloads: the nine card headers -- Download Behavior & Limits,
  * Transfer Method Settings and its five method cards (Network Sources, rsync,
@@ -29,10 +31,13 @@ async function open(page, width, {fallbackFonts = false} = {}) {
   await page.goto('/');
   await page.locator('#sidebar .nav-item[data-view="settings"]:not([data-title])').click();
   await expect(page.locator('#view-settings')).toHaveClass(/\bactive\b/);
+  await motionSettled(page, '#content');
   await page.locator('#view-settings [data-tab="downloads"]:not(.dp-motion-still *)').first().click();
   await expect(page.locator('#view-settings [data-panel="downloads"] .dp-executor-work-card')).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
-  await frames(page);
+  await settingsAtRest(page);
+  // Two frames drawn at rest: a header fit (ResizeObserver) lands before the geometry is read.
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 }
 
 // Two frames drawn after every slide (the view's and the panel's own included)

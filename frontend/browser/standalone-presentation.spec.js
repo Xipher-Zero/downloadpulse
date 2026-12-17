@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { motionSettled } = require('./motion-settled');
 const adminSession = require('./acl-admin-session');   // one Admin sign-in per worker (login challenge limit)
 
 /* DP 1.0.14 deployment-aware presentation: Server and Standalone.
@@ -52,6 +53,7 @@ async function openSettings(page, {width = 1440, type = null} = {}) {
   await page.goto('/');
   await page.locator('#sidebar .nav-item[data-view="settings"]').evaluate(element => element.click());
   await expect(page.locator('#view-settings .dp-settings-tabs')).toBeAttached();
+  await motionSettled(page, '#content');
 }
 
 // The strip itself, never a slide's still copy of the window it leaves.

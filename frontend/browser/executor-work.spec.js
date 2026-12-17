@@ -1,4 +1,6 @@
 const { test, expect } = require('@playwright/test');
+const { motionSettled } = require('./motion-settled');
+const { settingsAtRest } = require('./settings-at-rest');
 
 /* DP 1.0.13 Executor Work.
  *
@@ -80,8 +82,10 @@ async function openDownloads(page) {
   await page.goto('/');
   await page.locator('#sidebar .nav-item[data-view="settings"]').click();
   await expect(page.locator('#view-settings')).toHaveClass(/\bactive\b/);
+  await motionSettled(page, '#content');
   await page.locator('#view-settings [data-tab="downloads"]:not(.dp-motion-still *)').click();
   await expect(page.locator('#view-settings [data-panel="downloads"]')).toBeVisible();
+  await settingsAtRest(page);
   await expect(card(page)).toBeVisible();
   await expect(rows(page)).toHaveCount(3);
 }
@@ -249,6 +253,7 @@ test('an empty projection says so, and offers nothing to control', async ({page}
   });
   await page.goto('/');
   await page.locator('#sidebar .nav-item[data-view="settings"]').click();
+  await motionSettled(page, '#content');
   await page.locator('#view-settings [data-tab="downloads"]:not(.dp-motion-still *)').click();
   await expect(card(page)).toBeVisible();
   await expect(card(page).locator('.empty'))
@@ -413,6 +418,7 @@ test('nothing is read while the card is off screen or for a non-Admin; arriving 
   await quiet('read while another page was shown');
   // Arriving again re-reads once.
   await page.locator('#sidebar .nav-item[data-view="settings"]').click();
+  await motionSettled(page, '#content');
   await page.locator('#view-settings [data-tab="downloads"]:not(.dp-motion-still *)').click();
   await expect.poll(() => state.starts.length).toBe(baseline + 1);
   // A reconnected stream re-reads once.

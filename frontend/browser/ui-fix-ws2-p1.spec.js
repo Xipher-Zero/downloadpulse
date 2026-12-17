@@ -1,4 +1,6 @@
 const { test, expect } = require('@playwright/test');
+const { motionSettled } = require('./motion-settled');
+const { settingsAtRest } = require('./settings-at-rest');
 
 async function isolateExternalFonts(page) {
   await page.route('https://fonts.googleapis.com/**', route => route.fulfill({
@@ -153,6 +155,7 @@ async function openDownloads(page) {
   await expect(page.locator('#view-torrents')).toHaveClass(/\bactive\b/);
   await expect(page.locator('#page-title')).toHaveText('Downloads');
   await expect(page.locator('#t-tbody .dp-downloads-detail-row').first()).toBeVisible();
+  await motionSettled(page, '#content');
 }
 
 const rowCheckbox = (page, id) => page.locator(`.t-chk[data-id="${id}"]`);
@@ -615,7 +618,9 @@ test('WS2-P1 Settings destructive confirmation: Cancel restores the initiator, a
   await page.goto('/');
   await page.locator('#sidebar .nav-item[data-view="settings"]').click();
   await expect(page.locator('#view-settings')).toHaveClass(/\bactive\b/);
+  await motionSettled(page, '#content');
   await page.locator('.dp-settings-tabs .stab[data-tab="authentication"]').click();
+  await settingsAtRest(page);
   const clear = page.locator('button[data-action="clear-oidc-secret"]');
   await expect(clear).toBeEnabled();
 

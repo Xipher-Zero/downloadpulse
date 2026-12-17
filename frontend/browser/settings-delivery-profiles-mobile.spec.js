@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { settingsAtRest } = require('./settings-at-rest');
 const adminSession = require('./acl-admin-session');   // one Admin sign-in per worker (login challenge limit)
 
 /* DP 1.0.14 Integration Delivery Profiles table below 780px
@@ -68,6 +69,7 @@ async function open(browser, data = BASIC, viewport = {width: 1280, height: 900}
   await page.evaluate(() => window.nav(document.querySelector('#sidebar .nav-item[data-view="settings"]')));
   await page.locator('#view-settings .dp-settings-tabs [data-tab="users"]:not(.dp-motion-still *)').first().dispatchEvent('click');
   await expect(page.locator(`tr[data-profile-row="${data.profiles.at(-1).id}"]`)).toBeVisible();
+  await settingsAtRest(page);
   return {context, page};
 }
 

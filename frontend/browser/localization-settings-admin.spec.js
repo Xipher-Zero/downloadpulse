@@ -1,5 +1,6 @@
 // @ts-check
 const {test, expect} = require('@playwright/test');
+const { settingsAtRest } = require('./settings-at-rest');
 
 /* DownloadPulse 1.0.14 localization, WS3d: Settings administration and
  * integrations -- Authentication, Users & Access, Notifications and Data &
@@ -48,6 +49,8 @@ async function openSettings(page, tab) {
   await expect(page.locator('#view-settings .dp-settings-master-card')).toBeVisible();
   await page.locator(`#view-settings .dp-settings-tabs [data-tab="${tab}"]:not([inert])`).click();
   await expect(page.locator(`#view-settings [data-panel="${tab}"]`)).toBeVisible();
+  // Callers press and read in the panel: the deck's slide has ended (its two paused frames included).
+  await settingsAtRest(page);
 }
 
 const setLocale = (page, locale) => page.evaluate(locale => window.DPI18n.setLocale(locale), locale);

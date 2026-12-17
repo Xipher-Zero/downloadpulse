@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { motionSettled } = require('./motion-settled');
 
 /* WS-A3: the interface under its Content-Security-Policy (backend/main.py
  * APPLICATION_CONTENT_SECURITY_POLICY: script-src 'self', no inline handler or
@@ -68,9 +69,11 @@ test('every main page, its navigation and its controls run with no violation', a
   }
   // A Downloads filter (ui-downloads.js's toolbar table) and a Statistics period (the shell's).
   await page.locator('#sidebar .nav-item[data-view="torrents"]').click();
+  await motionSettled(page, '#content');
   await page.locator('#view-torrents .ftab[data-dp-status="paused"]').click();
   await expect(page.locator('#view-torrents .ftab[data-dp-status="paused"]')).toHaveClass(/active/);
   await page.locator('#sidebar .nav-item[data-view="stats"]').click();
+  await motionSettled(page, '#content');
   await page.locator('#stats-period-tabs .ftab[data-period="24h"]').click();
   await expect(page.locator('#stats-period-tabs .ftab[data-period="24h"]')).toHaveClass(/active/);
   // The speed cap menu opens from its toggle and closes from outside it.

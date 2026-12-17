@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { motionSettled } = require('./motion-settled');
 const { settingsAtRest } = require('./settings-at-rest');
 
 /* DP 1.0.13 -- the Usenet news-server collection against the REAL backend.
@@ -59,6 +60,7 @@ async function isolateExternalFonts(page) {
 async function openSources(page, {expand = true} = {}) {
   await page.locator('#sidebar .nav-item[data-view="settings"]').click();
   await expect(page.locator('#view-settings')).toHaveClass(/\bactive\b/);
+  await motionSettled(page, '#content');
   await page.locator('#view-settings [data-tab="sources"]:not(.dp-motion-still *)').click();
   await expect(page.locator('.dp-settings-panel[data-panel="sources"]')).toBeVisible();
   // No press lands while the Settings slide is in flight (the br-services-batch2

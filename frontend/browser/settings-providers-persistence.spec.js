@@ -1,4 +1,6 @@
 const { test, expect } = require('@playwright/test');
+const { motionSettled } = require('./motion-settled');
+const { settingsAtRest } = require('./settings-at-rest');
 
 /* DP 1.0.13 Settings interaction foundation -- items 5, 6, 7, 8 and 10.
  *
@@ -34,6 +36,7 @@ async function isolateExternalFonts(page) {
 async function openSources(page) {
   await page.locator('#sidebar .nav-item[data-view="settings"]').click();
   await expect(page.locator('#view-settings')).toHaveClass(/\bactive\b/);
+  await motionSettled(page, '#content');
   await page.locator('#view-settings [data-tab="sources"]:not(.dp-motion-still *)').click();
   await expect(page.locator('.dp-settings-panel[data-panel="sources"]')).toBeVisible();
 }
@@ -64,6 +67,7 @@ async function openAdditional(page) {
 async function openBehaviorAdvanced(page) {
   await page.locator('#view-settings [data-tab="downloads"]:not(.dp-motion-still *)').click();
   await expect(page.locator('.dp-settings-panel[data-panel="downloads"]')).toBeVisible();
+  await settingsAtRest(page);
   const chip = page.locator('#view-settings .dp-settings-disclosure[aria-controls="dp-settings-section-body-download-behavior-advanced"]');
   if ((await chip.getAttribute('aria-expanded')) !== 'true') await chip.click();
   await expect(chip).toHaveAttribute('aria-expanded', 'true');

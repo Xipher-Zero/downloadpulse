@@ -1,5 +1,6 @@
 // @ts-check
 const {test, expect} = require('@playwright/test');
+const { settingsAtRest } = require('./settings-at-rest');
 
 /* DownloadPulse 1.0.14 localization, WS3c: Settings services and engines --
  * the Settings shell (tabs, header), Services (premium providers, Usenet
@@ -34,6 +35,7 @@ async function openSettings(page, tab) {
   await expect(page.locator('#view-settings .dp-settings-master-card')).toBeVisible();
   await page.locator(`#view-settings .dp-settings-tabs [data-tab="${tab}"]:not([inert])`).click();
   await expect(page.locator(`#view-settings [data-panel="${tab}"]`)).toBeVisible();
+  await settingsAtRest(page);
 }
 
 const setLocale = (page, locale) => page.evaluate(locale => window.DPI18n.setLocale(locale), locale);
@@ -185,10 +187,11 @@ test('L10-WS3c: at 390px, in en-XA, Services, Downloads and Extraction never scr
   await boot(page, 390);
   await openSettings(page, 'sources');
   expect(await setLocale(page, 'en-XA')).toBe('en-XA');
+  await settle(page);   // the language change's own wait (not navigation): kept from before
   for (const tab of ['sources', 'downloads', 'extraction']) {
     await page.evaluate(tab => document.querySelector(`#view-settings .dp-settings-tabs [data-tab="${tab}"]:not([inert])`)?.click(), tab);
     await expect(page.locator(`#view-settings [data-panel="${tab}"]`)).toBeVisible();
-    await settle(page);
+    await settingsAtRest(page);
     expect(await page.evaluate(() => document.scrollingElement.scrollWidth - window.innerWidth), tab).toBeLessThanOrEqual(0);
   }
   expect(await setLocale(page, 'en')).toBe('en');

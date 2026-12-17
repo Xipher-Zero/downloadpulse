@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { settingsAtRest } = require('./settings-at-rest');
 
 /* DP 1.0.14 language preferences: My Account's language (saved where it is
  * chosen) and Users & Access → Deployment & Language's default language
@@ -186,6 +187,7 @@ async function openUsers(page) {
   // The page's own navigation (the sidebar entry; below 780px the dock's).
   await page.evaluate(() => window.nav(document.querySelector('#sidebar .nav-item[data-view="settings"]')));
   await page.locator('.dp-settings-tabs [data-tab="users"]:not(.dp-motion-still *)').click();
+  await settingsAtRest(page);
   const button = page.locator('[data-user-action="default-language"]');
   await expect(button.locator('.dp-language-name')).toHaveText('English');
   return button;
@@ -394,6 +396,7 @@ test('LP08: Deployment & Language keeps its two blocks side by side and centred 
   await page.evaluate(() => window.nav(document.querySelector('#sidebar .nav-item[data-view="settings"]')));
   await page.locator('.dp-settings-tabs [data-tab="users"]:not(.dp-motion-still *)').click();
   await expect(page.locator('.dp-settings-deployment-card')).toBeVisible();
+  await settingsAtRest(page);
   // The card's own attributes only: the fitter's measuring clones are removed as soon as measured.
   await page.evaluate(() => { window.__layoutWrites = 0;
     new MutationObserver(list => { window.__layoutWrites += list.filter(m => m.target.isConnected).length; }).observe(document.querySelector('.dp-settings-deployment-card'),

@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { motionSettled } = require('./motion-settled');
 
 async function isolateExternalFonts(page) {
   await page.route('https://fonts.googleapis.com/**', route => route.fulfill({
@@ -138,6 +139,7 @@ async function openSources(page) {
   await expect(page.locator('#view-settings')).toHaveClass(/\bactive\b/);
   await expect(page.locator('.dp-settings-provider-card--alldebrid')).toBeVisible();
   await expect(page.locator('.dp-settings-provider-card--alldebrid .dp-settings-disclosure')).toHaveCount(1);
+  await motionSettled(page, '#content');
 }
 
 /* Rebuild the Settings page from canonical state.

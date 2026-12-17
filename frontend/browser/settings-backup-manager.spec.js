@@ -1,4 +1,6 @@
 const { test, expect } = require('@playwright/test');
+const { settingsAtRest } = require('./settings-at-rest');
+const { motionSettled } = require('./motion-settled');
 
 /* DP 1.0.13 Backups manager -- the operator-facing backup lifecycle.
  *
@@ -64,7 +66,10 @@ async function mockBackups(page, {addResult, restoreResult, restoreGate} = {}) {
 
 async function openManager(page) {
   await page.locator('#sidebar .nav-item[data-view="settings"]').click();
+  // No press lands on a surface a slide is moving (its two paused frames included).
+  await motionSettled(page, '#content');
   await page.locator('#view-settings [data-tab="maintenance"]:not(.dp-motion-still *)').click();
+  await settingsAtRest(page);
   await page.locator('#view-settings .dp-settings-backups-retention-card [data-action="backups"]').click();
   const dialog = page.locator('.dp-modal-dialog.dp-backup-manager-dialog');
   await expect(dialog).toBeVisible();

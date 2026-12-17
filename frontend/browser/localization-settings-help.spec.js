@@ -1,5 +1,7 @@
 // @ts-check
 const {test, expect} = require('@playwright/test');
+const { motionSettled } = require('./motion-settled');
+const { settingsAtRest } = require('./settings-at-rest');
 
 /* DownloadPulse 1.0.14 localization, WS4b: Settings Help (ui-settings-help.js)
  * -- every topic's title, headings, paragraphs and list items and the role
@@ -22,11 +24,13 @@ async function openSettings(page, width = 1440) {
   await page.evaluate(() => window.DPI18n.ready);
   await page.locator('#sidebar .nav-item[data-view="settings"]').evaluate(element => element.click());
   await expect(page.locator('#view-settings .dp-settings-tabs')).toBeVisible();
+  await motionSettled(page, '#content');
 }
 
 async function chooseTab(page, name) {
   await page.locator(`#view-settings .dp-settings-tabs [data-tab="${name}"]:not([inert])`).click();
   await expect(page.locator(`.dp-settings-panel[data-panel="${name}"]`)).toBeVisible();
+  await settingsAtRest(page);
 }
 
 /* What a dialog says: its words not said by a keyed node, keyed nodes left

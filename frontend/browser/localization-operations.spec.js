@@ -1,5 +1,6 @@
 // @ts-check
 const {test, expect} = require('@playwright/test');
+const { settingsAtRest } = require('./settings-at-rest');
 
 /* DownloadPulse 1.0.14 localization, WS3b: the download operations --
  * Downloads, Details, file selection, provider and source switching and the
@@ -214,6 +215,8 @@ test('L12-WS3b: an open file chooser and an open folder picker are re-worded in 
   await page.evaluate(() => window.nav(document.querySelector('#sidebar .nav-item[data-view="settings"]')));
   const tab = page.locator('.dp-settings-tabs .stab[data-tab="downloads"]');
   await tab.click();
+  // The deck's slide has ended before the browse press (its two paused frames included).
+  await settingsAtRest(page);
   await page.locator('#dp-settings-field-download-folder').fill('/download');
   await page.locator('button[data-action="browse-download-folder"]').click();
   const picker = page.locator('.dp-settings-directory-dialog');
@@ -261,6 +264,7 @@ test('L12-WS3b: a folder-picker browse error stays shown and is re-worded across
   await boot(page);
   await page.evaluate(() => window.nav(document.querySelector('#sidebar .nav-item[data-view="settings"]')));
   await page.locator('.dp-settings-tabs .stab[data-tab="downloads"]').click();
+  await settingsAtRest(page);
   // No field edit (that would save Settings): the synthetic listing answers any path.
   await page.locator('button[data-action="browse-download-folder"]').click();
   const picker = page.locator('.dp-settings-directory-dialog');

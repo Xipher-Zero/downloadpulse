@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { motionSettled } = require('./motion-settled');
 
 /* Help & License is the bounded master card from the shell's 780px mode change
  * up, exactly as every main page is: the card ends where Downloads', the
@@ -70,7 +71,7 @@ test('at every width from 780px Help ends on the main pages’ bottom datum, nev
     const target = await tabs.evaluateAll(nodes => nodes.find(node => node.getClientRects().length
       && node.getAttribute('aria-selected') !== 'true')?.dataset.tab);
     await page.evaluate(tab => document.querySelector(`#view-help .dp-help-tabs [data-tab="${tab}"]`).click(), target);
-    await settle(page);
+    await motionSettled(page, '#view-help');
     await expect(page.locator(`#view-help .dp-help-tabs [data-tab="${target}"]`)).toHaveAttribute('aria-selected', 'true');
     expect(await page.locator('#view-help').evaluate(view => view.getBoundingClientRect().bottom), `${at}: switching moved the card`)
       .toBeCloseTo(cards[width].bottom, 1);
@@ -109,7 +110,7 @@ test('only the manual scrolls: the header stays put, every section reaches its e
   expect(tabs.length).toBeGreaterThan(1);
   for (const tab of tabs) {
     await page.evaluate(tab => document.querySelector(`#view-help .dp-help-tabs [data-tab="${tab}"]`).click(), tab);
-    await settle(page);
+    await motionSettled(page, '#view-help');
     const g = await page.evaluate(() => {
       const scroller = document.querySelector('#view-help .dp-help-scroll'), header = document.querySelector('#view-help .dp-help-master-header');
       const panel = document.querySelector('#view-help .dp-help-panel:not([hidden]):not(.dp-motion-still *)');
@@ -127,7 +128,7 @@ test('only the manual scrolls: the header stays put, every section reaches its e
   }
   // Opening every accordion of a section grows the manual, never the card.
   await page.evaluate(tab => document.querySelector(`#view-help .dp-help-tabs [data-tab="${tab}"]`).click(), tabs[1]);
-  await settle(page);
+  await motionSettled(page, '#view-help');
   const before = await page.locator('#view-help').evaluate(view => view.getBoundingClientRect().bottom);
   const opened = await page.evaluate(() => {
     const all = [...document.querySelectorAll('#view-help .dp-help-panel:not([hidden]) details.dp-help-accordion:not([open])')];

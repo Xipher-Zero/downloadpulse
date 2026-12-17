@@ -1,4 +1,6 @@
 const { test, expect } = require('@playwright/test');
+const { motionSettled } = require('./motion-settled');
+const { settingsAtRest } = require('./settings-at-rest');
 
 /* DP 1.0.13 Items 5 and 10 -- the Network Sources master gate, and every
  * Services Enable toggle as an immediate canonical control.
@@ -48,9 +50,13 @@ async function setMaster(page, enabled) {
 async function openSources(page) {
   await page.goto('/');
   await page.locator('#sidebar .nav-item[data-view="settings"]').click();
+  // The tab strip rides the sidebar slide: no press until #content is at rest (its paused frames included).
+  await motionSettled(page, '#content');
   await expect(page.locator('#view-settings')).toHaveClass(/\bactive\b/);
   await page.locator('#view-settings [data-tab="sources"]:not(.dp-motion-still *)').click();
   await expect(page.locator('.dp-settings-panel[data-panel="sources"]')).toBeVisible();
+  // No press lands while the Settings slide is in flight (its two paused frames included).
+  await settingsAtRest(page);
 }
 
 const masterTrack = page => page.locator(

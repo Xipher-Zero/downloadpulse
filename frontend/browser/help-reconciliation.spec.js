@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { motionSettled } = require('./motion-settled');
 
 /* 1.0.13 Help reconciliation: every Help tab still navigates and renders, and
  * the License tab offers exactly the three surviving bundled documents --
@@ -20,6 +21,7 @@ async function openHelp(page) {
   await page.goto('/');
   await page.locator('#sidebar .nav-item[data-view="help"]').evaluate(element => element.click());
   await expect(page.locator('#view-help .dp-help-tabs:not(.dp-motion-still)')).toBeVisible();
+  await motionSettled(page, '#content');
 }
 
 test('every Help tab renders its own populated section, by click and by keyboard', async ({page}) => {
@@ -43,6 +45,7 @@ test('every Help tab renders its own populated section, by click and by keyboard
 test('the License tab offers exactly the three surviving documents, each opening its bundled text', async ({page}) => {
   await openHelp(page);
   await page.locator('#view-help .dp-help-tab[data-tab="license"]:not(.dp-motion-still *)').click();
+  await motionSettled(page, '#view-help');
   const panel = page.locator('#dp-help-panel-license');
   const buttons = panel.locator('[data-legal-document]');
   expect(await buttons.evaluateAll(nodes => nodes.map(node => [node.dataset.legalDocument, node.textContent.trim()])))
@@ -72,6 +75,7 @@ test('a bundled document that cannot load says so and still closes', async ({pag
   await page.route('**/api/legal-documents/source-offer', route =>
     route.fulfill({status: 500, contentType: 'application/json', body: JSON.stringify({detail: 'unavailable'})}));
   await page.locator('#view-help .dp-help-tab[data-tab="license"]:not(.dp-motion-still *)').click();
+  await motionSettled(page, '#view-help');
   const opener = page.locator('[data-legal-document="source-offer"]');
   await opener.click();
   const dialog = page.locator('.dp-help-legal-dialog');
@@ -131,6 +135,7 @@ async function rollMidpoint(page, details, act) {
 test('Help accordions roll down and up, by mouse and keyboard, and settle after fast toggles', async ({page}) => {
   await openHelp(page);
   await page.locator('#view-help .dp-help-tab[data-tab="howitworks"]:not(.dp-motion-still *)').click();
+  await motionSettled(page, '#view-help');
   const details = page.locator('#dp-help-panel-howitworks details.dp-help-accordion').nth(1);
   const summary = details.locator(':scope > summary');
   const body = details.locator(':scope > .dp-help-accordion-body');

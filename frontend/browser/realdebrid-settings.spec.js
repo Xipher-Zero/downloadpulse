@@ -1,5 +1,5 @@
 const { test, expect } = require('@playwright/test');
-const { motionSettledIn } = require('./motion-settled');
+const { motionSettled, motionSettledIn } = require('./motion-settled');
 
 /* DP 1.0.13 Real-Debrid: the Premium Services card beside AllDebrid.
  *
@@ -62,6 +62,7 @@ async function prepare(page) {
   await page.clock.install();
   await page.goto('/');
   await page.locator('#sidebar .nav-item[data-view="settings"]').click();
+  await motionSettled(page, '#content');
   await page.locator('#view-settings [data-tab="sources"]:not(.dp-motion-still *)').click();
   const card = page.locator('.dp-settings-provider-card--realdebrid');
   await card.locator('.dp-settings-disclosure').click();

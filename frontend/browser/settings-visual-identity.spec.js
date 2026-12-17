@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { motionSettled } = require('./motion-settled');
 const { settingsAtRest } = require('./settings-at-rest');
 
 /* DP 1.0.13 canonical visual identity: the locked Settings family, protocol
@@ -32,6 +33,7 @@ async function openSettings(page, tab) {
   await isolateExternalFonts(page);
   await page.goto('/');
   await page.locator('#sidebar .nav-item[data-view="settings"]').click();
+  await motionSettled(page, '#content');
   await page.locator(`#view-settings [data-tab="${tab}"]:not(.dp-motion-still *)`).click();
   await expect(page.locator(`.dp-settings-panel[data-panel="${tab}"]`)).toBeVisible();
 }

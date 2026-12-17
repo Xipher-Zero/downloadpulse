@@ -1,4 +1,6 @@
 const { test, expect } = require('@playwright/test');
+const { settingsAtRest } = require('./settings-at-rest');
+const { motionSettled } = require('./motion-settled');
 
 /* DP 1.0.14 responsive Settings batch, read from the rendered geometry:
  *
@@ -26,8 +28,12 @@ async function open(page, tab, width) {
   await page.goto('/');
   await page.locator('#sidebar .nav-item[data-view="settings"]:not([data-title])').click();
   await expect(page.locator('#view-settings')).toHaveClass(/\bactive\b/);
+  // The tab strip moves with #content: its slide has ended before the press.
+  await motionSettled(page, '#content');
   await page.locator(`#view-settings [data-tab="${tab}"]:not(.dp-motion-still *)`).first().click();
   await page.evaluate(() => document.fonts.ready);
+  // The deck's slide has ended (its paused frames included); then the page at rest, two frames drawn.
+  await settingsAtRest(page);
   await settle(page);
 }
 
@@ -61,9 +67,11 @@ test('the two bounded islands hug their settings once those no longer share a ro
   for (const [width, behaviour, extraction] of [[1440, 'row', 'row'], [1024, 'stacked', 'row'], [900, 'stacked', 'stacked'], [780, 'stacked', 'stacked']]) {
     await resize(page, width);
     await page.locator('#view-settings [data-tab="downloads"]:not(.dp-motion-still *)').first().click();
+    await settingsAtRest(page);
     await settle(page);
     const behaviourIsland = await island(page, '.dp-settings-download-engine-row');
     await page.locator('#view-settings [data-tab="extraction"]:not(.dp-motion-still *)').first().click();
+    await settingsAtRest(page);
     await settle(page);
     const extractionIsland = await island(page, '.dp-settings-extraction-behavior');
     for (const [name, measured, expected] of [['Download Behavior & Limits', behaviourIsland, behaviour], ['Automatic Extraction', extractionIsland, extraction]]) {
@@ -79,6 +87,7 @@ test('the two bounded islands hug their settings once those no longer share a ro
   }
   // Nothing is cut: the folder path stays a readable field at the narrowest width.
   await page.locator('#view-settings [data-tab="downloads"]:not(.dp-motion-still *)').first().click();
+  await settingsAtRest(page);
   await settle(page);
   expect(await page.locator('.dp-settings-download-engine-row .dp-settings-directory-field-control > .input')
     .evaluate(node => node.getBoundingClientRect().width)).toBeGreaterThan(200);

@@ -1,9 +1,11 @@
 const { test, expect } = require('@playwright/test');
+const { motionSettled } = require('./motion-settled');
 
 async function openDownloadsSettings(page) {
   await page.goto('/');
   await page.locator('#sidebar .nav-item[data-view="settings"]').click();
   await expect(page.locator('#view-settings')).toHaveClass(/\bactive\b/);
+  await motionSettled(page, '#content');
   const downloads = page.locator('.dp-settings-tabs .stab[data-tab="downloads"]');
   await downloads.click();
   await expect(downloads).toHaveAttribute('aria-selected', 'true');

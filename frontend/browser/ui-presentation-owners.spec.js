@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { settingsAtRest } = require('./settings-at-rest');
 
 const MARKERS=['DPToastContract','DPDownloads','DPProcessingPresentation','DPActivityLog','DPArchivePasswords'];
 async function ready(page){await page.goto('/');await page.waitForFunction(markers=>markers.every(marker=>Boolean(window[marker])),MARKERS);}
@@ -282,7 +283,7 @@ test('Activity Log filter interaction reaches server with filter metadata',async
 
 test('Archive Password owner uses click reveal and line-aware editing',async({page})=>{
  await page.route('**/api/settings/extraction-passwords',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({passwords:'alpha\nbeta'})}));await ready(page);await page.evaluate(async()=>{nav(document.querySelector('[data-view="settings"]'));await loadSettings();});
- const tab=page.locator('#view-settings [data-tab="extraction"]:not(.dp-motion-still *)');if(await tab.count())await tab.click();await page.waitForFunction(()=>document.querySelectorAll('.dp-settings-extraction-password-editor .dp-settings-password-line').length>=3);
+ const tab=page.locator('#view-settings [data-tab="extraction"]:not(.dp-motion-still *)');if(await tab.count())await tab.click();await settingsAtRest(page);await page.waitForFunction(()=>document.querySelectorAll('.dp-settings-extraction-password-editor .dp-settings-password-line').length>=3);
  const editor=page.locator('.dp-settings-extraction-password-editor'),eye=editor.locator('.dp-settings-password-eye'),source=page.locator('#view-settings [data-panel="extraction"] [data-setting="extraction_password"]');await expect(eye).toContainText('Show all');await eye.click();await expect(eye).toContainText('Hide all');await expect(editor.locator('.dp-settings-password-line').first()).toHaveAttribute('type','text');await eye.click();const first=editor.locator('.dp-settings-password-line').first();await first.focus();await first.fill('changed');await first.press('Escape');await expect(first).toHaveValue('•••••');await expect(source).toHaveValue('alpha\nbeta');await first.focus();await expect(first).toHaveValue('alpha');
 });
 

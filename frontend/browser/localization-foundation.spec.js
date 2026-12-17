@@ -22,6 +22,7 @@ const EVIDENCE = process.env.DP_EVIDENCE_DIR || '';
 const ADMIN = {username: 'browser', password: 'browser-secret'};
 const run = Date.now().toString(36);
 const adminSession = require('./acl-admin-session');
+const { motionSettled } = require('./motion-settled');
 
 const NAV = {dashboard: 'Dashboard', torrents: 'Downloads', stats: 'Statistics', settings: 'Settings', help: 'Help & License'};
 const KEYLIKE = /^[a-z][a-z0-9_]*(\.[a-z0-9_]+)+$/;
@@ -193,6 +194,8 @@ test('L03c: right-to-left: the compact section navigator keeps the chosen sectio
   await boot(page, 320);
   expect(await page.evaluate(() => window.DPI18n.setLocale('ar-XB'))).toBe('ar-XB');
   await page.locator('#sidebar .nav-item[data-view="help"]').evaluate(element => element.click());
+  // Next is pressed in the view: the #content slide has ended (its two paused frames included).
+  await motionSettled(page, '#content');
   const strip = page.locator('#view-help .dp-section-nav-strip:not(.dp-motion-still):not(.dp-motion-still *)');
   await expect(strip).toBeVisible();
   const whole = () => strip.evaluate(element => {
@@ -265,6 +268,9 @@ test('L24c: 320px: the shortened page names fit the unchanged dock and header (F
   for (const [tag, view] of [['fr', 'dashboard'], ['fr', 'torrents'], ['uk', 'torrents'], ['de', 'settings'], ['es', 'settings'], ['pt-BR', 'settings'], ['uk', 'settings'], ['it', 'settings']]) {
     expect(await show(tag)).toBe(tag);
     await page.locator(`#sidebar .nav-item[data-view="${view}"]`).first().evaluate(element => element.click());
+    // The title is the slide's companion (#topbar, outside #content): it names the old page until the
+    // midpoint, so it is measured once the whole slide has ended.
+    await motionSettled(page);
     await expect.poll(() => whole(view), {message: `${tag} ${view}`}).toEqual({dock: true, title: true});
   }
   await show('en');

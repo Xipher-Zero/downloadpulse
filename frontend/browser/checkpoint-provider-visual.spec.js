@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { motionSettled } = require('./motion-settled');
 
 async function isolateExternalFonts(page) {
   await page.route('https://fonts.googleapis.com/**', route =>
@@ -76,6 +77,7 @@ test('checkpoint visually captures Recent Activity and Downloads provider indica
   await page.screenshot({ path: 'test-results/checkpoint-recent-activity-provider-dark-desktop.png', fullPage: true });
 
   await page.locator('#sidebar .nav-item[data-view="torrents"]').click();
+  await motionSettled(page, '#content');
   await expect(page.locator('#view-torrents')).toHaveClass(/\bactive\b/);
   await expect(page.locator('#t-tbody tr[data-torrent-id="951"] .dp-provider-chip')).toHaveText('AllDebrid');
   const httpProviderChip = page.locator('#t-tbody tr[data-torrent-id="952"] .dp-provider-chip');

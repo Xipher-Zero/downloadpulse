@@ -1,4 +1,6 @@
 const { test, expect } = require('@playwright/test');
+const { settingsAtRest } = require('./settings-at-rest');
+const { motionSettled } = require('./motion-settled');
 
 /* DP 1.0.14 Downloads & Extraction handheld corrections (below 780px).
  *
@@ -45,13 +47,18 @@ async function open(page, tab) {
   await page.setViewportSize({width: 1280, height: 1000});
   await page.goto('/');
   await page.locator('#sidebar .nav-item[data-view="settings"]').click();
+  // The tab strip moves with #content: its slide has ended before the press.
+  await motionSettled(page, '#content');
   await section(page, tab);
 }
 
 async function section(page, tab) {
   await page.locator(`#view-settings [data-tab="${tab}"]:not(.dp-motion-still *)`).first().click();
   await expect(page.locator(`#view-settings [data-panel="${tab}"]`)).toBeVisible();
-  await settle(page);
+  // The deck's slide has ended (its two paused frames included; a snapshot of
+  // finished promises missed those and a superseding slide), then two frames drawn.
+  await settingsAtRest(page);
+  await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
 }
 
 async function resize(page, width) {

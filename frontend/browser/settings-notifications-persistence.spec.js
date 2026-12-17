@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { motionSettled } = require('./motion-settled');
 const { settingsAtRest } = require('./settings-at-rest');
 
 /* DP 1.0.13 Notifications normalization -- proven against the RENDERED page and
@@ -30,6 +31,7 @@ const ADDED = 'https://discord.com/api/webhooks/3000/browser-added';
 async function openSettings(page, tab) {
   await page.locator('#sidebar .nav-item[data-view="settings"]').click();
   await expect(page.locator('#view-settings')).toHaveClass(/\bactive\b/);
+  await motionSettled(page, '#content');
   await page.locator(`#view-settings [data-tab="${tab}"]:not(.dp-motion-still *)`).click();
   await expect(page.locator(`.dp-settings-panel[data-panel="${tab}"]`)).toBeVisible();
   // The tab's slide has ended: a control is used on the panel at rest, never on a surface

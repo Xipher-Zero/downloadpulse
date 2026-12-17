@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { motionSettled } = require('./motion-settled');
 
 /* DP 1.0.13 UI consistency: the one DP pager (Downloads and the Activity Log),
  * Activity Log First/Last within a frozen snapshot, and sidebar entry resets.
@@ -84,6 +85,8 @@ test('Downloads: one five-slot pager, contextual controls, a fixed centre, and F
     const requests = await tenPagesOfDownloads(page);
     await page.goto('/');
     await page.locator('#sidebar .nav-item[data-view="torrents"]').click();
+    // The pager is measured and pressed in the view: its slide in has ended (its paused frames included).
+    await motionSettled(page, '#content');
     const pager = downloadsPager(page);
     await expect(pager.locator('.dp-pager-current')).toHaveText('1');
     expect(await slots(pager)).toEqual(EXPECTED[1]);
@@ -160,7 +163,7 @@ async function activity(page, {hold = false, refuseLast = false} = {}) {
   // view still slides moves under the press; the filter popover, placed beside its control
   // as it opens and again on any scroll, jumps from under a press made mid-slide, which then
   // lands outside it and dismisses it (run 48463491379: the card title intercepted the press).
-  await page.waitForFunction(() => !document.querySelector('.dp-motion-surface, .dp-motion-still'));
+  await motionSettled(page, '#content');
   return {requests, held};
 }
 
@@ -246,6 +249,8 @@ test('every sidebar entry opens Downloads page 1, Settings Services and Help Qui
     // The sidebar commits its view as its slide begins: Downloads is entered
     // (on page 1) before its pager is used.
     await expect(page.locator('#view-torrents')).toHaveClass(/\bactive\b/);
+    // Its pager is pressed once that slide has ended.
+    await motionSettled(page, '#content');
     await turnTo(downloadsPager(page), 4);
     await expect(current).toHaveText('4');
     await page.evaluate(() => loadTorrents());                               // an ordinary refresh
@@ -260,6 +265,7 @@ test('every sidebar entry opens Downloads page 1, Settings Services and Help Qui
 
     const settingsTab = () => page.locator('#view-settings .stab[aria-selected="true"]:not(.dp-motion-still *)');
     await nav('settings').click();
+    await motionSettled(page, '#content');
     await page.locator('#view-settings [data-tab="downloads"]:not(.dp-motion-still *)').click();
     await expect(settingsTab()).toHaveAttribute('data-tab', 'downloads');
     await nav('settings').click();
@@ -271,6 +277,7 @@ test('every sidebar entry opens Downloads page 1, Settings Services and Help Qui
 
     const helpTab = () => page.locator('#view-help .dp-help-tab[aria-selected="true"]:not(.dp-motion-still *)');
     await nav('help').click();
+    await motionSettled(page, '#content');
     await page.locator('#view-help .dp-help-tab[data-tab="license"]:not(.dp-motion-still *)').click();
     await expect(helpTab()).toHaveAttribute('data-tab', 'license');
     await nav('help').click();
@@ -295,6 +302,7 @@ test('re-entering Settings keeps a write already in flight', async ({page}) => {
   page.on('requestfailed', request => { if (request.method() === 'PUT') failed = true; });
   await page.goto('/');
   await page.locator('#sidebar .nav-item[data-view="settings"]').click();
+  await motionSettled(page, '#content');
   await page.locator('#view-settings [data-tab="downloads"]:not(.dp-motion-still *)').click();
   const field = page.locator('#dp-settings-field-min-free-disk-gb');
   await field.fill(String((Number(await field.inputValue()) || 0) + 1));

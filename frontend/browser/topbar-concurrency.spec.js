@@ -1,4 +1,6 @@
 const { test, expect } = require('@playwright/test');
+const { motionSettled } = require('./motion-settled');
+const { settingsAtRest } = require('./settings-at-rest');
 
 // Scheduler capacity is universal transfer policy. The topbar denominator is
 // rendered by app.js's updateRuntimeStatusBadge() from
@@ -148,7 +150,9 @@ test('committing a Downloads field adopts the canonical policy and never writes 
 
   await page.locator('#sidebar .nav-item[data-view="settings"]').click();
   await expect(page.locator('#view-settings')).toHaveClass(/\bactive\b/);
+  await motionSettled(page, '#content');
   await page.locator('#view-settings [data-tab="downloads"]:not(.dp-motion-still *)').click();
+  await settingsAtRest(page);
   // One aria2: the Downloads panel offers no topology control, visible or hidden.
   const downloads = page.locator('#view-settings [data-panel="downloads"]');
   for (const retired of ['aria2_mode', 'aria2_url', 'aria2_secret', 'aria2_download_path']) {

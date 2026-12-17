@@ -1,4 +1,6 @@
 const { test, expect } = require('@playwright/test');
+const { settingsAtRest } = require('./settings-at-rest');
+const { motionSettled } = require('./motion-settled');
 
 /* DP 1.0.13 Integration Delivery Profiles -- the Admin's card for the
  * external delivery-profile catalog, proven against the RENDERED page and
@@ -26,9 +28,12 @@ async function openUsers(page) {
   await page.goto('/');
   await page.locator('#sidebar .nav-item[data-view="settings"]').click();
   await expect(page.locator('#view-settings')).toHaveClass(/\bactive\b/);
+  // No press lands on a surface a slide is moving (its two paused frames included).
+  await motionSettled(page, '#content');
   await page.locator('#view-settings [data-tab="users"]:not(.dp-motion-still *)').click();
   await expect(page.locator('.dp-settings-panel[data-panel="users"]')).toBeVisible();
   await expect(page.locator('.dp-settings-delivery-profiles-card')).toBeVisible();
+  await settingsAtRest(page);
 }
 
 async function catalog(page) {

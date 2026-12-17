@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { motionSettled } = require('./motion-settled');
 
 /* The compact Settings and Help navigators' Previous and Next follow the
  * selected section, never the window as it is drawn: with the first section
@@ -16,9 +17,12 @@ const PAGES = {
   help: {open: '#sidebar .nav-item[data-view="help"]', view: '#view-help'},
 };
 
+// Every finite animation in the page finished or idle (motion-settled.js: a
+// slide's paused frames before its travel are not rest -- #content's and the
+// navigator's alike), then two frames drawn (a ResizeObserver fit after a
+// width change lands): geometry and hit-testing are the page's own.
 const settle = async page => {
-  await page.waitForFunction(() => !document.querySelector('.view.active .dp-section-nav .dp-motion-surface') && document.getAnimations()
-    .every(animation => animation.playState !== 'running' || animation.effect?.getTiming().iterations === Infinity));
+  await motionSettled(page);
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 };
 

@@ -1,4 +1,6 @@
 const { test, expect } = require('@playwright/test');
+const { motionSettled } = require('./motion-settled');
+const { settingsAtRest } = require('./settings-at-rest');
 
 /* The Settings master header's section navigation, desktop and tablet
  * (780px and wider): one row. The complete strip whenever the Tuning Deck
@@ -28,14 +30,15 @@ const { test, expect } = require('@playwright/test');
 const SPARE = 4;
 const TARGET = 24;   // the least part of a section that is a position
 
-// Two frames drawn, the navigator's window not sliding (DPMotion marks the
-// strip from the choice until its slide is over) and no finite animation
-// running: hit-testing and geometry are the page's own. (The panel's own
-// mark is not waited on: on unchanged HEAD too, a rapid choice can leave it
-// set after its slide has ended.)
+// Every finite animation in the page finished or idle (motion-settled.js: a
+// slide's paused frames before its travel are not rest -- #content's, the
+// strip's and the deck's alike), then two frames drawn (a ResizeObserver fit
+// after a width change lands): hit-testing and geometry are the page's own.
+// (A slide's .dp-motion-surface mark is released by its end() once its
+// motion settles or a newer slide supersedes it, a rapid choice included
+// (ui-motion.js): no mark outlives its slide.)
 const settle = async page => {
-  await page.waitForFunction(() => !document.querySelector('#view-settings .dp-settings-tabs.dp-motion-surface') && document.getAnimations()
-    .every(animation => animation.playState !== 'running' || animation.effect?.getTiming().iterations === Infinity));
+  await motionSettled(page);
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 };
 
@@ -990,6 +993,8 @@ test('the presentation changing keeps the section, its panel, an unsent edit and
   await openSettings(page, 1920);
   await page.locator('#view-settings [data-tab="authentication"]:not(.dp-motion-still *)').click();
   await expect(page.locator('#view-settings [data-panel="authentication"]')).toBeVisible();
+  // No press lands while the tab's slide is in flight (its two paused frames included).
+  await settingsAtRest(page);
   const field = page.locator('#view-settings [data-panel="authentication"] input[type="text"]:visible, #view-settings [data-panel="authentication"] input[type="url"]:visible').first();
   await field.click();
   await field.fill('https://settings-navigation.example');

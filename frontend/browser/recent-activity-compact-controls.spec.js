@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { motionSettled } = require('./motion-settled');
 
 /* DP 1.0.14 Recent Activity compact controls. Where the table itself is 987px
  * or narrower (about a 1105px window on the tablet's rail), its Status badges
@@ -396,6 +397,7 @@ test('Retry on Download Activity: the same rows, button and single action as Dow
 
   // Downloads, same rows and caller: the same eligible rows and the same button.
   await page.locator('#sidebar .nav-item[data-view="torrents"]').click();
+  await motionSettled(page, '#content');
   await expect(page.locator('#t-tbody tr[data-torrent-id="9811"]')).toBeVisible();
   const downloads = await retryButtons(page, '#t-tbody');
   expect(downloads).toEqual(dashboard);

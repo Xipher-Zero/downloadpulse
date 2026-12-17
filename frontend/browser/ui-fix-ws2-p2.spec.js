@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { motionSettled } = require('./motion-settled');
 
 async function isolateExternalFonts(page) {
   await page.route('https://fonts.googleapis.com/**', route => route.fulfill({
@@ -158,6 +159,7 @@ async function openDownloads(page) {
   await expect(page.locator('#view-torrents')).toHaveClass(/\bactive\b/);
   await expect(page.locator('#page-title')).toHaveText('Downloads');
   await expect(page.locator('#t-tbody .dp-downloads-detail-row').first()).toBeVisible();
+  await motionSettled(page, '#content');
 }
 
 async function selectedIds(page) {

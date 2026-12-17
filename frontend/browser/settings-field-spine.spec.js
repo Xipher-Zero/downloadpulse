@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { motionSettled } = require('./motion-settled');
 const { settingsAtRest } = require('./settings-at-rest');
 
 /* DP 1.0.13 Item 3 -- ONE Settings-wide field alignment spine, and Item 4 --
@@ -52,6 +53,8 @@ async function openSettings(page) {
   await page.goto('/');
   await page.locator('#sidebar .nav-item[data-view="settings"]').click();
   await expect(page.locator('#view-settings')).toHaveClass(/\bactive\b/);
+  // Callers press the tab strip, which moves with #content: its slide has ended.
+  await motionSettled(page, '#content');
 }
 
 /** Expand every collapsed region of one tab so nested fields really render.

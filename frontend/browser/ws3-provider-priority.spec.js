@@ -1,5 +1,5 @@
 const { test, expect } = require('@playwright/test');
-const { motionSettledIn } = require('./motion-settled');
+const { motionSettled, motionSettledIn } = require('./motion-settled');
 
 /* WS3.1: a premium provider's Priority, on the real application.
  *
@@ -19,6 +19,7 @@ async function openServices(page) {
     route.fulfill({status: 200, contentType: 'text/css', body: ''}));
   await page.goto('/');
   await page.locator('#sidebar .nav-item[data-view="settings"]').click();
+  await motionSettled(page, '#content');
   await page.locator('#view-settings [data-tab="sources"]:not(.dp-motion-still *)').click();
 }
 
@@ -143,6 +144,7 @@ test('Priority opens the composite number menu and applies like the topbar contr
   // The value is the server's after a reload.
   await page.reload();
   await page.locator('#sidebar .nav-item[data-view="settings"]').click();
+  await motionSettled(page, '#content');
   await page.locator('#view-settings [data-tab="sources"]:not(.dp-motion-still *)').click();
   const again = page.locator('.dp-settings-provider-card--alldebrid');
   await expand(again);

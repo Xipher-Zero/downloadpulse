@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { motionSettled } = require('./motion-settled');
 
 /* DP 1.0.13 fullscreen modals: they fade in and out in place
  * (ui-modal-contract.css, DPMotion.enter/leave), and Transfer Details opens
@@ -239,7 +240,7 @@ test('The Help legal document dialog fades in and out in place', async ({page}) 
   await page.locator('#view-help .dp-help-tab[data-tab="license"]').click();
   const opener = page.locator('#view-help .dp-help-local-document-button[data-legal-document]').first();
   await expect(opener).toBeVisible();
-  await page.waitForFunction(() => !document.querySelector('.dp-motion-surface'));   // the tab's slide has settled
+  await motionSettled(page, '#view-help');   // the tab's slide has settled
   const opening = await record(page, () => opener.click(), 500, '.dp-backdrop', '.dp-dialog');
   const shown = opening.filter(frame => frame.shown);
   expect(shown[0].overlay).toBeLessThan(0.5);
@@ -398,7 +399,7 @@ test('Lifecycle: the Help legal document dialog holds keyboard, focus and its pa
   await page.locator('#view-help .dp-help-tab[data-tab="license"]').click();
   const opener = page.locator('#view-help .dp-help-local-document-button[data-legal-document]').first();
   await expect(opener).toBeVisible();
-  await page.waitForFunction(() => !document.querySelector('.dp-motion-surface'));
+  await motionSettled(page, '#view-help');   // the tab's slide has settled
   await opener.evaluate(node => node.setAttribute('data-probe-opener', ''));
   await opener.click();
   await page.waitForFunction(() => Number(getComputedStyle(document.querySelector('.dp-backdrop')).opacity) === 1);

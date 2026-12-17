@@ -1,4 +1,6 @@
 const { test, expect } = require('@playwright/test');
+const { motionSettled } = require('./motion-settled');
+const { settingsAtRest } = require('./settings-at-rest');
 
 /* 1.0.13 ACL live qualification, Batch 2: five focused UX refinements. Real
  * sessions on the password-auth runtime; every account is a synthetic fixture
@@ -61,8 +63,10 @@ async function person(admin, name, role = 'user') {
 
 async function settingsTab(page, tab) {
   await page.locator('#sidebar .nav-item[data-view="settings"]').click();
+  await motionSettled(page, '#content');
   await page.locator(`#view-settings [data-tab="${tab}"]:not(.dp-motion-still *)`).click();
   await expect(page.locator(`#view-settings [data-panel="${tab}"]`)).toBeVisible();
+  await settingsAtRest(page);
 }
 
 async function shot(page, name) {

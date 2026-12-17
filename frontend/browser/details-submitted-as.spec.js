@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { motionSettled } = require('./motion-settled');
 
 /* DP 1.0.13 work item H -- "Submitted As" reports the canonical request kind,
  * never the submission channel's legacy assumption and never the provider. */
@@ -79,6 +80,7 @@ test('from the Downloads list, each row opens Details with the same formatter an
   }
   await page.goto('/');
   await page.locator('#sidebar .nav-item[data-view="torrents"]').click();
+  await motionSettled(page, '#content');
   await expect(page.locator('#t-tbody tr[data-torrent-id="970"]')).toBeVisible();
   await expect(page.locator('#t-tbody .dp-transfer-source-label')).toHaveCount(0);
   for (const [id, label] of [[970, 'NZB file'], [971, 'Torrent file']]) {

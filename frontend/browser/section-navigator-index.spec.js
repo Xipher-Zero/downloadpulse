@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { motionSettled } = require('./motion-settled');
 
 /* The compact Settings and Help navigators' section index: the one tooltip
  * owner (ui-tooltip.js) shows, on hover over the navigator or keyboard focus
@@ -14,9 +15,10 @@ const PAGES = [
   {view: 'help', label: 'Help', count: 8},
 ];
 
+// The canonical settle (motion-settled.js: a slide's paused hold is not rest),
+// then two frames for a fit the navigator's ResizeObserver lands after a resize.
 const settle = async page => {
-  await page.waitForFunction(() => !document.querySelector('.dp-motion-surface') && document.getAnimations()
-    .every(animation => animation.playState !== 'running' || animation.effect?.getTiming().iterations === Infinity));
+  await motionSettled(page);
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 };
 
@@ -272,8 +274,12 @@ const until = (page, t) => page.waitForFunction(t => performance.now() >= t, t);
 const appeared = (page, since) => page.evaluate(since => window.__index.filter(e => e.on && e.t >= since).map(e => e.t - since), since);
 const shownNow = page => page.evaluate(() => !!window.__indexOn);
 const indexShown = page => page.waitForFunction(() => window.__indexOn === true, null, {timeout: 6000});
-const settled = page => page.waitForFunction(() => !document.querySelector('.dp-motion-surface')
-  && !document.querySelector('[data-tooltip-busy]'));
+// The canonical settle, then the navigator's own ready mark (its busy mark
+// cleared): the section index's dwell is timed from it.
+const settled = async page => {
+  await motionSettled(page);
+  await page.waitForFunction(() => !document.querySelector('[data-tooltip-busy]'));
+};
 // When the navigator said it was ready after `since` (its busy mark cleared,
 // as it happened), else `since`: the section index's dwell cannot begin
 // before it (ui-tooltip.js), however late a loaded runner notices the settle.

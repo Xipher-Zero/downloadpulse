@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { motionSettled } = require('./motion-settled');
 const { settingsAtRest } = require('./settings-at-rest');
 
 /* DP 1.0.13 Settings interaction foundation -- items 2, 4 and 5.
@@ -17,6 +18,7 @@ async function isolateExternalFonts(page) {
 async function openSources(page) {
   await page.locator('#sidebar .nav-item[data-view="settings"]').click();
   await expect(page.locator('#view-settings')).toHaveClass(/\bactive\b/);
+  await motionSettled(page, '#content');
   await page.locator('#view-settings [data-tab="sources"]:not(.dp-motion-still *)').click();
   await expect(page.locator('.dp-settings-panel[data-panel="sources"]')).toBeVisible();
 }
@@ -352,6 +354,7 @@ test.describe('the Downloads tuning collections share one cell grammar', () => {
     await page.goto('/');
     await page.locator('#sidebar .nav-item[data-view="settings"]').click();
     await expect(page.locator('#view-settings')).toHaveClass(/\bactive\b/);
+    await motionSettled(page, '#content');
     await page.locator('#view-settings [data-tab="downloads"]:not(.dp-motion-still *)').click();
     await expect(page.locator('#view-settings [data-panel="downloads"]')).toBeVisible();
     // The tab slides in; a press while it is still moving can land beside the
@@ -773,7 +776,7 @@ for (const theme of ['dark', 'light']) for (const width of [1920, 1440, 1180]) {
           document.querySelectorAll('.view.active .dp-settings-disclosure[aria-expanded="false"]').forEach(b => b.click());
           document.querySelectorAll('.view.active details').forEach(d => { d.open = true; });
         });
-        await page.waitForFunction(() => ![...document.querySelectorAll('.view.active *')].some(n => n.getAnimations().length));
+        await motionSettled(page, '#view-settings');
         const grids = await page.locator('.view.active .dp-settings-tuning-grid').evaluateAll(nodes => nodes
           .filter(grid => grid.getBoundingClientRect().width > 0)
           .map(grid => {

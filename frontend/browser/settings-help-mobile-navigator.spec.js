@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { motionSettled } = require('./motion-settled');
 
 /* DP 1.0.14 Settings and Help handheld master headers (320-779px only). The
  * header is one row: the page's identity -- as much of it as leaves the
@@ -44,9 +45,10 @@ async function open(page, name, width) {
   await settle(page);
 }
 
+// The canonical settle (motion-settled.js: a slide's paused hold is not rest),
+// then two frames for a fit the navigator's ResizeObserver lands after a resize.
 const settle = async page => {
-  await page.waitForFunction(() => !document.querySelector('[role="tablist"].dp-motion-surface') && document.getAnimations()
-    .every(animation => animation.playState !== 'running' || animation.effect?.getTiming().iterations === Infinity));
+  await motionSettled(page);
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 };
 

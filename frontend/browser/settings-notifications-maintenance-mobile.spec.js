@@ -1,4 +1,6 @@
 const { test, expect } = require('@playwright/test');
+const { settingsAtRest } = require('./settings-at-rest');
+const { motionSettled } = require('./motion-settled');
 
 /* DP 1.0.14 Notifications and Data & Maintenance below 780px.
  *
@@ -49,8 +51,13 @@ async function open(page, tab) {
   await page.setViewportSize({width: 1280, height: 900});
   await page.goto('/');
   await page.locator('#sidebar .nav-item[data-view="settings"]').click();
+  // No press lands on a surface a slide is moving (its two paused frames included).
+  await motionSettled(page, '#content');
   await page.locator(`#view-settings [data-tab="${tab}"]:not([inert])`).click();
-  await settle(page);
+  // The deck's slide has ended (a snapshot of finished promises missed its
+  // paused frames and a superseding slide), then two frames drawn.
+  await settingsAtRest(page);
+  await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
 }
 
 async function resize(page, width) {

@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { motionSettled } = require('./motion-settled');
 
 const canonicalViews = [
   ['dashboard', 'Dashboard'],
@@ -98,6 +99,8 @@ async function openView(page, id, title) {
   await expect(page.locator('#page-title')).toHaveText(title);
   if (id === 'settings') await expect(page.locator('.dp-settings-master-card')).toBeVisible();
   if (id === 'help') await expect(page.locator('.dp-help-master-card')).toBeVisible();
+  // Callers press inside the destination: the #content slide has ended (its two paused frames included).
+  await motionSettled(page, '#content');
 }
 
 async function expectNoRetiredRuntime(runtime, page) {
@@ -328,6 +331,7 @@ test('Help legal modal traps lifecycle and restores opener focus', async ({ page
   await openView(page, 'help', 'Help & License');
 
   await page.locator('.dp-help-tab[data-tab="license"]:not(.dp-motion-still *)').click();
+  await motionSettled(page, '#view-help');
   const opener = page.locator('[data-legal-document="gpl"]');
   await opener.focus();
   await opener.click();
