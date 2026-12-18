@@ -322,13 +322,17 @@ class _EvidenceAuth:
     for the deciding request's OWN candidates (a peer's candidate never uses
     this lineage's material)."""
 
-    __slots__ = ("engine", "transfer_id", "chain", "own")
+    __slots__ = ("engine", "transfer_id", "chain", "own", "record")
 
-    def __init__(self, engine, transfer_id: int, chain: tuple[str, ...], candidates):
+    def __init__(self, engine, transfer_id: int, chain: tuple[str, ...], candidates, record=None):
         self.engine = engine
         self.transfer_id = transfer_id
         self.chain = chain
         self.own = {str(candidate.id) for candidate in candidates}
+        # The deciding request's own record: its request carries the row's
+        # provenance (``TransferRequest.producer``), which a stored candidate's
+        # ``refresh_request`` never does.
+        self.record = record
 
     def owns(self, candidate) -> bool:
         return str(candidate.id) in self.own
@@ -382,8 +386,16 @@ class _EvidenceAuth:
         if candidate.refresh_request is None or not isinstance(provider, CandidateRefresh):
             return None
         # Only this lineage's own candidate is issued with its submission's sign-in; a peer's never.
-        request = (await self.engine._with_context(self.transfer_id, candidate.refresh_request)
-                   if self.owns(candidate) else candidate.refresh_request)
+        # An own candidate refreshes the deciding record's request -- the same request, as core
+        # loaded it with its row's provenance -- exactly as dispatch issues it
+        # (``_executable_candidate``); a stored candidate's copy carries none.
+        if self.owns(candidate):
+            record = self.record
+            own = (record.resolvable if record is not None and candidate.refresh_request == record.resolvable
+                   else candidate.refresh_request)
+            request = await self.engine._with_context(self.transfer_id, own)
+        else:
+            request = candidate.refresh_request
         return await self.engine._issued_material(candidate, request)
 
     async def end_proof_lease(self, submitted, *, rejected: bool):
@@ -668,12 +680,14 @@ class TransferEngine:
     def _without_context(request):
         """``request`` without the call-scoped facts core attached for one call
         (its submission context, the speculative flag, its local-network permission,
-        the resource a member was produced from)."""
+        the resource a member was produced from), and without any provenance
+        (``producer``): only core's row loaders supply that, never a provider's answer."""
         if isinstance(request, TransferRequest) and (request.context or request.speculative
                                                      or request.local_network_permitted
-                                                     or request.produced_from is not None):
+                                                     or request.produced_from is not None
+                                                     or request.producer):
             return replace(request, context=None, speculative=False, local_network_permitted=False,
-                           produced_from=None)
+                           produced_from=None, producer="")
         return request
 
     @staticmethod
@@ -2802,7 +2816,7 @@ class TransferEngine:
         submitted = None
         try:
             context.bind(_EvidenceAuth(self, record.transfer_id, await self._lineage(record.transfer_id, record.id),
-                                       candidates))
+                                       candidates, record))
             challenged = next(item for item in _normalized_candidates(record, candidates)
                               if str(item.id) == str(candidate.id))
             try:

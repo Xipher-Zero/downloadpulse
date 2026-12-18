@@ -3780,8 +3780,9 @@ class TransferRepository(_QualifiedTransferRepository):
                          for transfer_id, row in torrents.items()}
             for row in roots:
                 transfer_id = int(row["transfer_id"])
-                request = codec.request(codec.load(row["payload"]))
-                interpretation = codec.request(codec.load(row["interpretation"])) if row.get("interpretation") else None
+                request = codec.provenanced(codec.request(codec.load(row["payload"])), row.get("producer"))
+                interpretation = (codec.provenanced(codec.request(codec.load(row["interpretation"])), row.get("producer"))
+                                  if row.get("interpretation") else None)
                 own = competition.get(str(row["id"]), {})
                 artifacts = tuple(produced.get(str(row["id"]), ()))
                 facts.setdefault(transfer_id, {})[str(row["id"])] = {

@@ -168,6 +168,12 @@ _COPY_CHUNK = 1024 * 1024
 #   (``auth.accounts._initialize_correspondence``): a backup from before
 #   correspondence existed carries none to preserve -- likewise both as a
 #   fresh installation and as one holding those four retained tables.
+# * the released v1.0.17 schema (539ec9a7, unchanged on 1.0.18 until member
+#   provenance), which it extends with the one nullable
+#   ``transfer_requests.producer`` column -- NULL for every request it holds:
+#   no provenance is inferred, so a member it holds is an ordinary link to any
+#   integration's own member claim (AUDIT-1.0.18 R1-1) -- likewise both as a
+#   fresh installation and as one holding those four retained tables.
 _UPGRADABLE_SCHEMAS = frozenset({
     "sha256:a4d2f83098507bdf25863ca99a69111511929143094b395d67e94da0cf94767d",
     "sha256:4877a1c666288a4fbef8d6b8fdf9c92165cf7c153a246ce3cfbf3dd2727c7078",
@@ -196,6 +202,8 @@ _UPGRADABLE_SCHEMAS = frozenset({
     "sha256:bea9993873974cbc86681e30170dc264f6f428ff072b183eb560631baa0c23fb",
     "sha256:5436059c1479ad9c88dec31126672492ee6560463be75b80b5129c8a142cceb2",
     "sha256:2eb24136eb42903d6e640d81c2ef10904e5259d94ddb536b4b79c6199833b45b",
+    "sha256:042d743e15793a71991bf1905ee2b9793d28482744f00dbf797bdcf92f26cbcf",
+    "sha256:23914bfedbe1fc6c3df46c10c78c7156a9137661d1e423c2558aa6708e4a298a",
 })
 _MAX_MANIFEST_BYTES = 64 * 1024
 CONTENTS_LABEL = "DP State"

@@ -185,11 +185,14 @@ class CanonicalOwnership:
         # request_id is the exact durable request identity and therefore wins
         # when it is present; no payload-derived reconstruction is permitted.
         identity = row.get("request_id") or row["id"]
+        # The request carries its row's provenance (``codec.provenanced``).
+        producer = row.get("producer")
         return RequestRecord(
-            identity, int(row["transfer_id"]), codec.request(codec.load(row["payload"])), row["state"],
+            identity, int(row["transfer_id"]), codec.provenanced(codec.request(codec.load(row["payload"])), producer),
+            row["state"],
             row["parent_id"], codec.resource(codec.load(row["resource"])), int(row["attempts"] or 0),
             float(row["retry_at"] or 0), codec.error(row["error"]), codec.entry(codec.load(row["metadata"])),
-            codec.optional_request(codec.load(row.get("interpretation"))),
+            codec.provenanced(codec.optional_request(codec.load(row.get("interpretation"))), producer),
         )
 
     @staticmethod

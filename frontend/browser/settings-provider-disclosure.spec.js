@@ -142,19 +142,30 @@ test('the disclosure still opens and closes each card, and never persists', asyn
   await page.goto('/');
   await openSources(page);
 
+  // Opening or closing a card animates its body's height, which moves every
+  // card below it. A click is made only once that motion has ended, so it
+  // lands on the button it names, not where a moving button just was
+  // (Browser Runtime 50398902529, 3/11: Debrid-Link clicked while AllDebrid's
+  // body was still collapsing).
+  const panel = '.dp-settings-panel[data-panel="sources"]';
   for (const [, selector, label] of cards) {
     const button = page.locator(`${selector} .dp-settings-disclosure`);
+    await motionSettled(page, panel);
     await button.click();
     expect((await disclosureState(page, selector)).expanded, `${label} did not open`).toBe(true);
     expect((await disclosureState(page, selector)).hidden).toBe(false);
+    await motionSettled(page, panel);
     await button.click();
     expect((await disclosureState(page, selector)).expanded, `${label} did not close`).toBe(false);
   }
 
   // Open everything, then leave and come back: a navigation-local choice is
-  // not durable state and must not be restored.
-  for (const [, selector] of cards) {
+  // not durable state and must not be restored. Each opening is proven, so a
+  // missed click cannot make the check below pass vacuously.
+  for (const [, selector, label] of cards) {
+    await motionSettled(page, panel);
     await page.locator(`${selector} .dp-settings-disclosure`).click();
+    expect((await disclosureState(page, selector)).expanded, `${label} did not open`).toBe(true);
   }
   await page.locator('#sidebar .nav-item[data-view="dashboard"]').click();
   await openSources(page);

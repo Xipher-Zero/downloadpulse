@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import base64
-from dataclasses import fields, is_dataclass
+from dataclasses import fields, is_dataclass, replace
 from enum import Enum
 import json
 from typing import Mapping
@@ -71,6 +71,9 @@ def request(value: dict) -> TransferRequest:
     data.pop("speculative", None)
     data.pop("local_network_permitted", None)
     data.pop("produced_from", None)
+    # Provenance lives in the row, never in the request (``TransferRequest.producer``):
+    # a stored request never supplies it.
+    data.pop("producer", None)
     payload = data["payload"]
     if isinstance(payload, dict) and "$staged" in payload:
         data["payload"] = StagedPayload.from_context(payload["$staged"])
@@ -81,6 +84,15 @@ def request(value: dict) -> TransferRequest:
 
 def optional_request(value: dict | None) -> TransferRequest | None:
     return request(value) if value else None
+
+
+def provenanced(value: TransferRequest | None, producer: str | None) -> TransferRequest | None:
+    """``value`` as core's row loaders hand it on: carrying its row's provenance
+    (``transfer_requests.producer``; ``TransferRequest.producer``), which is
+    never part of the stored request itself."""
+    if value is None or not producer:
+        return value
+    return replace(value, producer=str(producer))
 
 
 def resource(value: dict | None) -> ProviderResource | None:

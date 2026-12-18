@@ -113,7 +113,7 @@ class TransferEngine(_QualifiedTransferEngine):
         # A requirement of this request's own candidates is matched by the
         # one authentication-input owner before anyone is asked.
         evidence.bind(_EvidenceAuth(self, record.transfer_id, await self._lineage(record.transfer_id, record.id),
-                                    () if settled else candidates))
+                                    () if settled else candidates, record))
         carried = self._evidence_carried.pop(record.id, None)
         if carried is not None:
             evidence.seed(carried[1])

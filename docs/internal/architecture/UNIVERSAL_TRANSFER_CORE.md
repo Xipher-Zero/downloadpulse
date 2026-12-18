@@ -348,10 +348,20 @@ provider-neutral (`tests/test_early_source_identification.py` drives it through 
 test-boundary attesting provider).
 
 **Member-address provenance (AUDIT-1.0.18 R1-1).** When core decomposes a resource into its
-members (the one `Manifest.manifest` call, `transfers/engine.py`), it stamps every member
-request and alternate with the integration that produced it (`TransferRequest.producer`,
-durable in the request JSON, written only when set: no schema change), replacing anything the
-manifest wrote; nothing an operator, client or edge submits carries one. An integration that
+members (the one `Manifest.manifest` call, `transfers/engine.py`), it records the integration
+that produced each member request and alternate in that request's own row: the additive,
+nullable column `transfer_requests.producer`, written only by core's decomposition
+(`TransferRepository.manifest`, `hand_off_members`) from its own route provider's identity,
+never from anything the manifest said. Provenance is **never part of the request**: the
+payload, the stored source entry, its alternates and every candidate's `refresh_request` stay
+exactly as before, so a member request stays provider-neutral and two routes that issue the
+same member issue equal requests. Core's row loaders (`_repository_base.requests`, the
+aggregate lifecycle read, `canonical._record`, the root routing facts) attach the column to the
+request they decode (`codec.provenanced`), as `TransferRequest.producer` -- a call-scoped field,
+never written by `codec`, never compared, dropped if a stored request ever carried it, and
+stripped from whatever a provider returns (`_without_context`). Nothing an operator, client or
+edge submits, re-adds or clones sets the column; a backup restore brings back the database
+itself (Admin-only, the same trust as the database). An integration that
 addresses its own members by an address of its own declares that claim as
 `ProviderApplicability.member_hosts`, and the registry's one claim point
 (`IntegrationRegistry._applicability_for` → `_member_provenance`, read by selection,
@@ -364,7 +374,9 @@ call-scoped, never persisted, stripped from what the provider returns; `_with_co
 record=)` → `_produced_from`, `TransferRepository.request_resource`), so the producer can bind
 the member to the very resource it was decomposed from. Core compares integration identities
 only; it names no provider and reads no resource context. Restart and restore read the same
-durable stamp and parent binding; a re-fan-out rewrites member payloads with the stamp.
+durable column and parent binding; a re-fan-out records the re-fanning route's identity.
+(CI round 1 of the 1.0.18 correctives moved provenance from the request JSON, where it broke
+the provider-neutral member payload and request equality, to this column.)
 
 *Known limits* (accepted with AUDIT-1.0.18 R1-1, operator disposition (c) + (b′), 2026-12-18):
 
@@ -379,23 +391,32 @@ durable stamp and parent binding; a re-fan-out rewrites member payloads with the
    provenance backfill (or an equivalent re-fan-out) for their existing 1.0.17-era member
    rows, which carry no `producer`.
 2. *Individual handoff.* A member handed to a transfer of its own (`hand_off_members`) keeps
-   its `producer` but has no parent request there, so a delayed-generation member handed off
+   its `producer` (the new root's row records it) but has no parent request there, so a delayed-generation member handed off
    would be refused by AllDebrid's parent binding (`UNSUPPORTED_REQUEST`, never retried). Not
    known to be reachable in practice, but reachable in principle: Individual grouping is
    decided from the first claimant (`names_collection`, `scope_choices`), so a
    collection-naming first claimant (a media provider, say) whose route is exhausted and
    fails over to AllDebrid, answering with a delayed generation, would hand off such a
    member. It fails closed, with no security effect.
-3. *Pre-candidate member rows.* A delayed member persisted by a pre-release 1.0.18 build
-   (none shipped; 1.0.17 had no AllDebrid delayed members) carries no `producer` until its
-   root fans out again.
-4. *Downgrade: 1.0.18 data cannot be read by 1.0.17.* Core stamps `producer` on every
-   manifest member of every integration (Real-Debrid, TorBox, Debrid-Link, Premiumize,
-   AllDebrid, Multimeta, media and remote-file collections), not only AllDebrid's. 1.0.17
-   decodes a request as `TransferRequest(**data)`, which has no `producer` field, so it
-   raises `TypeError` on every member row 1.0.18 writes or fans out again. This is the same
-   class as `grouping` and `origin` (released in 1.0.15); no downgrade support is
-   documented for any release.
+3. *Members stored before the column.* A member row written by 1.0.17 or by a pre-release
+   1.0.18 build carries no `producer` (the column is NULL; the stamp a pre-release build wrote
+   into the request JSON is dropped on decode) until its root fans out again, which records it;
+   until then its own member claim does not hold and it is an ordinary link. No backfill:
+   1.0.17 had no AllDebrid delayed members, and none shipped since.
+4. *Downgrade.* **In-place downgrade is unsupported, and reverting to an earlier version
+   requires restoring a compatible backup made before the upgrade** (operator disposition,
+   2026-12-18). The technical fact, and its proof level: since CI round 1 the provenance adds
+   nothing to the request format -- `producer` lives in its own nullable column, never in a
+   payload, entry or candidate -- and 1.0.17's own code (`v1.0.17`, read, not run) builds
+   every request record from named columns (`_repository_base.py` request loaders,
+   `canonical._record`), decodes the payload with `codec.request`, only ever adds a missing
+   column (`database._ensure_column`) and verifies that its required columns are present, so
+   this change alone would not stop 1.0.17 reading the rows. That is not a downgrade proof:
+   whether every other 1.0.18 change is readable by 1.0.17 has not been established, and a
+   1.0.17 restore refuses a 1.0.18 backup by design (its schema fingerprint is not one 1.0.17
+   can upgrade). Restoring an older backup on 1.0.18 does work: the released 1.0.17 schema
+   (fresh and with the four retained pre-1.0.12 tables) is upgradable
+   (`services.backup._UPGRADABLE_SCHEMAS`), gaining the column NULL for every request.
 
 **Call-scoped local-network permission (1.0.17).** A request's private-LAN admission
 consent (`TransferRequest.local_network_consent`) is a durable fact of the submission,

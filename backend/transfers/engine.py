@@ -129,10 +129,11 @@ class TransferEngine(_RecoveryTransferEngine):
     @staticmethod
     def _split_member_credentials(entries, producer: str):
         """Decomposition's admission of ``producer``'s manifest ``entries``:
-        each member request (and alternate) is stamped with the integration
+        each member request (and alternate) carries, in memory, the integration
         that produced it (``TransferRequest.producer``) -- core's fact,
-        replacing anything the manifest said -- and its credentials are split
-        exactly like a submission's."""
+        replacing anything the manifest said; durably it is the row's
+        (``manifest``/``hand_off_members`` record ``producer``), never the
+        payload's -- and its credentials are split exactly like a submission's."""
         sanitized, supplied = [], []
         for entry in entries:
             requests = []
@@ -1547,7 +1548,8 @@ class TransferEngine(_RecoveryTransferEngine):
                     # (``TransferRepository.hand_off_members``); a member's own
                     # supplied material goes with it, as it would to a child.
                     handed = await self.repository.hand_off_members(
-                        record, tuple(authorized), selection_id=getattr(authorized, "selection_id", None))
+                        record, tuple(authorized), selection_id=getattr(authorized, "selection_id", None),
+                        producer=provider.descriptor.id)
                     coordinates = getattr(authorized, "coordinates", None) or {}
                     roots = {entry.relative_path: owner for entry, owner in zip(authorized, handed)}
                     for relative_path, alternate, address, values in supplied:
@@ -1562,6 +1564,7 @@ class TransferEngine(_RecoveryTransferEngine):
                     return first_commitment
                 await self.repository.manifest(
                     record, authorized, selection_id=getattr(authorized, "selection_id", None),
+                    producer=provider.descriptor.id,
                 )
                 members = {entry.relative_path for entry in authorized}
                 # Material supplied under the provider's own member path goes to

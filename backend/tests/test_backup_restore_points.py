@@ -2838,3 +2838,61 @@ async def test_a_backup_with_correspondence_brings_it_back_and_a_wipe_keeps_it(s
     assert later not in recorded and recorded[pat]
     await db_maintenance.wipe_database(verified_quiesced=True)
     assert _correspondence(database.DB_PATH) == recorded
+
+
+# ── member provenance (AUDIT-1.0.18 R1-1): absent from 1.0.17 backups ──
+
+# Written by the released v1.0.17 build (539ec9a7) with its own migration and
+# backup service (scratch generator recorded in the 1.0.18 audit-correctives core
+# packet, CI round 1): a fresh installation holding one collection request and one
+# member request, and the same with the four tables a pre-1.0.12 migration keeps.
+PRE_PROVENANCE_BACKUP = Path(__file__).parent / "fixtures" / "backup-1.0.17-539ec9a7.zip"
+PRE_PROVENANCE_RETAINED_BACKUP = (Path(__file__).parent / "fixtures"
+                                  / "backup-1.0.17-539ec9a7-retained-legacy-tables.zip")
+
+
+@pytest.mark.parametrize("fixture", [PRE_PROVENANCE_BACKUP, PRE_PROVENANCE_RETAINED_BACKUP],
+                         ids=["fresh", "retained_legacy_tables"])
+async def test_a_released_1017_backup_restores_with_no_provenance_inferred(served, fixture):
+    """Upgraded on the private staged copy only: the backup has no
+    ``transfer_requests.producer``; the restored installation has it, NULL for every
+    request the backup holds, and every request payload comes back byte for byte."""
+    from transfers.repository import TransferRepository
+
+    _app, client, _composed, _calls = served
+    if fixture is PRE_PROVENANCE_RETAINED_BACKUP:
+        with zipfile.ZipFile(fixture) as package, closing(sqlite3.connect(":memory:")) as scratch:
+            scratch.deserialize(package.read("downloadpulse.db"))
+            kept = [row[0] for row in scratch.execute(
+                "SELECT sql FROM sqlite_master WHERE type='table' AND name IN (?,?,?,?) ORDER BY name",
+                RETAINED_LEGACY_TABLES)]
+        assert len(kept) == 4
+        with closing(sqlite3.connect(database.DB_PATH)) as conn:
+            for ddl in kept:
+                conn.execute(ddl)
+            conn.commit()
+    live = backup.schema_version(database.DB_PATH)
+    added = await client.post("/api/admin/backups", content=fixture.read_bytes(), headers={"Content-Type": "application/zip"})
+    assert added.status_code == 200, added.text
+    point = backup.restore_point(added.json()["backup"]["id"])
+    managed = _managed_database(point)
+    before = _digest(managed)
+    with backup._open_frozen(managed) as conn:
+        recorded = backup._fingerprint(conn)
+        assert recorded in backup._UPGRADABLE_SCHEMAS and recorded != live
+        assert "producer" not in {row[1] for row in conn.execute("PRAGMA table_info(transfer_requests)")}
+        payloads = dict(conn.execute("SELECT id, payload FROM transfer_requests").fetchall())
+    assert set(payloads) == {"root-1017", "member-1017"}
+
+    restored = await client.post("/api/admin/backups/restore", json={"id": point.id})
+
+    assert restored.status_code == 200, restored.text
+    assert _digest(managed) == before
+    assert backup.schema_version(database.DB_PATH) == live
+    with closing(sqlite3.connect(database.DB_PATH)) as conn:
+        rows = {row[0]: row[1:] for row in conn.execute("SELECT id, payload, producer, transfer_id FROM transfer_requests")}
+    assert {key: value[0] for key, value in rows.items()} == payloads
+    assert {value[1] for value in rows.values()} == {None}
+    (transfer_id,) = {value[2] for value in rows.values()}
+    loaded = await TransferRepository().requests(transfer_id)
+    assert {record.id for record in loaded} == set(payloads) and all(record.request.producer == "" for record in loaded)

@@ -1137,6 +1137,15 @@ TRANSFER_REPOSITORY_COLUMNS = {
         # Visibility only, never read to decide anything. Additive and
         # nullable: no historical decision is ever fabricated.
         'routing_decision': 'TEXT',
+        # Provenance of a MEMBER request (AUDIT-1.0.18 R1-1): the integration
+        # whose manifest produced it (``TransferRequest.producer``), written
+        # only by core's decomposition (``TransferRepository.manifest`` and
+        # ``hand_off_members``) and attached by core's row loaders to the
+        # request they read; never part of ``payload``. Additive and nullable:
+        # NULL for every submitted request and every member written before it
+        # existed; no backfill -- such a member is an ordinary link to an
+        # integration's own member claim (``ProviderApplicability.member_hosts``).
+        'producer': 'TEXT',
     },
     'provider_resources': {
         'cleanup_attempts': 'INTEGER NOT NULL DEFAULT 0', 'cleanup_retry_at': 'REAL NOT NULL DEFAULT 0',
@@ -1350,7 +1359,7 @@ _TRANSFER_REPOSITORY_REQUIRED_COLUMNS = {
     'transfer_requests': {
         'attempts', 'error', 'id', 'metadata', 'ordinal', 'parent_id', 'payload', 'resource', 'retry_at', 'state',
         'transfer_id', 'equivalence_retry_count', 'equivalence_reason', 'equivalence_disposition',
-        'equivalence_target_artifact_id', 'routing_decision',
+        'equivalence_target_artifact_id', 'routing_decision', 'producer',
     },
     'artifact_recovery_state': {
         'artifact_id', 'transfer_id', 'version', 'recovery_epoch', 'progress_anchor',

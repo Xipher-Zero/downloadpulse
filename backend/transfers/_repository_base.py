@@ -1989,10 +1989,12 @@ class TransferRepository:
                 "SELECT * FROM transfer_requests WHERE transfer_id=? ORDER BY parent_id,ordinal", (transfer_id,),
             )
             requests = tuple(
-                RequestRecord(r["id"], transfer_id, codec.request(codec.load(r["payload"])), r["state"],
+                RequestRecord(r["id"], transfer_id,
+                              codec.provenanced(codec.request(codec.load(r["payload"])), r.get("producer")), r["state"],
                               r["parent_id"], codec.resource(codec.load(r["resource"])), r["attempts"],
                               r["retry_at"], codec.error(r["error"]), codec.entry(codec.load(r["metadata"])),
-                              codec.optional_request(codec.load(r["interpretation"])))
+                              codec.provenanced(codec.optional_request(codec.load(r["interpretation"])),
+                                                r.get("producer")))
                 for r in request_rows
             )
             artifact_rows = await db.fetchall(
@@ -3195,10 +3197,14 @@ class TransferRepository:
     async def requests(self, transfer_id: int) -> tuple[RequestRecord, ...]:
         async with get_db() as db:
             rows = await db.fetchall("SELECT * FROM transfer_requests WHERE transfer_id=? ORDER BY parent_id,ordinal", (transfer_id,))
-        return tuple(RequestRecord(row["id"], transfer_id, codec.request(codec.load(row["payload"])), row["state"],
+        # Each request carries its row's provenance (``codec.provenanced``).
+        return tuple(RequestRecord(row["id"], transfer_id,
+                                   codec.provenanced(codec.request(codec.load(row["payload"])), row.get("producer")),
+                                   row["state"],
                                    row["parent_id"], codec.resource(codec.load(row["resource"])), row["attempts"],
                                    row["retry_at"], codec.error(row["error"]), codec.entry(codec.load(row["metadata"])),
-                                   codec.optional_request(codec.load(row["interpretation"])),
+                                   codec.provenanced(codec.optional_request(codec.load(row["interpretation"])),
+                                                     row.get("producer")),
                                    row["alternative_group"]) for row in rows)
 
     async def failed_unverified_target(self, request_id: str) -> int | None:
@@ -4010,7 +4016,8 @@ class TransferRepository:
             await db.commit()
 
     async def hand_off_members(self, record: RequestRecord, entries: tuple[SourceEntry, ...], *,
-                               selection_id: str | None = None) -> tuple[tuple[int, tuple[str, ...]], ...]:
+                               selection_id: str | None = None,
+                               producer: str = "") -> tuple[tuple[int, tuple[str, ...]], ...]:
         """Individual transfers for a collection (``TransferRequest.grouping``):
         each member its operator confirmed (``entries``, the authorized subset
         ``commit_selected_manifest`` returned) becomes a transfer of its own,
@@ -4085,10 +4092,13 @@ class TransferRepository:
                 for position, request in enumerate(requests):
                     root = new_identity()
                     roots.append(root)
-                    await db.execute("INSERT INTO transfer_requests(id,transfer_id,ordinal,payload,state,alternative_group) "
-                                     "VALUES(?,?,?,?,?,?)",
+                    # The member's provenance goes with it (``producer``, as
+                    # ``manifest`` records it), in its row, never its payload.
+                    await db.execute("INSERT INTO transfer_requests(id,transfer_id,ordinal,payload,state,alternative_group,producer) "
+                                     "VALUES(?,?,?,?,?,?,NULLIF(?,''))",
                                      (root, transfer_id, position, codec.dump(request),
-                                      "skipped" if group is not None and position else "pending", group))
+                                      "skipped" if group is not None and position else "pending", group,
+                                      str(producer or "")))
                 for demand in demands or (None,):
                     demand_id = (admission.member_demand_id(demand["id"], ordinal) if demand is not None
                                  else new_identity())
@@ -4138,8 +4148,15 @@ class TransferRepository:
             await db.commit()
         return tuple(handed)
 
-    async def manifest(self, record: RequestRecord, entries: tuple[SourceEntry, ...], *, selection_id: str | None = None) -> None:
-        """``selection_id``, when a file-selection generation authorized this
+    async def manifest(self, record: RequestRecord, entries: tuple[SourceEntry, ...], *, selection_id: str | None = None,
+                       producer: str = "") -> None:
+        """``producer`` is the integration whose manifest ``entries`` are
+        (``TransferRequest.producer``): core's decomposition passes its own
+        route provider's id, and each child's row records it
+        (``transfer_requests.producer``) -- never its payload -- on every
+        fan-out, so a re-fan-out by another route records that route's.
+
+        ``selection_id``, when a file-selection generation authorized this
         fan-out (``TransferRepository.commit_selected_manifest
         .selection_id``), is durably stamped onto each child so materialization
         admission can trace it back without re-deriving the generation from
@@ -4214,9 +4231,10 @@ class TransferRepository:
             identities = [identity for identity, _entry in children]
             deferred = await self._retire_superseded_children(db, record, identities, missing_error)
             for ordinal, (identity, entry) in enumerate(children):
-                await db.execute("""INSERT OR IGNORE INTO transfer_requests(id,transfer_id,parent_id,ordinal,payload,metadata,materialized_selection_id)
-                    VALUES(?,?,?,?,?,?,?)""",
-                    (identity, record.transfer_id, record.id, ordinal, codec.dump(entry.request), codec.dump(entry), selection_id))
+                await db.execute("""INSERT OR IGNORE INTO transfer_requests(id,transfer_id,parent_id,ordinal,payload,metadata,materialized_selection_id,producer)
+                    VALUES(?,?,?,?,?,?,?,NULLIF(?,''))""",
+                    (identity, record.transfer_id, record.id, ordinal, codec.dump(entry.request), codec.dump(entry), selection_id,
+                     str(producer or "")))
                 advance_selection_id = selection_id
                 if selection_id is not None:
                     existing = await db.fetchone(
@@ -4248,8 +4266,9 @@ class TransferRepository:
                             await db.execute("""UPDATE transfer_requests SET state='pending',retry_at=0,error=NULL
                                 WHERE id=?""", (identity,))
                 await db.execute("""UPDATE transfer_requests SET payload=?,metadata=?,state=CASE WHEN state='waiting_parent' THEN 'pending' ELSE state END,
-                    materialized_selection_id=COALESCE(?,materialized_selection_id)
-                    WHERE id=?""", (codec.dump(entry.request), codec.dump(entry), advance_selection_id, identity))
+                    materialized_selection_id=COALESCE(?,materialized_selection_id),producer=NULLIF(?,'')
+                    WHERE id=?""", (codec.dump(entry.request), codec.dump(entry), advance_selection_id, str(producer or ""),
+                                    identity))
             # A member left to a live writer of a superseded generation is not
             # yet part of this fan-out: the root keeps waiting, so its next
             # ordinary observation repeats this (idempotent) fan-out once the

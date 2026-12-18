@@ -385,13 +385,19 @@ class TransferRequest:
     # fetched. Written only when set.
     origin: str = field(default="", metadata={"omit_empty": True})
     # Provenance (AUDIT-1.0.18 R1-1): the integration whose ``manifest`` produced
-    # this request, stamped by core -- and only by core -- when it decomposes a
-    # resource into its members (``TransferEngine`` decomposition), overwriting
-    # whatever the manifest wrote; empty for everything an operator, a client
-    # or an edge submitted. A claim an integration makes only on its own member
-    # address (``ProviderApplicability.member_hosts``) holds only where this
-    # names that integration. Not identity; never shown. Written only when set.
-    producer: str = field(default="", metadata={"omit_empty": True})
+    # this request. Core -- and only core -- records it when it decomposes a
+    # resource into its members, in the request's own row
+    # (``transfer_requests.producer``), never in the request: the request stays
+    # provider-neutral and two routes issuing the same member issue equal
+    # requests. Core's row loaders attach it to every request they read
+    # (``codec.provenanced``, in every ``RequestRecord`` builder), so it reaches routing, resolution and
+    # refresh alike; empty for everything an operator, a client or an edge
+    # submitted. A claim an integration makes only on its own member address
+    # (``ProviderApplicability.member_hosts``) holds only where this names that
+    # integration. Like the call-scoped facts below it is never written by
+    # ``codec`` (payload, metadata, alternates, a candidate's
+    # ``refresh_request``), never compared, never shown.
+    producer: str = field(default="", compare=False, metadata={"call_scoped": True})
     # Call-scoped facts core attaches to the copy of a request it hands a provider for
     # ONE call -- never persisted (``codec`` writes no field marked ``call_scoped``),
     # never identity, never compared, never shown:
