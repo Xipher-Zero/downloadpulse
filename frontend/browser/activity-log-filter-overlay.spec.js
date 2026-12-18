@@ -344,7 +344,10 @@ test('narrow (390px): Search and the control stay one row; the panel stacks its 
   });
   expect(row).toEqual({oneRow: true, overflow: 0});
   await trigger(page).click();
-  const fit = await page.evaluate(() => {
+  // The runtime places and bounds the panel on its toggle event, which follows
+  // the opening (a queued task): until then it stands unplaced and unbounded.
+  // Polled to the placed panel, never read from the page's own decision.
+  const fit = () => page.evaluate(() => {
     const p = document.getElementById('ev-filter-panel'), box = p.getBoundingClientRect(), groups = [...p.querySelectorAll('fieldset')].map(g => g.getBoundingClientRect());
     const apply = p.querySelector('[data-filter-action="apply"]').getBoundingClientRect();
     return {inside: box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight,
@@ -352,7 +355,7 @@ test('narrow (390px): Search and the control stay one row; the panel stacks its 
       whole: [...p.querySelectorAll('label')].every(label => label.scrollWidth <= label.clientWidth + 1),
       apply: apply.bottom <= innerHeight && apply.top >= box.top};
   });
-  expect(fit).toEqual({inside: true, stacked: true, whole: true, apply: true});
+  await expect.poll(fit).toEqual({inside: true, stacked: true, whole: true, apply: true});
   await choose(page, 'Error', 'level');
   const before = requests.length;
   await page.evaluate(() => nav(document.querySelector('[data-view="dashboard"]')));

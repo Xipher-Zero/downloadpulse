@@ -432,6 +432,10 @@ test.describe('the password-auth runtime', () => {
     }
     await expect(page).not.toHaveURL(/\/login/);
     await expect(page.locator('#sidebar .nav-item[data-view="dashboard"]')).toBeAttached();
+    // The sidebar is static markup, attached before the deferred scripts run;
+    // api() needs the page's auth owner (auth.js, served inside the deferred
+    // /app.js), so wait for that too.
+    await page.waitForFunction(() => window.downloadPulseAuth);
     if (shared && !reuse) adminSession.remember(await context.storageState());
     return {context, page};
   }

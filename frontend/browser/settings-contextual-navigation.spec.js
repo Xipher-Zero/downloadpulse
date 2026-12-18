@@ -770,6 +770,11 @@ const expectSnap = (slide, direction, label) => {
 };
 
 test('the window slides only when a choice moves it, the same way as the panel: neighbours, edges, Previous and Next, into either end', async ({page}) => {
+  // A sweep of choices at two widths, each slide watched to its end and settled: 31-38s on
+  // hosted runners when it passes (CI, Dec 2026), and 45.9s on a slow one, where
+  // the suite's 45s default ran out mid-sweep while no settle() had failed its
+  // own 8s bound -- the sweep's own budget, not a wait for anything.
+  test.setTimeout(90_000);
   await openSettings(page, 1100);
   const order = (await header(page)).order;
 
