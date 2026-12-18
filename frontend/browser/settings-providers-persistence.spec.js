@@ -815,6 +815,9 @@ test('a failed write leaves a newer still-unblurred draft alone, and that draft 
       (await settings(page)).integrations.alldebrid.options.rate_limit_per_minute,
       {timeout: 15000}).toBe(typed);
     await expect(page.locator(RATE_LIMIT)).toHaveValue(String(typed));
+    // The server can hold C before the page has received C's response; the
+    // baseline is the PAGE's knowledge, so wait for the page's own commit to end.
+    await expect.poll(() => page.evaluate(() => window.DPSettingsPersistence.pending())).toBe(0);
     expect(await committedBaseline(page, RATE_LIMIT)).toBe(String(typed));
 
     // And the baseline converged, so an unchanged blur writes nothing.

@@ -518,15 +518,15 @@ test('the window is bounded: it starts at the first section, ends at the last, c
 });
 
 for (const fonts of ['web fonts', 'fallback fonts']) {
-  test(`at the 780px floor with ${fonts} the end section shows whole, its neighbour whole where both fit and otherwise cut, faded and a target, and no sliver; nearby widths and the other sections keep three positions`, async ({page}) => {
-    await openSettings(page, 1920, {fallbackFonts: fonts === 'fallback fonts'});
-    const reference = await header(page);
-    expect(reference.compact).toBe(false);
-    const order = reference.order;
-    const n = order.length;
-    // The tabs' own widths and side padding, from the complete strip.
-    const natural = reference.widths;
-    for (const width of [780, 781, 790, 800]) {
+  for (const width of [780, 781, 790, 800]) {
+    test(`at ${width}px (the 780px floor and nearby) with ${fonts} the end section shows whole, its neighbour whole where both fit and otherwise cut, faded and a target, and no sliver; nearby widths and the other sections keep three positions`, async ({page}) => {
+      await openSettings(page, 1920, {fallbackFonts: fonts === 'fallback fonts'});
+      const reference = await header(page);
+      expect(reference.compact).toBe(false);
+      const order = reference.order;
+      const n = order.length;
+      // The tabs' own widths and side padding, from the complete strip.
+      const natural = reference.widths;
       await resize(page, width);
       let control = null;
       for (let k = 0; k < n; k += 1) {
@@ -578,8 +578,8 @@ for (const fonts of ['web fonts', 'fallback fonts']) {
           await settle(page);
         }
       }
-    }
-  });
+    });
+  }
 }
 
 /* Where the fonts drawn leave the last section and its neighbour too wide

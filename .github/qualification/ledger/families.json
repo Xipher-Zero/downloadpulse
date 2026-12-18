@@ -5018,6 +5018,130 @@
           "note": "1.0.18: new family from a8fdb9f4; corrected by FH-7 b7ade766"
         }
       ]
+    },
+    {
+      "id": "br-1018-settings-780-floor-sweep-budget",
+      "title": "Settings navigator at the 780px floor: a four-width sweep ran past the 45 s test timeout inside a normal settle()",
+      "status": "established-test-defect",
+      "kind": "intermittent",
+      "domain": "browser",
+      "members": [
+        {
+          "case_id": "settings-contextual-navigation.spec.js › at the 780px floor with web fonts the end section shows whole, its neighbour whole where both fit and otherwise cut, faded and a target, and no sliver; nearby widths and the other sections keep three positions",
+          "signature_id": "sha256:661febe121a79efe067f96a3478d6c25152ea2a1dd67c225870d61e6354c22ba"
+        }
+      ],
+      "design": "one test opened Settings at 1920px, then swept four widths (780, 781, 790, 800) across every section, each with choose + header + settle and the end-point checks (:521-583 at 589c4181), under the suite's 45 s default; about 48-50 s of work on the failing runner",
+      "cause": {
+        "classification": "test budget: the trace shows widths at 3.45/16.15/27.49/38.62 s (11-12.7 s each) and 138 settle() polls, the longest 1.10 s; the 45 s whole-test timeout expired 201 ms into a normal ~200 ms slide at 800px, so no motion hung. Same mechanism as br-1018-settings-window-slide-motion-unsettled; on this branch the case had passed at about 42 of 45 s, and this runner was about 15% slower across the shard (:363 86.0 s against its 90 s)",
+        "confidence": "high"
+      },
+      "materiality": "1 execution (50247570663/1, shard 5/11, job 154974782567, 46.2 s); classifier INCONCLUSIVE; first observation of this case; the fallback-fonts variant passed in 34.3 s",
+      "rationale": "Not a candidate regression: git diff b7ade766..589c4181 -- frontend/browser is empty and the candidate's frontend changes are Help i18n strings only. A per-test budget increase (FH-7's :772 precedent) would be a longer timeout under QUALIFICATION_DETERMINISM §13.4; the correction instead splits the sweep so each test does bounded work under the unchanged 45 s default, every assertion unchanged.",
+      "evidence": [
+        "ledger: 50247570663/1",
+        "Browser Runtime 50247570663 job 154974782567 log and trace",
+        "gate9-packets/1.0.18-ci-589c4181/DIAG-shard5.md",
+        "gate9-packets/1.0.18-fh8-browser-oracles/"
+      ],
+      "correction": {
+        "commit": null,
+        "description": "1.0.18 FH-8 (staged, not yet committed): settings-contextual-navigation.spec.js: the width loop is moved out, so each width is its own test (2 font variants x 4 widths = 8 tests, titled 'at <width>px (the 780px floor and nearby) with <fonts> ...'), body otherwise unchanged; local proof: 8 passed, 6.7-9.3 s each (gate9-packets/1.0.18-fh8-browser-oracles/)"
+      },
+      "closure": null,
+      "residual": "Close as corrected after a required Browser Runtime run on the FH-8 commit. The old case id no longer exists after FH-8; the eight new ids belong here on recurrence. The :363 sweep (90 s FH-7-precedent budget) ran 86.0 s on this runner: the same latent exposure, recorded only.",
+      "related": [
+        "br-1018-settings-window-slide-motion-unsettled"
+      ],
+      "history": [
+        {
+          "date": "2026-12-18",
+          "status": "established-test-defect",
+          "note": "1.0.18 589c4181: new family; correction FH-8 staged, not committed"
+        }
+      ]
+    },
+    {
+      "id": "br-1018-providers-persistence-baseline-before-response",
+      "title": "AllDebrid newer-draft persistence: the page's baseline was read after the server held the write but before the page received its response",
+      "status": "established-test-defect",
+      "kind": "intermittent",
+      "domain": "browser",
+      "members": [
+        {
+          "case_id": "settings-providers-persistence.spec.js › a failed write leaves a newer still-unblurred draft alone, and that draft persists on its own blur",
+          "signature_id": "sha256:84624e7d2ed22b7e12874826ded59f2d8c57372005b5fa99ab04e184f85a469a"
+        }
+      ],
+      "design": "after the draft's blur (:813) the test polls GET /api/settings over Playwright's request context (:814-816), checks the visible value (:817, true since :800), then reads the page's committed baseline once (:818); nothing waits for the page's own PATCH to complete",
+      "cause": {
+        "classification": "test race: the server saves and applies the value before its remaining in-lock phases and the response, so the test-channel GET saw 92 at 43.456 while the page's PATCH (43.454, 297 ms) had not answered; the baseline is set only after the response (ui-settings-persistence.js commit())",
+        "confidence": "established"
+      },
+      "materiality": "1 execution (50247570663/1, shard 10/11, job 154974783020); classifier INCONCLUSIVE (not reproduced in bounded isolated runs); the case is unchanged since 1.0.0 and passed on the anchor b7ade766",
+      "rationale": "Not a candidate regression: the write path, the persistence owner and the spec are unchanged by 589c4181. Discriminator (FH-8): with C's response held 1 s after the server committed it, the old test fails at :818 with \"60\", and the corrected test passes.",
+      "evidence": [
+        "ledger: 50247570663/1",
+        "Browser Runtime 50247570663 job 154974783020 log and trace",
+        "gate9-packets/1.0.18-ci-589c4181/DIAG-shard10.md",
+        "gate9-packets/1.0.18-fh8-browser-oracles/"
+      ],
+      "correction": {
+        "commit": null,
+        "description": "1.0.18 FH-8 (staged, not yet committed): settings-providers-persistence.spec.js: before the baseline read, expect.poll(DPSettingsPersistence.pending()) toBe(0), the persistence owner's own completion signal (outstanding drops in commit()'s finally, after baselines.set); the strict single read is kept"
+      },
+      "closure": null,
+      "residual": "Close as corrected after a required Browser Runtime run on the FH-8 commit.",
+      "related": [],
+      "history": [
+        {
+          "date": "2026-12-18",
+          "status": "established-test-defect",
+          "note": "1.0.18 589c4181: new family; mechanism reproduced by the FH-8 discriminator; correction FH-8 staged, not committed"
+        }
+      ]
+    },
+    {
+      "id": "br-decorative-pulse-hidden-cadence-poll-in-flight",
+      "title": "Decorative pulse, hidden while the cadence changes: the watched page took in a throughput answer during its next clock step",
+      "status": "established-test-defect",
+      "kind": "intermittent",
+      "domain": "browser",
+      "members": [
+        {
+          "case_id": "dashboard-decorative-pulse.spec.js › hidden while the cadence changes, polls still arriving: the heartbeats due meanwhile are born at the watched strip's instants",
+          "signature_id": "sha256:cb1613894b899814d190f17b4c7b3c445a69c70d7148d6b5c833577f537f1293"
+        }
+      ],
+      "design": "watchedAndHidden.run alternated watched.clock.runFor(500) and hidden.clock.runFor(500) without waiting for the 500 ms throughput poll each step fires; the answer returns over page.route in real time and is applied at whatever fake instant the clock has reached",
+      "cause": {
+        "classification": "test-harness race with Playwright's fake clock: the product's cadence law reproduces both observed birth sequences exactly with reading instants {3000, 3500, ...} (hidden) and {3147, 3500, ...} (watched); the watched page's first new-facts answer landed on a fake animation frame 147 ms into its next step",
+        "confidence": "established"
+      },
+      "materiality": "1 execution (50247570663/1, shard 2/11, job 154974783066); classifier INCONCLUSIVE; first observation of this case; passed on the anchor b7ade766",
+      "rationale": "Not a candidate regression: app.js and the spec are unchanged by 589c4181, and the throughput facts come from page.route only. Discriminator (FH-8): with the watched page's throughput answer delayed 40 ms in real time, the old harness fails at expectSameBirths with the hidden sequence 2000,3856,5098,6121,7039,7897 (CI's exactly), and the corrected harness passes. The 1 ms tolerance is unchanged.",
+      "evidence": [
+        "ledger: 50247570663/1",
+        "Browser Runtime 50247570663 job 154974783066 log",
+        "gate9-packets/1.0.18-ci-589c4181/DIAG-shard2.md",
+        "gate9-packets/1.0.18-fh8-browser-oracles/"
+      ],
+      "correction": {
+        "commit": null,
+        "description": "1.0.18 FH-8 (staged, not yet committed): dashboard-decorative-pulse.spec.js watchedAndHidden.run: after each page's runFor(500), expect.poll that page's _runtimeSpeedBusy toBe(false) with its clock still, before stepping the other page"
+      },
+      "closure": null,
+      "residual": "Close as corrected after a required Browser Runtime run on the FH-8 commit. The Global Pause All case keeps its own unchanged run loop (no facts change there, so it is not exposed); recorded only.",
+      "related": [
+        "br-decorative-pulse-804-frame-grid-and-lost-emit"
+      ],
+      "history": [
+        {
+          "date": "2026-12-18",
+          "status": "established-test-defect",
+          "note": "1.0.18 589c4181: new family; mechanism reproduced by the FH-8 discriminator; correction FH-8 staged, not committed"
+        }
+      ]
     }
   ]
 }

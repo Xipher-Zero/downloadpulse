@@ -1398,7 +1398,15 @@ async function watchedAndHidden(browser, options = {}) {
   await boot(hidden, {...options, throughput: facts.hidden});
   const origin = {watched: (await heartbeatState(watched)).now, hidden: (await heartbeatState(hidden)).now};
   const bornSince = async key => (await heartbeatState(key === 'watched' ? watched : hidden)).born.map(born => Math.round(born - origin[key]));
-  const run = async ms => { for (let t = 0; t < ms; t += 500) { await watched.clock.runFor(500); await hidden.clock.runFor(500); } };
+  /* The 500 ms throughput poll falls due at the end of each step; its answer returns over the route in real
+   * time and is taken in at whatever instant the page's clock has reached by then (each timer and frame a
+   * step fires lets it in). Each page's answer is therefore awaited with its clock still: both read their facts
+   * at the very instant the poll fell due, and a poll due before the case changes the facts reads the old ones. */
+  const answered = page => expect.poll(() => page.evaluate(() => _runtimeSpeedBusy)).toBe(false);
+  const run = async ms => { for (let t = 0; t < ms; t += 500) {
+    await watched.clock.runFor(500); await answered(watched);
+    await hidden.clock.runFor(500); await answered(hidden);
+  } };
   return {watched, hidden, facts, origin, bornSince, run, close: async () => { await watched.close(); await hidden.close(); }};
 }
 
