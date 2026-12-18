@@ -4939,7 +4939,7 @@
         "confidence": "medium"
       },
       "materiality": "1 execution (50186408656/1, shard 5/11, job 154772175453); classifier INCONCLUSIVE before any isolated run (projected 912 s vs 228 s left; the shard's suite ran 17.3 min); first observation of this case; 2nd execution 50194245230/1 (a8fdb9f4, shard 5/11, job 154799062491; signature sha256:b71d410c…, bare timeout), INCONCLUSIVE on the wall-time budget (925 s projected vs 256 s left)",
-      "rationale": "FH-7 (b7ade766) gave the test its own 90 s budget, as the :363 sweep already has. This departs from QUALIFICATION_DETERMINISM §13.4 ('a correction is never a longer timeout'; §1 also rules out timeout inflation as a correctness mechanism); the FH-7 independent review did not raise it and the operator accepted FH-7 on 2026-12-18; the closure rests on that acceptance, not on demonstrated mechanism. Earlier text: Recorded context only, no causal claim: FH-5 rebalanced shards so this spec has new neighbours, and this shard's suite ran 17.3 min. The test's own duration headroom (70-84% of 45 s used on passing runs) is recorded as a fact, not a cause",
+      "rationale": "FH-7 (b7ade766) gave the test its own 90 s budget, as the :363 sweep already has. This departs from QUALIFICATION_DETERMINISM §13.4 ('a correction is never a longer timeout'; §1 also rules out timeout inflation as a correctness mechanism); the FH-7 independent review did not raise it and the operator accepted FH-7 on 2026-12-18; the closure rests on that acceptance, not on demonstrated mechanism. Earlier text: Recorded context only, no causal claim: FH-5 rebalanced shards so this spec has new neighbours, and this shard's suite ran 17.3 min. The test's own duration headroom (70-84% of 45 s used on passing runs) is recorded as a fact, not a cause FH-9 (the commit after 4a5f7d5f, 1.0.18) withdraws the 90 s budget on the operator's direction: the test is split at its phase boundaries into three tests under the suite's 45 s default (local 5.8, 20.7 and 4.5 s), every assertion kept; the correction commit remains b7ade766 until the next collection records FH-9's own SHA, which a commit cannot name.",
       "evidence": [
         "ledger: 50186408656/1",
         "Browser Runtime 50186408656 job 154772175453 log",
@@ -4957,7 +4957,7 @@
         "rationale": "closed on the operator's acceptance of FH-7 (2026-12-18), not on demonstrated mechanism; the closing run is not evidence for the change",
         "closed_at": "2026-12-18T02:06:23Z"
       },
-      "residual": "Reopen on any recurrence under the 90 s budget; then record per-step timing and each pending animation's target and playState before the timeout. The §13.4 departure is a disclosed deviation for the operator's attention. Earlier residual: On recurrence, record per-step timing and any pending animation's target and playState; consider whether the test's budget headroom is itself the oracle defect, in a reviewed change",
+      "residual": "Reopen on any recurrence in any of the three FH-9 tests ('the window slides only when a choice moves it, the same way as the panel: ...'); then record per-step timing and each pending animation's target and playState before the timeout. The old case id no longer exists after FH-9. The FH-7 §13.4 departure is withdrawn by FH-9.",
       "related": [
         "pw-contextual-nav-hit-ignores-clip",
         "br-motion-finished-supersession-oracle"
@@ -4972,6 +4972,11 @@
           "date": "2026-12-18",
           "status": "corrected",
           "note": "1.0.18 FH-7 b7ade766: per-test budget, after the 2nd occurrence (a8fdb9f4)"
+        },
+        {
+          "date": "2026-12-18",
+          "status": "corrected",
+          "note": "1.0.18 FH-9: the FH-7 90 s budget is withdrawn; the test is split into three under the 45 s default (operator Gate 9 direction)"
         }
       ]
     },
@@ -5045,11 +5050,11 @@
         "gate9-packets/1.0.18-fh8-browser-oracles/"
       ],
       "correction": {
-        "commit": null,
-        "description": "1.0.18 FH-8 (staged, not yet committed): settings-contextual-navigation.spec.js: the width loop is moved out, so each width is its own test (2 font variants x 4 widths = 8 tests, titled 'at <width>px (the 780px floor and nearby) with <fonts> ...'), body otherwise unchanged; local proof: 8 passed, 6.7-9.3 s each (gate9-packets/1.0.18-fh8-browser-oracles/)"
+        "commit": "4a5f7d5f13a8d627eb3441ae4ed6c37268c359f8",
+        "description": "1.0.18 FH-8 4a5f7d5f: settings-contextual-navigation.spec.js: the width loop is moved out, so each width is its own test (2 font variants x 4 widths = 8 tests, titled 'at <width>px (the 780px floor and nearby) with <fonts> ...'), body otherwise unchanged; local proof: 8 passed, 6.7-9.3 s each (gate9-packets/1.0.18-fh8-browser-oracles/)"
       },
       "closure": null,
-      "residual": "Close as corrected after a required Browser Runtime run on the FH-8 commit. The old case id no longer exists after FH-8; the eight new ids belong here on recurrence. The :363 sweep (90 s FH-7-precedent budget) ran 86.0 s on this runner: the same latent exposure, recorded only.",
+      "residual": "Close after a required Browser Runtime run on the pushed FH-8 and FH-9 head. The old case id no longer exists after FH-8; the eight new ids belong here on recurrence. The :363 sweep, which ran 86.0 s on this runner against its 90 s budget, is split into four tests of three widths by FH-9 (the commit after FH-8), each under the 45 s default.",
       "related": [
         "br-1018-settings-window-slide-motion-unsettled"
       ],
@@ -5058,6 +5063,11 @@
           "date": "2026-12-18",
           "status": "established-test-defect",
           "note": "1.0.18 589c4181: new family; correction FH-8 staged, not committed"
+        },
+        {
+          "date": "2026-12-18",
+          "status": "established-test-defect",
+          "note": "1.0.18 FH-8 committed as 4a5f7d5f on 589c4181 (operator Gate 9); pushed together with FH-9; corrected status and closure follow the required Browser Runtime run on that head"
         }
       ]
     },
@@ -5087,8 +5097,8 @@
         "gate9-packets/1.0.18-fh8-browser-oracles/"
       ],
       "correction": {
-        "commit": null,
-        "description": "1.0.18 FH-8 (staged, not yet committed): settings-providers-persistence.spec.js: before the baseline read, expect.poll(DPSettingsPersistence.pending()) toBe(0), the persistence owner's own completion signal (outstanding drops in commit()'s finally, after baselines.set); the strict single read is kept"
+        "commit": "4a5f7d5f13a8d627eb3441ae4ed6c37268c359f8",
+        "description": "1.0.18 FH-8 4a5f7d5f: settings-providers-persistence.spec.js: before the baseline read, expect.poll(DPSettingsPersistence.pending()) toBe(0), the persistence owner's own completion signal (outstanding drops in commit()'s finally, after baselines.set); the strict single read is kept"
       },
       "closure": null,
       "residual": "Close as corrected after a required Browser Runtime run on the FH-8 commit.",
@@ -5098,6 +5108,11 @@
           "date": "2026-12-18",
           "status": "established-test-defect",
           "note": "1.0.18 589c4181: new family; mechanism reproduced by the FH-8 discriminator; correction FH-8 staged, not committed"
+        },
+        {
+          "date": "2026-12-18",
+          "status": "established-test-defect",
+          "note": "1.0.18 FH-8 committed as 4a5f7d5f on 589c4181 (operator Gate 9); pushed together with FH-9; corrected status and closure follow the required Browser Runtime run on that head"
         }
       ]
     },
@@ -5127,8 +5142,8 @@
         "gate9-packets/1.0.18-fh8-browser-oracles/"
       ],
       "correction": {
-        "commit": null,
-        "description": "1.0.18 FH-8 (staged, not yet committed): dashboard-decorative-pulse.spec.js watchedAndHidden.run: after each page's runFor(500), expect.poll that page's _runtimeSpeedBusy toBe(false) with its clock still, before stepping the other page"
+        "commit": "4a5f7d5f13a8d627eb3441ae4ed6c37268c359f8",
+        "description": "1.0.18 FH-8 4a5f7d5f: dashboard-decorative-pulse.spec.js watchedAndHidden.run: after each page's runFor(500), expect.poll that page's _runtimeSpeedBusy toBe(false) with its clock still, before stepping the other page"
       },
       "closure": null,
       "residual": "Close as corrected after a required Browser Runtime run on the FH-8 commit. The Global Pause All case keeps its own unchanged run loop (no facts change there, so it is not exposed); recorded only.",
@@ -5140,6 +5155,11 @@
           "date": "2026-12-18",
           "status": "established-test-defect",
           "note": "1.0.18 589c4181: new family; mechanism reproduced by the FH-8 discriminator; correction FH-8 staged, not committed"
+        },
+        {
+          "date": "2026-12-18",
+          "status": "established-test-defect",
+          "note": "1.0.18 FH-8 committed as 4a5f7d5f on 589c4181 (operator Gate 9); pushed together with FH-9; corrected status and closure follow the required Browser Runtime run on that head"
         }
       ]
     }

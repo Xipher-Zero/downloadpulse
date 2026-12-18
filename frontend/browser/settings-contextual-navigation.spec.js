@@ -360,66 +360,71 @@ async function choose(page, id) {
   await settle(page);
 }
 
-test('the compact window holds as many sections as fit, fewer as the header narrows, three wherever three can fit, and every one it shows opens its section', async ({page}) => {
-  // Nine widths x five sections, each chosen, verified and settled: 32-45s on
-  // hosted runners when it passes (CI logs, Oct 2026), at the suite's 45s
-  // default -- the sweep's own budget, not a wait for anything.
-  test.setTimeout(90_000);
-  await openSettings(page, 1920);
-  const reference = await header(page);
-  const frame = reference.control.width - reference.widths.reduce((sum, width) => sum + width, 0);
-  // The widest compact width on the rail: one pixel below the strip's fit.
-  await resize(page, 1300);
-  const threshold = Math.ceil(1300 - (await header(page, frame)).side);
-  const order = reference.order;
-  const picks = [0, 1, Math.floor(order.length / 2), order.length - 2, order.length - 1];
-  const rows = [];
-  let previous = Infinity;
-  for (const width of [threshold - 1, 1300, 1200, 1100, 1000, 900, 850, 800, 780]) {
-    await resize(page, width);
-    const row = {width, positions: [], window: 0};
-    for (const k of picks) {
-      await choose(page, order[k]);
-      const h = await header(page, frame);
-      expect(h.compact, `${width}px`).toBe(true);
-      row.window = h.window;
-      row.positions.push(h.positions);
-      // Three positions wherever three can fit: at the list's first or last
-      // section the selection, its whole neighbour and a part of TARGET; in
-      // between the selection and a part of TARGET each side.
-      const w = h.widths;
-      const three = k === 0 ? h.edge + w[0] + w[1] + TARGET <= h.window
-        : k === order.length - 1 ? h.edge + w[k] + w[k - 1] + TARGET <= h.window
-        : w[k] + 2 * TARGET <= h.window;
-      if (three) expect(h.positions, `${order[k]} at ${width}px`).toBeGreaterThanOrEqual(3);
-      else test.info().annotations.push({type: 'limit', description: `${order[k]} at ${width}px: a ${h.window.toFixed(0)}px window cannot hold three positions (${h.positions} shown)`});
-      // No part too small to be a position is shown.
-      expect(h.shown.filter(part => part > 0.5 && part < TARGET), `${order[k]} at ${width}px`).toEqual([]);
-      // Every section shown as a position opens itself where it shows.
-      for (const [j, part] of h.shown.entries()) {
-        if (part < TARGET || j === h.index) continue;
-        const hit = await page.evaluate(j => {
-          const strip = document.querySelector('#view-settings .dp-settings-tabs');
-          const t = strip.querySelectorAll('[data-tab]')[j].getBoundingClientRect();
-          const box = strip.getBoundingClientRect();
-          const inset = (/inset\(([^)]+)\)/.exec(getComputedStyle(strip).clipPath)?.[1] || '0').split(/\s+/).map(parseFloat);
-          const [top, right = top, , left = right] = inset;
-          // The middle of what the window shows of it (the strip is clipped to the window), as expectEndpoint reads it.
-          const x = (Math.max(t.left, box.left + left) + Math.min(t.right, box.right - right)) / 2;
-          return document.elementFromPoint(x, (t.top + t.bottom) / 2)?.closest('[data-tab]')?.dataset.tab;
-        }, j);
-        expect(hit, `${order[j]} at ${width}px`).toBe(order[j]);
+/* The compact-window sweep runs nine widths, five sections each. Run whole it
+ * took 67-86s on hosted runners, so it is split into runs of three widths, each
+ * well inside the suite's 45s default. Each run starts at the width the one
+ * before it ended on, so every neighbouring pair of widths is still compared
+ * ("never more sections as the header narrows"); null is one pixel below the
+ * strip's fit, measured in the test. */
+for (const widths of [[null, 1300, 1200], [1200, 1100, 1000], [1000, 900, 850], [850, 800, 780]]) {
+  const span = `${widths[0] === null ? 'one pixel below the strip\'s fit' : `${widths[0]}px`} to ${widths.at(-1)}px`;
+  test(`the compact window holds as many sections as fit, fewer as the header narrows, three wherever three can fit, and every one it shows opens its section, from ${span}`, async ({page}) => {
+    await openSettings(page, 1920);
+    const reference = await header(page);
+    const frame = reference.control.width - reference.widths.reduce((sum, width) => sum + width, 0);
+    // The widest compact width on the rail: one pixel below the strip's fit.
+    await resize(page, 1300);
+    const threshold = Math.ceil(1300 - (await header(page, frame)).side);
+    const order = reference.order;
+    const picks = [0, 1, Math.floor(order.length / 2), order.length - 2, order.length - 1];
+    const rows = [];
+    let previous = Infinity;
+    for (const width of widths.map(width => width ?? threshold - 1)) {
+      await resize(page, width);
+      const row = {width, positions: [], window: 0};
+      for (const k of picks) {
+        await choose(page, order[k]);
+        const h = await header(page, frame);
+        expect(h.compact, `${width}px`).toBe(true);
+        row.window = h.window;
+        row.positions.push(h.positions);
+        // Three positions wherever three can fit: at the list's first or last
+        // section the selection, its whole neighbour and a part of TARGET; in
+        // between the selection and a part of TARGET each side.
+        const w = h.widths;
+        const three = k === 0 ? h.edge + w[0] + w[1] + TARGET <= h.window
+          : k === order.length - 1 ? h.edge + w[k] + w[k - 1] + TARGET <= h.window
+          : w[k] + 2 * TARGET <= h.window;
+        if (three) expect(h.positions, `${order[k]} at ${width}px`).toBeGreaterThanOrEqual(3);
+        else test.info().annotations.push({type: 'limit', description: `${order[k]} at ${width}px: a ${h.window.toFixed(0)}px window cannot hold three positions (${h.positions} shown)`});
+        // No part too small to be a position is shown.
+        expect(h.shown.filter(part => part > 0.5 && part < TARGET), `${order[k]} at ${width}px`).toEqual([]);
+        // Every section shown as a position opens itself where it shows.
+        for (const [j, part] of h.shown.entries()) {
+          if (part < TARGET || j === h.index) continue;
+          const hit = await page.evaluate(j => {
+            const strip = document.querySelector('#view-settings .dp-settings-tabs');
+            const t = strip.querySelectorAll('[data-tab]')[j].getBoundingClientRect();
+            const box = strip.getBoundingClientRect();
+            const inset = (/inset\(([^)]+)\)/.exec(getComputedStyle(strip).clipPath)?.[1] || '0').split(/\s+/).map(parseFloat);
+            const [top, right = top, , left = right] = inset;
+            // The middle of what the window shows of it (the strip is clipped to the window), as expectEndpoint reads it.
+            const x = (Math.max(t.left, box.left + left) + Math.min(t.right, box.right - right)) / 2;
+            return document.elementFromPoint(x, (t.top + t.bottom) / 2)?.closest('[data-tab]')?.dataset.tab;
+          }, j);
+          expect(hit, `${order[j]} at ${width}px`).toBe(order[j]);
+        }
       }
+      // Never more sections as the header narrows.
+      expect(Math.max(...row.positions), `${width}px`).toBeLessThanOrEqual(previous);
+      previous = Math.max(...row.positions);
+      rows.push(row);
     }
-    // Never more sections as the header narrows.
-    expect(Math.max(...row.positions), `${width}px`).toBeLessThanOrEqual(previous);
-    previous = Math.max(...row.positions);
-    rows.push(row);
-  }
-  // A wide compact navigator holds more than three.
-  expect(Math.max(...rows[0].positions)).toBeGreaterThan(3);
-  test.info().annotations.push({type: 'capacity', description: rows.map(row => `${row.width}px ${row.window.toFixed(0)}px [${row.positions.join(',')}]`).join('; ')});
-});
+    // A wide compact navigator holds more than three.
+    if (widths[0] === null) expect(Math.max(...rows[0].positions)).toBeGreaterThan(3);
+    test.info().annotations.push({type: 'capacity', description: rows.map(row => `${row.width}px ${row.window.toFixed(0)}px [${row.positions.join(',')}]`).join('; ')});
+  });
+}
 
 test('the window is bounded: it starts at the first section, ends at the last, centres between them, fades only where sections continue; Previous and Next only away from the selected end', async ({page}) => {
   await openSettings(page, 1100);
@@ -769,12 +774,16 @@ const expectSnap = (slide, direction, label) => {
   expect(slide.content.moving, label).toBeGreaterThanOrEqual(3);
 };
 
-test('the window slides only when a choice moves it, the same way as the panel: neighbours, edges, Previous and Next, into either end', async ({page}) => {
-  // A sweep of choices at two widths, each slide watched to its end and settled: 31-38s on
-  // hosted runners when it passes (CI, Dec 2026), and 45.9s on a slow one, where
-  // the suite's 45s default ran out mid-sweep while no settle() had failed its
-  // own 8s bound -- the sweep's own budget, not a wait for anything.
-  test.setTimeout(90_000);
+/* The window slides only when a choice moves it, the same way as the panel.
+ * Run as one test the whole sweep took 31-46s on hosted runners, against the
+ * suite's 45s default, so it is split where each part's start is a state the
+ * page reaches by itself: the first section chosen at 1100px, the window in
+ * its start arrangement, as the parts before them left it. Each part asserts
+ * the end rule (__dpEnds) for the frames it watched, as the whole test did
+ * for these. */
+const SLIDES = 'the window slides only when a choice moves it, the same way as the panel';
+
+test(`${SLIDES}: a whole section it already shows, between the ends, at two widths`, async ({page}) => {
   await openSettings(page, 1100);
   const order = (await header(page)).order;
 
@@ -799,6 +808,14 @@ test('the window slides only when a choice moves it, the same way as the panel: 
     }
   }
   expect(stayed, 'choices the window already holds').toBeGreaterThan(0);
+  expect(await page.evaluate(() => window.__dpEnds)).toEqual([]);
+});
+
+test(`${SLIDES}: a cut section, Previous and Next, and one section at a time into either end`, async ({page}) => {
+  await openSettings(page, 1100);
+  const order = (await header(page)).order;
+  let h;
+  let slide;
   await resize(page, 1100);
   await choose(page, order[0]);
 
@@ -853,6 +870,14 @@ test('the window slides only when a choice moves it, the same way as the panel: 
   }
   expect(slid).toBeGreaterThan(0);
   expect(await page.evaluate(() => window.__dpEnds)).toEqual([]);
+});
+
+test(`${SLIDES}: a quick return turns back with it, and rapid choices end on the last`, async ({page}) => {
+  await openSettings(page, 1100);
+  const order = (await header(page)).order;
+  let h;
+  let slide;
+  await choose(page, order[0]);
 
   // A quick return: forward and straight back, in one task -- the window
   // and the panel turn back with it, never finishing the forward turn.
