@@ -57,7 +57,9 @@ _ERRORS = {
     21: (Category.CONCURRENCY_LIMITED, Retryability.BACKOFF),           # Too many active downloads
     22: (Category.AUTHORIZATION_FAILED, Retryability.AFTER_RESOURCE_CHANGE),  # IP Address not allowed
     23: (Category.QUOTA_EXCEEDED, Retryability.AFTER_RESOURCE_CHANGE),  # Traffic exhausted
-    24: (Category.SOURCE_NOT_FOUND, Retryability.NEVER),                # File unavailable
+    # File unavailable: a hoster link's file. On a torrent's own member link the
+    # file is Real-Debrid's hosted copy, which the manifest step rescopes.
+    24: (Category.SOURCE_NOT_FOUND, Retryability.NEVER),
     25: (Category.PROVIDER_UNAVAILABLE, Retryability.BACKOFF),          # Service unavailable
     26: (Category.ACCOUNT_LIMITED, Retryability.NEVER),                 # Upload too big
     27: (Category.RESOLUTION_TEMPORARILY_FAILED, Retryability.BACKOFF), # Upload error

@@ -150,6 +150,19 @@ async def _refresh_exact(engine, artifact, index: int):
             request_kind=origin.request.request.kind,
             lan_host=await engine._consented_lan_host(origin.request),
         )
+        if engine._refresh_preparing_answer(provider, result):
+            # The provider is still preparing this source's replacement
+            # (``CandidateRefreshContinuation``): an operator switch needs the
+            # source now, so it is not available yet -- refused as before,
+            # and never recorded as a resolution of the request (that would
+            # bind the preparation to the already-resolved request).
+            raise _error(
+                Category.RESOLUTION_TEMPORARILY_FAILED,
+                Stage.CANDIDATE_PREPARATION,
+                domain=Domain.RESOLUTION,
+                retryability=Retryability.BACKOFF,
+                integration_id=candidate.provider_id,
+            )
         live = await engine.repository.resolution(attempt, result)
         if not live and origin.request.transfer_id == artifact.transfer_id:
             raise _error(Category.OWNERSHIP_CONFLICT, Stage.CANDIDATE_PREPARATION)

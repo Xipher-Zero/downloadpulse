@@ -323,7 +323,8 @@ manifest that omits an expected child records a visible source failure.
 ## Contracts and routing
 
 Providers implement `Provider.resolve` plus only the capabilities they advertise:
-`ResourceLookup`, `Manifest`, `CandidateRefresh`, `Inventory`, `Cleanup` and `Health`.
+`ResourceLookup`, `Manifest`, `CandidateRefresh` (optionally `CandidateRefreshContinuation`,
+see "Refresh preparation"), `Inventory`, `Cleanup` and `Health`.
 A provider that can suspend for external input returns the neutral `InputRequirement`
 and implements `resolve_with_input`; submitted values are delivered only to that
 provider for the current challenge. The registry validates advertised protocol
@@ -354,7 +355,7 @@ Provider selection first filters by enabled state, registered health, supported 
 
 In the current tree, each premium debrid provider (AllDebrid, Debrid-Link, Premiumize, Real-Debrid and TorBox) translates its own validated runtime host facts into request-aware `SPECIALIZED` HTTP(S) claims, Media Downloads claims `SPECIALIZED` only the addresses an installed yt-dlp extractor recognizes, and General HTTP & HTTPS contributes `GENERIC` `http`/`https` applicability; the other direct-source providers (FTP & SFTP, SCP, rsync, WebDAV, Multimeta) declare applicability for their own schemes and descriptors. These are integration facts, not concrete provider-name branches in the classifier or core. This rule is the initial routing policy; failover after a provider is exhausted is a separate policy (`docs/internal/ROUTE_PROVIDER_PROVENANCE.md`).
 
-**Submission-wide specialized authority, and its one exception.** A specialized claim on any root of a multi-root submission normally speaks for the whole submission: generic fallback closes for every root in it, including roots no specialized claimant named (`IntegrationRegistry.collection_route_authority`, counting only specialized matches whose `ProviderApplicability.collection_authority` is true -- the default for every claimant that does not say otherwise). A claimant may declare `collection_authority=False`: its claim still takes the root it names through the ordinary specialized competition, but says nothing about the independent roots submitted beside it, which keep their own claimants. Media Downloads is the one provider that does so (`providers/media/provider.py`): a media page pasted beside ordinary links routes only itself, and the links keep their own claimants (`test_v113_media_downloads.py::test_a_mixed_paste_routes_each_root_through_its_own_claimant`). Every other specialized claimant keeps submission-wide authority.
+**Submission-wide specialized authority, and its one exception.** A specialized claim on any root of a submission -- one root or many -- normally speaks for the whole submission: generic fallback closes for every root in it, including roots no specialized claimant named (`IntegrationRegistry.collection_route_authority`, counting only specialized matches whose `ProviderApplicability.collection_authority` is true -- the default for every claimant that does not say otherwise). A claimant may declare `collection_authority=False`: its claim still takes the root it names through the ordinary specialized competition, but says nothing about the independent roots submitted beside it, which keep their own claimants. Media Downloads is the one provider that does so (`providers/media/provider.py`): a media page pasted beside ordinary links routes only itself, and the links keep their own claimants (`test_v113_media_downloads.py::test_a_mixed_paste_routes_each_root_through_its_own_claimant`). Every other specialized claimant keeps submission-wide authority. In a submission of one root the root a claim names is the whole submission, so any specialized claim on it holds the authority. The authority is decided from claim existence among enabled providers, before any route attempt, and persists; readiness (health, entitlement, exhaustion) and later availability changes never reopen generic fallback (`PROVIDER_APPLICABILITY.md`).
 
 Executors implement one generalized contract (`transfers.contracts.Executor`):
 `claim(ExecutionSubject)`, `footprint(ExecutionWork)`, `prepare`, `start`,
@@ -1130,6 +1131,84 @@ wake. A refresh failure does not silently re-observe the parent resource for
 fresh per-member candidates: a genuinely expired resource with no alternate
 candidate fails the artifact cleanly without corrupting an already-completed
 sibling.
+
+**Refresh preparation (DP 1.0.18 L1).** A provider whose replacement
+material is legitimately prepared over time implements
+`CandidateRefreshContinuation` (`transfers/contracts.py`) besides
+`CandidateRefresh`. Its `refresh` (and `refresh_prepared`) may then answer
+`ResolutionResult(PREPARING, observation=<resource>, preparation_deadline_seconds=<bound>)`:
+a provider fact, never a failure. Only such a provider, only with a positive,
+finite bound, makes a refresh pending (`_refresh_preparing_answer`); every
+other answer keeps its meaning, so providers without the protocol are
+unchanged. Core owns the rest:
+
+- *Persistence* (existing storage, no migration): the refresh's own
+  `resolution_attempts` row keeps the answer (`state='preparing'`, `result`
+  plus core's absolute deadline, decision and candidate), and the artifact's
+  `artifact_recovery_state` names it through the existing
+  `refresh_inflight_attempt_id`/`refresh_inflight_decision_id` columns
+  (`recovery_repository` `hold_refresh_preparation`, `refresh_preparation`,
+  `end_refresh_preparation`). Nothing is bound to the request, so an
+  already-resolved request is never re-resolved or decomposed by it, and no
+  other request or transfer reads it.
+- *Scheduling*: the artifact stays `refresh_pending` with `retry_at` at core's
+  `resource_poll_interval` (never past the deadline) and quiescence
+  `provider_preparing` (presented as the existing "Waiting for provider"). It
+  holds no execution, executor slot, resolution slot or lock while it waits.
+  The ordinary refresh turn (`_refresh_claimed`) -- from its own poll, Resume,
+  operator Retry or startup -- hands the persisted resource to
+  `refresh_prepared` (one bounded provider read) instead of calling `refresh`
+  again; Pause stops it like any other work.
+- *Budget*: the epoch's one refresh reservation is this refresh, still in
+  progress; a pending answer counts no failure and reserves nothing more.
+- *Outcomes*: candidates complete the refresh exactly as an immediate answer
+  does (same artifact, candidate identity, destination and material). A
+  provider failure, or core's deadline passing
+  (`RESOLUTION_TEMPORARILY_FAILED`/`AFTER_RERESOLUTION`, origin core), ends it
+  as the refresh's failure, recorded on its attempt, and re-enters ordinary
+  recovery like any refresh failure. A preparation is continued only for the
+  same request, provider and candidate; past its deadline only the decision
+  that started it ends it, and a later decision starts afresh.
+- *Issuance*: the same answer to a dispatch's issuance of transient material
+  (`_issued_material`) enters the same preparation
+  (`hold_issuance_preparation`) instead of counting as a refusal; without an
+  artifact (an evidence sample) it is a temporary refusal. An operator's
+  manual source switch needs the source now and refuses a pending answer
+  (`manual_failover._refresh_exact`), never binding it to the request.
+- *Re-resolution of a materialized request*: when a request that is already
+  materialized as exactly one non-terminal artifact of its own is resolved
+  again (an operator Retry after its refresh failed the request, an
+  operator route switch, an automatic route reselection) and a continuation
+  provider answers pending, that answer is never the request's resource
+  (`_apply_resolution` -> `_hold_root_preparation`), so its manifest never
+  fans out into a second artifact:
+  - the artifact's *selected* candidate is that provider's and no route
+    replacement is owed: the answer is the artifact's refresh preparation
+    (`recovery_repository.hold_root_preparation`). An idle artifact waits on
+    it at once; a busy one has it recorded (`adopted`), and its own next
+    refresh continues it instead of starting another (an adopted preparation
+    past its deadline is abandoned, never that refresh's failure); an
+    artifact whose pointer already names an open refresh keeps it, and the
+    redundant answer is `released`, unbound. The request returns to
+    `resolved`.
+  - otherwise (the route moved to that provider): the answer stays the
+    request's own route attempt (`hold_request_preparation`: `preparing`,
+    no candidate), the request waits `pending` at core's cadence, and each
+    resolution turn continues it (`_continued_root_preparation`) by handing
+    the provider the request's "no candidate yet" form
+    (`refresh_prepared(<no endpoints, refresh_request=request>, resource)`).
+    Its candidates are then that attempt's answer through the ordinary
+    resolution owner -- the in-place rebuild of the request's artifact, or
+    the switch landing (`_land_root_replacement`) when one is owed. Past
+    core's deadline the request fails truthfully (its ordinary failure).
+  - before asking a provider to resolve such a request at all, a request
+    whose artifact already waits on (or has recorded) an in-time preparation
+    of that provider is settled `resolved` without the call
+    (`settle_root_preparation`): one preparation, whichever runs first.
+- *Capacity*: entering a preparation ends any continuation reservation the
+  artifact carried, so a waiting artifact never occupies an execution slot.
+  The recovery audit records entering and leaving a preparation, not each
+  poll; the recovery claim of each poll turn is the ordinary per-turn claim.
 
 Owner map:
 

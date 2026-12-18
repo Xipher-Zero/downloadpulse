@@ -59,18 +59,12 @@ async def test_unlock_link_validates_immediate_provider_target():
 
 
 @pytest.mark.asyncio
-async def test_unlock_link_validates_delayed_provider_target():
+async def test_delayed_link_validates_generated_provider_target():
     service = AllDebridService("test-key")
-    service._post = AsyncMock(
-        side_effect=[
-            {"delayed": "job-42", "filename": "archive.zip"},
-            {"status": 2, "link": "http://169.254.169.254/metadata"},
-        ]
-    )
+    service._post = AsyncMock(return_value={"status": 2, "link": "http://169.254.169.254/metadata"})
 
-    with patch("providers.alldebrid.client.asyncio.sleep", new=AsyncMock()):
-        with pytest.raises(Exception, match="non-public"):
-            await service.unlock_link("https://host.example/source")
+    with pytest.raises(Exception, match="non-public"):
+        await service.delayed_link("job-42")
 
 
 def test_magnet_file_capability_is_validated_before_materialization():

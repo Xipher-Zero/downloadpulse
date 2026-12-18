@@ -54,7 +54,9 @@ class TransferEngine(_QualifiedTransferEngine):
                 return False
             records = await self.repository.requests(transfer_id)
             roots = tuple(record for record in records if record.parent_id is None)
-            if len(roots) <= 1:
+            # One root is a submission too: its specialized claim closes
+            # generic fallback exactly as a claim on any root of many does.
+            if not roots:
                 return False
             if await self.repository.collection_route_authority(transfer_id):
                 return False
@@ -64,7 +66,14 @@ class TransferEngine(_QualifiedTransferEngine):
             try:
                 authority = self.registry.collection_route_authority(tuple(record.request for record in roots))
             except ApplicabilityUnresolved:
-                return True
+                # A lone root is not held here: its own route selection holds
+                # on unresolved applicability from any provider routing still
+                # considers, and the decision is retaken on the next pass. A
+                # provider routing already excludes (known not entitled, or
+                # unhealthy) does not hold it, so before that provider's first
+                # host catalogue the lone root routes as it did before 1.0.18.
+                # Many roots wait together.
+                return len(roots) > 1
             if authority:
                 await self.repository.establish_collection_route_authority(transfer_id)
             return False

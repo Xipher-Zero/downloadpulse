@@ -121,6 +121,24 @@ class AttestedElsewhere(Elsewhere):
                 resolved_name="movie.bin", exact_bytes=SIZE)) for item in result.candidates))
 
 
+class AttestedDebridLink(DebridLinkProvider):
+    """Debrid-Link candidates carrying the same resolver-attested identity the
+    other provider states. Since 1.0.18 C1 Debrid-Link never asserts one
+    itself (its downloader ``size`` "can be a estimation of the final size",
+    investigations/1.0.18-ws1-c1-c2-c3-c6/C1.md), so a production Debrid-Link
+    source is proven equivalent only by a content sample. These cases are about
+    what a quota hold does with sources ALREADY proven equivalent, not about how
+    that proof was reached, so the fixture states it at the test boundary; the
+    sampled proof under a hold is ``attested=False`` below."""
+
+    def _candidate(self, request, native):
+        candidate = super()._candidate(request, native)
+        if not candidate.expected_bytes:
+            return candidate
+        return replace(candidate, resolver_identity_evidence=ResolverArtifactIdentityEvidence(
+            resolved_name=candidate.name, exact_bytes=candidate.expected_bytes))
+
+
 class Clock:
     now = 1_000_000.0
 
@@ -134,7 +152,7 @@ HOSTS2 = [{**HOSTS[0], "domains": ["hoster.example", "mirror.example"]}]
 def build(tmp_path, http, clock, *, key=KEY, attested=True, resolution_concurrency=8):
     repository = TransferRepository()
     registry = IntegrationRegistry()
-    provider = DebridLinkProvider(DebridLinkService(key, transport=http))
+    provider = (AttestedDebridLink if attested else DebridLinkProvider)(DebridLinkService(key, transport=http))
     snapshot = parse_native_host_snapshot(HOSTS2)
     provider.applicability = applicability_facts(snapshot)
     provider.applicability_for = DebridLinkRequestApplicability(snapshot)

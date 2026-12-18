@@ -5,8 +5,11 @@ Once specialized authority durably owns a direct-link collection
 specialized claimants: a root its provider exhausts under policy re-competes
 among the specialized claimants that remain -- the existing neutral exhaustion
 handoff -- and a root no specialized provider claims is unsupported; neither
-ever reaches a generic provider. Without that collection fact (single-root
-transfers, all-generic collections) the established competition is untouched.
+ever reaches a generic provider. A submission of one root is a submission too
+(1.0.18 C6), and the authority follows whether an ENABLED specialized provider
+claims a root, never that claimant's readiness. Without any such claim
+(all-generic submissions, a claimant disabled at submission) the established
+competition is untouched.
 
 Every provider here is a neutral fixture: no concrete integration is named.
 """
@@ -200,20 +203,222 @@ async def test_an_unowned_collection_still_routes_through_generic(tmp_path, monk
     assert (await repository.get(transfer.id)).state == TransferState.COMPLETED
 
 
-async def test_a_single_request_keeps_the_established_specialized_then_generic_handoff(tmp_path, monkeypatch):
+# -- C6 (1.0.18): one root is a submission too; readiness never reopens generic ---------
+#
+# Operator decisions (1.0.18 C6): the no-fallback-reopening rule holds whatever
+# the number of URLs (a); a claimant whose account is not entitled has a
+# readiness failure, never a lost claim (b); a provider disabled at submission
+# is no claimant, and nothing that changes later reopens generic (c); one
+# Individual-transfers paste is one submission whose URLs each decide their
+# own authority (d).
+
+
+class Failing(Route):
+    """A specialized claimant whose every resolution fails with ``error``."""
+
+    def __init__(self, identity, error, **kwargs):
+        super().__init__(identity, **kwargs)
+        self.error = error
+
+    async def resolve(self, request):
+        self.resolved.append(str(request.payload))
+        raise TransferError(replace(self.error, integration_id=self.descriptor.id))
+
+
+class Entitled(Route):
+    """A specialized claimant whose current account is known (not) entitled to
+    the hosts it claims (a per-host entitlement, as hoster accounts have)."""
+
+    def __init__(self, identity, entitled, *, hosts=(), **kwargs):
+        super().__init__(identity, hosts=hosts, **kwargs)
+        self.entitled, self.hosts = entitled, frozenset(hosts)
+
+    def entitlement_for(self, request):
+        return self.entitled if str(request.payload).split("/")[2] in self.hosts else True
+
+
+async def recorded(transfer_id):
+    from test_v113_provider_claim_coverage import decisions
+    return await decisions(transfer_id)
+
+
+def disposition_of(decision, provider_id):
+    return next(item["disposition"] for item in decision["providers"] if item["provider_id"] == provider_id)
+
+
+@pytest.mark.parametrize("alternative", [False, True])
+async def test_a_single_claimed_root_its_claimant_finally_fails_never_reaches_generic(
+        tmp_path, monkeypatch, alternative):
     owner = Route("special-x", hosts=("special.test",))
+    other = Route("special-y", hosts=("special.test",), priority=-1)
     generic = Route("generic-route", generic=True)
     payload = url("special.test", "single.bin")
     owner.unsupported.add(payload)
+    repository, _registry, _executor, engine = await lab(
+        tmp_path, monkeypatch, owner, generic, *((other,) if alternative else ()))
+    transfer = await submit(engine, payload)
+
+    await drive(engine)
+
+    assert await repository.collection_route_authority(transfer.id) is True
+    assert owner.resolved == [payload] and generic.resolved == []
+    root = (await by_payload(repository, transfer.id))[payload]
+    assert await repository.exhausted_route_providers(root.id) == frozenset({"special-x"})
+    if alternative:
+        # The existing specialized alternative still takes the root.
+        assert other.resolved == [payload]
+        assert await repository.bound_route_provider(root.id) == "special-y"
+    else:
+        # Truthful terminal failure: the claimant's own provider-final error.
+        assert root.state == "failed"
+        assert (root.error.category, root.error.integration_id) == (Category.UNSUPPORTED_REQUEST, "special-x")
+    assert all(item["provider_id"] != "generic-route" for item in await routes(repository, transfer.id))
+
+
+async def test_a_single_claimed_root_first_transient_failure_waits_for_its_claimant_not_generic(
+        tmp_path, monkeypatch):
+    clock = Clock()
+    owner = Failing("special-x", replace(UNAVAILABLE, retry_after_seconds=600), hosts=("special.test",))
+    generic = Route("generic-route", generic=True)
+    payload = url("special.test", "single.bin")
+    repository, _registry, _executor, engine = await lab(tmp_path, monkeypatch, owner, generic, clock=clock)
+    transfer = await submit(engine, payload)
+
+    await drive(engine)
+
+    assert await repository.collection_route_authority(transfer.id) is True
+    assert owner.resolved == [payload] and generic.resolved == []
+    root = (await by_payload(repository, transfer.id))[payload]
+    # The existing re-entry wait: pending, the claimant out only until re-entry.
+    assert root.state == "pending"
+    assert await repository.exhausted_route_providers(root.id, clock()) == frozenset({"special-x"})
+    assert await repository.exhausted_route_providers(root.id, clock() + 601) == frozenset()
+
+    clock.now += 601
+    await drive(engine, passes=1)
+    assert owner.resolved == [payload, payload] and generic.resolved == []
+
+
+@pytest.mark.parametrize("roots", ["single", "mixed"])
+async def test_a_not_entitled_claimant_is_a_readiness_failure_never_a_generic_reopening(
+        tmp_path, monkeypatch, roots):
+    owner = Entitled("special-x", False, hosts=("special.test",))
+    generic = Route("generic-route", generic=True)
+    claimed, plain = url("special.test", "claimed.bin"), url("plain.test", "plain.bin")
+    repository, _registry, _executor, engine = await lab(tmp_path, monkeypatch, owner, generic)
+    transfer = await submit(engine, *((claimed,) if roots == "single" else (claimed, plain)))
+
+    await drive(engine)
+
+    assert await repository.collection_route_authority(transfer.id) is True
+    assert owner.resolved == [] and generic.resolved == []
+    assert await routes(repository, transfer.id) == []
+    found = await by_payload(repository, transfer.id)
+    assert found[claimed].state == "failed"
+    # The recorded decision names the claimant and its readiness failure.
+    assert disposition_of((await recorded(transfer.id))[claimed], "special-x") == "not_entitled"
+    if roots == "mixed":
+        # The unclaimed root is never credited to the claimant: unsupported.
+        assert found[plain].state == "failed" and found[plain].error.category == Category.UNSUPPORTED_REQUEST
+        assert disposition_of((await recorded(transfer.id))[plain], "special-x") == "not_applicable"
+
+
+async def test_a_not_entitled_claimant_keeps_an_entitled_specialized_alternative(tmp_path, monkeypatch):
+    owner = Entitled("special-x", False, hosts=("special.test",), priority=-1)
+    other = Entitled("special-y", True, hosts=("special.test",))
+    generic = Route("generic-route", generic=True)
+    payload = url("special.test", "claimed.bin")
+    repository, _registry, _executor, engine = await lab(tmp_path, monkeypatch, owner, other, generic)
+    transfer = await submit(engine, payload)
+
+    await drive(engine)
+
+    assert await repository.collection_route_authority(transfer.id) is True
+    assert other.resolved == [payload] and owner.resolved == [] and generic.resolved == []
+
+
+async def test_a_claimant_disabled_at_submission_is_no_claim_and_generic_routes(tmp_path, monkeypatch):
+    owner = Route("special-x", hosts=("special.test",))
+    owner.descriptor = replace(owner.descriptor, enabled=False)
+    generic = Route("generic-route", generic=True)
+    payload = url("special.test", "single.bin")
     repository, _registry, _executor, engine = await lab(tmp_path, monkeypatch, owner, generic)
     transfer = await submit(engine, payload)
 
     await drive(engine)
 
-    # No collection owner exists for one root: the pre-ownership competition
-    # (provider exhaustion failover) is exactly what it was.
     assert await repository.collection_route_authority(transfer.id) is False
-    assert owner.resolved == [payload] and generic.resolved == [payload]
+    assert owner.resolved == [] and generic.resolved == [payload]
+
+
+@pytest.mark.parametrize("change", ["disabled", "unhealthy"])
+async def test_a_claim_established_at_submission_survives_a_later_availability_change(
+        tmp_path, monkeypatch, change):
+    owner = Route("special-x", hosts=("special.test",))
+    generic = Route("generic-route", generic=True)
+    payload = url("special.test", "single.bin")
+    repository, registry, _executor, engine = await lab(tmp_path, monkeypatch, owner, generic)
+    transfer = await submit(engine, payload)
+    assert await engine._prepare_collection_affinity() == set()
+    assert await repository.collection_route_authority(transfer.id) is True
+    if change == "disabled":
+        owner.descriptor = replace(owner.descriptor, enabled=False)
+    else:
+        registry.mark_health("special-x", healthy=False)
+
+    await drive(engine)
+
+    assert generic.resolved == [] and owner.resolved == []
+    assert await repository.collection_route_authority(transfer.id) is True
+    root = (await by_payload(repository, transfer.id))[payload]
+    if change == "disabled":
+        # Disabled is no new participation: nothing remains, a truthful failure.
+        assert root.state == "failed" and root.error.category == Category.UNSUPPORTED_REQUEST
+    else:
+        # Health is transient: the root waits for its claimant, held.
+        assert (root.state, root.error, root.attempts) == ("pending", None, 0)
+
+
+async def test_an_unhealthy_claimant_at_submission_still_closes_a_mixed_submission(tmp_path, monkeypatch):
+    owner = Route("special-x", hosts=("special.test",))
+    generic = Route("generic-route", generic=True)
+    claimed, plain = url("special.test", "claimed.bin"), url("plain.test", "plain.bin")
+    repository, registry, _executor, engine = await lab(tmp_path, monkeypatch, owner, generic)
+    registry.mark_health("special-x", healthy=False)
+    transfer = await submit(engine, claimed, plain)
+
+    await drive(engine)
+
+    assert await repository.collection_route_authority(transfer.id) is True
+    assert generic.resolved == [] and owner.resolved == []
+    found = await by_payload(repository, transfer.id)
+    assert (found[claimed].state, found[claimed].attempts) == ("pending", 0)
+    assert found[plain].state == "failed" and found[plain].error.category == Category.UNSUPPORTED_REQUEST
+
+    registry.mark_health("special-x", healthy=True)
+    await drive(engine)
+    assert owner.resolved == [claimed] and generic.resolved == []
+
+
+async def test_an_individual_paste_decides_each_url_authority_from_its_own_root(tmp_path, monkeypatch):
+    from application.service import ApplicationService
+    owner = Route("special-x", hosts=("special.test",))
+    generic = Route("generic-route", generic=True)
+    claimed, plain = url("special.test", "claimed.bin"), url("plain.test", "plain.bin")
+    owner.unsupported.add(claimed)
+    repository, _registry, _executor, engine = await lab(tmp_path, monkeypatch, owner, generic)
+
+    result = await ApplicationService(engine).submit_links([claimed, plain], grouping="individual")
+    await drive(engine)
+
+    assert result["accepted_members"] == [1, 2]
+    first, second = (item["id"] for item in result["items"])
+    # The claimed URL is closed: its claimant's failure never reaches generic.
+    assert await repository.collection_route_authority(first) is True
+    assert (await by_payload(repository, first))[claimed].state == "failed"
+    # The claim on one URL never touches the other: generic routes it.
+    assert await repository.collection_route_authority(second) is False
+    assert owner.resolved == [claimed] and generic.resolved == [plain]
 
 
 # -- 11.4: restart ---------------------------------------------------------------------

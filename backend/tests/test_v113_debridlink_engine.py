@@ -22,6 +22,7 @@ from providers.debridlink.host_runtime import (
 from providers.debridlink.provider import DebridLinkProvider
 from transfers.applicability import ApplicabilityReadiness, HostClaim, HostClaimScope, ProviderApplicability
 from transfers.convergence_engine import TransferEngine
+from transfers.mirrors import EvidenceKind, shared_evidence
 from transfers.models import (
     ArtifactFingerprint, Capability, DeliveryKind, Endpoint, ExecutorCapabilities, IntegrationDescriptor,
     ResolutionResult, ResourceState, SourceIdentity, TransferCandidate, TransferRequest, TransferState,
@@ -244,6 +245,63 @@ async def test_equal_bytes_from_debridlink_and_another_provider_converge_canonic
     assert len(artifacts) == 1
     assert {candidate.provider_id for candidate in artifacts[0].candidates} == {"debridlink", "elsewhere"}
     assert "dl-token-" not in await durable_text()
+
+
+# -- 1.0.18 C1: a reported (possibly estimated) size is no identity proof ----------------
+#
+# Debrid-Link documents that the downloader ``size`` "can be a estimation of
+# the final size". Two hoster links that Debrid-Link reports with the same
+# name and the same size -- here exactly the length each serves, the case no
+# later length check can catch -- are two files until their content proves
+# otherwise (investigations/1.0.18-ws1-c1-c2-c3-c6/C1.md, D3/D5).
+
+HERE, THERE = "https://hoster.example/f/movie.bin", "https://mirror.example/g/movie.bin"
+
+
+async def _two_debridlink_links(tmp_path, monkeypatch, here_body, there_body):
+    engine, repository, account, executor = await lab(
+        tmp_path, monkeypatch, {HERE: HERE, THERE: THERE},
+        {"hoster.example/f/movie.bin": here_body, "mirror.example/g/movie.bin": there_body})
+    transfer = await engine.submit((TransferRequest("https", HERE, "movie.bin"),
+                                    TransferRequest("https", THERE, "movie.bin")), name="movie", deduplicate=False)
+    await drive(engine, executor, repository, transfer.id, cycles=12)
+    return repository, executor, transfer
+
+
+async def test_equal_reported_name_and_size_never_prove_two_debridlink_links_equivalent():
+    provider = DebridLinkProvider(Account({HERE: HERE, THERE: THERE}))
+    executor = Sampler(None, {"hoster.example/f/movie.bin": b"AAAA", "mirror.example/g/movie.bin": b"BBBB"})
+    [left] = (await provider.resolve(TransferRequest("https", HERE, "movie.bin"))).candidates
+    [right] = (await provider.resolve(TransferRequest("https", THERE, "movie.bin"))).candidates
+    assert (left.name, left.expected_bytes) == (right.name, right.expected_bytes) == ("movie.bin", SIZE)
+    assert left.resolver_identity_evidence is None and right.resolver_identity_evidence is None
+
+    class Registry:
+        def executor_for_subject(self, subject):
+            return executor
+
+    evidence = await shared_evidence(left, right, Registry())
+    assert evidence.kind != EvidenceKind.RESOLVER_ATTESTED and not evidence.proves_individual
+
+
+async def test_same_name_same_size_debridlink_links_serving_different_bytes_stay_separate(tmp_path, monkeypatch):
+    repository, executor, transfer = await _two_debridlink_links(tmp_path, monkeypatch, b"AAAA", b"BBBB")
+    assert (await repository.get(transfer.id)).state == TransferState.COMPLETED
+    artifacts = await repository.artifacts(transfer.id)
+    assert len(artifacts) == 2
+    assert sorted(candidate.source_identity.key for artifact in artifacts for candidate in artifact.candidates) == [
+        "hoster.example", "mirror.example"]
+    assert all(len(artifact.candidates) == 1 for artifact in artifacts)
+    assert len(executor.fetched) == 2
+
+
+async def test_debridlink_links_serving_equal_bytes_still_converge_by_sampling(tmp_path, monkeypatch):
+    repository, executor, transfer = await _two_debridlink_links(tmp_path, monkeypatch, b"same", b"same")
+    assert (await repository.get(transfer.id)).state == TransferState.COMPLETED
+    [artifact] = await repository.artifacts(transfer.id)
+    assert sorted(candidate.source_identity.key for candidate in artifact.candidates) == [
+        "hoster.example", "mirror.example"]
+    assert len(executor.fetched) == 1
 
 
 def test_core_names_no_debridlink_and_imports_nothing_of_it():

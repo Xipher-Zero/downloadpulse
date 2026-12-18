@@ -375,3 +375,140 @@ def observation_from_native(native: dict, *, resource: ProviderResource | None =
     return ProviderObservation(with_root_name(resource, name), state, name,
                                fingerprint, progress, error, request,
                                file_manifest=file_manifest_from_native(native, root_name=name))
+
+# -- delayed hoster-link generation -------------------------------------------------
+#
+# ``link/unlock`` may answer a hoster link with the id of a generation AllDebrid
+# runs instead of a link (``delayed``). That generation is this provider's own
+# resource, handed to core's ordinary preparation contract (``PREPARING`` plus
+# the resource poll), never waited for inside a provider call: each core poll
+# reads ``link/delayed`` once. Its id, hoster link and deadline are provider-owned
+# context on the durable resource, so a later poll, retry or restart reads the
+# SAME generation and never unlocks again.
+#
+# ``link/delayed`` facts read here: ``status`` 2 with a ``link`` is generated,
+# 3 failed; anything else is still generating. DownloadPulse's own bound on the
+# wait -- unchanged from the former in-call loop's ten minutes -- runs from the
+# unlock that started the generation, as persisted, not from any one call.
+DELAYED_GENERATION_SECONDS = 600.0
+_DELAYED_ID = "delayed"
+_DELAYED_LINK = "link"
+_DELAYED_DEADLINE = "deadline"
+_DELAYED_NAME = "name"
+_DELAYED_SIZE = "size"
+_DELAYED_GENERATED = 2
+_DELAYED_FAILED = 3
+
+
+@dataclass(frozen=True)
+class DelayedGeneration:
+    """One delayed generation, as its provider-owned resource context carries it."""
+    delayed_id: str
+    link: str
+    deadline: float
+    name: str = ""
+    size: int = 0
+
+
+def delayed_generation_error(outcome: str, *, stage: Stage = Stage.RECONCILIATION,
+                             diagnostic: object = "") -> NormalizedError:
+    """The typed failure of a delayed generation -- never the unmapped path:
+
+    * ``failed``: AllDebrid ended the generation (``link/delayed`` status 3);
+    * ``expired``: it did not finish within ``DELAYED_GENERATION_SECONDS``;
+    * ``pending``: still generating when a member is asked for its candidate
+      before AllDebrid's link exists -- a backoff, not an end. (A refresh's
+      pending generation is no failure at all: it is core's refresh
+      preparation, ``AllDebridProvider.refresh_prepared``.)
+
+    Only a NEW unlock can follow an ended generation, so ``failed`` and
+    ``expired`` ask for re-resolution; the failure is AllDebrid's own, so
+    another provider may still serve the request."""
+    category, retryability, code = {
+        "failed": (Category.RESOLUTION_FAILED, Retryability.AFTER_RERESOLUTION, "DELAYED_STATUS_3"),
+        "expired": (Category.RESOLUTION_TEMPORARILY_FAILED, Retryability.AFTER_RERESOLUTION, ""),
+        "pending": (Category.RESOLUTION_TEMPORARILY_FAILED, Retryability.BACKOFF, ""),
+    }[outcome]
+    return NormalizedError(
+        Domain.PROVIDER, category, stage, retryability, origin=Origin.PROVIDER,
+        permanence=Permanence.TEMPORARY, integration_id="alldebrid", native_code=code,
+        diagnostic=safe_diagnostic(diagnostic), confidence=Confidence.HIGH,
+        evidence_basis=EvidenceBasis.STRUCTURED,
+    )
+
+
+def _delayed_member_name(name: object) -> str:
+    """One safe file-name component, or ``""``: a generation's member is one
+    file at the transfer root, never a path."""
+    text = str(name or "").replace("\\", "/").rsplit("/", 1)[-1].strip()
+    return "" if text in {".", ".."} or not text.isprintable() else text
+
+
+def delayed_resource(delayed_id: str, link: str, *, deadline: float, name: object = "",
+                     size: object = 0) -> ProviderResource:
+    """The durable resource of the generation ``link/unlock`` started for ``link``."""
+    try:
+        size = max(0, int(size or 0))
+    except (TypeError, ValueError, OverflowError):
+        size = 0
+    return ProviderResource("alldebrid", {
+        _DELAYED_ID: str(delayed_id), _DELAYED_LINK: str(link), _DELAYED_DEADLINE: float(deadline),
+        _DELAYED_NAME: _delayed_member_name(name) or "download", _DELAYED_SIZE: size,
+    }, Ownership.CREATED)
+
+
+def delayed_generation(resource: ProviderResource) -> DelayedGeneration | None:
+    """The delayed generation ``resource`` is, or ``None`` for any other
+    AllDebrid resource (a magnet)."""
+    context = resource.context
+    if resource.provider_id != "alldebrid" or not context.get(_DELAYED_ID):
+        return None
+    try:
+        return DelayedGeneration(str(context[_DELAYED_ID]), str(context.get(_DELAYED_LINK) or ""),
+                                 float(context[_DELAYED_DEADLINE]), str(context.get(_DELAYED_NAME) or ""),
+                                 max(0, int(context.get(_DELAYED_SIZE) or 0)))
+    except (KeyError, TypeError, ValueError, OverflowError):
+        raise TransferError(NormalizedError(Domain.PROVIDER, Category.INVALID_ADAPTER_RESPONSE,
+                                            Stage.RECONCILIATION, integration_id="alldebrid")) from None
+
+
+def delayed_status(native: object, *, now: float, deadline: float,
+                   stage: Stage = Stage.RECONCILIATION) -> tuple[ResourceState, NormalizedError | None]:
+    """One ``link/delayed`` answer read against the generation's deadline."""
+    if not isinstance(native, dict):
+        raise TransferError(NormalizedError(Domain.PROVIDER, Category.INVALID_ADAPTER_RESPONSE, stage,
+                                            integration_id="alldebrid"))
+    try:
+        status = int(native.get("status") or 0)
+    except (TypeError, ValueError, OverflowError):
+        raise TransferError(NormalizedError(Domain.PROVIDER, Category.INVALID_ADAPTER_RESPONSE, stage,
+                                            integration_id="alldebrid")) from None
+    if status == _DELAYED_GENERATED and str(native.get("link") or "").strip():
+        return ResourceState.AVAILABLE, None
+    if status == _DELAYED_FAILED:
+        return ResourceState.UNAVAILABLE, delayed_generation_error("failed", stage=stage)
+    if now >= deadline:
+        return ResourceState.UNAVAILABLE, delayed_generation_error(
+            "expired", stage=stage, diagnostic="delayed link generation did not finish in time")
+    return ResourceState.PREPARING, None
+
+
+def delayed_manifest(resource: ProviderResource) -> FileManifest:
+    """The complete file tree of one delayed generation: its one file, named
+    and sized exactly as its ``manifest`` member (``SourceEntry``) is. Known
+    from the unlock on, so a selection decision settles as a single file
+    without waiting for a tree that never comes."""
+    generation = delayed_generation(resource)
+    return FileManifest((FileManifestEntry(generation.name, generation.name, generation.size),))
+
+
+def delayed_observation(native: object, resource: ProviderResource, *, now: float,
+                        request: TransferRequest | None = None) -> ProviderObservation:
+    """The neutral observation of one delayed generation, from one
+    ``link/delayed`` answer. Its name is the one its resource carries (the
+    unlock reply's file name, else the request's): the generation's one
+    member is placed by it (``delayed_member``)."""
+    generation = delayed_generation(resource)
+    state, error = delayed_status(native, now=now, deadline=generation.deadline)
+    return ProviderObservation(resource, state, generation.name, error=error, request=request,
+                               file_manifest=delayed_manifest(resource))

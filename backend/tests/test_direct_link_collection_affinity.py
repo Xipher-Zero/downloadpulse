@@ -228,9 +228,12 @@ async def test_unresolved_specialized_readiness_holds_whole_collection_then_bind
 
 
 @pytest.mark.parametrize("unavailable", ["disabled", "unhealthy"])
-async def test_specialized_unavailable_before_binding_allows_generic(
+async def test_specialized_unavailable_before_binding(
     tmp_path, monkeypatch, unavailable
 ):
+    """Disabled at submission is no claim: generic routes every root. An
+    unhealthy claimant still claims (1.0.18 C6): its readiness failure closes
+    generic for the submission and its root waits for it."""
     specialized = UrlFixtureProvider("special", host="special.test")
     generic = UrlFixtureProvider("generic", generic=True)
     repository, registry, _executor, engine = await build_core(
@@ -248,9 +251,17 @@ async def test_specialized_unavailable_before_binding_allows_generic(
 
     await engine.resolve_pending()
 
-    assert await repository.collection_route_authority(transfer.id) is False
     assert specialized.calls == []
-    assert len(generic.calls) == 2
+    if unavailable == "disabled":
+        assert await repository.collection_route_authority(transfer.id) is False
+        assert len(generic.calls) == 2
+        return
+    assert await repository.collection_route_authority(transfer.id) is True
+    assert generic.calls == []
+    roots = {str(item.request.payload): item for item in await repository.requests(transfer.id)}
+    assert (roots["https://special.test/special.bin"].state, roots["https://special.test/special.bin"].attempts) == (
+        "pending", 0)
+    assert roots["https://ordinary.test/ordinary.bin"].error.category == Category.UNSUPPORTED_REQUEST
 
 
 async def test_collection_affinity_survives_repository_and_engine_restart(tmp_path, monkeypatch):
@@ -347,7 +358,7 @@ async def test_multiple_specialized_providers_each_take_only_the_roots_they_clai
     assert registry.provider_for(preferred, generic_closed=True) is beta
 
 
-async def test_single_link_direct_link_submission_keeps_existing_routing(tmp_path, monkeypatch):
+async def test_single_link_direct_link_submission_is_owned_by_its_specialized_claim(tmp_path, monkeypatch):
     specialized = UrlFixtureProvider("special", host="special.test")
     generic = UrlFixtureProvider("generic", generic=True)
     repository, _registry, _executor, engine = await build_core(
@@ -357,7 +368,8 @@ async def test_single_link_direct_link_submission_keeps_existing_routing(tmp_pat
 
     await engine.resolve_pending()
 
-    assert await repository.collection_route_authority(transfer.id) is False
+    # One root is a submission too (1.0.18 C6): its claim closes generic.
+    assert await repository.collection_route_authority(transfer.id) is True
     assert len(specialized.calls) == 1
     assert generic.calls == []
 

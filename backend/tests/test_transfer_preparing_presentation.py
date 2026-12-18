@@ -360,6 +360,8 @@ async def test_recovery_quiescence_more_specific_presentation_is_not_overwritten
         ("retry_backoff", "waiting_for_retry"),
         ("provider_disabled", "waiting_for_provider"),
         ("provider_unavailable", "waiting_for_provider"),
+        # DP 1.0.18 L1: a refresh preparation the provider is still running.
+        ("provider_preparing", "waiting_for_provider"),
         ("storage_unavailable", "waiting_for_storage"),
         ("executor_unavailable", "waiting_for_executor"),
     ],

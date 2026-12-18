@@ -9,7 +9,7 @@ import unittest
 from contextlib import asynccontextmanager
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -158,23 +158,34 @@ class DelayedAllDebridTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["link"], "https://download.invalid/file")
         self.assertEqual(service._post.await_count, 1)
 
-    async def test_polls_delayed_generation_at_documented_interval(self):
+    async def test_delayed_unlock_returns_the_generation_id_without_waiting(self):
+        # Shape only (``link/unlock`` answering a generation id instead of a
+        # link); no recorded AllDebrid answer exists, so the fixture asserts
+        # neither an interval nor identity fields on the delayed reply.
+        service = AllDebridService("test-key")
+        service._post = AsyncMock(return_value={"delayed": "job-42"})
+        result = await service.unlock_link("https://host.invalid/archive")
+
+        self.assertEqual(result["delayed"], "job-42")
+        self.assertNotIn("link", result)
+        self.assertEqual(service._post.await_count, 1)
+        self.assertEqual(service._post.await_args.args[1], "link/unlock")
+
+    async def test_delayed_link_is_one_read_of_status_time_left_and_link(self):
         service = AllDebridService("test-key")
         service._post = AsyncMock(
             side_effect=[
-                {"delayed": "job-42", "filename": "archive.zip", "filesize": 123},
-                {"status": 1},
-                {"status": 2, "link": "https://download.invalid/archive.zip"},
+                {"status": 1, "time_left": 30},
+                {"status": 2, "time_left": 0, "link": "https://download.invalid/archive.zip"},
             ]
         )
-        with patch("providers.alldebrid.client.asyncio.sleep", new=AsyncMock()) as sleep:
-            result = await service.unlock_link("https://host.invalid/archive")
+        pending = await service.delayed_link("job-42")
+        ready = await service.delayed_link("job-42")
 
-        self.assertEqual(result["filename"], "archive.zip")
-        self.assertEqual(result["filesize"], 123)
-        self.assertEqual(result["link"], "https://download.invalid/archive.zip")
-        self.assertEqual(sleep.await_args_list[0].args, (5,))
-        self.assertEqual(service._post.await_count, 3)
+        self.assertEqual(pending, {"status": 1, "time_left": 30})
+        self.assertEqual(ready["link"], "https://download.invalid/archive.zip")
+        self.assertEqual([call.args[1:] for call in service._post.await_args_list],
+                         [("link/delayed", {"id": "job-42"})] * 2)
 
 
 

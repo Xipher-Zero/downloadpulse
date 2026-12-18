@@ -24629,11 +24629,12 @@
    ]
   },
   "help.howitworks.how_service_chosen.specialist_services_come_first": {
-   "source": "c4b9df22824a12b6",
-   "translation": "ae8e428cfce42477",
+   "source": "7a63739a00f52b34",
+   "translation": "4780e248ff01306a",
    "provenance": [
     "ai-generated",
-    "ai-review"
+    "ai-review",
+    "ai-back-translation"
    ],
    "findings": [
     {
@@ -24642,15 +24643,18 @@
      "status": "resolved",
      "resolution": "The translator chose the wording recorded in the note."
     }
-   ]
+   ],
+   "backTranslation": "<b>Specialist services come first.</b> A magnet, <code>{file_type}</code> or NZB goes only to services that process that type of input. A web link goes to a debrid service only if that service lists the link's host among the supported ones; as long as a debrid service can take the link, the ordinary HTTP(S) source waits. If an enabled debrid service supports a web link at the moment you add it, then even if that service later fails, its retry allowance runs out, it becomes unusable, it is turned off, or it is understood that your account's plan does not cover the link, this link is never downloaded directly over HTTP(S): the link waits for that service, goes to another debrid service that supports it, or fails with the reason shown."
   },
   "help.howitworks.how_service_chosen.links_added_together_one": {
-   "source": "6e318ec826543f37",
-   "translation": "b7496415cc06759a",
+   "source": "6f4b8de508fa2363",
+   "translation": "ccc4483e58863cb9",
    "provenance": [
     "ai-generated",
-    "ai-review"
-   ]
+    "ai-review",
+    "ai-back-translation"
+   ],
+   "backTranslation": "<b>Links added together are a single download.</b> All links you add in one go in the Quick add area, or in a single link-list file, become a single download; only magnet links each become a separate download, and links separated by Sekme [tab, also 'browser tab'] on one line are alternatives for the same item. If a debrid service supports any link in a download, the whole download is left to debrid services: each link goes to a debrid service that supports that link, and a link that none of them supports is not downloaded as an ordinary web file, even later. To download ordinary web links directly, add them separately from links aimed at the debrid service. Media downloads links have no such effect."
   },
   "help.howitworks.how_service_chosen.waits_rather_than_guesses": {
    "source": "1aa1a8523840b993",

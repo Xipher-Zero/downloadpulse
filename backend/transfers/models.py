@@ -840,6 +840,15 @@ class ResolutionResult:
     # request returns to the ordinary resolution of the same route, which
     # prepares it (``TransferRepository.identification_unmatched``).
     identification: bool = field(default=False, metadata={"omit_empty": True})
+    # A REFRESH's legitimate provider-pending answer (``CandidateRefreshContinuation``):
+    # ``state`` PREPARING, the ``observation`` of the resource on which the
+    # provider prepares the replacement, no candidates, no error, and this --
+    # the provider-stated bound, in seconds from this answer, within which
+    # that preparation ends. A fact, never a decision: core persists the
+    # answer, owns the absolute deadline it derives from it and the cadence at
+    # which it asks again, and fails the refresh truthfully past it. Set by
+    # nothing else; a PREPARING refresh answer without it keeps its prior meaning.
+    preparation_deadline_seconds: float | None = field(default=None, metadata={"omit_empty": True})
 
 
 @dataclass(frozen=True)

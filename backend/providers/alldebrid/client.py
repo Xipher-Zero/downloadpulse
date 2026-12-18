@@ -12,7 +12,8 @@ Key endpoints:
   POST /v4/magnet/upload    — upload magnet URI
   POST /v4/magnet/upload/file — upload .torrent file
   POST /v4/magnet/delete    — delete magnet
-  POST /v4/link/unlock      — unlock a debrid link
+  POST /v4/link/unlock      — unlock a debrid link (immediate link, or a delayed generation id)
+  POST /v4/link/delayed     — one read of a delayed generation (status/time_left/link)
 
 statusCode: 0-3=Processing, 4=Ready, 5-15=Error
 
@@ -25,6 +26,7 @@ import json
 import aiohttp
 import logging
 from typing import Optional, List, Dict, Any
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 from services.network_safety import validate_provider_download_url
 from core.logging_utils import sanitize_exception
@@ -43,6 +45,52 @@ TIMEOUT = aiohttp.ClientTimeout(total=30)
 MAX_RESPONSE_BYTES = 16 * 1024 * 1024
 # The most one read of a response body asks for.
 _READ_CHUNK_BYTES = 64 * 1024
+
+
+# The host and path of AllDebrid's own ``link/delayed`` read: the address a
+# delayed generation's member request names (``delayed_address``).
+API_HOST = "api.alldebrid.com"
+_DELAYED_PATH = "/v4/link/delayed"
+_MAX_DELAYED_ID_LENGTH = 256
+_MAX_DELAYED_SOURCE_LENGTH = 8192
+
+
+def delayed_address(delayed_id: str, link: str) -> str:
+    """The durable, credential-free address of one delayed generation: the
+    ``link/delayed`` endpoint WITHOUT the API key, naming AllDebrid's
+    generation id and the hoster link it was started for. It is the payload
+    of the one member a delayed generation decomposes into -- persisted and
+    routed back to AllDebrid, useless without the account. The download link
+    it yields is read on demand (``AllDebridService.delayed_link``); the
+    hoster link is what a later refresh unlocks again, exactly as for a link
+    AllDebrid unlocked at once."""
+    return f"https://{API_HOST}{_DELAYED_PATH}?" + urlencode({"id": str(delayed_id), "link": str(link)})
+
+
+def parse_delayed_address(value: object) -> tuple[str, str] | None:
+    """``(delayed id, hoster link)`` when ``value`` is exactly a
+    ``delayed_address``, else ``None``. Nothing else is read as one."""
+    if not isinstance(value, str) or len(value) > _MAX_DELAYED_SOURCE_LENGTH:
+        return None
+    try:
+        parts = urlsplit(value)
+    except ValueError:
+        return None
+    if (parts.scheme != "https" or parts.hostname != API_HOST or parts.port is not None
+            or parts.username or parts.password or parts.fragment or parts.path != _DELAYED_PATH):
+        return None
+    query = parse_qs(parts.query, keep_blank_values=True)
+    if set(query) != {"id", "link"} or any(len(values) != 1 for values in query.values()):
+        return None
+    delayed_id, link = query["id"][0], query["link"][0]
+    try:
+        source = urlsplit(link)
+    except ValueError:
+        return None
+    if (not delayed_id or len(delayed_id) > _MAX_DELAYED_ID_LENGTH or not delayed_id.isprintable()
+            or source.scheme not in {"http", "https"} or not source.hostname):
+        return None
+    return delayed_id, link
 
 
 class AllDebridAPIError(Exception):
@@ -288,6 +336,12 @@ class AllDebridService:
         return infos[0]
 
     async def unlock_link(self, link: str) -> Dict:
+        """One ``link/unlock``: never a wait. Either AllDebrid's immediate
+        link (validated, under ``link``), or the id of the generation AllDebrid
+        started for the link instead (under ``delayed``, with no ``link``),
+        which ``delayed_link`` reads. Waiting for a delayed generation is not
+        this client's: the provider hands it to core's ordinary preparation
+        cadence, so no wait ever holds shared capacity."""
         result = await self._post(
             API_V4, "link/unlock", {"link": link}
         )
@@ -301,34 +355,33 @@ class AllDebridService:
             }
 
         delayed_id = result.get("delayed")
-        if delayed_id in (None, "", 0, "0"):
+        if delayed_id in (None, "", 0, "0") or isinstance(delayed_id, bool):
             if result.get("streams"):
                 raise Exception(
                     "AllDebrid returned a streaming selection instead of a direct download link"
                 )
             raise Exception("AllDebrid returned no download link or delayed generation ID")
+        delayed_id = str(delayed_id).strip()
+        if not delayed_id or len(delayed_id) > _MAX_DELAYED_ID_LENGTH or not delayed_id.isprintable():
+            raise Exception("AllDebrid returned an unexpected payload for link/unlock: an unusable delayed ID")
+        result = {key: value for key, value in result.items() if key != "link"}
+        return {**result, "delayed": delayed_id}
 
-        for _attempt in range(120):
-            await asyncio.sleep(5)
-            delayed = await self._post(
-                API_V4,
-                "link/delayed",
-                {"id": str(delayed_id)},
-            )
-            status = int(delayed.get("status") or 0)
-            generated_link = str(delayed.get("link") or "").strip()
-            if status == 2 and generated_link:
-                return {
-                    **result,
-                    **delayed,
-                    "link": validate_provider_download_url(
-                        generated_link, context="delayed download link"
-                    ),
-                }
-            if status == 3:
-                raise Exception("AllDebrid delayed link generation failed")
-
-        raise Exception("AllDebrid delayed link generation timed out after 10 minutes")
+    async def delayed_link(self, delayed_id: str) -> Dict:
+        """One read of ``link/delayed`` for a generation ``unlock_link``
+        started: AllDebrid's ``status``, ``time_left`` and, once generated,
+        ``link`` -- the link validated like an immediate one. A read only:
+        it starts nothing and never waits."""
+        delayed = await self._post(API_V4, "link/delayed", {"id": str(delayed_id)})
+        generated_link = str(delayed.get("link") or "").strip()
+        if generated_link:
+            return {
+                **delayed,
+                "link": validate_provider_download_url(
+                    generated_link, context="delayed download link"
+                ),
+            }
+        return {key: value for key, value in delayed.items() if key != "link"}
 
     async def close(self):
         pass

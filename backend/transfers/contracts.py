@@ -207,7 +207,38 @@ class UpstreamSelection(Protocol):
 
 @runtime_checkable
 class CandidateRefresh(Protocol):
+    """Fresh execution material for ``candidate`` from its durable refresh
+    identity: candidates (immediate), or a failure. A provider that also
+    implements ``CandidateRefreshContinuation`` may instead answer that the
+    replacement is legitimately still being prepared (see there)."""
+
     async def refresh(self, candidate: TransferCandidate) -> ResolutionResult: ...
+
+
+@runtime_checkable
+class CandidateRefreshContinuation(Protocol):
+    """A refresh whose replacement the provider prepares over time.
+
+    ``refresh`` (and this method) may answer ``ResolutionResult(PREPARING,
+    observation=<the resource being prepared>, preparation_deadline_seconds=<the
+    provider-stated bound>)``: a fact, not a failure. Core persists that
+    answer on the artifact's own recovery state, releases every lock, slot and
+    capacity it holds, and at its own cadence hands the SAME resource back here
+    -- never calling ``refresh`` again for it, so a preparation is started once
+    -- until this answers with candidates (the refresh completes as an
+    immediate one does), with a failure, or core's deadline passes. One call is
+    one bounded provider read: it never waits for the preparation. The
+    resource carries no cleanup obligation.
+
+    ``resolve`` may give the same answer (with its bound) too: for a request
+    already materialized as its own artifact, core never binds it to the
+    request but continues it here. ``candidate`` is then the artifact's
+    candidate being re-issued -- or, when the request has no candidate of this
+    provider yet (its route moved here), the "no candidate yet" form: a
+    candidate with no endpoints whose ``refresh_request`` is the request."""
+
+    async def refresh_prepared(self, candidate: TransferCandidate,
+                               resource: ProviderResource) -> ResolutionResult: ...
 
 
 @runtime_checkable

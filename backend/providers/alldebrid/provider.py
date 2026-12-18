@@ -1,6 +1,7 @@
 """AllDebrid resolution implementation; no transfer state or policy ownership."""
 from __future__ import annotations
 
+import time
 from dataclasses import replace
 from functools import wraps
 from urllib.parse import urlsplit
@@ -8,11 +9,13 @@ from urllib.parse import urlsplit
 from providers.alldebrid.account import (
     ACTIVE_MAGNET_MAXIMUM, ACTIVE_MAGNET_STATUS_CODES, FREE_HOST, HOSTERS, refused_family,
 )
-from providers.alldebrid.client import AllDebridService, API_V4
+from providers.alldebrid.client import AllDebridService, API_V4, delayed_address, parse_delayed_address
 from services.network_safety import validate_provider_download_url
 from providers.alldebrid.translation import (
-    cache_presence_from_upload, collection_root_name, file_manifest_from_files_response,
-    native_members, observation_from_native, resource_from_native, translate_error,
+    DELAYED_GENERATION_SECONDS, cache_presence_from_upload, collection_root_name, delayed_generation,
+    delayed_generation_error, delayed_manifest, delayed_observation, delayed_resource, delayed_status,
+    file_manifest_from_files_response, native_members, observation_from_native, resource_from_native,
+    translate_error,
 )
 from transfers.applicability import ProviderApplicability
 from transfers.entitlement import AccountServiceClass, ProviderEntitlements
@@ -52,11 +55,16 @@ class AllDebridProvider:
 
     def __init__(self, api_key: str = "", agent: str = "DownloadPulse", *, client=None,
                  rate_limit_per_minute: int = 60, prepare_backup_torrents: bool = False,
-                 max_active_torrents: int | None = None):
+                 max_active_torrents: int | None = None, clock=time.time):
         self.client = client if client is not None else AllDebridService(
             api_key, agent, rate_limit_per_minute=rate_limit_per_minute,
         )
         self._secrets = (api_key,)
+        # Every delayed generation is durable core state, never kept here: a
+        # resolution's is its PREPARING resource, a refresh's is core's refresh
+        # preparation (``refresh`` / ``refresh_prepared``). This provider holds
+        # no generation of its own between calls.
+        self._clock = clock
         self._prepare_backup_torrents = bool(prepare_backup_torrents)
         self._max_active_torrents = max_active_torrents
         self.descriptor = IntegrationDescriptor(
@@ -133,8 +141,10 @@ class AllDebridProvider:
         return admitted
 
     def identifies(self, request: TransferRequest) -> bool | None:
-        """A hoster link is identified (``link/infos``); nothing else is."""
-        return request.kind in {"http", "https"} and request.kind in self.descriptor.request_types
+        """A hoster link is identified (``link/infos``); nothing else is --
+        not the member a delayed generation decomposes into."""
+        return (request.kind in {"http", "https"} and request.kind in self.descriptor.request_types
+                and parse_delayed_address(request.payload) is None)
 
     async def identify(self, request: TransferRequest) -> TransferCandidate | None:
         """A hoster link's durable candidate from ``link/infos`` alone -- the
@@ -167,39 +177,17 @@ class AllDebridProvider:
     @normalized_boundary(Stage.RESOLUTION)
     async def resolve(self, request: TransferRequest) -> ResolutionResult:
         if request.kind in {"http", "https"}:
-            native = await self._call(self.client.unlock_link, str(request.payload))
-            try:
-                endpoint = validate_provider_download_url(native.get("link"))
-                size = max(0, int(native.get("filesize") or native.get("size") or 0))
-            except Exception as exc:
-                raise TransferError(translate_error(exc, secrets=self._secrets)) from None
-            # Resolver-attested identity evidence (DP 1.0.12 canonical
-            # architecture correction, Workstream B): only populated from a
-            # name AllDebrid's resolution response itself asserted, never the
-            # submitted-URL/request-name fallback below -- an unlock response
-            # lacking a native filename carries no resolver identity fact.
-            native_name = native.get("filename") or native.get("name")
-            # Evidence requires BOTH a resolver-asserted name AND an exact
-            # positive size (specification section 8.1: "exact positive byte
-            # size"); mirrors.py's consumer already refuses a non-positive
-            # size as proof, so a name-only emission here never currently
-            # causes a false consolidation -- but the evidence object itself
-            # must not overstate what the resolver actually asserted.
-            resolver_evidence = (
-                ResolverArtifactIdentityEvidence(resolved_name=str(native_name), exact_bytes=size)
-                if native_name and size > 0 else None
-            )
-            candidate = TransferCandidate(
-                str(native_name or request.name),
-                (Endpoint(urlsplit(endpoint).scheme, endpoint),), size,
-                provider_id=self.descriptor.id, refresh_request=request,
-                source_identity=SourceIdentity("host", str(urlsplit(str(request.payload)).hostname or "").casefold().removeprefix("www.").rstrip(".")),
-                resolver_identity_evidence=resolver_evidence,
-                # The unlocked endpoint is AllDebrid's own delivery capability;
-                # the requested hoster is identified by ``source_identity``.
-                delivery=DeliveryKind.PROVIDER_ISSUED,
-            )
-            return ResolutionResult(ResourceState.AVAILABLE, (candidate,))
+            member = parse_delayed_address(request.payload) if request.kind == "https" else None
+            if member is not None:
+                return await self._delayed_member(request, *member)
+            link = str(request.payload)
+            native = await self._call(self.client.unlock_link, link)
+            if native.get("delayed"):
+                return self._preparing(
+                    request, link, native["delayed"], deadline=self._clock() + DELAYED_GENERATION_SECONDS,
+                    name=native.get("filename") or native.get("name"),
+                    size=native.get("filesize") or native.get("size"))
+            return ResolutionResult(ResourceState.AVAILABLE, (self._unlocked(request, link, native),))
         try:
             if request.kind == "magnet":
                 native = await self._call(self.client.upload_magnet, str(request.payload))
@@ -225,6 +213,112 @@ class AllDebridProvider:
                               cache_presence=cache_presence_from_upload(native))
         return ResolutionResult(observation.state, observation=observation, error=observation.error)
 
+    def _unlocked(self, request: TransferRequest, link: str, native: dict) -> TransferCandidate:
+        """The candidate of a link AllDebrid generated for hoster ``link``:
+        at once (``link/unlock``) or by a delayed generation (``link/delayed``)."""
+        try:
+            endpoint = validate_provider_download_url(native.get("link"))
+            size = max(0, int(native.get("filesize") or native.get("size") or 0))
+        except Exception as exc:
+            raise TransferError(translate_error(exc, secrets=self._secrets)) from None
+        # Resolver-attested identity evidence (DP 1.0.12 canonical
+        # architecture correction, Workstream B): only populated from a
+        # name AllDebrid's resolution response itself asserted, never the
+        # submitted-URL/request-name fallback below -- a response lacking
+        # a native filename carries no resolver identity fact.
+        native_name = native.get("filename") or native.get("name")
+        # Evidence requires BOTH a resolver-asserted name AND an exact
+        # positive size (specification section 8.1: "exact positive byte
+        # size"); mirrors.py's consumer already refuses a non-positive
+        # size as proof, so a name-only emission here never currently
+        # causes a false consolidation -- but the evidence object itself
+        # must not overstate what the resolver actually asserted.
+        resolver_evidence = (
+            ResolverArtifactIdentityEvidence(resolved_name=str(native_name), exact_bytes=size)
+            if native_name and size > 0 else None
+        )
+        return TransferCandidate(
+            str(native_name or request.name),
+            (Endpoint(urlsplit(endpoint).scheme, endpoint),), size,
+            provider_id=self.descriptor.id, refresh_request=request,
+            source_identity=SourceIdentity("host", str(urlsplit(link).hostname or "").casefold().removeprefix("www.").rstrip(".")),
+            resolver_identity_evidence=resolver_evidence,
+            # The unlocked endpoint is AllDebrid's own delivery capability;
+            # the requested hoster is identified by ``source_identity``.
+            delivery=DeliveryKind.PROVIDER_ISSUED,
+        )
+
+    def _preparing(self, request: TransferRequest, link: str, delayed_id: str, *, deadline: float,
+                   name=None, size=0) -> ResolutionResult:
+        """A delayed generation handed to core's preparation contract: its
+        durable resource carries the id, so every later poll, retry or
+        restart reads this generation; nothing here waits for it."""
+        resource = delayed_resource(delayed_id, link, deadline=deadline, name=name or request.name, size=size)
+        observation = ProviderObservation(resource, ResourceState.PREPARING, delayed_generation(resource).name,
+                                          request=request, file_manifest=delayed_manifest(resource))
+        # The generation's bound is a preparation fact core may use when this
+        # answer is new material for an artifact that already exists (a
+        # re-resolution of a materialized request): core's refresh preparation.
+        return ResolutionResult(ResourceState.PREPARING, observation=observation,
+                                preparation_deadline_seconds=max(0.0, float(deadline) - self._clock()) or None)
+
+    async def _delayed_member(self, request: TransferRequest, delayed_id: str, link: str) -> ResolutionResult:
+        """The one member of a generated delayed link: one ``link/delayed``
+        read. A generation AllDebrid no longer knows or has ended is never
+        retried forever and never re-issued here: the member is described by
+        its durable refresh identity alone (transient material, exactly as
+        ``identify`` describes a hoster link), so core issues it when it is
+        executed -- through ``refresh``, whose delayed answer core then waits
+        out in its own refresh preparation (``refresh_prepared``), bounded by
+        the generation's deadline and free of the member's resolution budget."""
+        try:
+            native = await self._call(self.client.delayed_link, delayed_id)
+        except TransferError as exc:
+            if exc.error.category != Category.CANDIDATE_EXPIRED:
+                raise
+            return self._reissued_member(request, link)
+        state, error = delayed_status(native, now=self._clock(), deadline=float("inf"), stage=Stage.RESOLUTION)
+        if error is not None:
+            return self._reissued_member(request, link)
+        if state != ResourceState.AVAILABLE:
+            raise TransferError(delayed_generation_error("pending", stage=Stage.RESOLUTION))
+        return ResolutionResult(ResourceState.AVAILABLE, (self._unlocked(request, link, native),))
+
+    def _reissued_member(self, request: TransferRequest, link: str) -> ResolutionResult:
+        """A member whose generation is gone: its durable form only -- the
+        fact of transient material and the refresh identity that issues it
+        anew from ``link`` -- with no unlock now."""
+        return ResolutionResult(ResourceState.AVAILABLE, (TransferCandidate(
+            str(request.name or "download"), (Endpoint("https", "", transient=True),), 0,
+            provider_id=self.descriptor.id, refresh_request=request,
+            source_identity=SourceIdentity("host", str(urlsplit(link).hostname or "").casefold().removeprefix("www.").rstrip(".")),
+            delivery=DeliveryKind.PROVIDER_ISSUED,
+        ),))
+
+    def _refresh_preparing(self, request: TransferRequest, link: str, delayed_id: str, *,
+                           name=None, size=0) -> ResolutionResult:
+        """A refresh's delayed answer as the core refresh-preparation fact:
+        PREPARING on the generation's resource, bounded by AllDebrid's
+        generation time. Core persists it and hands it back to
+        ``refresh_prepared``; nothing here waits or remembers it."""
+        resource = delayed_resource(delayed_id, link, deadline=self._clock() + DELAYED_GENERATION_SECONDS,
+                                    name=name or request.name, size=size)
+        observation = ProviderObservation(resource, ResourceState.PREPARING, delayed_generation(resource).name,
+                                          request=request)
+        return ResolutionResult(ResourceState.PREPARING, observation=observation,
+                                preparation_deadline_seconds=DELAYED_GENERATION_SECONDS)
+
+    async def _issue(self, request: TransferRequest, link: str) -> ResolutionResult:
+        """A fresh link for hoster ``link``, for a refresh -- one unlock, never
+        a wait: the link at once, or AllDebrid's delayed generation as a
+        refresh preparation for core to continue."""
+        native = await self._call(self.client.unlock_link, link, stage=Stage.CANDIDATE_PREPARATION)
+        if native.get("delayed"):
+            return self._refresh_preparing(request, link, str(native["delayed"]),
+                                           name=native.get("filename") or native.get("name"),
+                                           size=native.get("filesize") or native.get("size"))
+        return ResolutionResult(ResourceState.AVAILABLE, (self._unlocked(request, link, native),))
+
     def _native_id(self, resource: ProviderResource) -> str:
         if resource.provider_id != self.descriptor.id or not resource.context.get("id"):
             raise TransferError(NormalizedError(Domain.PROVIDER, Category.INVALID_ADAPTER_RESPONSE,
@@ -233,6 +327,19 @@ class AllDebridProvider:
 
     @normalized_boundary(Stage.RECONCILIATION)
     async def observe(self, resource: ProviderResource) -> ProviderObservation:
+        generation = delayed_generation(resource)
+        if generation is not None:
+            # One ``link/delayed`` read per core poll. A generation AllDebrid
+            # no longer knows (``DELAYED_INVALID_ID``) is expired: only a new
+            # resolution -- a new unlock -- can follow it.
+            try:
+                native = await self._call(self.client.delayed_link, generation.delayed_id,
+                                          stage=Stage.RECONCILIATION)
+            except TransferError as exc:
+                if exc.error.category == Category.CANDIDATE_EXPIRED:
+                    return ProviderObservation(resource, ResourceState.EXPIRED, generation.name, error=exc.error)
+                raise
+            return delayed_observation(native, resource, now=self._clock())
         native_id = self._native_id(resource)
         try:
             records = await self._call(self.client.get_magnet_status, native_id, stage=Stage.RECONCILIATION)
@@ -277,10 +384,19 @@ class AllDebridProvider:
         """Executable members, in the SAME collection-root-relative coordinate
         system the early ``FileManifest`` already published.
 
+        A generated delayed link is one member, the generation itself,
+        addressed by its ``delayed_address``: resolving it reads the link
+        AllDebrid generated, never unlocks again.
+
         ``/v4/magnet/files`` carries no name fact of its own, so the
         authoritative root name comes from this provider's own resource
         context, which its observations enrich (``translation.with_root_name``).
         """
+        generation = delayed_generation(resource)
+        if generation is not None:
+            return (SourceEntry(generation.name, generation.size, generation.name,
+                                TransferRequest("https", delayed_address(generation.delayed_id, generation.link),
+                                                generation.name, preferred_provider=self.descriptor.id)),)
         native_id = self._native_id(resource)
         root_name = collection_root_name(resource)
         records = await self._call(self.client.get_magnet_files, [native_id], stage=Stage.CANDIDATE_PREPARATION)
@@ -306,14 +422,49 @@ class AllDebridProvider:
             raise TransferError(NormalizedError(Domain.RESOLUTION, Category.UNSUPPORTED_CAPABILITY,
                                                 Stage.CANDIDATE_PREPARATION, Retryability.NEVER,
                                                 integration_id=self.descriptor.id))
-        result = await self.resolve(candidate.refresh_request)
+        refresh_request = candidate.refresh_request
+        if refresh_request.kind in {"http", "https"}:
+            # Re-issued from the hoster link, as at first: a delayed
+            # generation's member refreshes the link it was generated for.
+            member = parse_delayed_address(refresh_request.payload) if refresh_request.kind == "https" else None
+            result = await self._issue(refresh_request, member[1] if member else str(refresh_request.payload))
+        else:
+            result = await self.resolve(refresh_request)
         return replace(result, candidates=tuple(replace(item, relative_path=candidate.relative_path,
                                                         resource=candidate.resource,
                                                         id=candidate.id if index == 0 else item.id) for index, item in enumerate(result.candidates)))
 
+    @normalized_boundary(Stage.CANDIDATE_PREPARATION)
+    async def refresh_prepared(self, candidate: TransferCandidate, resource: ProviderResource) -> ResolutionResult:
+        """One ``link/delayed`` read of the generation a refresh started
+        (``CandidateRefreshContinuation``): the generated link as the refreshed
+        candidate, the same preparation while AllDebrid still generates, or the
+        generation's typed end (status 3; an id AllDebrid no longer knows is
+        expired). Core owns the deadline, so none is applied here."""
+        generation = delayed_generation(resource) if resource.provider_id == self.descriptor.id else None
+        if (candidate.provider_id != self.descriptor.id or candidate.refresh_request is None
+                or generation is None):
+            raise TransferError(NormalizedError(Domain.RESOLUTION, Category.UNSUPPORTED_CAPABILITY,
+                                                Stage.CANDIDATE_PREPARATION, Retryability.NEVER,
+                                                integration_id=self.descriptor.id))
+        stage = Stage.CANDIDATE_PREPARATION
+        native = await self._call(self.client.delayed_link, generation.delayed_id, stage=stage)
+        state, error = delayed_status(native, now=self._clock(), deadline=float("inf"), stage=stage)
+        if error is not None:
+            raise TransferError(error)
+        if state != ResourceState.AVAILABLE:
+            return ResolutionResult(ResourceState.PREPARING, observation=ProviderObservation(
+                resource, ResourceState.PREPARING, generation.name, request=candidate.refresh_request))
+        refreshed = self._unlocked(candidate.refresh_request, generation.link, native)
+        return ResolutionResult(ResourceState.AVAILABLE, (replace(
+            refreshed, id=candidate.id, relative_path=candidate.relative_path, resource=candidate.resource),))
+
     @normalized_boundary(Stage.CLEANUP)
     async def cleanup(self, directive: CleanupDirective) -> TransferOutcome:
         resource = directive.resource
+        if delayed_generation(resource) is not None:
+            # A delayed generation leaves nothing on the account to delete.
+            return TransferOutcome(OutcomeKind.SUCCESS)
         if (directive.authority == CleanupAuthority.OWNED
                 and resource.ownership not in {Ownership.CREATED, Ownership.ADOPTED}):
             return TransferOutcome(OutcomeKind.SKIPPED, detail="Observed provider resource retained")

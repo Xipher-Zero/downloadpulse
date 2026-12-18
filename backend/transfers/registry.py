@@ -474,21 +474,34 @@ class IntegrationRegistry:
         whole collection, a provider that cannot claim one root still competes
         for the others, and a root no specialized provider claims is
         unsupported. Each request contributes only the provider-neutral facts
-        normal routing uses. Unresolved specialized readiness, or a claimant
-        whose account entitlement is not yet known, keeps the decision
-        premature only while no root has an entitled authoritative claimant.
+        normal routing uses.
+
+        The authority is decided by whether a claim EXISTS among the ENABLED
+        providers -- never by the readiness of the competition at that
+        instant. A claimant that is unhealthy, exhausted, or whose account is
+        not (or not yet known to be) entitled still claims the root: its
+        readiness failure is not permission to falsify claimant ownership,
+        so it never reopens generic fallback. A disabled provider takes no
+        part in the claim at all. A submission of ONE root is the object its
+        claim names, so any specialized claim on it speaks for the whole
+        submission. Unresolved specialized applicability keeps the decision
+        premature only while no root has a specialized claimant.
         """
         pending: set[str] = set()
+        whole = len(requests) == 1
         for request in requests:
-            providers, assessment, unknown = self._provider_selection(request)
-            specialized_ids = {
-                match.provider_id for match in assessment.matches
-                if match.classification == ApplicabilityClass.SPECIALIZED and match.collection_authority
-            }
-            claimants = {provider.descriptor.id for provider in providers} & specialized_ids
-            if claimants - unknown:
+            claimants = tuple(
+                provider for provider in self.providers.values()
+                if provider.descriptor.enabled
+                and Capability.RESOLVE in provider.descriptor.capabilities
+                and request.kind in provider.descriptor.request_types)
+            assessment = assess_provider_applicability(request, tuple(
+                ProviderApplicabilityInput(provider.descriptor.id, provider.descriptor.request_types,
+                                           provider.descriptor.enabled, self._applicability_for(provider, request))
+                for provider in claimants))
+            if any(match.classification == ApplicabilityClass.SPECIALIZED and (match.collection_authority or whole)
+                   for match in assessment.matches):
                 return True
-            pending.update(claimants)
             pending.update(assessment.unresolved_specialized)
         if pending:
             raise ApplicabilityUnresolved(sorted(pending))

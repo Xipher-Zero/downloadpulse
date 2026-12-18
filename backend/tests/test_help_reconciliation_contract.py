@@ -121,17 +121,34 @@ def test_quick_add_limits_match_the_submission_owner():
     assert MAX_STAGED_INPUT_BYTES == 1_000_000_000 and "a Usenet download, up to 1 GB" in everyday
 
 
-def test_routing_describes_the_single_link_fallback_and_the_collection_rule():
+def test_routing_describes_the_persistent_claim_for_one_link_or_many():
     recovery = _source("backend/transfers/_engine_recovery.py")
     registry = _source("backend/transfers/registry.py")
-    # Collection affinity (generic closed for the whole submission) applies to
-    # two or more roots only; an exhausted specialist lets generic compete.
-    assert "if len(roots) <= 1:\n                return False" in recovery
-    assert "a generic\n        # provider competes once no remaining specialized one claims" in registry
+    repository = _source("backend/transfers/repository.py")
+    # 1.0.18 C6: the submission's route authority (generic closed) applies to
+    # a direct-link submission of ONE root or many; only a submission with no
+    # root is refused it. The single-root gate is gone at both owners.
+    assert "if not roots:\n                return False" in recovery
+    assert "if len(roots) <= 1:" not in recovery
+    assert 'if int((roots or {}).get("count") or 0) < 1:' in repository
+    assert 'get("count") or 0) <= 1:' not in repository
+    # The claim is decided among ENABLED providers, from claim existence, not
+    # from the claimant's readiness; one root's specialized claim speaks for it.
+    authority = registry[registry.index("def collection_route_authority"):]
+    authority = authority[:authority.index("\n    def ", 10)]
+    assert "whole = len(requests) == 1" in authority
+    assert "provider.descriptor.enabled" in authority
+    assert "(match.collection_authority or whole)" in authority
+    assert "_provider_selection" not in authority
     how = _panel("howItWorksPanel")
-    assert "A single web link can still be downloaded directly over HTTP(S)" in how
-    assert "in a download of two or more links, the whole download is left to debrid services" in how
-    assert "not even if that service later fails" not in how
+    assert ("If a debrid service that is switched on supports a web link when you add it, that link is never "
+            "downloaded directly over HTTP(S), even if that service later fails, runs out of retries, becomes "
+            "unavailable, is switched off, or turns out not to cover the link on your account's plan: the link "
+            "waits for it, goes to another debrid service that supports it, or fails and shows why.") in how
+    assert "If a debrid service supports any link in a download, the whole download is left to debrid services" in how
+    # The retired single-link fallback and the two-link threshold must not return.
+    assert "A single web link can still be downloaded directly over HTTP(S)" not in how
+    assert "two or more links" not in how
 
 
 def test_duplicate_detection_is_described_for_the_kinds_that_have_it():

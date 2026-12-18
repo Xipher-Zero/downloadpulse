@@ -25,13 +25,15 @@ from providers.realdebrid.provider import RealDebridProvider
 from providers.realdebrid.translation import translate_error
 from transfers.applicability import ApplicabilityReadiness
 from transfers import codec
-from transfers.errors import Category, MutationOutcome, Origin, Retryability, Stage, TransferError
+from transfers.errors import (
+    Category, Domain, EvidenceBasis, MutationOutcome, Origin, Recovery, Retryability, Stage, TransferError,
+)
 from transfers.file_selection import SelectionUnprovable, normalize_relative_path, reconcile_executable_subset
 from transfers.models import (
     CachePresence, CleanupAuthority, CleanupDirective, DeliveryKind, OutcomeKind, Ownership, ResourceState,
     SourceIdentity, TransferRequest,
 )
-from transfers.policy import provider_attributable
+from transfers.policy import TransferPolicy, dead_source, provider_attributable
 
 CREDENTIAL = Credential("bound-client", "client-secret-value", "refresh-token-value")
 
@@ -390,12 +392,29 @@ async def test_a_hoster_link_becomes_a_provider_issued_candidate_with_the_origin
     assert result.state == ResourceState.AVAILABLE
     assert candidate.delivery == DeliveryKind.PROVIDER_ISSUED and candidate.provider_id == "realdebrid"
     assert candidate.source_identity == SourceIdentity("host", "1fichier.com") and candidate.refresh_request is HOSTER
-    assert candidate.resolver_identity_evidence.resolved_name == "film.mkv"
-    assert candidate.resolver_identity_evidence.exact_bytes == 4096
-    nameless = RealDebridProvider(FakeClient(unrestrict_link={**UNRESTRICTED, "filesize": 0}))
-    assert (await nameless.resolve(HOSTER)).candidates[0].resolver_identity_evidence is None
+    assert (candidate.name, candidate.expected_bytes) == ("film.mkv", 4096)
     refreshed = await provider.refresh(candidate.__class__(**{**candidate.__dict__, "relative_path": "a/b.mkv"}))
     assert refreshed.candidates[0].id == candidate.id and refreshed.candidates[0].relative_path == "a/b.mkv"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("filesize, reported", [
+    (4096, 4096), (22_576_859_233, 22_576_859_233), (0, 0), (-1, 0), (True, 0), ("4096", 0), (4096.0, 0),
+])
+async def test_unrestricted_filesize_is_a_reported_size_never_resolver_attested_identity(filesize, reported):
+    """C3 (b): Real-Debrid documents ``filesize`` as "in bytes, 0 if unknown"
+    -- a unit and a sentinel, not that it is the exact byte count of the
+    delivered object for every hoster. It stays the candidate's reported
+    size; it never becomes ``ResolverArtifactIdentityEvidence``, so two
+    same-name, same-size hoster links are never proven one artifact without
+    content evidence."""
+    provider = RealDebridProvider(FakeClient(unrestrict_link={**UNRESTRICTED, "filesize": filesize}))
+    (candidate,) = (await provider.resolve(HOSTER)).candidates
+    assert candidate.expected_bytes == reported
+    assert candidate.resolver_identity_evidence is None
+    # Refresh re-resolves through the same path and attests nothing either.
+    (refreshed,) = (await provider.refresh(candidate)).candidates
+    assert refreshed.resolver_identity_evidence is None and refreshed.expected_bytes == reported
 
 
 @pytest.mark.asyncio
@@ -636,6 +655,64 @@ async def test_a_link_whose_identity_matches_no_file_fails_the_manifest_closed(u
     assert (evidence["native_selected_count"], evidence["link_count"]) == (4, 4)
     durable = codec.dump(error)
     assert "cdn.example" not in durable and "/d/L" not in durable
+
+
+def file_unavailable():
+    return RealDebridAPIError(24, "unavailable_file", 503)
+
+
+@pytest.mark.asyncio
+async def test_file_unavailable_on_a_torrent_link_is_real_debrids_copy_and_hands_off_to_another_provider():
+    """C3 (a-5): a torrent member link is Real-Debrid's own hosted copy, so
+    its "File unavailable" (code 24) is a fact about this torrent on this
+    provider -- provider-attributable, so core's one provider-failure owner
+    tries another provider -- never the request's permanent source failure."""
+    provider = torrent(unrestrict={**UNRESTRICT, LINKS[1]: file_unavailable()})
+    with pytest.raises(TransferError) as failed:
+        await provider.manifest(provider_resource())
+    error = failed.value.error
+    assert (error.domain, error.category, error.origin, error.stage) == (
+        Domain.PROVIDER, Category.CANDIDATE_REJECTED, Origin.PROVIDER, Stage.CANDIDATE_PREPARATION)
+    assert (error.native_code, error.evidence_basis, error.retryability) == (
+        "24", EvidenceBasis.NATIVE_CODE, Retryability.NEVER)
+    assert provider_attributable(error) and not dead_source(error)
+    assert TransferPolicy().retry_resolution(error, 1, 0.0).action == Recovery.TRY_ALTERNATE_PROVIDER
+    evidence = error.as_dict(diagnostics=True)["diagnostic_evidence"]
+    assert evidence["unavailable_link_ordinal"] == 1 and evidence["native_torrent_id"] == "T1"
+    assert unrestricted_links(provider) == LINKS[:2]
+    durable = codec.dump(error)
+    assert "cdn.example" not in durable and "/d/L" not in durable
+
+
+@pytest.mark.asyncio
+async def test_file_unavailable_on_a_hoster_link_stays_the_requests_source_failure():
+    """Control for C3 (a-5): the same code from a hoster link is the hoster's
+    file -- the request's own permanent source failure, classified exactly as
+    before (C3 (a) accepted behaviour)."""
+    with pytest.raises(TransferError) as failed:
+        await RealDebridProvider(FakeClient(unrestrict_link=file_unavailable())).resolve(HOSTER)
+    error = failed.value.error
+    assert (error.domain, error.category, error.origin, error.native_code) == (
+        Domain.RESOLUTION, Category.SOURCE_NOT_FOUND, Origin.REMOTE_SOURCE, "24")
+    assert not provider_attributable(error)
+    assert TransferPolicy().retry_resolution(error, 1, 0.0).action != Recovery.TRY_ALTERNATE_PROVIDER
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("refusal, category, attributable", [
+    (RealDebridAPIError(25, "service_unavailable", 503), Category.PROVIDER_UNAVAILABLE, True),
+    (RealDebridAPIError(None, "", 404), Category.RESOURCE_NOT_FOUND, True),
+    (RealDebridAPIError(999, "new_thing", 503), Category.UNMAPPED_PROVIDER_ERROR, True),
+], ids=["code-25", "codeless-404", "unlisted-code"])
+async def test_other_torrent_link_refusals_keep_their_native_class(refusal, category, attributable):
+    """Control for C3 (a-5): only code 24 is rescoped at the manifest step;
+    every other member-link refusal keeps the one native mapping."""
+    provider = torrent(unrestrict={**UNRESTRICT, LINKS[1]: refusal})
+    with pytest.raises(TransferError) as failed:
+        await provider.manifest(provider_resource())
+    error = failed.value.error
+    assert (error.category, error.stage) == (category, Stage.CANDIDATE_PREPARATION)
+    assert provider_attributable(error) is attributable
 
 
 @pytest.mark.asyncio

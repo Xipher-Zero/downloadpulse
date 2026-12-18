@@ -19,6 +19,7 @@ from typing import Any, Callable, Mapping
 import re2
 
 from core.logging_utils import sanitize_exception
+from providers.alldebrid.client import API_HOST, parse_delayed_address
 from integrations.runtime_state import RuntimeStateConflict, RuntimeStateRecord
 from transfers.applicability import (
     ApplicabilityReadiness, HostClaim, HostClaimScope, ProviderApplicability,
@@ -145,6 +146,12 @@ class AllDebridRequestApplicability:
         return None
 
     def __call__(self, request) -> ProviderApplicability:
+        if parse_delayed_address(getattr(request, "payload", None)) is not None:
+            # A delayed generation's member is AllDebrid's own address: its
+            # claim needs no host inventory.
+            return ProviderApplicability(
+                specialized_hosts=(HostClaim(API_HOST, HostClaimScope.EXACT, frozenset({"https"})),),
+                specialized=True, readiness=ApplicabilityReadiness.READY)
         matched = self._matched(request)
         if matched is None:
             return self._facts()

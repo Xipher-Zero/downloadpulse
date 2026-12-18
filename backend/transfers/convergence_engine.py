@@ -19,7 +19,7 @@ from dataclasses import dataclass, replace
 from core.localization import CodedValueError
 from transfers.candidate_activation import ActivationResult, activate_candidate, resolve_candidate_index, retire_writer
 from transfers.cohorts import reopen_unverified_associations, unverified_association_count
-from transfers.contracts import CandidateRefresh, ResourceLookup
+from transfers.contracts import CandidateRefresh, CandidateRefreshContinuation, ResourceLookup
 from transfers.engine import TransferEngine as _QualifiedTransferEngine
 from transfers.errors import (
     Category, Domain, NormalizedError, Origin, Retryability, Stage, TransferError,
@@ -789,8 +789,29 @@ class TransferEngine(_QualifiedTransferEngine):
         record = origin.request
         context = await self.repository.recovery_context(current.id)
         decision_id = str(context.get("recovery_decision_id") or "")
+        decision_key = decision_id or f"legacy:{current.id}:{int(context.get('recovery_epoch') or 0)}:refresh"
+        # A refresh this artifact already asked for and the provider is still
+        # preparing (``CandidateRefreshContinuation``) is continued, never
+        # started again: whatever trigger reached it (its own poll, Resume,
+        # Retry, startup) the provider is handed the persisted resource.
+        # Only the same request, provider and candidate continue it; past its
+        # deadline only the decision that started it ends it (a later decision
+        # -- a new recovery after the generation is gone -- starts afresh). One
+        # merely recorded for a then-busy artifact (``adopted``) past its
+        # deadline is abandoned, never this refresh's failure.
+        pending = await self.repository.refresh_preparation(current.id)
+        if pending is not None:
+            if (isinstance(provider, CandidateRefreshContinuation) and pending["resource"] is not None
+                    and pending["request_id"] == str(record.id)
+                    and pending["provider_id"] == provider.descriptor.id
+                    and pending["candidate_id"] == str(candidate.id)
+                    and (self.clock() < pending["deadline"]
+                         or (pending["decision_id"] == decision_key and not pending.get("adopted")))):
+                return await self._continue_refresh_preparation(
+                    claim, current, origin, candidate, provider, pending, decision_key)
+            await self.repository.end_refresh_preparation(current.id, pending["attempt_id"])
         if not decision_id:
-            decision_id = f"legacy:{current.id}:{int(context.get('recovery_epoch') or 0)}:refresh"
+            decision_id = decision_key
             if not await self.repository.record_phase3_decision(
                 claim,
                 decision_id=decision_id,
@@ -868,6 +889,81 @@ class TransferEngine(_QualifiedTransferEngine):
             )
             result = ResolutionResult(ResourceState.UNKNOWN, error=error)
 
+        if self._refresh_preparing_answer(provider, result):
+            # The provider is legitimately still preparing the replacement:
+            # persisted, the core deadline fixed now, nothing waited for.
+            return await self._hold_refresh_preparation(
+                claim, current, candidate, attempt_id, result, decision_id,
+                deadline=self.clock() + float(result.preparation_deadline_seconds))
+        return await self._refresh_answer(claim, current, origin, candidate, attempt, result, decision_id)
+
+    async def _hold_refresh_preparation(self, claim, current, candidate, attempt_id: str,
+                                        result: ResolutionResult, decision_id: str, *, deadline: float):
+        """Persist the pending answer and wait off every shared resource: the
+        artifact stays ``refresh_pending`` until core's next poll (its ordinary
+        resource cadence, never past the deadline) and holds no execution,
+        resolution slot or lock meanwhile. Consumes no failure and no further
+        refresh: the epoch's one refresh is this one, still in progress."""
+        retry_at = min(self.clock() + max(1.0, float(self.policy.resource_poll_interval)), float(deadline))
+        if not await self.repository.hold_refresh_preparation(
+                claim, attempt_id, result, deadline=deadline, decision_id=decision_id,
+                candidate_id=str(candidate.id), retry_at=retry_at):
+            return False, "claim_lost_after_refresh", None
+        return False, "refresh_preparing", None
+
+    async def _continue_refresh_preparation(self, claim, current, origin, candidate, provider, pending, decision_id):
+        """One core turn of a pending refresh preparation: past core's deadline
+        the refresh fails truthfully; before its next poll nothing happens;
+        otherwise the provider reads the persisted preparation once."""
+        record = origin.request
+        if self.clock() >= pending["deadline"]:
+            error = NormalizedError(
+                Domain.RESOLUTION, Category.RESOLUTION_TEMPORARILY_FAILED, Stage.CANDIDATE_PREPARATION,
+                retryability=Retryability.AFTER_RERESOLUTION, origin=Origin.CORE,
+                integration_id=provider.descriptor.id,
+                diagnostic="the provider did not finish preparing the replacement before its deadline",
+            )
+            await self.repository.end_refresh_preparation(current.id, pending["attempt_id"], error=error)
+            return False, "refresh_failed", error
+        if current.retry_at > self.clock():
+            return False, "refresh_preparing", None
+        if not await self.repository.recovery_claim_current(claim, now=self.clock()):
+            return False, "claim_lost", None
+        bound_candidate = replace(candidate, refresh_request=await self._with_context(record.transfer_id,
+                                                                                       record.resolvable))
+        try:
+            result = self._authoritative_provider_result(
+                provider.descriptor.id,
+                await provider.refresh_prepared(bound_candidate, pending["resource"]),
+                request_kind=record.resolvable.kind,
+                lan_host=await self._consented_lan_host(record),
+            )
+        except Exception as exc:
+            error = exc.error if isinstance(exc, TransferError) else unknown_failure(
+                exc, integration_id=provider.descriptor.id, domain=Domain.PROVIDER,
+                stage=Stage.CANDIDATE_PREPARATION,
+            )
+            result = ResolutionResult(ResourceState.UNKNOWN, error=error)
+        if self._refresh_preparing_answer(provider, result, continuing=True):
+            return await self._hold_refresh_preparation(
+                claim, current, candidate, pending["attempt_id"], result, decision_id,
+                deadline=pending["deadline"])
+        if result.error or not result.candidates:
+            # The preparation ended without a replacement: this refresh's
+            # failure, recorded on its attempt -- the request already resolved
+            # and stays as it is (it is never re-resolved, so never decomposed).
+            error = result.error or self._error(
+                Category.NO_TRANSFER_CANDIDATE, Stage.CANDIDATE_PREPARATION, domain=Domain.RESOLUTION)
+            await self.repository.end_refresh_preparation(current.id, pending["attempt_id"], error=error)
+            return False, "refresh_failed" if result.error else "refresh_result_empty", error
+        if not await self.repository.end_refresh_preparation(current.id, pending["attempt_id"], reopen=True):
+            return False, "claim_lost_after_refresh", None
+        attempt = ResolutionAttempt(pending["attempt_id"], record.id, provider.descriptor.id, "started")
+        return await self._refresh_answer(claim, current, origin, candidate, attempt, result, decision_id)
+
+    async def _refresh_answer(self, claim, current, origin, candidate, attempt, result: ResolutionResult,
+                              decision_id: str):
+        """The refresh's answer, applied exactly as it always was."""
         await self.repository.resolution(attempt, result)
         if not await self.repository.recovery_claim_current(claim, now=self.clock()):
             return False, "claim_lost_after_refresh", None
@@ -953,6 +1049,13 @@ class TransferEngine(_QualifiedTransferEngine):
                 return _Step(True, True, RecoveryAction.REFRESH_CANDIDATE.value,
                              refresh_reason, "refresh_applied",
                              candidate_changed=True,
+                             retirement_reason=retirement_reason)
+            if refresh_reason == "refresh_preparing":
+                # The provider is still preparing the replacement: a durable
+                # wait at core's cadence (``_hold_refresh_preparation``), not a
+                # failure, and not the operator's.
+                return _Step(True, True, RecoveryAction.REFRESH_CANDIDATE.value,
+                             refresh_reason, "provider_preparing",
                              retirement_reason=retirement_reason)
             if refresh_reason in {
                 "refresh_outcome_unknown", "refresh_budget_exhausted",

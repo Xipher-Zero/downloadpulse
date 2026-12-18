@@ -346,15 +346,17 @@ async def test_unsupported_route_has_no_provider_or_executor_side_effects(
 
 
 @pytest.mark.asyncio
-async def test_selected_specialized_provider_exhaustion_hands_off_to_generic(
+async def test_selected_specialized_provider_exhaustion_never_hands_a_link_to_generic(
     tmp_path,
     monkeypatch,
 ):
-    """A selected specialized provider's provider-final failure exhausts it;
-    the SAME request then continues through the eligible generic provider
-    (provider failover after exhaustion). Ordinary retry never does this:
-    tests/test_v113_provider_exhaustion_failover.py proves the budget comes
-    first."""
+    """A selected specialized provider's provider-final failure exhausts it,
+    but a submitted link its specialized provider claimed never continues
+    through generic HTTP -- not even a single link (1.0.18 C6): with no other
+    specialized claimant left, the request fails truthfully with the
+    provider's own error. Specialized-to-specialized failover after
+    exhaustion is unchanged (tests/test_v113_provider_exhaustion_failover.py,
+    tests/test_v113_collection_route_generic_closure.py)."""
     monkeypatch.setattr(database, "DB_PATH", tmp_path / "provider-failure.sqlite3")
     await database.init_db()
 
@@ -378,15 +380,17 @@ async def test_selected_specialized_provider_exhaustion_hands_off_to_generic(
             "https://shared.example/file",
             name="provider-failure.bin",
         ),
-    ))
+    ), source="direct_link")
     await engine.tick()
     await engine.tick()
 
     request = (await repository.requests(transfer.id))[0]
     assert len(specialized.calls) == 1
-    assert generic.calls == 1
+    assert generic.calls == 0
+    assert await repository.collection_route_authority(transfer.id) is True
     assert await repository.exhausted_route_providers(request.id) == frozenset({"alpha"})
-    assert await repository.bound_route_provider(request.id) == generic.descriptor.id
+    assert request.state == "failed"
+    assert (request.error.category, request.error.integration_id) == (Category.PROVIDER_UNAVAILABLE, "alpha")
 
 
 def test_magnet_and_torrent_keep_static_request_type_routing():

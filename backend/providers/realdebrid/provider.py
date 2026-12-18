@@ -25,7 +25,7 @@ from transfers.file_selection import ManifestInvalid
 from transfers.models import (
     BITTORRENT_REQUEST_KINDS, ActiveCapacity, Capability, CleanupAuthority, CleanupDirective, DeliveryKind, Endpoint, HealthObservation,
     FileManifestEntry, IntegrationDescriptor, OutcomeKind, Ownership, ProviderObservation, ProviderResource,
-    ResolutionResult, ResolverArtifactIdentityEvidence, ResourceSnapshot, ResourceState, SourceEntry,
+    ResolutionResult, ResourceSnapshot, ResourceState, SourceEntry,
     SourceIdentity, TransferCandidate, TransferOutcome, TransferRequest,
 )
 
@@ -33,6 +33,10 @@ logger = logging.getLogger(__name__)
 
 # Real-Debrid's own "this torrent is already on the account" refusal.
 _ALREADY_ACTIVE = 33
+# Real-Debrid's "File unavailable". From a hoster link it describes the
+# hoster's file (the source); from a torrent's own member link, the file is
+# Real-Debrid's hosted copy (``manifest``).
+_HOSTED_FILE_UNAVAILABLE = 24
 # Native parameter refusals of a file selection: Real-Debrid will not select
 # those ids on this torrent.
 _SELECTION_REFUSED_CODES = frozenset({1, 2})
@@ -151,16 +155,16 @@ class RealDebridProvider:
         raw_size = native.get("filesize")
         size = raw_size if isinstance(raw_size, int) and not isinstance(raw_size, bool) and raw_size > 0 else 0
         native_name_value = native.get("filename") if isinstance(native.get("filename"), str) else ""
-        # Resolver-attested identity only from what Real-Debrid itself asserted:
-        # an authoritative name AND an exact positive size, never a fallback name.
-        evidence = (ResolverArtifactIdentityEvidence(resolved_name=native_name_value, exact_bytes=size)
-                    if native_name_value and size > 0 else None)
+        # ``filesize`` is a reported size, never resolver-attested identity:
+        # Real-Debrid documents its unit ("in bytes, 0 if unknown") but not that
+        # it is the exact byte count of the delivered object for every hoster.
+        # It stays the candidate's plausibility size; identity across sources
+        # needs content evidence (``transfers.mirrors``).
         return TransferCandidate(
             native_name_value or request.name, (Endpoint(urlsplit(endpoint).scheme, endpoint),), size,
             provider_id=INTEGRATION_ID, refresh_request=request,
             source_identity=SourceIdentity("host", str(urlsplit(str(request.payload)).hostname or "")
                                            .casefold().removeprefix("www.").rstrip(".")),
-            resolver_identity_evidence=evidence,
             # The unrestricted endpoint is Real-Debrid's own delivery capability;
             # the requested hoster is identified by ``source_identity``.
             delivery=DeliveryKind.PROVIDER_ISSUED,
@@ -384,7 +388,21 @@ class RealDebridProvider:
             raise TransferError(translate_error(exc, stage=stage, secrets=self._secrets())) from None
         proven: dict[int, int] = {}
         for ordinal, link in enumerate(restricted):
-            unrestricted = await self._unrestricted(link, stage=stage)
+            try:
+                unrestricted = await self._unrestricted(link, stage=stage)
+            except TransferError as exc:
+                if (exc.error.native_code != str(_HOSTED_FILE_UNAVAILABLE)
+                        or exc.error.evidence_basis != EvidenceBasis.NATIVE_CODE):
+                    raise
+                # "File unavailable" for a torrent's own link is about
+                # Real-Debrid's hosted copy, not the torrent: a fact about this
+                # torrent on this provider -- another provider may still
+                # deliver the files -- never the request's source failure.
+                raise TransferError(replace(selection_error(
+                    stage, "Real-Debrid's copy of a torrent file is unavailable",
+                    {**manifest_evidence(native, native_id, members, links), "unavailable_link_ordinal": ordinal},
+                    category=Category.CANDIDATE_REJECTED),
+                    native_code=exc.error.native_code, evidence_basis=exc.error.evidence_basis)) from None
             matches = [index for index, member in enumerate(members) if unrestricted_matches(member, unrestricted)]
             if len(matches) == 1 and matches[0] not in proven:
                 proven[matches[0]] = ordinal

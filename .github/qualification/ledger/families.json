@@ -3596,7 +3596,7 @@
     {
       "id": "br-desktop-window-signout-refresh-race",
       "title": "Desktop window lock/blank: awaited refreshSession navigates the page (Execution context was destroyed)",
-      "status": "established-test-defect",
+      "status": "corrected",
       "kind": "intermittent",
       "domain": "browser",
       "members": [
@@ -3626,8 +3626,14 @@
         "commit": "15d5376e867bb63d293ed53a8872b4c941367935",
         "description": "1.0.18 FH-1: once the session is ended the /api/auth/session route waits on a test-owned gate (state.held), armed before state.ended and released only after page.evaluate returns, so the 401 and its navigation follow the evaluate (lock endSession: L01/L02; blank B02). B04 unchanged (its 401 follows the page's own recheck). Assertions unchanged; no sleeps or timeouts. Supersedes the 1.0.16 correction d88277e838616062d2eeb175c527ce06cf4a30d3 (start refreshSession unawaited), which did not hold"
       },
-      "closure": null,
-      "residual": "Open until the exact-candidate remote qualification: a required Browser Runtime run on a 1.0.18 commit containing 15d5376e, with both member specs passing, cited as closure evidence in reviewed work. The run itself closes nothing",
+      "closure": {
+        "qualification_runs": [
+          "Browser Runtime 50203030974 on b7ade766 (success, all 11 shards): both member specs ran and passed (desktop-window-lock job 154828731303, desktop-window-blank job 154828731596)"
+        ],
+        "rationale": "the family's own stated closure condition: a successful required Browser Runtime run on a 1.0.18 commit containing 15d5376e with both member specs passing",
+        "closed_at": "2026-12-18T02:06:23Z"
+      },
+      "residual": "The 1.0.16 correction d88277e did not hold; reopen on any recurrence. Uncertainty kept: no runtime negative control (≈3 ms race; the FH-1 TASK §6 forbids statistical reproduction). Earlier residual: Open until the exact-candidate remote qualification: a required Browser Runtime run on a 1.0.18 commit containing 15d5376e, with both member specs passing, cited as closure evidence in reviewed work. The run itself closes nothing",
       "related": [],
       "history": [
         {
@@ -3644,6 +3650,11 @@
           "date": "2026-12-17",
           "status": "established-test-defect",
           "note": "1.0.18 combined push 9b14e0b7: both member specs passed in Browser Runtime 50149545022, but the run failed on other cases; positive evidence recorded, family stays open pending a successful required run"
+        },
+        {
+          "date": "2026-12-18",
+          "status": "corrected",
+          "note": "1.0.18 closeout: closure condition met by 50203030974 (b7ade766 contains 15d5376e)"
         }
       ]
     },
@@ -4628,7 +4639,7 @@
     {
       "id": "br-1018-c7-unit-stepper-alignment-oracle",
       "title": "Compact tunables oracle requires every tunable centred; 1.0.18 C7 ends a unit-bearing stepper's value at its unit",
-      "status": "established-test-defect",
+      "status": "corrected",
       "kind": "deterministic",
       "domain": "browser",
       "members": [
@@ -4648,15 +4659,31 @@
         "ledger: 50149545022/1",
         "gate9-packets/1.0.18-c7-unit-alignment-oracle/ (PACKET.md, focused run)"
       ],
-      "correction": null,
-      "closure": null,
-      "residual": "Correction candidate (test-only, unit-bearing → logical end, unitless → centre) awaits independent Gate 9 and operator promotion; then a required Browser Runtime run containing it closes the family in reviewed work",
+      "correction": {
+        "commit": "9cc684d61110bae105304c0646cae66fbe7aba00",
+        "description": "1.0.18 FH-2: unit-bearing tunables align to the logical end, unitless ones centre"
+      },
+      "closure": {
+        "qualification_runs": [
+          "Browser Runtime 50177875216 (fc1f12c0; case passed, job 154742696990)",
+          "Browser Runtime 50186408656 (ee2919b3; case passed, job 154772175393)",
+          "Browser Runtime 50203030974 on b7ade766 (success, all 11 shards)"
+        ],
+        "rationale": "deterministic stale oracle against the approved C7 design; corrected; the case passed in every run containing the correction, the last of them a fully successful required run",
+        "closed_at": "2026-12-18T02:06:23Z"
+      },
+      "residual": null,
       "related": [],
       "history": [
         {
           "date": "2026-12-17",
           "status": "established-test-defect",
           "note": "1.0.18 combined push 9b14e0b7: new family; oracle correction candidate prepared"
+        },
+        {
+          "date": "2026-12-18",
+          "status": "corrected",
+          "note": "1.0.18 closeout: FH-2 9cc684d6 correction confirmed; closed on 50203030974"
         }
       ]
     },
@@ -4702,6 +4729,11 @@
           "date": "2026-12-17",
           "status": "unresolved",
           "note": "FH-3 (b52eb84e) moved the six specs' layout setup off the live catalog timer; FH-4 (fc1f12c0) adds qualification request timing, logged only in failing shards' container logs. after the FH-5 rebalance the case ran in browser-runtime 9/11 and passed in 50177875216 (job 154742696926) and 50186408656 (job 154772175334); FH-3 also changed the case (now :221): no evidence about the historical ~7 s stall, which stays unresolved (operator: a later green run is not proof)"
+        },
+        {
+          "date": "2026-12-18",
+          "status": "unresolved",
+          "note": "1.0.18 closeout: not observed in a8fdb9f4 or b7ade766; no correction made; remains unresolved (a passing run is not evidence about its cause)"
         }
       ]
     },
@@ -4783,13 +4815,18 @@
           "date": "2026-12-17",
           "status": "unresolved",
           "note": "1.0.18 fc1f12c0: new family, record only"
+        },
+        {
+          "date": "2026-12-18",
+          "status": "unresolved",
+          "note": "1.0.18 closeout: not observed in a8fdb9f4 or b7ade766; no correction made; remains unresolved (a passing run is not evidence about its cause)"
         }
       ]
     },
     {
       "id": "br-1018-activity-filter-overlay-390-apply",
-      "title": "Activity Log filter panel at 390px: panel not within the window and Apply out of reach (not reproduced)",
-      "status": "unresolved",
+      "title": "Activity Log filter panel at 390px: panel not within the window and Apply out of reach (not reproduced) [oracle defect, corrected by FH-7]",
+      "status": "corrected",
       "kind": "intermittent",
       "domain": "browser",
       "members": [
@@ -4800,24 +4837,40 @@
       ],
       "design": "geometry oracle (:349-355): inside = the panel box lies within the window; apply = Apply's bottom within innerHeight and its top at or below the panel top; sampled once after the click",
       "cause": {
-        "classification": "not established",
-        "confidence": "unknown"
+        "classification": "oracle defect, established by discriminator (FH-7): the test read the panel's geometry right after the click, before the runtime placed and bounded it in its popover toggle handler (a queued task; ui-activity-log-runtime.js place/follow); an unplaced panel (inset:auto, max-height:none) gives exactly {inside:false, apply:false} with stacked/whole true. Earlier text: not established",
+        "confidence": "established"
       },
-      "materiality": "1 execution (50177875216/1, shard 11/11, job 154742696978); classifier INCONCLUSIVE: 0/8 candidate isolated runs; anchor stage skipped by FH-5 anchor-needed (verdict-preserving); passed in 50186408656 (ee2919b3), which proves nothing",
-      "rationale": "Received {apply:false, inside:false} at 22:58:24. FH-4 qualification timing on that shard's open container: event-loop delays 267 ms (22:59:53), 418 ms (23:00:04), 294 ms (23:04:29), no slow-request or stream line: no FH-4 line above its thresholds at the failure time (the spec also serves /api/events from a fixture); no causal claim",
+      "materiality": "1 execution (50177875216/1, shard 11/11, job 154742696978); classifier INCONCLUSIVE: 0/8 candidate isolated runs; anchor stage skipped by FH-5 anchor-needed (verdict-preserving); passed in 50186408656 (ee2919b3), which proves nothing; 2nd execution 50194245230/1 (a8fdb9f4, shard 11/11, job 154799062441), INCONCLUSIVE again (0/8 isolated: the race usually resolves before the read)",
+      "rationale": "Received {apply:false, inside:false} at 22:58:24. FH-4 qualification timing on that shard's open container: event-loop delays 267 ms (22:59:53), 418 ms (23:00:04), 294 ms (23:04:29), no slow-request or stream line: no FH-4 line above its thresholds at the failure time (the spec also serves /api/events from a fixture); no causal claim. FH-7 discriminator: measured in the same task as showPopover() the panel gives the exact CI object; polled afterwards it is placed. The sibling test (:103) waits on focus set after placement and is unaffected",
       "evidence": [
         "ledger: 50177875216/1",
-        "gate9-packets/1.0.18-fh6-help-span-oracle/evidence/ci/ (job-154742696978.log, browser-11of11-containers/)"
+        "gate9-packets/1.0.18-fh6-help-span-oracle/evidence/ci/ (job-154742696978.log, browser-11of11-containers/)",
+        "ledger: 50194245230/1",
+        "gate9-packets/1.0.18-fh7-browser-oracles/ (PACKET.md, INDEPENDENT-REVIEW.md, evidence/discriminator.*)"
       ],
-      "correction": null,
-      "closure": null,
-      "residual": "Reconsider on recurrence (whether the panel was still animating when sampled is not known)",
+      "correction": {
+        "commit": "b7ade766e2b4ddb9bb7da5787b9ecd1d32a58572",
+        "description": "1.0.18 FH-7: expect.poll the same geometry until the panel is placed (8 s bound)"
+      },
+      "closure": {
+        "qualification_runs": [
+          "Browser Runtime 50203030974 on b7ade766 (success, all 11 shards)"
+        ],
+        "rationale": "mechanism established by a deterministic discriminator and corrected at the oracle (expect.poll to the placed geometry); the required run containing the correction passed, which is not itself the proof",
+        "closed_at": "2026-12-18T02:06:23Z"
+      },
+      "residual": "Product observation (record only, never observed): placement waits for the queued toggle task, so one unplaced frame is theoretically possible; candidate maintenance item (anchor positioning or hidden until placed). Earlier residual: Reconsider on recurrence (whether the panel was still animating when sampled is not known)",
       "related": [],
       "history": [
         {
           "date": "2026-12-17",
           "status": "unresolved",
           "note": "1.0.18 fc1f12c0: new family, record only"
+        },
+        {
+          "date": "2026-12-18",
+          "status": "corrected",
+          "note": "1.0.18 FH-7 b7ade766: oracle corrected after the 2nd occurrence (a8fdb9f4); mechanism established by discriminator"
         }
       ]
     },
@@ -4856,35 +4909,55 @@
           "date": "2026-12-17",
           "status": "unresolved",
           "note": "1.0.18 ee2919b3: new family, record only"
+        },
+        {
+          "date": "2026-12-18",
+          "status": "unresolved",
+          "note": "1.0.18 closeout: not observed in a8fdb9f4 or b7ade766; no correction made; remains unresolved (a passing run is not evidence about its cause)"
         }
       ]
     },
     {
       "id": "br-1018-settings-window-slide-motion-unsettled",
-      "title": "Settings compact window slide: the 45 s test timeout expired inside settle() late in the test",
-      "status": "unresolved",
+      "title": "Settings compact window slide: the 45 s test timeout expired inside settle() late in the test [per-test budget raised by FH-7]",
+      "status": "corrected",
       "kind": "intermittent",
       "domain": "browser",
       "members": [
         {
           "case_id": "settings-contextual-navigation.spec.js › the window slides only when a choice moves it, the same way as the panel: neighbours, edges, Previous and Next, into either end",
           "signature_id": "sha256:661febe121a79efe067f96a3478d6c25152ea2a1dd67c225870d61e6354c22ba"
+        },
+        {
+          "case_id": "settings-contextual-navigation.spec.js › the window slides only when a choice moves it, the same way as the panel: neighbours, edges, Previous and Next, into either end",
+          "signature_id": "sha256:b71d410c649ea1b0359b3b3b680a77e8d1fb463fcb89dd77277a1e388cd2348c"
         }
       ],
       "design": "settle() (:40-43) awaits motionSettled (motion-settled.js:15-20, an expect.poll with Playwright's default poll timeout) then two animation frames; the failure was the whole test's 45 s timeout expiring inside settle() called from choose() at :854, after 45 851 ms",
       "cause": {
-        "classification": "not established; the test routinely uses most of its budget (passed in 37.7 s on fc1f12c0, 30.8 s on 9b14e0b7), so slow progress across the test is as consistent with the evidence as an unfinished animation",
-        "confidence": "unknown"
+        "classification": "inferred, not established: test budget. The sweep passes in 30.8-37.7 s in CI; the first failure (50186408656, 45 851 ms) timed out inside settle() while no settle() had failed its own 8 s expect.poll bound, so no single motion hung there; the second (50194245230) is a bare 45 s timeout with no step located, and per-step timing was not recorded at that recurrence as the earlier residual asked. Earlier text: not established; the test routinely uses most of its budget (passed in 37.7 s on fc1f12c0, 30.8 s on 9b14e0b7), so slow progress across the test is as consistent with the evidence as an unfinished animation",
+        "confidence": "medium"
       },
-      "materiality": "1 execution (50186408656/1, shard 5/11, job 154772175453); classifier INCONCLUSIVE before any isolated run (projected 912 s vs 228 s left; the shard's suite ran 17.3 min); first observation of this case",
-      "rationale": "Recorded context only, no causal claim: FH-5 rebalanced shards so this spec has new neighbours, and this shard's suite ran 17.3 min. The test's own duration headroom (70-84% of 45 s used on passing runs) is recorded as a fact, not a cause",
+      "materiality": "1 execution (50186408656/1, shard 5/11, job 154772175453); classifier INCONCLUSIVE before any isolated run (projected 912 s vs 228 s left; the shard's suite ran 17.3 min); first observation of this case; 2nd execution 50194245230/1 (a8fdb9f4, shard 5/11, job 154799062491; signature sha256:b71d410c…, bare timeout), INCONCLUSIVE on the wall-time budget (925 s projected vs 256 s left)",
+      "rationale": "FH-7 (b7ade766) gave the test its own 90 s budget, as the :363 sweep already has. This departs from QUALIFICATION_DETERMINISM §13.4 ('a correction is never a longer timeout'; §1 also rules out timeout inflation as a correctness mechanism); the FH-7 independent review did not raise it and the operator accepted FH-7 on 2026-12-18; the closure rests on that acceptance, not on demonstrated mechanism. Earlier text: Recorded context only, no causal claim: FH-5 rebalanced shards so this spec has new neighbours, and this shard's suite ran 17.3 min. The test's own duration headroom (70-84% of 45 s used on passing runs) is recorded as a fact, not a cause",
       "evidence": [
         "ledger: 50186408656/1",
-        "Browser Runtime 50186408656 job 154772175453 log"
+        "Browser Runtime 50186408656 job 154772175453 log",
+        "ledger: 50194245230/1",
+        "gate9-packets/1.0.18-fh7-browser-oracles/"
       ],
-      "correction": null,
-      "closure": null,
-      "residual": "On recurrence, record per-step timing and any pending animation's target and playState; consider whether the test's budget headroom is itself the oracle defect, in a reviewed change",
+      "correction": {
+        "commit": "b7ade766e2b4ddb9bb7da5787b9ecd1d32a58572",
+        "description": "1.0.18 FH-7: test.setTimeout(90_000) with its reason, as the :363 sweep"
+      },
+      "closure": {
+        "qualification_runs": [
+          "Browser Runtime 50203030974 on b7ade766 (success, all 11 shards): the case passed in about 38.3 s, inside the old 45 s budget, so this run did not exercise the change"
+        ],
+        "rationale": "closed on the operator's acceptance of FH-7 (2026-12-18), not on demonstrated mechanism; the closing run is not evidence for the change",
+        "closed_at": "2026-12-18T02:06:23Z"
+      },
+      "residual": "Reopen on any recurrence under the 90 s budget; then record per-step timing and each pending animation's target and playState before the timeout. The §13.4 departure is a disclosed deviation for the operator's attention. Earlier residual: On recurrence, record per-step timing and any pending animation's target and playState; consider whether the test's budget headroom is itself the oracle defect, in a reviewed change",
       "related": [
         "pw-contextual-nav-hit-ignores-clip",
         "br-motion-finished-supersession-oracle"
@@ -4894,6 +4967,55 @@
           "date": "2026-12-17",
           "status": "unresolved",
           "note": "1.0.18 ee2919b3: new family, record only"
+        },
+        {
+          "date": "2026-12-18",
+          "status": "corrected",
+          "note": "1.0.18 FH-7 b7ade766: per-test budget, after the 2nd occurrence (a8fdb9f4)"
+        }
+      ]
+    },
+    {
+      "id": "br-1018-easy-advanced-auth-owner-readiness",
+      "title": "easy-advanced signIn treated static sidebar markup as readiness before the deferred auth owner existed",
+      "status": "corrected",
+      "kind": "intermittent",
+      "domain": "browser",
+      "members": [
+        {
+          "case_id": "easy-advanced-presentation.spec.js › the password-auth runtime › E11/E13/E01/E18: a User's bell opens their own Notifications at 320; Easy omits Statistics Reporting there, on every device",
+          "signature_id": "sha256:c7b2bb5ff4353966e40c14f310221d69ec1212c939d408d98eba48c06435ce81"
+        }
+      ],
+      "design": "signIn (:419) waited only for #sidebar .nav-item[data-view=\"dashboard\"], static markup attached at parse, before the deferred /app.js (which carries auth.js and defines window.downloadPulseAuth) ran; person() -> api() (:37) then read window.downloadPulseAuth.fetch",
+      "cause": {
+        "classification": "oracle readiness defect: CI error 'Cannot read properties of undefined (reading fetch)' at api(); discriminator: with /app.js delayed the old wait returns while window.downloadPulseAuth is undefined",
+        "confidence": "established"
+      },
+      "materiality": "1 execution (50194245230/1, shard 4/11, job 154799062443); classifier INCONCLUSIVE (isolated runs failed with a different signature)",
+      "rationale": "Readiness now also waits for window.downloadPulseAuth, the precedent in dashboard-mobile-composition.spec.js:423. Nine other specs share the static-sidebar readiness before using downloadPulseAuth (FH-7 packet, review N1): retained as maintenance debt, not expanded",
+      "evidence": [
+        "ledger: 50194245230/1",
+        "gate9-packets/1.0.18-fh7-browser-oracles/ (PACKET.md, INDEPENDENT-REVIEW.md, evidence/discriminator.*, focused-auth.*)"
+      ],
+      "correction": {
+        "commit": "b7ade766e2b4ddb9bb7da5787b9ecd1d32a58572",
+        "description": "1.0.18 FH-7: signIn also waits for window.downloadPulseAuth"
+      },
+      "closure": {
+        "qualification_runs": [
+          "Browser Runtime 50203030974 on b7ade766 (success, all 11 shards)"
+        ],
+        "rationale": "mechanism established by discriminator; corrected at the oracle; the required run containing it passed",
+        "closed_at": "2026-12-18T02:06:23Z"
+      },
+      "residual": "Same race in setup-wizard, setup-wizard-premium, setup-wizard-structure, language-preferences, localization-foundation, my-account-help-alignment, desktop-window-blank, desktop-window-lock, window-state (none failed); maintenance debt. The classifier's isolated runs 'failed with a different signature'; that signature was not examined in FH-7 or this reconciliation",
+      "related": [],
+      "history": [
+        {
+          "date": "2026-12-18",
+          "status": "corrected",
+          "note": "1.0.18: new family from a8fdb9f4; corrected by FH-7 b7ade766"
         }
       ]
     }

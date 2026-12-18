@@ -62,10 +62,10 @@ def test_how_it_works_explains_routing_failure_scope_and_controls_without_guaran
         "1. Add", "2. Choose a service", "3. Prepare", "4. Download",
         "5. Check and finish", "6. Extract (optional)",
         "Specialist services come first.",
-        # A single link may fall back to HTTP(S) once every specialist that
-        # could take it is exhausted or unavailable (transfers/registry.py:257,
-        # _engine_recovery.py:54); a multi-link submission never reopens it.
-        "A single web link can still be downloaded directly over HTTP(S)",
+        # 1.0.18 C6: a link an enabled debrid service claims at submission is
+        # never handed to HTTP(S) later, one link or many
+        # (IntegrationRegistry.collection_route_authority, _engine_recovery.py).
+        "that link is never downloaded directly over HTTP(S)",
         "It waits rather than guesses.",
         "Priority between services.",
         "Enabled is not the same as usable.",
@@ -93,7 +93,9 @@ def test_specialist_authority_is_documented_for_the_whole_submission_not_per_lin
     claim on any root closes generic routing for every root
     (``IntegrationRegistry.collection_route_authority``), while each root
     keeps its own specialized claimants. Magnets are separate submissions,
-    and Media Downloads claims do not carry that authority."""
+    and Media Downloads claims do not carry that authority across links.
+    1.0.18 C6: the rule holds for a download of one link too, so the Help no
+    longer limits it to "two or more links"."""
     panel = _panel("howItWorksPanel", "servicesPanel")
     rule = panel[panel.index("<b>Links added together are one download.</b>"):]
     rule = rule[:rule.index("</li>")]
@@ -101,13 +103,14 @@ def test_specialist_authority_is_documented_for_the_whole_submission_not_per_lin
     for phrase in (
         "All the links you add at once in Quick Add, or in one link-list file, become a single download",
         "only magnets each become a download of their own",
-        "If a debrid service supports any link in a download of two or more links, the whole download is left to debrid services",
+        "If a debrid service supports any link in a download, the whole download is left to debrid services",
         "each of its links goes to a debrid service that supports that particular link",
         "a link that none of them supports is not downloaded as an ordinary web file",
         "add them separately from links meant for a debrid service",
         "Media Downloads links do not have this effect",
     ):
         assert phrase in rule, phrase
+    assert "two or more links" not in rule
     # The retired per-download reduction must not return.
     assert "When a specialist service claims a download, DownloadPulse does not also hand it" not in panel
 

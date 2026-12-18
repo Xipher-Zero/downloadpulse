@@ -128,7 +128,7 @@ class ObservationBatch(dict):
 from core.presentation_safety import safe_route_endpoint
 from transfers.canonical import CanonicalOwnership, LocalMaterial
 from transfers.contracts import (
-    AccountIdentitySource, CandidateRefresh, Cleanup, DiscoveryResolution, Inventory, ProviderInputContinuation,
+    AccountIdentitySource, CandidateRefresh, CandidateRefreshContinuation, Cleanup, DiscoveryResolution, Inventory, ProviderInputContinuation,
     UpstreamSelection,
 )
 from transfers import codec, provider_choice
@@ -204,6 +204,19 @@ class ProviderIssuanceRefusal(TransferError):
     just now, at the provider -- never a stored error read again, and never a
     finding core made without asking (no provider able to issue, no issuing
     request). Its error is exactly the provider's normalized error."""
+
+
+class ProviderIssuancePending(Exception):
+    """The bound provider answered one request for fresh execution material
+    for an artifact with its legitimate pending preparation
+    (``CandidateRefreshContinuation``): no failure, nothing to retry -- the
+    answer is handed to core's refresh preparation
+    (``TransferEngine._hold_issuance_preparation``), which continues it."""
+
+    def __init__(self, result):
+        super().__init__("provider preparation pending")
+        self.result = result
+        self.record = None
 
 
 # Request states the resolution scheduler may admit; every other state is
@@ -2313,6 +2326,9 @@ class TransferEngine:
             if result.input_required:
                 await self._provider_input_required(record, attempt, provider, result.input_required, challenge)
                 return
+        if self._refresh_preparing_answer(provider, result) and await self._hold_root_preparation(
+                record, attempt, provider, result):
+            return
         if not (result.error or result.candidates or result.observation):
             # An answer naming no candidate, no resource and no failure is
             # this attempt's own FAILED outcome. It is accepted as one, so the
@@ -3686,6 +3702,9 @@ class TransferEngine:
                 return
             try:
                 executable = await self._executable_candidate(artifact, candidate)
+            except ProviderIssuancePending as pending:
+                await self._hold_issuance_preparation(artifact, candidate, pending)
+                return
             except TransferError as exc:
                 # Fresh material could not be issued now: the ordinary
                 # candidate refresh/recovery path owns the retry. A provider's
@@ -3861,9 +3880,13 @@ class TransferEngine:
             return None
         if not transient:
             return candidate
-        return await self._issued_material(candidate, await self._with_context(record.transfer_id, record.resolvable),
-                                           lan_host=await self._consented_lan_host(record),
-                                           artifact_id=artifact.id)
+        try:
+            return await self._issued_material(candidate, await self._with_context(record.transfer_id, record.resolvable),
+                                               lan_host=await self._consented_lan_host(record),
+                                               artifact_id=artifact.id)
+        except ProviderIssuancePending as pending:
+            pending.record = record
+            raise
 
     def _candidate_expired(self) -> NormalizedError:
         return self._error(Category.CANDIDATE_EXPIRED, Stage.CANDIDATE_PREPARATION, domain=Domain.RESOLUTION,
@@ -3918,6 +3941,16 @@ class TransferEngine:
             self._count("refresh_time", time.monotonic() - asked)
         if refusal is None and result.error:
             refusal = ProviderIssuanceRefusal(result.error)
+        if refusal is None and self._refresh_preparing_answer(provider, result):
+            if artifact_id is not None:
+                # The provider legitimately prepares this material over time:
+                # handed to core's refresh preparation, never waited for here.
+                raise ProviderIssuancePending(result)
+            # No artifact to carry the preparation (an evidence sample): the
+            # material is not available now.
+            refusal = ProviderIssuanceRefusal(NormalizedError(
+                Domain.RESOLUTION, Category.RESOLUTION_TEMPORARILY_FAILED, Stage.CANDIDATE_PREPARATION,
+                retryability=Retryability.BACKOFF, origin=Origin.CORE, integration_id=provider.descriptor.id))
         fresh = result.candidates[0] if refusal is None and result.candidates else None
         if refusal is None and (fresh is None or not fresh.endpoints
                                 or not all(endpoint.address for endpoint in fresh.endpoints)
@@ -3932,6 +3965,183 @@ class TransferEngine:
         # any hold there ends (``TransferRepository.clear_quota_holds``).
         await self.repository.clear_quota_holds(self._quota_keys(candidate), answered_at=self.clock())
         return replace(candidate, endpoints=fresh.endpoints, expires_at=fresh.expires_at)
+
+    @staticmethod
+    def _refresh_preparing_answer(provider, result: ResolutionResult, *, continuing: bool = False) -> bool:
+        """A refresh's legitimate provider-pending answer
+        (``CandidateRefreshContinuation``): PREPARING, the resource it is
+        prepared on, nothing else -- and, when it starts a preparation, the
+        provider-stated positive, finite bound. Anything else keeps its
+        existing meaning."""
+        if not (isinstance(provider, CandidateRefreshContinuation) and isinstance(result, ResolutionResult)
+                and result.state == ResourceState.PREPARING and result.observation is not None
+                and result.observation.resource is not None and not result.candidates
+                and result.error is None and result.input_required is None and result.discovery is None):
+            return False
+        if continuing:
+            return True
+        bound = result.preparation_deadline_seconds
+        return (isinstance(bound, (int, float)) and not isinstance(bound, bool)
+                and math.isfinite(float(bound)) and float(bound) > 0)
+
+    async def _hold_issuance_preparation(self, artifact: Artifact, candidate: TransferCandidate,
+                                         pending: ProviderIssuancePending) -> None:
+        """A dispatch's issuance answered provider-pending: the artifact enters
+        the same durable refresh preparation a recovery refresh does
+        (``refresh_pending`` at core's cadence, deadline fixed now), so the
+        refresh owner continues it -- the preparation is never started again
+        and no failure is counted. Nothing is held while it lasts."""
+        context = await self.repository.recovery_context(artifact.id)
+        decision_key = (str(context.get("recovery_decision_id") or "")
+                        or f"legacy:{artifact.id}:{int(context.get('recovery_epoch') or 0)}:refresh")
+        now = self.clock()
+        deadline = now + float(pending.result.preparation_deadline_seconds)
+        retry_at = min(now + max(1.0, float(self.policy.resource_poll_interval)), deadline)
+        held = await self.repository.hold_issuance_preparation(
+            artifact.id, pending.record, candidate.provider_id, pending.result, deadline=deadline,
+            decision_id=decision_key, candidate_id=str(candidate.id), retry_at=retry_at)
+        self._count("refresh_preparing" if held else "stale")
+
+    async def _own_artifact(self, record: RequestRecord) -> Artifact | None:
+        """The one non-terminal artifact a request is materialized as (its
+        origin request), or ``None`` -- none, or several (a decomposed root)."""
+        own = [artifact for artifact in await self.repository.artifacts(record.transfer_id)
+               if str(artifact.request_id) == str(record.id)
+               and artifact.state not in {"completed", "cancelled", "deleted"}]
+        return own[0] if len(own) == 1 else None
+
+    def _preparation_retry_at(self, deadline: float) -> float:
+        return min(self.clock() + max(1.0, float(self.policy.resource_poll_interval)), float(deadline))
+
+    async def _hold_root_preparation(self, record: RequestRecord, attempt: ResolutionAttempt, provider,
+                                     result: ResolutionResult) -> bool:
+        """DP 1.0.18 L1: a request already materialized as its own artifact is
+        resolved again -- operator Retry after its refresh failed, an operator
+        route switch, an automatic route reselection -- and its provider
+        answers provider-pending (a refresh-preparation fact). That answer is
+        new material for the EXISTING artifact, never a resource of the
+        request: binding it would fan its manifest out into a second artifact
+        beside the materialized one. Provider-neutral: any continuation
+        provider, any such request.
+
+        - The artifact's SELECTED candidate is this provider's and no route
+          replacement is owed (the same source re-issued): the answer is that
+          artifact's refresh preparation (``hold_root_preparation``), continued
+          by its refresh owner through ``refresh_prepared`` -- the generated
+          material replaces that candidate in place.
+        - Otherwise (the request's route moved to this provider): the answer
+          is the request's own preparation (``hold_request_preparation``),
+          continued at its resolution turns (``_continued_root_preparation``);
+          the generated candidate then lands through the ordinary resolution
+          path -- the in-place rebuild of the request's artifact, or the switch
+          landing when one is owed -- exactly as an immediate answer would.
+
+        ``False`` (not this case, or the hold was refused because the state
+        moved) leaves the answer to the ordinary path."""
+        artifact = await self._own_artifact(record)
+        if artifact is None:
+            return False
+        now = self.clock()
+        deadline = now + float(result.preparation_deadline_seconds)
+        selected = (artifact.candidates[artifact.selected] if 0 <= artifact.selected < len(artifact.candidates)
+                    else None)
+        if (selected is not None and selected.provider_id == provider.descriptor.id
+                and not await self.repository.route_replacement_pending(str(record.id))):
+            context = await self.repository.recovery_context(artifact.id)
+            decision_key = (str(context.get("recovery_decision_id") or "")
+                            or f"legacy:{artifact.id}:{int(context.get('recovery_epoch') or 0)}:refresh")
+            held = await self.repository.hold_root_preparation(
+                attempt, artifact.id, result, deadline=deadline, decision_id=decision_key,
+                candidate_id=str(selected.id), retry_at=self._preparation_retry_at(deadline))
+        else:
+            held = await self.repository.hold_request_preparation(
+                attempt, result, deadline=deadline, retry_at=self._preparation_retry_at(deadline))
+        self._count("refresh_preparing" if held else "stale")
+        return held
+
+    async def _continued_root_preparation(self, record: RequestRecord, provider) -> bool:
+        """Before a root's provider is asked to resolve it (inside its
+        resolution slot): ``True`` when an existing preparation decides this
+        turn instead, so no second preparation is ever started.
+
+        - The request's own preparation (``hold_request_preparation``) of
+          this provider: past core's deadline it fails truthfully (the
+          request's ordinary failure); before its next poll nothing happens;
+          otherwise the provider reads it once (``refresh_prepared``, given the
+          request's "no candidate yet" form) -- still preparing: it waits
+          again under its original deadline; candidates: they are this
+          route attempt's answer, applied by the ordinary resolution owner.
+          A preparation of another provider (the route moved again) is
+          abandoned and the turn proceeds as usual; one that a later route
+          attempt superseded no longer answers for the request at all
+          (``request_preparation``).
+        - The request's own artifact already waits on (or has recorded) an
+          in-time preparation of this provider: the request is settled
+          ``resolved`` without a provider call -- that artifact's refresh
+          owner continues the one preparation.
+
+        Only a continuation provider prepares anything: for every other
+        provider this is ``False`` at once, with no read at all."""
+        if not isinstance(provider, CandidateRefreshContinuation):
+            return False
+        pending = await self.repository.request_preparation(str(record.id))
+        if pending is not None:
+            if (pending["provider_id"] != provider.descriptor.id or pending["resource"] is None
+                    or not isinstance(provider, CandidateRefreshContinuation)):
+                await self.repository.end_request_preparation(pending["attempt_id"])
+                return False
+            return await self._continue_request_preparation(record, provider, pending)
+        artifact = await self._own_artifact(record)
+        if artifact is None:
+            return False
+        prepared = await self.repository.refresh_preparation(artifact.id)
+        if (prepared is not None and prepared["request_id"] == str(record.id)
+                and prepared["provider_id"] == provider.descriptor.id and self.clock() < prepared["deadline"]):
+            settled = await self.repository.settle_root_preparation(str(record.id))
+            self._count("refresh_preparing" if settled else "stale")
+            return True
+        return False
+
+    async def _continue_request_preparation(self, record: RequestRecord, provider, pending: dict) -> bool:
+        attempt = ResolutionAttempt(pending["attempt_id"], record.id, provider.descriptor.id, "preparing")
+        if self.clock() >= pending["deadline"]:
+            error = NormalizedError(
+                Domain.RESOLUTION, Category.RESOLUTION_TEMPORARILY_FAILED, Stage.CANDIDATE_PREPARATION,
+                retryability=Retryability.AFTER_RERESOLUTION, origin=Origin.CORE,
+                integration_id=provider.descriptor.id,
+                diagnostic="the provider did not finish preparing the replacement before its deadline",
+            )
+            await self.repository.end_request_preparation(pending["attempt_id"], error=error)
+            await self._request_failure(record, error, attempts=record.attempts + 1)
+            return True
+        request = await self._with_context(record.transfer_id, record.resolvable, provider)
+        # The "no candidate yet" form: the request itself, with no endpoints.
+        described = TransferCandidate(str(record.resolvable.name or "download"), (), 0,
+                                      provider_id=provider.descriptor.id, refresh_request=request)
+        try:
+            result = self._authoritative_provider_result(
+                provider.descriptor.id, await provider.refresh_prepared(described, pending["resource"]),
+                request_kind=record.resolvable.kind, lan_host=await self._consented_lan_host(record))
+        except Exception as exc:
+            error = exc.error if isinstance(exc, TransferError) else unknown_failure(
+                exc, integration_id=provider.descriptor.id, domain=Domain.PROVIDER, stage=Stage.CANDIDATE_PREPARATION)
+            result = ResolutionResult(ResourceState.UNKNOWN, error=error)
+        if self._refresh_preparing_answer(provider, result, continuing=True):
+            await self.repository.hold_request_preparation(
+                attempt, result, deadline=pending["deadline"], retry_at=self._preparation_retry_at(pending["deadline"]),
+                renew=True)
+            return True
+        if result.error or not result.candidates:
+            error = result.error or self._error(Category.NO_TRANSFER_CANDIDATE, Stage.CANDIDATE_PREPARATION,
+                                                domain=Domain.RESOLUTION)
+            await self.repository.end_request_preparation(pending["attempt_id"], error=error)
+            await self._request_failure(record, error, attempts=record.attempts + 1)
+            return True
+        if not await self.repository.end_request_preparation(pending["attempt_id"], reopen=True):
+            return True
+        await self._apply_resolution(record, replace(attempt, state="started"), provider,
+                                     replace(result, observation=None))
+        return True
 
     def _quota_keys(self, candidate: TransferCandidate, scope: QuotaScope | None = None) -> tuple:
         """The quota-hold keys a source falls under (``provider_quota_holds``):

@@ -305,6 +305,20 @@ async def test_a_single_file_link_is_one_transient_provider_issued_candidate():
     assert json.loads(transport.calls[0]["data"]) == {"url": HOSTER.payload}
 
 
+@pytest.mark.parametrize("size,expected", [
+    (125002, 125002),                   # the documented downloader/add sample value
+    (4096, 4096), (None, 0), (0, 0), (-5, 0), ("125002", 0), (125002.0, 0), (True, 0)])
+async def test_a_downloader_size_is_a_reported_size_never_resolver_attested_identity(size, expected):
+    # 1.0.18 C1: Debrid-Link documents that the downloader ``size`` "can be a
+    # estimation of the final size" and marks no answer as final. A name and
+    # a positive size are therefore an ordinary reported size, never the
+    # exact byte count that would prove equivalence without a content sample.
+    provider, _ = provider_with({("POST", "downloader/add"): [ok(link(size=size))]})
+    [candidate] = (await provider.resolve(HOSTER)).candidates
+    assert candidate.name == "movie.mkv" and candidate.expected_bytes == expected
+    assert candidate.resolver_identity_evidence is None
+
+
 async def test_refresh_issues_fresh_material_through_the_one_refresh_seam():
     provider, transport = provider_with({("POST", "downloader/add"): [
         ok(link()), ok(link(download="https://dl6.debrid.link/dl/aa11/fresh"))]})

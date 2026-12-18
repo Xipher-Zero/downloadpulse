@@ -43,7 +43,7 @@ from transfers.file_selection import ManifestInvalid
 from transfers.models import (
     BITTORRENT_REQUEST_KINDS, ActiveCapacity, Capability, CleanupAuthority, CleanupDirective, DeliveryKind, Endpoint, HealthObservation,
     IntegrationDescriptor, OutcomeKind, Ownership, ProviderObservation, ProviderResource,
-    ResolutionResult, ResolverArtifactIdentityEvidence, ResourceSnapshot, ResourceState, SourceEntry,
+    ResolutionResult, ResourceSnapshot, ResourceState, SourceEntry,
     SourceIdentity, TransferCandidate, TransferOutcome, TransferRequest,
 )
 
@@ -240,15 +240,17 @@ class DebridLinkProvider:
         raw_size = native.get("size")
         size = raw_size if isinstance(raw_size, int) and not isinstance(raw_size, bool) and raw_size > 0 else 0
         name = native.get("name").strip() if isinstance(native.get("name"), str) else ""
-        # Resolver-attested identity only from what Debrid-Link itself
-        # asserted: an authoritative name AND an exact positive size.
-        evidence = ResolverArtifactIdentityEvidence(resolved_name=name, exact_bytes=size) if name and size else None
+        # ``size`` is only a reported size, never resolver-attested identity:
+        # Debrid-Link documents that the downloader ``size`` "can be a
+        # estimation of the final size" and marks no answer as final, so it
+        # is no exact byte count. It stays the ordinary ``expected_bytes``
+        # (a plausibility filter); equivalence with another source is proven
+        # only by the core's own sampling, fingerprint or integrity evidence.
         return TransferCandidate(
             name or request.name or "download", (Endpoint(urlsplit(endpoint).scheme, endpoint, transient=True),),
             size, provider_id=INTEGRATION_ID, refresh_request=request,
             source_identity=SourceIdentity("host", str(urlsplit(str(request.payload)).hostname or "")
                                            .casefold().removeprefix("www.").rstrip(".")),
-            resolver_identity_evidence=evidence,
             # The generated endpoint is Debrid-Link's own delivery capability;
             # the requested hoster is identified by ``source_identity``.
             delivery=DeliveryKind.PROVIDER_ISSUED,

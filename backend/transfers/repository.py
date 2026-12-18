@@ -75,6 +75,7 @@ from transfers.models import (
     Ownership, ProviderResource, ResolutionAttempt, ResourceState, SourceEntry, TransferProgress, new_identity,
 )
 from transfers.policy import TERMINAL_TRANSFER_STATES, failure_signature, meaningful_progress_threshold
+from transfers.recovery_execution import RecoveryClaim
 
 
 class RecoveryResetAuthority(StrEnum):
@@ -559,7 +560,10 @@ class TransferRepository(_QualifiedTransferRepository):
         a mutable "current" copy of any shape, current-state-adjacent or
         otherwise. Cheap to scan because the trail is genuinely sparse
         (bounded by real transitions, never by poll frequency, per Section
-        18/20). Newest-row-wins per field, except ``candidate_generation``,
+        18/20; the one bounded exception is a provider refresh preparation,
+        whose poll turns each take the ordinary recovery claim -- at most
+        one claim cycle per poll until the preparation's deadline -- while
+        the preparation itself is audited only on entering and leaving). Newest-row-wins per field, except ``candidate_generation``,
         which is a count of ``finish_claim`` transitions that actually
         changed the candidate -- reconstructed fresh each call rather than
         maintained as a persisted running counter.
@@ -902,7 +906,7 @@ class TransferRepository(_QualifiedTransferRepository):
 
     async def establish_collection_route_authority(self, transfer_id: int) -> bool:
         """Record, once, that specialized authority owns this collection --
-        only for a direct-link collection of more than one root that no route
+        only for a direct-link submission (one root or many) that no route
         attempt has touched yet. Returns whether the authority holds."""
         async with get_db() as db:
             await db.execute("BEGIN IMMEDIATE")
@@ -914,7 +918,7 @@ class TransferRepository(_QualifiedTransferRepository):
             if parent.get("collection_route_authority") or str(parent.get("collection_route_provider_id") or "").strip():
                 await db.rollback(); return True
             roots = await db.fetchone("SELECT COUNT(*) AS count FROM transfer_requests WHERE transfer_id=? AND parent_id IS NULL", (transfer_id,))
-            if int((roots or {}).get("count") or 0) <= 1:
+            if int((roots or {}).get("count") or 0) < 1:
                 await db.rollback(); return False
             routed = await db.fetchone("""SELECT 1 AS present FROM resolution_attempts a JOIN transfer_requests r ON r.id=a.request_id WHERE r.transfer_id=? LIMIT 1""", (transfer_id,))
             if routed:
@@ -4251,3 +4255,408 @@ class TransferRepository(_QualifiedTransferRepository):
                     "auto_offer_until": row["hold_until"],
                 })
         return offers
+
+    # DP 1.0.18 L1: owned by this repository layer -- the one every engine
+    # composes with -- so every engine path that may meet a preparation
+    # (resolution, dispatch issuance, recovery refresh) finds its owner on
+    # every repository stack. Existing tables only.
+    # ------------------------------------------------------------------
+    # Refresh preparation (a refresh's legitimate provider-pending answer,
+    # ``CandidateRefreshContinuation``)
+    #
+    # Existing storage only: the refresh's own ``resolution_attempts`` row
+    # keeps the provider's answer (``state='preparing'``, ``result`` = the
+    # answer plus core's ``refresh_preparation`` facts: the absolute deadline,
+    # the decision and the candidate it belongs to), and the artifact's one
+    # recovery row points at it through the existing in-flight refresh
+    # columns. Nothing is bound to the request (no resource binding, no request
+    # state change): the request already resolved, so a pending refresh can
+    # never decompose it, and no other request or transfer ever reads it.
+    # ------------------------------------------------------------------
+
+    PREPARING_ATTEMPT = "preparing"
+    PREPARING_QUIESCENCE = "provider_preparing"
+
+    @staticmethod
+    def _preparation_payload(result, *, deadline: float, decision_id: str, candidate_id: str,
+                             adopted: bool = False) -> str:
+        from transfers import codec
+        payload = codec.load(codec.dump(result), {})
+        payload["refresh_preparation"] = {
+            "deadline": float(deadline), "decision_id": str(decision_id or ""),
+            "candidate_id": str(candidate_id or ""),
+        }
+        if adopted:
+            # Recorded for a busy artifact's next refresh, not started by one:
+            # past its deadline it is abandoned, never that refresh's failure.
+            payload["refresh_preparation"]["adopted"] = True
+        return codec.dump(payload)
+
+    async def refresh_preparation(self, artifact_id: int) -> dict | None:
+        """The artifact's pending refresh preparation, or ``None``: the
+        attempt the in-flight pointer names while it is still ``preparing``."""
+        from transfers import codec
+        async with get_db() as db:
+            row = await db.fetchone(
+                "SELECT torrent_id,recovery_failures,recovery_refreshes FROM download_files WHERE id=?",
+                (artifact_id,),
+            )
+            if not row:
+                return None
+            snapshot = await self._recovery_snapshot(db, artifact_id, row=row)
+            attempt_id = snapshot.get("refresh_inflight_attempt_id")
+            if not attempt_id:
+                return None
+            attempt = await db.fetchone(
+                "SELECT id,request_id,provider_id,result FROM resolution_attempts WHERE id=? AND state=?",
+                (attempt_id, self.PREPARING_ATTEMPT),
+            )
+        if not attempt:
+            return None
+        try:
+            payload = codec.load(attempt["result"], {}) or {}
+            facts = payload.get("refresh_preparation") or {}
+            resource = codec.resource((payload.get("observation") or {}).get("resource"))
+            deadline = float(facts["deadline"])
+        except (TypeError, ValueError, KeyError):
+            resource, deadline, facts = None, 0.0, {}
+        return {
+            "attempt_id": str(attempt["id"]), "request_id": str(attempt["request_id"]),
+            "provider_id": str(attempt["provider_id"]), "resource": resource, "deadline": deadline,
+            "decision_id": str(facts.get("decision_id") or ""),
+            "candidate_id": str(facts.get("candidate_id") or ""),
+            "adopted": bool(facts.get("adopted")),
+        }
+
+    async def _enter_preparation(self, db, row, artifact_id: int, snapshot: dict, attempt_id: str, *,
+                                 decision_id: str, retry_at: float) -> None:
+        """Inside the caller's transaction: the artifact waits on the
+        provider's preparation -- ``refresh_pending`` until ``retry_at``, the
+        existing in-flight pointer naming the attempt, presented as the
+        existing provider wait. Holds no execution, slot or lock."""
+        # A waiting artifact holds no execution slot: a continuation
+        # reservation it carried (an activation's) ends here, as it does on
+        # every other transition off a live writer (``artifact_state``).
+        await db.execute(
+            "UPDATE download_files SET status='refresh_pending',retry_at=?,continuation_reservation_expires_at=NULL,"
+            "updated_at=CURRENT_TIMESTAMP WHERE id=?",
+            (float(retry_at), artifact_id),
+        )
+        entered = snapshot.get("quiescence_reason") != self.PREPARING_QUIESCENCE
+        snapshot["refresh_inflight_attempt_id"] = str(attempt_id)
+        snapshot["refresh_inflight_decision_id"] = str(decision_id or "")
+        snapshot["quiescence_reason"] = self.PREPARING_QUIESCENCE
+        snapshot["wake_condition"] = f"retry_at:{float(retry_at)}"
+        await self._save_recovery_snapshot(db, int(row["torrent_id"]), artifact_id, snapshot)
+        if entered:
+            # The audit trail records entering (and leaving) the wait, never
+            # each poll of it.
+            await self._append_recovery_audit(
+                db, int(row["torrent_id"]), artifact_id, "refresh_preparing",
+                attempt_id=str(attempt_id), decision_id=str(decision_id or ""), next_poll=float(retry_at),
+            )
+            await journal(db, je.recovery_quiesced(transfer_id=int(row["torrent_id"]), artifact_id=artifact_id,
+                                                   reason=self.PREPARING_QUIESCENCE))
+
+    async def hold_refresh_preparation(self, claim: RecoveryClaim, attempt_id: str, result, *,
+                                       deadline: float, decision_id: str, candidate_id: str,
+                                       retry_at: float) -> bool:
+        """Record (or renew) a claimed refresh's provider-pending answer, atomically."""
+        async with get_db() as db:
+            await db.execute("BEGIN IMMEDIATE")
+            row = await db.fetchone(
+                "SELECT torrent_id,recovery_failures,recovery_refreshes FROM download_files WHERE id=?",
+                (claim.artifact_id,),
+            )
+            if not row:
+                await db.rollback()
+                return False
+            snapshot = await self._recovery_snapshot(db, claim.artifact_id, row=row)
+            if (
+                snapshot.get("recovery_claim_token") != claim.token
+                or int(snapshot.get("recovery_generation") or 0) != claim.generation
+            ):
+                await db.rollback()
+                return False
+            held = await db.execute(
+                "UPDATE resolution_attempts SET state=?,result=?,updated_at=CURRENT_TIMESTAMP "
+                "WHERE id=? AND state IN ('started',?)",
+                (self.PREPARING_ATTEMPT,
+                 self._preparation_payload(result, deadline=deadline, decision_id=decision_id,
+                                           candidate_id=candidate_id),
+                 attempt_id, self.PREPARING_ATTEMPT),
+            )
+            if not held.rowcount:
+                await db.rollback()
+                return False
+            await self._enter_preparation(db, row, claim.artifact_id, snapshot, attempt_id,
+                                          decision_id=decision_id, retry_at=retry_at)
+            await db.commit()
+        return True
+
+    async def hold_issuance_preparation(self, artifact_id: int, record, provider_id: str, result, *,
+                                        deadline: float, decision_id: str, candidate_id: str,
+                                        retry_at: float) -> bool:
+        """A dispatch's issuance of transient material answered provider-pending
+        (``TransferEngine._executable_candidate``): the same durable record as a
+        recovery refresh's, opened by this dispatch -- only while the artifact
+        is still queued with no execution, i.e. the dispatch's own."""
+        identity = new_identity()
+        async with get_db() as db:
+            await db.execute("BEGIN IMMEDIATE")
+            row = await db.fetchone(
+                """SELECT torrent_id,recovery_failures,recovery_refreshes FROM download_files
+                   WHERE id=? AND status='queued' AND execution_attempt_id IS NULL""",
+                (artifact_id,),
+            )
+            if not row:
+                await db.rollback()
+                return False
+            snapshot = await self._recovery_snapshot(db, artifact_id, row=row)
+            previous = snapshot.get("refresh_inflight_attempt_id")
+            if previous:
+                await db.execute(
+                    "UPDATE resolution_attempts SET state='failed',updated_at=CURRENT_TIMESTAMP WHERE id=? AND state=?",
+                    (previous, self.PREPARING_ATTEMPT))
+            await db.execute(
+                "INSERT INTO resolution_attempts(id,request_id,provider_id,state,result) VALUES(?,?,?,?,?)",
+                (identity, record.id, provider_id, self.PREPARING_ATTEMPT,
+                 self._preparation_payload(result, deadline=deadline, decision_id=decision_id,
+                                           candidate_id=candidate_id)),
+            )
+            await self._begin_route_provenance(
+                db, identity, record.transfer_id, record.id, provider_id, operation="refresh",
+            )
+            await self._enter_preparation(db, row, artifact_id, snapshot, identity,
+                                          decision_id=decision_id, retry_at=retry_at)
+            await db.commit()
+        return True
+
+    async def hold_root_preparation(self, attempt, artifact_id: int, result, *, deadline: float,
+                                    decision_id: str, candidate_id: str, retry_at: float) -> bool:
+        """A re-resolution of a request that is already materialized as its own
+        artifact answered provider-pending, and that artifact's selected
+        candidate is this provider's (``TransferEngine._hold_root_preparation``).
+        The answer is that artifact's refresh preparation, never the request's
+        resource: the open resolution attempt becomes the preparation the
+        artifact's in-flight pointer names, and the request returns to the
+        ``resolved`` state its artifact already holds -- nothing is bound to it,
+        so it is never decomposed into another artifact.
+
+        An idle artifact (queued, no execution) waits on it at once. A busy one
+        (its execution still live, or stopped) only has it recorded
+        (``adopted``): the artifact's own next refresh continues this
+        preparation instead of starting another. An artifact whose pointer
+        already names an open refresh attempt (its own preparation, or an
+        immediate refresh still awaiting its provider) keeps it; this answer is
+        then ``released`` unbound. ``False``: the attempt, request, artifact or
+        transfer is no longer open or live -- the caller's ordinary path decides."""
+        async with get_db() as db:
+            await db.execute("BEGIN IMMEDIATE")
+            live = await db.fetchone(
+                """SELECT r.id FROM transfer_requests r JOIN torrents t ON t.id=r.transfer_id WHERE r.id=?
+                   AND t.status NOT IN ('deleted','completed','consolidated','cancelled')""",
+                (attempt.request_id,))
+            row = await db.fetchone(
+                """SELECT torrent_id,recovery_failures,recovery_refreshes,status,execution_attempt_id
+                   FROM download_files WHERE id=? AND request_id=?""",
+                (artifact_id, attempt.request_id),
+            )
+            if not live or not row:
+                await db.rollback()
+                return False
+            snapshot = await self._recovery_snapshot(db, artifact_id, row=row)
+            previous = snapshot.get("refresh_inflight_attempt_id")
+            own = bool(previous) and previous != attempt.id and await db.fetchone(
+                "SELECT 1 FROM resolution_attempts WHERE id=? AND state IN ('started',?)",
+                (previous, self.PREPARING_ATTEMPT))
+            idle = row["status"] == "queued" and row["execution_attempt_id"] is None
+            held = await db.execute(
+                "UPDATE resolution_attempts SET state=?,result=?,updated_at=CURRENT_TIMESTAMP "
+                "WHERE id=? AND state IN ('started','input_required')",
+                ("released" if own else self.PREPARING_ATTEMPT,
+                 self._preparation_payload(result, deadline=deadline, decision_id=decision_id,
+                                           candidate_id=candidate_id, adopted=not own and not idle),
+                 attempt.id),
+            )
+            if not held.rowcount:
+                await db.rollback()
+                return False
+            await db.execute("UPDATE transfer_requests SET state='resolved',error=NULL WHERE id=?",
+                             (attempt.request_id,))
+            if own:
+                await db.execute(
+                    "UPDATE route_attempt_provenance SET outcome='superseded',updated_at=CURRENT_TIMESTAMP "
+                    "WHERE resolution_attempt_id=?", (attempt.id,))
+            elif idle:
+                await self._enter_preparation(db, row, artifact_id, snapshot, attempt.id,
+                                              decision_id=decision_id, retry_at=retry_at)
+            else:
+                snapshot["refresh_inflight_attempt_id"] = str(attempt.id)
+                snapshot["refresh_inflight_decision_id"] = str(decision_id or "")
+                await self._save_recovery_snapshot(db, int(row["torrent_id"]), artifact_id, snapshot)
+                await self._append_recovery_audit(
+                    db, int(row["torrent_id"]), artifact_id, "refresh_preparation_recorded",
+                    attempt_id=str(attempt.id), decision_id=str(decision_id or ""))
+            await db.commit()
+        return True
+
+    async def settle_root_preparation(self, request_id: str) -> bool:
+        """A materialized request whose own artifact already waits on a
+        preparation of the provider it would be resolved by: settled
+        ``resolved`` WITHOUT asking that provider (no second preparation),
+        exactly as ``hold_root_preparation`` leaves it."""
+        async with get_db() as db:
+            await db.execute("BEGIN IMMEDIATE")
+            settled = await db.execute(
+                """UPDATE transfer_requests SET state='resolved',error=NULL,retry_at=0 WHERE id=?
+                   AND transfer_id IN (SELECT id FROM torrents
+                   WHERE status NOT IN ('deleted','completed','consolidated','cancelled'))""", (request_id,))
+            await db.commit()
+        return bool(settled.rowcount)
+
+    # The request's own form, for a materialized request whose artifact holds
+    # no current candidate of the answering provider (a switched route, or one
+    # reselected): the pending answer stays the request's ROUTE ATTEMPT --
+    # ``preparing``, with no candidate -- while the request waits ``pending``
+    # at core's cadence, nothing bound to it (never decomposed). Its next
+    # resolution turn continues it (``TransferEngine._continued_root_preparation``)
+    # and lands the provider's candidate through the ordinary resolution path.
+
+    async def hold_request_preparation(self, attempt, result, *, deadline: float, retry_at: float,
+                                       renew: bool = False) -> bool:
+        async with get_db() as db:
+            await db.execute("BEGIN IMMEDIATE")
+            states = ("preparing",) if renew else ("started", "input_required")
+            held = await db.execute(
+                f"""UPDATE resolution_attempts SET state=?,result=?,updated_at=CURRENT_TIMESTAMP
+                    WHERE id=? AND state IN ({",".join("?" * len(states))})""",
+                (self.PREPARING_ATTEMPT,
+                 self._preparation_payload(result, deadline=deadline, decision_id="", candidate_id=""),
+                 attempt.id, *states))
+            if not held.rowcount:
+                await db.rollback()
+                return False
+            live = await db.execute(
+                """UPDATE transfer_requests SET state='pending',error=NULL,retry_at=? WHERE id=?
+                   AND transfer_id IN (SELECT id FROM torrents
+                   WHERE status NOT IN ('deleted','completed','consolidated','cancelled'))""",
+                (float(retry_at), attempt.request_id))
+            if not live.rowcount:
+                await db.rollback()
+                return False
+            await db.commit()
+        return True
+
+    async def request_preparation(self, request_id: str) -> dict | None:
+        """The request's own pending preparation (no candidate), or ``None``.
+        Only while it is still the request's LATEST ROUTE attempt (route
+        provenance order; an artifact's refresh or issuance attempt under the
+        same request, ``operation='refresh'``, is not a route): once another
+        route attempt began after it (another provider, an operator's switch),
+        it no longer answers for the request."""
+        from transfers import codec
+        async with get_db() as db:
+            rows = await db.fetchall(
+                """SELECT id,provider_id,result FROM resolution_attempts WHERE request_id=? AND state=?
+                   AND id=(SELECT resolution_attempt_id FROM route_attempt_provenance
+                           WHERE request_id=? AND operation!='refresh' ORDER BY ordinal DESC LIMIT 1)""",
+                (str(request_id), self.PREPARING_ATTEMPT, str(request_id)))
+        for row in rows:
+            try:
+                payload = codec.load(row["result"], {}) or {}
+                facts = payload.get("refresh_preparation") or {}
+                if facts.get("candidate_id"):
+                    continue
+                resource = codec.resource((payload.get("observation") or {}).get("resource"))
+                deadline = float(facts["deadline"])
+            except (TypeError, ValueError, KeyError):
+                resource, deadline = None, 0.0
+            return {"attempt_id": str(row["id"]), "provider_id": str(row["provider_id"]),
+                    "resource": resource, "deadline": deadline}
+        return None
+
+    async def end_request_preparation(self, attempt_id: str, *, error: NormalizedError | None = None,
+                                      reopen: bool = False) -> bool:
+        """End the request's own preparation: ``reopen`` hands the attempt back
+        (``started``) to the ordinary resolution answer owner; otherwise it ends
+        ``failed`` (``error`` ``None``: abandoned -- another route was chosen)."""
+        from transfers import codec
+        async with get_db() as db:
+            await db.execute("BEGIN IMMEDIATE")
+            attempt = await db.fetchone(
+                """SELECT a.id,a.request_id,a.provider_id,r.transfer_id FROM resolution_attempts a
+                   JOIN transfer_requests r ON r.id=a.request_id WHERE a.id=? AND a.state=?""",
+                (attempt_id, self.PREPARING_ATTEMPT))
+            if not attempt:
+                await db.rollback()
+                return False
+            if reopen:
+                await db.execute("UPDATE resolution_attempts SET state='started' WHERE id=?", (attempt_id,))
+            else:
+                await db.execute(
+                    "UPDATE resolution_attempts SET state='failed',error=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",
+                    (codec.dump(error) if error else None, attempt_id))
+                await db.execute(
+                    "UPDATE route_attempt_provenance SET outcome=?,updated_at=CURRENT_TIMESTAMP "
+                    "WHERE resolution_attempt_id=?", ("failed" if error else "superseded", attempt_id))
+                if error:
+                    await journal(db, je.route_ended(
+                        "failed", transfer_id=int(attempt["transfer_id"]), request_id=attempt["request_id"],
+                        attempt_id=attempt_id, provider_id=attempt["provider_id"], error=error))
+            await db.commit()
+        return True
+
+    async def end_refresh_preparation(self, artifact_id: int, attempt_id: str, *,
+                                      error: NormalizedError | None = None, reopen: bool = False) -> bool:
+        """End a pending refresh preparation, atomically.
+
+        ``reopen``: the provider answered with candidates -- the attempt is
+        handed back (``started``) so the refresh's ordinary answer owner
+        (``resolution``) closes it exactly as it closes an immediate refresh.
+        Otherwise the attempt ends ``failed`` with ``error`` (``None``: it was
+        abandoned -- superseded by another candidate, request or decision),
+        recorded and journaled as that route's end; the request is untouched.
+        Either way the artifact's pointer and its provider wait are cleared."""
+        from transfers import codec
+        async with get_db() as db:
+            await db.execute("BEGIN IMMEDIATE")
+            row = await db.fetchone(
+                "SELECT torrent_id,recovery_failures,recovery_refreshes FROM download_files WHERE id=?",
+                (artifact_id,),
+            )
+            attempt = await db.fetchone(
+                "SELECT id,request_id,provider_id FROM resolution_attempts WHERE id=? AND state=?",
+                (attempt_id, self.PREPARING_ATTEMPT),
+            )
+            if reopen:
+                if not attempt:
+                    await db.rollback()
+                    return False
+                await db.execute("UPDATE resolution_attempts SET state='started' WHERE id=?", (attempt_id,))
+            elif attempt:
+                await db.execute(
+                    "UPDATE resolution_attempts SET state='failed',error=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",
+                    (codec.dump(error) if error else None, attempt_id))
+                await db.execute(
+                    "UPDATE route_attempt_provenance SET outcome='failed',updated_at=CURRENT_TIMESTAMP "
+                    "WHERE resolution_attempt_id=?", (attempt_id,))
+                if row:
+                    await journal(db, je.route_ended(
+                        "failed", transfer_id=int(row["torrent_id"]), request_id=attempt["request_id"],
+                        attempt_id=attempt_id, provider_id=attempt["provider_id"], error=error))
+            if row:
+                snapshot = await self._recovery_snapshot(db, artifact_id, row=row)
+                if snapshot.get("refresh_inflight_attempt_id") == attempt_id:
+                    snapshot["refresh_inflight_attempt_id"] = None
+                    snapshot["refresh_inflight_decision_id"] = None
+                if snapshot.get("quiescence_reason") == self.PREPARING_QUIESCENCE:
+                    snapshot["quiescence_reason"] = None
+                    snapshot["wake_condition"] = None
+                await self._save_recovery_snapshot(db, int(row["torrent_id"]), artifact_id, snapshot)
+                await self._append_recovery_audit(
+                    db, int(row["torrent_id"]), artifact_id, "refresh_preparation_end",
+                    attempt_id=str(attempt_id), outcome="answered" if reopen else "failed" if error else "abandoned",
+                )
+            await db.commit()
+        return True

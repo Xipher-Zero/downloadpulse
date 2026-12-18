@@ -242,6 +242,10 @@ class TransferEngine(_RecoveryTransferEngine):
             async with self._resolution_slot():
                 if not await self._live(record.transfer_id, admission=True):
                     return
+                # A preparation this root (or its one artifact) already waits
+                # on is continued -- never a second one started (DP 1.0.18 L1).
+                if record.parent_id is None and await self._continued_root_preparation(record, provider):
+                    return
                 # An operator's explicit route replacement opened this route's
                 # attempt already: resolution adopts it rather than opening another.
                 pinned = await self.repository.begin_pinned_resolution(record.id, provider.descriptor.id)

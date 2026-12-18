@@ -76,6 +76,9 @@ _WAIT_PRESENTATION = {
     # A provider quota hold on the file's only usable source, until it
     # requalifies (``TransferPolicy.quota_requalify_seconds``).
     "provider_quota": ("waiting_for_provider", "Waiting for provider", "pending"),
+    # The bound provider is still preparing the file's replacement source
+    # (a refresh preparation, ``CandidateRefreshContinuation``).
+    "provider_preparing": ("waiting_for_provider", "Waiting for provider", "pending"),
     "storage_unavailable": ("waiting_for_storage", "Waiting for storage", "pending"),
     "executor_unavailable": ("waiting_for_executor", "Waiting for executor", "pending"),
 }

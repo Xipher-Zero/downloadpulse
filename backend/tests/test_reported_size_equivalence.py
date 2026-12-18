@@ -174,3 +174,70 @@ def test_candidate_cannot_pair_with_itself_or_same_source():
 
     other = replace(left, id="other")
     assert pairing_failure(left, other) == "non_independent_source"
+
+
+class RealDebridUnrestrict:
+    """In-memory Real-Debrid client: each hoster link's documented
+    ``/unrestrict/link`` answer. No network, no credential."""
+    configured = True
+
+    def __init__(self, answers):
+        self.answers = answers
+
+    def secrets(self):
+        return ()
+
+    async def unrestrict_link(self, link):
+        return self.answers[link]
+
+
+async def realdebrid_mirrors():
+    from providers.realdebrid.provider import RealDebridProvider
+    from transfers.models import TransferRequest
+
+    size = 3_595_501_360
+    links = {"left": "https://1fichier.com/?abc", "right": "https://rapidgator.net/file/abc"}
+    provider = RealDebridProvider(RealDebridUnrestrict({
+        link: {"id": key, "filename": "GF200826-TMNTSFS-RN.rar", "filesize": size,
+               "download": f"https://cdn.real-debrid.example/d/{key}/GF200826-TMNTSFS-RN.rar"}
+        for key, link in links.items()}))
+    resolved = []
+    for key, link in links.items():
+        (item,) = (await provider.resolve(TransferRequest("https", link, name="guess.bin"))).candidates
+        resolved.append(replace(item, id=key))
+    return size, resolved
+
+
+@pytest.mark.asyncio
+async def test_realdebrid_same_name_and_reported_size_is_not_identity_without_content_evidence():
+    """C3 (b): two hoster links Real-Debrid unrestricts to the same filename
+    and ``filesize`` are reported-size compatible only. The pair is decided
+    by content evidence -- different content stays separate -- never proven
+    one artifact from the reported size alone."""
+    size, (left, right) = await realdebrid_mirrors()
+    assert pairing_failure(left, right) == ""
+    executor = SamplingExecutor({
+        "left": ArtifactFingerprint(size, "left-content"),
+        "right": ArtifactFingerprint(size, "right-content"),
+    })
+
+    evidence = await shared_evidence(left, right, Registry(executor))
+
+    assert evidence.kind == EvidenceKind.UNAVAILABLE
+    assert evidence.reason == "sample_mismatch"
+
+
+@pytest.mark.asyncio
+async def test_realdebrid_same_name_and_reported_size_with_matching_content_is_proven_by_sampling():
+    """Positive control for C3 (b): the same pair with the same content is
+    proven -- by sampling, not by resolver attestation."""
+    size, (left, right) = await realdebrid_mirrors()
+    executor = SamplingExecutor({
+        "left": ArtifactFingerprint(size, "same-content"),
+        "right": ArtifactFingerprint(size, "same-content"),
+    })
+
+    evidence = await shared_evidence(left, right, Registry(executor))
+
+    assert evidence.kind == EvidenceKind.FULL_CONTENT_SAMPLE
+    assert evidence.total_bytes == size
