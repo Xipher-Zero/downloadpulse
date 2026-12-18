@@ -23,7 +23,7 @@ from transfers.errors import Category, Domain, NormalizedError, Origin, Retryabi
 from transfers.models import (
     BITTORRENT_REQUEST_KINDS, ActiveCapacity, Capability, CleanupAuthority, CleanupDirective, DeliveryKind, Endpoint, HealthObservation,
     IntegrationDescriptor, OutcomeKind, Ownership, ProviderObservation,
-    ProviderResource, ResolutionResult, ResolverArtifactIdentityEvidence, ResourceSnapshot, ResourceState,
+    ProviderResource, ResolutionResult, ResourceSnapshot, ResourceState,
     SourceEntry, SourceIdentity, TransferCandidate, TransferOutcome, TransferRequest,
 )
 
@@ -72,7 +72,7 @@ class AllDebridProvider:
             frozenset({Capability.RESOLVE, Capability.REFRESH, Capability.METADATA,
                        Capability.FILE_MANIFEST, Capability.RESOURCE_CREATION,
                        Capability.RESOURCE_LOOKUP, Capability.INVENTORY,
-                       Capability.CLEANUP, Capability.HEALTH, Capability.IDENTIFICATION}),
+                       Capability.CLEANUP, Capability.HEALTH}),
             request_types=frozenset({"magnet", "torrent", "http", "https"}),
             enabled=bool(api_key) or client is not None,
         )
@@ -140,46 +140,20 @@ class AllDebridProvider:
                 return matched == FREE_HOST
         return admitted
 
-    def identifies(self, request: TransferRequest) -> bool | None:
-        """A hoster link is identified (``link/infos``); nothing else is --
-        not the member a delayed generation decomposes into."""
-        return (request.kind in {"http", "https"} and request.kind in self.descriptor.request_types
-                and parse_delayed_address(request.payload) is None)
-
-    async def identify(self, request: TransferRequest) -> TransferCandidate | None:
-        """A hoster link's durable candidate from ``link/infos`` alone -- the
-        source ``resolve`` would describe, without unlocking it: AllDebrid's own
-        file name and size in bytes as resolver-attested identity (exactly the
-        facts its unlock asserts), the refresh identity that prepares it when it
-        is ever used, and only the FACT of transient delivery material. ``None``
-        for that link's own error (down, unsupported, password-protected,
-        temporarily unavailable), an incomplete answer or any failure."""
-        if not self.identifies(request):
-            return None
-        try:
-            native = await self._call(self.client.link_infos, str(request.payload))
-        except TransferError:
-            return None
-        if not isinstance(native, dict) or native.get("error"):
-            return None
-        name, size = native.get("filename"), native.get("size")
-        if (not isinstance(name, str) or not name.strip()
-                or not isinstance(size, int) or isinstance(size, bool) or size <= 0):
-            return None
-        return TransferCandidate(
-            name, (Endpoint("https", "", transient=True),), size,
-            provider_id=self.descriptor.id, refresh_request=request,
-            source_identity=SourceIdentity("host", str(urlsplit(str(request.payload)).hostname or "").casefold().removeprefix("www.").rstrip(".")),
-            resolver_identity_evidence=ResolverArtifactIdentityEvidence(resolved_name=name, exact_bytes=size),
-            delivery=DeliveryKind.PROVIDER_ISSUED,
-        )
+    # No early identification (``Capability.IDENTIFICATION``; AUDIT-1.0.18
+    # R1-2, as C1/C3 decided for Debrid-Link and Real-Debrid): what
+    # ``link/infos`` states -- a file name and a size -- is metadata, not proof
+    # that two links are one file, and an identity-only answer could only ever
+    # join an owner on exactly that. A hoster link is resolved, and proven
+    # equal to another source only by core's content, fingerprint or integrity
+    # evidence (``transfers.mirrors``).
 
     @normalized_boundary(Stage.RESOLUTION)
     async def resolve(self, request: TransferRequest) -> ResolutionResult:
         if request.kind in {"http", "https"}:
             member = parse_delayed_address(request.payload) if request.kind == "https" else None
             if member is not None:
-                return await self._delayed_member(request, *member)
+                return await self._delayed_member(request, *self._bound_member(request, *member))
             link = str(request.payload)
             native = await self._call(self.client.unlock_link, link)
             if native.get("delayed"):
@@ -221,28 +195,22 @@ class AllDebridProvider:
             size = max(0, int(native.get("filesize") or native.get("size") or 0))
         except Exception as exc:
             raise TransferError(translate_error(exc, secrets=self._secrets)) from None
-        # Resolver-attested identity evidence (DP 1.0.12 canonical
-        # architecture correction, Workstream B): only populated from a
-        # name AllDebrid's resolution response itself asserted, never the
-        # submitted-URL/request-name fallback below -- a response lacking
-        # a native filename carries no resolver identity fact.
+        # AllDebrid's ``filename`` and ``filesize`` are metadata -- the
+        # candidate's name and its reported ``expected_bytes`` (a plausibility
+        # size) -- never resolver-attested identity (AUDIT-1.0.18 R1-2, as
+        # C1/C3): AllDebrid does not state that ``filesize`` is the exact byte
+        # count of what its link delivers, and an equal name and size are no
+        # proof that two links are one file. Equivalence with another source
+        # is proven only by core's content, fingerprint or integrity evidence
+        # (``transfers.mirrors``). This holds for every path that reaches
+        # here: an immediate unlock, a delayed member, a refresh's re-issue and
+        # a refresh preparation's generated link.
         native_name = native.get("filename") or native.get("name")
-        # Evidence requires BOTH a resolver-asserted name AND an exact
-        # positive size (specification section 8.1: "exact positive byte
-        # size"); mirrors.py's consumer already refuses a non-positive
-        # size as proof, so a name-only emission here never currently
-        # causes a false consolidation -- but the evidence object itself
-        # must not overstate what the resolver actually asserted.
-        resolver_evidence = (
-            ResolverArtifactIdentityEvidence(resolved_name=str(native_name), exact_bytes=size)
-            if native_name and size > 0 else None
-        )
         return TransferCandidate(
             str(native_name or request.name),
             (Endpoint(urlsplit(endpoint).scheme, endpoint),), size,
             provider_id=self.descriptor.id, refresh_request=request,
             source_identity=SourceIdentity("host", str(urlsplit(link).hostname or "").casefold().removeprefix("www.").rstrip(".")),
-            resolver_identity_evidence=resolver_evidence,
             # The unlocked endpoint is AllDebrid's own delivery capability;
             # the requested hoster is identified by ``source_identity``.
             delivery=DeliveryKind.PROVIDER_ISSUED,
@@ -262,12 +230,36 @@ class AllDebridProvider:
         return ResolutionResult(ResourceState.PREPARING, observation=observation,
                                 preparation_deadline_seconds=max(0.0, float(deadline) - self._clock()) or None)
 
+    def _bound_member(self, request: TransferRequest, delayed_id: str, link: str) -> tuple[str, str]:
+        """The generation a delayed member names, only as its own parent
+        resource states it (AUDIT-1.0.18 R1-1 (c)): a member AllDebrid's own
+        manifest produced (``producer``) whose parent resource core handed over
+        (``produced_from``) is exactly that generation -- same id, same hoster
+        link. Anything else of this shape (a submitted link, another
+        integration's member, a member of a different generation) is refused
+        here, with no ``link/delayed`` read and no unlock: an address names no
+        authority of its own. Core's claim point refuses such a request first
+        (``ProviderApplicability.member_hosts``); this is the provider's own
+        binding, not a second policy."""
+        parent = request.produced_from
+        generation = (delayed_generation(parent) if request.producer == self.descriptor.id
+                      and isinstance(parent, ProviderResource) and parent.provider_id == self.descriptor.id
+                      else None)
+        if generation is None or generation.delayed_id != delayed_id or generation.link != link:
+            raise self._foreign_member(Stage.RESOLUTION)
+        return generation.delayed_id, generation.link
+
+    def _foreign_member(self, stage: Stage) -> TransferError:
+        return TransferError(NormalizedError(Domain.REQUEST, Category.UNSUPPORTED_REQUEST, stage,
+                                             Retryability.NEVER, origin=Origin.USER,
+                                             integration_id=self.descriptor.id))
+
     async def _delayed_member(self, request: TransferRequest, delayed_id: str, link: str) -> ResolutionResult:
         """The one member of a generated delayed link: one ``link/delayed``
         read. A generation AllDebrid no longer knows or has ended is never
         retried forever and never re-issued here: the member is described by
-        its durable refresh identity alone (transient material, exactly as
-        ``identify`` describes a hoster link), so core issues it when it is
+        its durable refresh identity alone (the fact of transient material,
+        no address), so core issues it when it is
         executed -- through ``refresh``, whose delayed answer core then waits
         out in its own refresh preparation (``refresh_prepared``), bounded by
         the generation's deadline and free of the member's resolution budget."""
@@ -425,8 +417,12 @@ class AllDebridProvider:
         refresh_request = candidate.refresh_request
         if refresh_request.kind in {"http", "https"}:
             # Re-issued from the hoster link, as at first: a delayed
-            # generation's member refreshes the link it was generated for.
+            # generation's member refreshes the link it was generated for --
+            # only a member AllDebrid's own manifest produced (core's durable
+            # ``producer``), whose candidate only a bound resolution made.
             member = parse_delayed_address(refresh_request.payload) if refresh_request.kind == "https" else None
+            if member is not None and refresh_request.producer != self.descriptor.id:
+                raise self._foreign_member(Stage.CANDIDATE_PREPARATION)
             result = await self._issue(refresh_request, member[1] if member else str(refresh_request.payload))
         else:
             result = await self.resolve(refresh_request)

@@ -61,20 +61,18 @@ async def test_direct_resolution_returns_usable_canonical_candidate_and_retains_
 
 
 @pytest.mark.asyncio
-async def test_direct_resolution_emits_resolver_attested_identity_evidence():
-    """DP 1.0.12 canonical architecture correction, Workstream B: the
-    provider emits a neutral resolver-attested fact -- never a duplicate or
-    standby decision (that remains ``transfers.mirrors`` policy)."""
+async def test_direct_resolution_reports_name_and_size_as_metadata_never_identity_evidence():
+    """AUDIT-1.0.18 R1-2 (formerly DP 1.0.12 Workstream B's resolver-attested
+    fact): AllDebrid's ``filename`` and ``filesize`` are the candidate's name
+    and reported ``expected_bytes``, never ``ResolverArtifactIdentityEvidence``
+    -- equivalence stays ``transfers.mirrors``' content evidence."""
     client = AsyncMock()
     client.unlock_link.return_value = {"link": "https://example.org/file", "filename": "file.bin", "filesize": 128}
     provider = AllDebridProvider(client=client)
     result = await provider.resolve(TransferRequest("https", "https://source.example/file"))
-    evidence = result.candidates[0].resolver_identity_evidence
-    assert evidence is not None
-    assert evidence.resolved_name == "file.bin"
-    assert evidence.exact_bytes == 128
-    assert not hasattr(evidence, "duplicate")
-    assert not hasattr(evidence, "standby")
+    candidate = result.candidates[0]
+    assert candidate.resolver_identity_evidence is None
+    assert (candidate.name, candidate.expected_bytes) == ("file.bin", 128)
 
 
 @pytest.mark.asyncio
@@ -382,24 +380,27 @@ def _aria2(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_resolver_attested_identity_still_bypasses_sampling(tmp_path):
+async def test_equal_reported_name_and_size_are_sampled_never_resolver_attested(tmp_path):
+    """AUDIT-1.0.18 R1-2: two AllDebrid links of one name and size are no
+    longer proven one file by those facts; the equivalence owner samples them."""
     from transfers.mirrors import EvidenceKind, shared_evidence
+    from transfers.models import ArtifactFingerprint
     from transfers.registry import IntegrationRegistry
     left = await _unlocked(source="https://host-a.example/f")
     right = await _unlocked(source="https://host-b.example/f", link="https://delivery.example/other")
     executor = _aria2(tmp_path)
     sampled = []
 
-    async def forbidden(subject):
-        candidate = subject.candidate
-        sampled.append(candidate)
-        raise AssertionError("authoritative resolver evidence must never be byte-sampled")
+    async def sample(subject):
+        sampled.append(subject.candidate.endpoints[0].address)
+        return ArtifactFingerprint(128, "same-digest")
 
-    executor.fingerprint = forbidden
+    executor.fingerprint = sample
     registry = IntegrationRegistry()
     registry.register_executor(executor)
     evidence = await shared_evidence(left, right, registry)
-    assert evidence.kind == EvidenceKind.RESOLVER_ATTESTED and sampled == []
+    assert evidence.kind != EvidenceKind.RESOLVER_ATTESTED
+    assert sorted(sampled) == ["https://delivery.example/file", "https://delivery.example/other"]
 
 
 @pytest.mark.asyncio

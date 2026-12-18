@@ -7,7 +7,7 @@ neutral applicability classifier receives only canonical host claims.
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from ipaddress import ip_address
 import json
 import logging
@@ -147,11 +147,14 @@ class AllDebridRequestApplicability:
 
     def __call__(self, request) -> ProviderApplicability:
         if parse_delayed_address(getattr(request, "payload", None)) is not None:
-            # A delayed generation's member is AllDebrid's own address: its
-            # claim needs no host inventory.
-            return ProviderApplicability(
-                specialized_hosts=(HostClaim(API_HOST, HostClaimScope.EXACT, frozenset({"https"})),),
-                specialized=True, readiness=ApplicabilityReadiness.READY)
+            # A delayed generation's member is AllDebrid's own address: a
+            # member claim (``member_hosts``), which core holds only for a
+            # member AllDebrid's own manifest produced and which needs no host
+            # inventory there. Anything else of this shape -- a submitted link,
+            # a metalink's member -- meets AllDebrid's ordinary facts (no
+            # claim: ``api.alldebrid.com`` is no hoster).
+            return replace(self._facts(), member_hosts=(
+                HostClaim(API_HOST, HostClaimScope.EXACT, frozenset({"https"})),))
         matched = self._matched(request)
         if matched is None:
             return self._facts()

@@ -43,7 +43,7 @@ from transfers.file_selection import ManifestInvalid, SelectionUnprovable, coord
 from transfers.models import (
     BITTORRENT_REQUEST_KINDS, AvailabilityState, CachePresence, Capability, CleanupAuthority, CleanupDirective, DeliveryKind,
     Endpoint, HealthObservation, IntegrationDescriptor, OutcomeKind, Ownership, ProviderObservation,
-    ProviderResource, ResolutionResult, ResolverArtifactIdentityEvidence, ResourceSnapshot, ResourceState,
+    ProviderResource, ResolutionResult, ResourceSnapshot, ResourceState,
     SourceEntry, SourceIdentity, TORRENT_FILE_REQUEST_KINDS, TransferCandidate, TransferOutcome, TransferRequest,
 )
 from transfers.requests import TorrentMetainfoRejected, torrent_identity, torrent_member_tree
@@ -453,12 +453,17 @@ class PremiumizeProvider:
                                                 secrets=self.client.secrets())) from None
         name = name.strip() if isinstance(name, str) else ""
         size = size if isinstance(size, int) and not isinstance(size, bool) and size > 0 else 0
+        # Premiumize's name and size are metadata -- the candidate's name and
+        # its reported ``expected_bytes`` -- never resolver-attested identity
+        # (AUDIT-1.0.18 R1-2, as C1/C3): Premiumize does not state that the
+        # size is the exact byte count of what its link delivers, and an equal
+        # name and size prove no two links one file. Equivalence is proven only
+        # by core's content, fingerprint or integrity evidence (``transfers.mirrors``),
+        # for a cloud member and an immediate member alike, at first and on refresh.
         return TransferCandidate(
             name or request.name or "download", (Endpoint(urlsplit(endpoint).scheme, endpoint, transient=True),),
             size, provider_id=INTEGRATION_ID, refresh_request=request,
             source_identity=SourceIdentity("host", safe_public_host(source or "") or API_HOST),
-            resolver_identity_evidence=(ResolverArtifactIdentityEvidence(resolved_name=name, exact_bytes=size)
-                                        if name and size > 0 else None),
             delivery=DeliveryKind.PROVIDER_ISSUED,
         )
 

@@ -89,6 +89,16 @@ class ProviderApplicability:
     resolution. A pure declaration of what the address names, for the
     operator's submission intent (``IntegrationRegistry.names_collection``);
     it changes no routing and no resolution.
+
+    ``member_hosts``: claims on an address the provider produces itself, as a
+    member of a resource it decomposes (``Manifest.manifest``) -- never a link
+    anyone submits. Core holds them only for a request that provider's own
+    manifest produced (``TransferRequest.producer``, stamped by core): there they
+    join ``specialized_hosts`` with READY readiness (the provider's own
+    address needs no host truth); for anything else -- a submission, a client
+    or edge request, another integration's member (a metalink's, say) -- core
+    drops them, and the request meets exactly the provider's other facts, as
+    any ordinary link does (``IntegrationRegistry._applicability_for``).
     """
 
     generic_schemes: frozenset[str] = frozenset()
@@ -100,6 +110,7 @@ class ProviderApplicability:
     collection_authority: bool = True
     acquisition_scopes: tuple[tuple[str, str], ...] = ()
     names_collection: bool = False
+    member_hosts: tuple[HostClaim, ...] = ()
 
     @property
     def is_specialized(self) -> bool:

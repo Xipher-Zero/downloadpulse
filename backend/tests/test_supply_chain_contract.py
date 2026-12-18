@@ -39,6 +39,31 @@ def test_dockerfile_uses_no_install_recommends_for_apt():
     assert "--no-install-recommends" in _DOCKERFILE
 
 
+def _final_stage_instructions():
+    """The final stage's instructions, continuation lines joined."""
+    text = re.sub(r"\\\n", " ", _DOCKERFILE)
+    stages = re.split(r"^FROM\s", text, flags=re.MULTILINE)
+    return [line.strip() for line in stages[-1].splitlines()
+            if line.strip() and not line.lstrip().startswith("#")]
+
+
+def test_the_final_filesystem_operation_strips_every_setuid_and_setgid_bit():
+    """AUDIT-1.0.18 R3-D2 set-id corrective (SUPPLY_CHAIN_POLICY §4c): after the
+    last instruction that installs or copies a file, regular files lose only
+    their setuid/setgid bits, on the image root filesystem, and the build fails
+    if any remains. The image's own proof is the merged-layer set-id listing of
+    the next CI image, both architectures; this checks the source only."""
+    instructions = _final_stage_instructions()
+    changing = [index for index, line in enumerate(instructions) if re.match(r"(RUN|COPY|ADD)\s", line)]
+    last = instructions[changing[-1]]
+    assert last.startswith("RUN ")
+    strip = "find / -xdev -type f -perm /6000 -exec chmod ug-s {} +"
+    check = 'test -z "$(find / -xdev -type f -perm /6000 -print -quit)"'
+    assert strip in last and check in last
+    assert last.index("chown -R 99:100") < last.index(strip) < last.index(check)
+    assert "no-new-privileges" not in _DOCKERFILE
+
+
 def test_dockerfile_installs_python_deps_with_hash_enforcement():
     assert re.search(r"pip install[^\n]*--require-hashes", _DOCKERFILE)
     assert "requirements.txt" in _DOCKERFILE

@@ -667,10 +667,13 @@ class TransferEngine:
     @staticmethod
     def _without_context(request):
         """``request`` without the call-scoped facts core attached for one call
-        (its submission context, the speculative flag, its local-network permission)."""
+        (its submission context, the speculative flag, its local-network permission,
+        the resource a member was produced from)."""
         if isinstance(request, TransferRequest) and (request.context or request.speculative
-                                                     or request.local_network_permitted):
-            return replace(request, context=None, speculative=False, local_network_permitted=False)
+                                                     or request.local_network_permitted
+                                                     or request.produced_from is not None):
+            return replace(request, context=None, speculative=False, local_network_permitted=False,
+                           produced_from=None)
         return request
 
     @staticmethod
@@ -717,13 +720,16 @@ class TransferEngine:
         (``transfers.request_context``), for an execution request; else None."""
         return await request_contexts.for_transfer(transfer_id)
 
-    async def _with_context(self, transfer_id: int | None, request, provider=None):
+    async def _with_context(self, transfer_id: int | None, request, provider=None, *, record=None):
         """``request`` as core hands it to a provider: carrying its transfer's
         submission context when core holds one (``transfers.request_context``),
         the local-network permission in force for this call
         (``TransferRequest.local_network_permitted``), and -- for a provider that reads staged input
         (``staged_request_kinds``) -- an inline payload staged by core first,
-        so no integration ever stages anything. The record's own request is
+        so no integration ever stages anything. Given the ``record`` the request
+        is resolved for, a member handed to the integration that produced it
+        also carries its parent's durable resource (``produced_from``,
+        ``_produced_from``). The record's own request is
         never changed: both live only on this in-memory copy (the staged
         object is referenced by what the provider returns, else reclaimed by
         the owner's sweep)."""
@@ -749,7 +755,28 @@ class TransferEngine:
         call = {"context": context} if context else {}
         if permitted != request.local_network_permitted:
             call["local_network_permitted"] = permitted
+        # The resource a member was produced from, for the one integration that
+        # produced it (``TransferRequest.producer``) and only from core's own
+        # durable parent binding -- whatever the copy it was given said.
+        produced_from = await self._produced_from(record, request, provider)
+        if produced_from is not request.produced_from:
+            call["produced_from"] = produced_from
         return replace(request, **call) if call else request
+
+    async def _produced_from(self, record, request: TransferRequest, provider):
+        """The durable resource of ``record``'s parent request when ``request``
+        is a member ``provider`` itself produced (``TransferRequest.producer``)
+        and that resource is ``provider``'s own; ``None`` otherwise -- a root,
+        a submission, another integration's member, or a member whose parent
+        holds no resource of the producer's. Provider-neutral: core compares
+        integration identities only and never reads the resource's context."""
+        if (record is None or getattr(record, "parent_id", None) is None or provider is None
+                or not request.producer or request.producer != provider.descriptor.id):
+            return None
+        resource = await self.repository.request_resource(record.parent_id)
+        if resource is None or resource.provider_id != provider.descriptor.id:
+            return None
+        return resource
 
     async def _start_converged(self, executor, request: ExecutionRequest, handle, start):
         """Start ``request`` through ``start`` once its input is canonical
@@ -2317,7 +2344,7 @@ class TransferEngine:
                     result = self._authoritative_provider_result(
                         provider.descriptor.id,
                         await provider.resolve_with_input(await self._with_context(record.transfer_id, record.resolvable,
-                                                                                    provider),
+                                                                                    provider, record=record),
                                                           matched),
                         request_kind=record.resolvable.kind, lan_host=lan_host)
                 finally:
@@ -2449,7 +2476,7 @@ class TransferEngine:
             raise TransferError(self._error(Category.INVALID_ADAPTER_RESPONSE, Stage.RESOLUTION))
         interpreted = replace(record, interpretation=alternate)
         result = self._authoritative_provider_result(
-            provider.descriptor.id, await provider.resolve(await self._with_context(record.transfer_id, alternate, provider)),
+            provider.descriptor.id, await provider.resolve(await self._with_context(record.transfer_id, alternate, provider, record=record)),
             request_kind=alternate.kind,
             lan_host=await self._consented_lan_host(record))
         if (result.discovery is None or result.discovery.alternate is not None or result.error or result.candidates
@@ -2474,7 +2501,7 @@ class TransferEngine:
         if isinstance(outcome, InputRequirement):
             return outcome
         return await provider.resolve_discovered(
-            await self._with_context(record.transfer_id, record.resolvable, provider), outcome)
+            await self._with_context(record.transfer_id, record.resolvable, provider, record=record), outcome)
 
     async def _discover(self, record: RequestRecord, provider, requested: ResolutionResult, submitted=None, *,
                         challenge: InputChallenge | None = None):
@@ -2648,7 +2675,7 @@ class TransferEngine:
                 if submitted is None:
                     return
                 secrets = submitted.secret_values()
-                resolvable = await self._with_context(record.transfer_id, record.resolvable, provider)
+                resolvable = await self._with_context(record.transfer_id, record.resolvable, provider, record=record)
                 if isinstance(provider, ProviderInputContinuation):
                     result = await provider.resolve_with_input(resolvable, submitted)
                     discovery_input = None
@@ -4114,7 +4141,7 @@ class TransferEngine:
             await self.repository.end_request_preparation(pending["attempt_id"], error=error)
             await self._request_failure(record, error, attempts=record.attempts + 1)
             return True
-        request = await self._with_context(record.transfer_id, record.resolvable, provider)
+        request = await self._with_context(record.transfer_id, record.resolvable, provider, record=record)
         # The "no candidate yet" form: the request itself, with no endpoints.
         described = TransferCandidate(str(record.resolvable.name or "download"), (), 0,
                                       provider_id=provider.descriptor.id, refresh_request=request)

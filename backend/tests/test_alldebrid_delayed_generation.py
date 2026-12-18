@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import asyncio
 import types
+from dataclasses import replace
 
 import pytest
 
@@ -35,6 +36,7 @@ from providers.alldebrid import client as ad_client
 from providers.alldebrid.client import AllDebridAPIError, AllDebridService, delayed_address, parse_delayed_address
 from providers.alldebrid.host_runtime import AllDebridHostMaintenance
 from providers.alldebrid.provider import AllDebridProvider
+from providers.alldebrid.translation import delayed_resource
 from providers.general_http.provider import GeneralHttpProvider
 from services.maintenance_gate import ApplicationMaintenanceBusy, ApplicationMaintenanceGate
 from transfers.convergence_engine import TransferEngine
@@ -136,9 +138,10 @@ async def bounded(awaitable):
     return await asyncio.wait_for(awaitable, BOUND)
 
 
-async def resolve(world, passes=2):
-    """Resolution cycles: the first route attempt identifies (``link/infos``)
-    and returns the request to the same route's ordinary resolution."""
+async def resolve(world, passes=1):
+    """The resolution cycle that unlocks. (Until AUDIT-1.0.18 R1-2 a first
+    cycle was AllDebrid's early identification, ``link/infos``, and the second
+    unlocked; AllDebrid no longer identifies, so the first cycle unlocks.)"""
     for _ in range(passes):
         await bounded(world.engine.resolve_pending())
 
@@ -252,8 +255,7 @@ async def test_maintenance_admission_is_not_held_by_a_pending_generation(tmp_pat
     world = await build(tmp_path, monkeypatch, "maintenance.sqlite3")
     delayed(world, E.HOSTS[0], "m", "maintenance.rar")
     await E.submit(world.engine, E.link(E.HOSTS[0], "m"))
-    await bounded(world.engine.resolve_pending())          # its identification turn
-    assert not world.client.unlocks
+    assert not world.client.unlocks                         # the unlock is the admitted cycle's own
     admission = ApplicationMaintenanceGate(drain_seconds=2.0)
 
     async def service_cycle():
@@ -319,10 +321,14 @@ async def test_a_member_whose_generation_is_gone_is_described_for_issuance_witho
     provider._clock = clock
     url = E.link(E.HOSTS[0], "n")
     client.files[url] = ("gone.rar", 9)
-    member = TransferRequest("https", delayed_address("job-old", url), "gone.rar", preferred_provider="alldebrid")
+    # A member AllDebrid's own manifest produced, as core hands it over: its
+    # provenance and its parent resource (AUDIT-1.0.18 R1-1).
+    member = TransferRequest("https", delayed_address("job-old", url), "gone.rar", preferred_provider="alldebrid",
+                             producer="alldebrid")
     client.unknown.add("old")                                          # AllDebrid no longer knows job-old
 
-    described = await provider.resolve(member)
+    described = await provider.resolve(replace(member, produced_from=delayed_resource(
+        "job-old", url, deadline=0.0, name="gone.rar", size=9)))
 
     assert client.unlocks == []
     (candidate,) = described.candidates

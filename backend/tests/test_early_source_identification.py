@@ -13,6 +13,14 @@ provider routing chose, only in a request's first route attempt, and:
 
 Real engine, repository, cohort owner and AllDebrid provider; only AllDebrid's
 HTTP client and the executor are fakes. No provider is called.
+
+AUDIT-1.0.18 R1-2: AllDebrid itself no longer declares identification or states
+resolver-attested identity (a reported name and size prove no two links one
+file). Core's identification orchestration is provider-neutral and unchanged,
+so it is exercised here through ``Attesting``: a test-boundary provider that
+states, as an identifying provider may, the resolver-attested identity the
+audited AllDebrid adapter used to state -- exactly as C1's ``AttestedDebridLink``
+keeps ``test_quota_scope_holds``' consolidated-source cases.
 """
 from __future__ import annotations
 
@@ -32,8 +40,11 @@ from transfers.cohorts import _disposition
 from transfers.convergence_engine import TransferEngine
 from transfers.errors import Category, Domain, NormalizedError, Retryability, Stage
 from transfers.models import (
-    Capability, ExecutionObservation, ExecutionState, TransferProgress, TransferRequest, TransferState,
+    Capability, DeliveryKind, Endpoint, ExecutionObservation, ExecutionState, ResolverArtifactIdentityEvidence,
+    SourceIdentity, TransferCandidate, TransferProgress, TransferRequest, TransferState,
 )
+from providers.alldebrid.client import parse_delayed_address
+from urllib.parse import urlsplit
 from transfers.policy import TransferPolicy
 from transfers.registry import IntegrationRegistry
 from transfers.recovery_repository import TransferRepository
@@ -96,13 +107,50 @@ class HttpExecutor(MemoryExecutor):
     claim_schemes = frozenset({"http", "https"})
 
 
-class NotIdentifying(AllDebridProvider):
-    """The same provider WITHOUT the capability: today's behaviour, the baseline."""
+class Attesting(AllDebridProvider):
+    """A test-boundary identifying provider: AllDebrid's resolution plus the
+    identification and resolver-attested identity the audited adapter stated
+    (``link/infos`` name and size; the unlock's name and size). It exists only
+    to drive core's provider-neutral identification orchestration; the real
+    AllDebrid adapter states neither (AUDIT-1.0.18 R1-2)."""
 
     def __init__(self, client):
         super().__init__(client=client)
         self.descriptor = replace(self.descriptor,
-                                  capabilities=self.descriptor.capabilities - {Capability.IDENTIFICATION})
+                                  capabilities=self.descriptor.capabilities | {Capability.IDENTIFICATION})
+
+    def identifies(self, request):
+        return (request.kind in {"http", "https"} and request.kind in self.descriptor.request_types
+                and parse_delayed_address(request.payload) is None)
+
+    async def identify(self, request):
+        if not self.identifies(request):
+            return None
+        try:
+            native = await self.client.link_infos(str(request.payload))
+        except Exception:
+            return None
+        if not isinstance(native, dict) or native.get("error"):
+            return None
+        name, size = native.get("filename"), native.get("size")
+        if (not isinstance(name, str) or not name.strip()
+                or not isinstance(size, int) or isinstance(size, bool) or size <= 0):
+            return None
+        return TransferCandidate(
+            name, (Endpoint("https", "", transient=True),), size, provider_id=self.descriptor.id,
+            refresh_request=request,
+            source_identity=SourceIdentity("host", str(urlsplit(str(request.payload)).hostname or "")
+                                           .casefold().removeprefix("www.").rstrip(".")),
+            resolver_identity_evidence=ResolverArtifactIdentityEvidence(resolved_name=name, exact_bytes=size),
+            delivery=DeliveryKind.PROVIDER_ISSUED)
+
+    def _unlocked(self, request, link, native):
+        candidate = super()._unlocked(request, link, native)
+        name = native.get("filename") or native.get("name")
+        if name and candidate.expected_bytes > 0:
+            candidate = replace(candidate, resolver_identity_evidence=ResolverArtifactIdentityEvidence(
+                resolved_name=str(name), exact_bytes=candidate.expected_bytes))
+        return candidate
 
 
 async def build(tmp_path, monkeypatch, name, *, client=None, identifying=True, db=True):
@@ -112,7 +160,7 @@ async def build(tmp_path, monkeypatch, name, *, client=None, identifying=True, d
     client = client or Hosters()
     repository = TransferRepository()
     registry = IntegrationRegistry()
-    alldebrid = AllDebridProvider(client=client) if identifying else NotIdentifying(client)
+    alldebrid = Attesting(client) if identifying else AllDebridProvider(client=client)
     executor = HttpExecutor(repository.authorize_execution)
     registry.register_provider(alldebrid)
     registry.register_provider(GeneralHttpProvider())
@@ -324,11 +372,11 @@ async def test_an_identification_decision_owed_across_restart_cancel_and_pause(t
 
 
 async def test_identification_is_asked_only_where_the_provider_says_it_applies():
-    """``identifies`` is the provider's own applicability: AllDebrid identifies
-    hoster links, never magnets or torrent files, which resolve exactly as today
-    (no ``link/infos`` read)."""
+    """``identifies`` is the provider's own applicability: an identifying
+    provider identifies hoster links, never magnets or torrent files, which
+    resolve exactly as today (no ``link/infos`` read)."""
     client = Hosters()
-    provider = AllDebridProvider(client=client)
+    provider = Attesting(client)
     magnet = TransferRequest("magnet", "magnet:?xt=urn:btih:" + "a" * 40, "m")
     torrent = TransferRequest("torrent", b"d4:infod4:name1:aee", "t.torrent")
     assert provider.identifies(TransferRequest("https", link(HOSTS[0], "a"), "a")) is True

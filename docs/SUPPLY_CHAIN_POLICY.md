@@ -443,6 +443,12 @@ it is re-evaluated when Debian publishes a fix (the gate then blocks anyway)
 or when its reachability assumptions change, and acceptance never extends to
 a newly found advisory or to materially changed exposure.
 
+An entry's **Evidence** line says what its reach statement rests on: *absent
+from image* means the image's package list and full file listing show the
+named component missing. *No reachable path identified* means the component
+is present and no path from DownloadPulse to it was found by reading the code.
+That is not a proof that it is unreachable.
+
 ### 7zip: CVE-2026-14266 (HIGH, Debian status `affected`)
 
 - **What:** a heap buffer overflow in 7-Zip's XZ decompression (`C/XzDec.c`),
@@ -565,6 +571,25 @@ a newly found advisory or to materially changed exposure.
   Admin's restore of a crafted backup (with its FTS5 secure-delete
   preconditions), and on 119373 and 119379 staying unreachable as stated.
 
+### sqlite3: CVE-2026-119586 (HIGH; Debian `affected`)
+
+- **What:** arbitrary command execution through the `.recover` command of the `sqlite3` command-line shell (scan
+  title; filed against source package `sqlite3`, flagged on the image's `libsqlite3-0` 3.46.1-7+deb13u2).
+- **Reach:** the `.recover` dot-command belongs to the shell, and the image has no shell. There is no `sqlite3`
+  package and no `sqlite3` executable anywhere in the image. The library carries no recover-extension or
+  `sqlite_dbdata` strings. DownloadPulse opens SQLite only through Python's `sqlite3` / `aiosqlite`, which expose no
+  recover API. Python's own `python -m sqlite3` CLI is present, but its only dot-commands are `.version`, `.help` and
+  `.quit`, and nothing runs it. aria2 links SQLite only for `--load-cookies`, which DownloadPulse never passes.
+  **No reachable path was identified.**
+- **Limits:** the reach is inferred from the advisory title, and the advisory text was not read. The library finding
+  is a byte-string search, not symbol analysis. Embedded SQLite copies in other binaries (for example `deno`) are
+  outside this scan finding and were not inspected.
+- **Evidence:** vulnerable component **absent from image** (SPDX SBOM, `var/lib/dpkg/status` and the merged layer
+  listing of the exact children `ec628b80…` / `65e53802…`, both architectures; AUDIT-1.0.18 R3-D2 packet).
+- **Exit:** Debian publishes a fixed `sqlite3` (the gate then blocks until the image is rebuilt), or the image gains a
+  `sqlite3` shell or any other recover implementation, or DownloadPulse starts running a SQLite shell or a recover
+  API. Disposition: **Accepted** by the operator on 2026-12-18 (AUDIT-1.0.18 R3-D2), subject to reconciliation against the final image identities of the next required CI.
+
 ### curl: CVE-2026-12064, CVE-2026-8458 (HIGH; Debian `affected`)
 
 - **Reach:** only `/usr/bin/curl` links libcurl, and the image runs it only
@@ -576,23 +601,108 @@ a newly found advisory or to materially changed exposure.
   curl beyond its local healthcheck. Disposition: **Accepted** by the operator on 2026-12-12 (AUDIT-1.0.15 correctives),
   conditional on that use.
 
+### dpkg: CVE-2026-91094 (HIGH; Debian `affected`)
+
+- **What:** arbitrary file modification or deletion through symlink traversal in quilt-format source-package handling
+  (scan title; filed against source package `dpkg`, flagged on the image's binary `dpkg` 1.22.22).
+- **Reach:** quilt-format handling belongs to `dpkg-source` (`dpkg-dev` / `libdpkg-perl`). The image has neither
+  package, no `dpkg-source` and no `Dpkg` Perl modules: the Python base image installs `dpkg-dev` only to build Python
+  and then purges it. The binary `dpkg` that is present serves the image's own package layer at build time. The
+  entrypoint and the backend never invoke any `dpkg` tool at runtime. **No reachable path was identified.**
+- **Limits:** the reach is inferred from the advisory title, and the advisory text was not read. If the flaw also lies
+  in a code path of the binary `dpkg` (for example unpacking a crafted package), that path is still not run by
+  DownloadPulse at runtime, but this record does not establish that the binary is unaffected.
+- **Evidence:** the named component (`dpkg-source`) is **absent from image**. The flagged binary package is present
+  with no runtime invocation identified (SBOM, dpkg status, merged layer listing of both exact children; source read
+  of `entrypoint.sh` and `backend/`).
+- **Exit:** Debian publishes a fixed `dpkg`, or the image gains `dpkg-dev` / `libdpkg-perl` / `dpkg-source`, or
+  DownloadPulse or its entrypoint starts invoking `dpkg` tools at runtime. Disposition: **Accepted** by the operator on 2026-12-18 (AUDIT-1.0.18 R3-D2), subject to reconciliation against the final image identities of the next required CI.
+
+### glibc: CVE-2026-146838 (HIGH; Debian `affected`)
+
+- **What:** `MB_CUR_MAX` is reported as 1 for the CP1255 character set (scan title; `libc6` and `libc-bin`
+  2.41-12+deb13u6). A program running in a CP1255 locale can size multibyte buffers too small.
+- **Reach:** a CP1255 locale must be active. The image's only compiled locale is `C.utf8`. It has no
+  `locale-archive`, no `locales` package and no `/usr/share/i18n` charmaps, so no CP1255 locale exists or can be built
+  from the image's contents. The image sets `LANG=C.UTF-8`. Native tools that DownloadPulse spawns through its
+  process owner run with `LC_ALL=C`. aria2 and the Usenet service inherit the container's `C.UTF-8`. Python decodes
+  CP1255 with its own codec, not glibc's. glibc's iconv `CP1255` converter *is* present: libxml2 could load it for an
+  XML document declaring that encoding, and aria2 is the only native libxml2 consumer, with DownloadPulse disabling
+  `follow-metalink`. **No reachable path was identified. Unreachability is not proven.**
+- **Limits:** the reach is inferred from the advisory title. Whether the flaw also affects iconv conversion through
+  the present `CP1255` converter, rather than only a CP1255 locale's `MB_CUR_MAX`, is not established. An operator
+  who supplies `LOCPATH` and a compiled CP1255 locale, and sets `LANG` / `LC_*` to it, is outside this record.
+- **Evidence:** affected library and the CP1255 iconv converter **present, but no reachable path identified**; no
+  CP1255 locale is present (SBOM, dpkg status, merged layer listing and image configuration of both exact children;
+  source read of the process environments).
+- **Exit:** Debian publishes a fixed `glibc`, or the image gains a CP1255 locale (`locales`, `locales-all`, a
+  `locale-archive` or a compiled `*.CP1255` locale), or DownloadPulse starts selecting a non-UTF-8 locale or feeding
+  CP1255 data to a native iconv consumer, or the advisory proves to affect iconv conversion. Disposition: **Accepted** by the operator on 2026-12-18 (AUDIT-1.0.18 R3-D2), subject to reconciliation against the final image identities of the next required CI.
+
 ### util-linux: CVE-2026-76642, -78408, -78409, -78410; systemd: CVE-2026-16742; acl: CVE-2026-54369; ncurses: CVE-2025-69720; perl: CVE-2026-9538 (HIGH)
 
-- **Reach:** none is reachable by DownloadPulse's runtime.
+- **Reach:** no path from DownloadPulse's runtime to any of them was
+  identified. The util-linux set-id condition below is pending the next CI image's
+  evidence.
   - The util-linux flaws need setuid `mount`, a privileged `nsenter` or an
-    fstab user entry. The image has no setuid or setgid file, and DownloadPulse
-    runs as uid 99.
+    fstab user entry. DownloadPulse runs as uid 99 (the `PUID` account).
+    **Corrected premise (AUDIT-1.0.18 R3-D2, 2026-12-18):** this entry said
+    "The image has no setuid or setgid file". That was **false** in every
+    image up to and including core `a756f3b7`: on both architectures `mount`,
+    `umount`, `su`, `newgrp`, `chfn`, `chsh`, `gpasswd` and `passwd` were
+    setuid-root and `chage`, `expiry` and `unix_chkpwd` setgid (merged-layer
+    listing of the qualified children, AUDIT-1.0.18 R3-D2 packet,
+    `evidence/setid-files-{amd64,arm64}.tsv`). Its own exit condition ("a
+    setuid file") was therefore met.
+    **Corrective:** the Dockerfile's final filesystem operation, after every
+    package installation and file copy, clears the setuid and setgid bits of
+    every regular file on the image root filesystem
+    (`find / -xdev -type f -perm /6000 -exec chmod ug-s {} +`) and fails the
+    build if one remains (`test -z "$(find / -xdev -type f -perm /6000 -print -quit)"`).
+    Only those two bits change: executable bits, owners, groups and directory
+    modes (a directory's setgid included) stay as installed. Nothing in the
+    runtime depends on the removed bits: the entrypoint's privileged phase
+    already runs as root and ends in `gosu`, and nothing DownloadPulse runs
+    afterwards (the backend, aria2, the Usenet service, FFmpeg, 7-Zip, unrar,
+    rsync, zstd, the `curl` healthcheck) invokes `su`, `mount`, `umount`,
+    `newgrp`, `passwd`, `chage`, `chfn`, `chsh`, `gpasswd`, `expiry` or
+    `unix_chkpwd`.
+    **Required evidence, pending:** the merged-layer set-id listing of both
+    architectures of the next required CI image is empty. The listing covers
+    regular-file entries **and hard-link entries** (tar type `h`) whose mode has
+    `0o6000` set. It should also show the formerly set-id paths still present at
+    `0o755`, so the empty listing is shown to come from the strip, not from a
+    package change. Until that image proves it, this premise is **pending
+    verification, not restored**, and this acceptance stands on the corrective's
+    evidence only.
+    *Not examined this cycle:* file capabilities (`security.capability`
+    extended attributes), a separate privilege route that this corrective and its
+    evidence do not cover.
   - The systemd flaw is in `systemd-homed`, which the image does not contain.
-  - The acl flaw needs a privileged caller on an attacker-controlled path. The
-    root phase of the entrypoint runs only `chown`, which does not use libacl.
+  - The acl flaw needs a privileged caller on an attacker-controlled path.
+    **Corrected (AUDIT-1.0.18 R3-D2):** this entry said the root phase of the
+    entrypoint "runs only `chown`". It runs, as root: `getent` and `cut`
+    (`entrypoint.sh:32,38,48,56`), `groupadd` (`:34`), `useradd` (`:51`), `id`
+    (`:69,72`), `usermod` (`:71`), the shell's `umask` (`:86,88`), `chown`
+    (recursively on `/app/data` and `/app/config`, `:101`; on `/download`, or
+    recursively when `CHOWN_DOWNLOADS_RECURSIVE=true`, `:108,112`), `chmod`
+    (`:117,120`) and finally `gosu` (`:129`), which drops to the runtime
+    account (`exec "$@"` instead, as root, only for an explicit `PUID=0`,
+    `:127`). The ownership and mode targets are DownloadPulse's own state and
+    the download mount. Whether a libacl consumer among them is reachable on an
+    attacker-controlled path is not re-established by this correction.
   - The ncurses flaw is in the `infocmp` CLI, which nothing runs.
   - The perl flaw is in `Archive::Tar`, which the image does not install.
     `perl-base` serves dpkg, and DownloadPulse reads TAR with Python.
 - **Exit:** Debian publishes each fix (perl's is `postponed` by Debian), or
-  any condition above changes (a setuid file, `systemd-homed`, a libacl
-  consumer run as root, `infocmp` use, or `Archive::Tar` installed).
+  any condition above changes (a setuid or setgid regular file in the image,
+  `systemd-homed`, a libacl consumer run as root on an attacker-controlled
+  path, `infocmp` use, or `Archive::Tar` installed).
   Disposition: **Accepted** by the operator on 2026-12-12 (AUDIT-1.0.15
-  correctives), conditional on those absences.
+  correctives), conditional on those absences. Its set-id premise was found
+  false and corrected under operator disposition (a) on 2026-12-18
+  (AUDIT-1.0.18 R3-D2); the acceptance's set-id condition is pending the
+  required image evidence above.
 
 ## 4d. Python dependencies with an advisory and no fixed release
 

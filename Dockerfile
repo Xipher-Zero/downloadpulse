@@ -191,8 +191,21 @@ RUN chmod +x /entrypoint.sh
 # and downloads. The application, its frontend, the bundled Usenet service and
 # the license files stay root-owned as they were copied and installed, so the
 # account that runs them can never change them.
+#
+# Then no regular file keeps a setuid or setgid bit (AUDIT-1.0.18 R3-D2
+# set-id corrective; docs/SUPPLY_CHAIN_POLICY.md §4c). Debian's packages install
+# setuid-root mount, umount, su, newgrp, chfn, chsh, gpasswd and passwd and setgid
+# chage, expiry and unix_chkpwd. Nothing in the image needs them: the entrypoint's
+# privileged phase already runs as root and drops privilege with gosu, and nothing
+# DownloadPulse runs afterwards gains privilege. This is the final filesystem
+# operation of the image: no later RUN or COPY installs or copies a file. Only the
+# two mode bits are cleared -- every executable bit, owner, group and directory mode
+# (a directory's setgid included) stays as installed -- and the build fails if any
+# set-id regular file remains on the image root filesystem.
 RUN mkdir -p /app/data /app/data/usenet /app/config /download && \
-    chown -R 99:100 /app/data /app/config /download
+    chown -R 99:100 /app/data /app/config /download && \
+    find / -xdev -type f -perm /6000 -exec chmod ug-s {} + && \
+    test -z "$(find / -xdev -type f -perm /6000 -print -quit)"
 
 # The exact source revision this image was built from, read by the running
 # application's build identity (core.version.read_build_revision).

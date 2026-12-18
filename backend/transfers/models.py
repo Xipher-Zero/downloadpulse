@@ -384,6 +384,14 @@ class TransferRequest:
     # ``core.presentation_safety.safe_original_resource_url``. Not identity; never
     # fetched. Written only when set.
     origin: str = field(default="", metadata={"omit_empty": True})
+    # Provenance (AUDIT-1.0.18 R1-1): the integration whose ``manifest`` produced
+    # this request, stamped by core -- and only by core -- when it decomposes a
+    # resource into its members (``TransferEngine`` decomposition), overwriting
+    # whatever the manifest wrote; empty for everything an operator, a client
+    # or an edge submitted. A claim an integration makes only on its own member
+    # address (``ProviderApplicability.member_hosts``) holds only where this
+    # names that integration. Not identity; never shown. Written only when set.
+    producer: str = field(default="", metadata={"omit_empty": True})
     # Call-scoped facts core attaches to the copy of a request it hands a provider for
     # ONE call -- never persisted (``codec`` writes no field marked ``call_scoped``),
     # never identity, never compared, never shown:
@@ -401,6 +409,12 @@ class TransferRequest:
     # provider's own read of a private-LAN source uses this, never the consent alone;
     # the consent itself is left exactly as admission recorded it.
     local_network_permitted: bool = field(default=False, compare=False, metadata={"call_scoped": True})
+    # and, for a member handed to the very integration that produced it
+    # (``producer``), the durable resource of the parent request it was
+    # decomposed from (``_engine_base._with_context``): what that integration
+    # binds its own member address to. ``None`` for anything else.
+    produced_from: "ProviderResource | None" = field(default=None, repr=False, compare=False,
+                                                     metadata={"call_scoped": True})
 
     def as_submitted(self) -> tuple[str, "str | bytes | StagedPayload"]:
         """``(kind, payload)`` of the resource as its operator submitted it: for

@@ -127,11 +127,17 @@ class TransferEngine(_RecoveryTransferEngine):
             raise
 
     @staticmethod
-    def _split_member_credentials(entries):
+    def _split_member_credentials(entries, producer: str):
+        """Decomposition's admission of ``producer``'s manifest ``entries``:
+        each member request (and alternate) is stamped with the integration
+        that produced it (``TransferRequest.producer``) -- core's fact,
+        replacing anything the manifest said -- and its credentials are split
+        exactly like a submission's."""
         sanitized, supplied = [], []
         for entry in entries:
             requests = []
             for alternate, request in manifest_member_requests(entry):
+                request = replace(request, producer=str(producer))
                 payload, values = split_user_supplied(request.payload)
                 if values:
                     request = replace(request, payload=payload)
@@ -368,7 +374,7 @@ class TransferEngine(_RecoveryTransferEngine):
             if provider.identifies(record.resolvable) is False:
                 return None
             identified = await asyncio.wait_for(
-                provider.identify(await self._with_context(record.transfer_id, record.resolvable, provider)),
+                provider.identify(await self._with_context(record.transfer_id, record.resolvable, provider, record=record)),
                 IDENTIFICATION_TIMEOUT_SECONDS)
         except Exception as exc:
             logger.debug("identification unavailable provider=%s request=%s: %s",
@@ -799,7 +805,7 @@ class TransferEngine(_RecoveryTransferEngine):
                 # A speculative backup preparation says so on the request it hands the provider
                 # (``TransferRequest.speculative``), never through ambient state.
                 result = await provider.resolve(replace(
-                    await self._with_context(record.transfer_id, record.resolvable, provider), speculative=True))
+                    await self._with_context(record.transfer_id, record.resolvable, provider, record=record), speculative=True))
             result = self._authoritative_provider_result(provider.descriptor.id, result,
                                                          request_kind=record.resolvable.kind)
             observation = result.observation
@@ -940,7 +946,7 @@ class TransferEngine(_RecoveryTransferEngine):
         that has such capacity there -- while DownloadPulse holds a backup on
         that provider reclaims ONE backup and retries ONCE; anything else,
         or a second refusal, is the ordinary refusal."""
-        resolvable = await self._with_context(record.transfer_id, record.resolvable, provider)
+        resolvable = await self._with_context(record.transfer_id, record.resolvable, provider, record=record)
 
         def call():
             return provider.resolve_cached(resolvable) if cached else provider.resolve(resolvable)
@@ -1486,7 +1492,7 @@ class TransferEngine(_RecoveryTransferEngine):
                     return first_commitment
                 # Decomposition is an admission boundary: a member resource
                 # that carries credentials is split exactly like a submission.
-                entries, supplied = self._split_member_credentials(entries)
+                entries, supplied = self._split_member_credentials(entries, provider.descriptor.id)
                 entries = tuple({
                     _engine_base.codec.dump(entry): entry for entry in entries
                 }.values())

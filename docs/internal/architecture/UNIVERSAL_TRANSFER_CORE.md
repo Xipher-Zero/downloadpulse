@@ -339,7 +339,63 @@ alone classifies the answer: `ResolutionResult.identification` is stamped by cor
 one provider-result boundary (`_authoritative_provider_result`) from core's own
 classification, never from the provider. A provider result that sets the flag itself is
 an invalid adapter answer (`INVALID_ADAPTER_RESPONSE`), as a provider-set `declined` is;
-the capability and the provider's facts are not that classification.
+the capability and the provider's facts are not that classification. An identity-only answer
+can join an owner only through resolver-attested identity (`_identity_only`), so only a
+provider whose name and size are genuinely exact identity may declare it. Since AUDIT-1.0.18
+R1-2 no shipped provider does: AllDebrid, its only declarer, no longer identifies (a
+`link/infos` name and size are metadata, never proof). The orchestration is unchanged and
+provider-neutral (`tests/test_early_source_identification.py` drives it through a
+test-boundary attesting provider).
+
+**Member-address provenance (AUDIT-1.0.18 R1-1).** When core decomposes a resource into its
+members (the one `Manifest.manifest` call, `transfers/engine.py`), it stamps every member
+request and alternate with the integration that produced it (`TransferRequest.producer`,
+durable in the request JSON, written only when set: no schema change), replacing anything the
+manifest wrote; nothing an operator, client or edge submits carries one. An integration that
+addresses its own members by an address of its own declares that claim as
+`ProviderApplicability.member_hosts`, and the registry's one claim point
+(`IntegrationRegistry._applicability_for` → `_member_provenance`, read by selection,
+eligibility, collection authority, held claimants, scope/collection declarations and
+conditional claims, on both engine stacks) holds it only where `producer` names that same
+integration (then it is a `SPECIALIZED`, `READY` claim); otherwise core drops it and the
+request is an ordinary link. For a member handed to its own producer, core also attaches the
+parent request's durable resource for that one call (`TransferRequest.produced_from`,
+call-scoped, never persisted, stripped from what the provider returns; `_with_context(...,
+record=)` → `_produced_from`, `TransferRepository.request_resource`), so the producer can bind
+the member to the very resource it was decomposed from. Core compares integration identities
+only; it names no provider and reads no resource context. Restart and restore read the same
+durable stamp and parent binding; a re-fan-out rewrites member payloads with the stamp.
+
+*Known limits* (accepted with AUDIT-1.0.18 R1-1, operator disposition (c) + (b′), 2026-12-18):
+
+1. *Adopted by AllDebrid only.* AllDebrid's delayed-generation member address is the one
+   member form declared as `member_hosts` and bound to its parent resource. Debrid-Link
+   (`seedbox/list?ids=&file_id=`), TorBox (`requestdl` members) and Premiumize (cloud and
+   immediate members) still claim their pre-existing (1.0.17) member-address forms as
+   ordinary specialized claims, honoured from any submission (V1 C-4; the Integration-only
+   exposure V1 describes). **Named future maintenance objective: "producing-provider
+   provenance for Debrid-Link, TorBox and Premiumize"** -- each declares its member form as
+   `member_hosts` (and binds it to its parent resource where it carries one), with a
+   provenance backfill (or an equivalent re-fan-out) for their existing 1.0.17-era member
+   rows, which carry no `producer`.
+2. *Individual handoff.* A member handed to a transfer of its own (`hand_off_members`) keeps
+   its `producer` but has no parent request there, so a delayed-generation member handed off
+   would be refused by AllDebrid's parent binding (`UNSUPPORTED_REQUEST`, never retried). Not
+   known to be reachable in practice, but reachable in principle: Individual grouping is
+   decided from the first claimant (`names_collection`, `scope_choices`), so a
+   collection-naming first claimant (a media provider, say) whose route is exhausted and
+   fails over to AllDebrid, answering with a delayed generation, would hand off such a
+   member. It fails closed, with no security effect.
+3. *Pre-candidate member rows.* A delayed member persisted by a pre-release 1.0.18 build
+   (none shipped; 1.0.17 had no AllDebrid delayed members) carries no `producer` until its
+   root fans out again.
+4. *Downgrade: 1.0.18 data cannot be read by 1.0.17.* Core stamps `producer` on every
+   manifest member of every integration (Real-Debrid, TorBox, Debrid-Link, Premiumize,
+   AllDebrid, Multimeta, media and remote-file collections), not only AllDebrid's. 1.0.17
+   decodes a request as `TransferRequest(**data)`, which has no `producer` field, so it
+   raises `TypeError` on every member row 1.0.18 writes or fans out again. This is the same
+   class as `grouping` and `origin` (released in 1.0.15); no downgrade support is
+   documented for any release.
 
 **Call-scoped local-network permission (1.0.17).** A request's private-LAN admission
 consent (`TransferRequest.local_network_consent`) is a durable fact of the submission,
@@ -625,9 +681,26 @@ target to learn identity.
 
 Every candidate reaches exactly one path:
 
-- **A — authoritative identity.** Strong integrity or
-  `ResolverArtifactIdentityEvidence` decides without byte sampling (AllDebrid's
-  resolver-attested fast path).
+- **A — authoritative identity.** In the shipped tree this is **strong integrity
+  only**: a strong digest decides without byte sampling. Resolver attestation
+  (`EvidenceKind.RESOLVER_ATTESTED`: `ResolverArtifactIdentityEvidence` with a
+  non-empty, provider-asserted `resolved_name` and an exact positive size, on both
+  candidates; `mirrors._resolver_attested_evidence`) remains a core contract, but
+  since 1.0.18 no shipped provider states it. A provider-reported name and size are
+  not such evidence: C1/C3 (Debrid-Link, Real-Debrid) and AUDIT-1.0.18 R1-2
+  (AllDebrid, Premiumize) removed it from every debrid adapter, so their links
+  reach B like any other source; the former "AllDebrid resolver-attested fast
+  path" no longer exists. The remaining emitters (General HTTP, FTP, rsync, SCP)
+  state an `object_coordinate` with an empty name. A coordinate is an address, never
+  proof: it only makes two routes of the same source pairable (`pairing_failure`),
+  and such a pair always proves itself by B/C material evidence.
+  *Upgrade transition (known limit, accepted as C1/C3 accepted it).* Candidates
+  stored before 1.0.18 keep the evidence they were decoded with, and a 1.0.17
+  identification decision may still be owed across the upgrade
+  (`_engine_recovery._identification_decision`). Two such pre-upgrade AllDebrid or
+  Premiumize candidates can therefore still meet as resolver-attested and merge two
+  links once. It is bounded and one-time: new candidates and every refresh carry no
+  evidence, and attestation needs it on both sides.
 - **B — immediate transport evidence.** `CandidateSampling.fingerprint()` returns
   an `ArtifactFingerprint` (public HTTP(S), anonymous FTP).
 - **C — access-gated transport evidence.** `fingerprint()` returns the neutral
@@ -1209,6 +1282,19 @@ unchanged. Core owns the rest:
   artifact carried, so a waiting artifact never occupies an execution slot.
   The recovery audit records entering and leaving a preparation, not each
   poll; the recovery claim of each poll turn is the ordinary per-turn claim.
+- *Deadline ownership split* (AUDIT-1.0.18 R1-D1, accepted temporarily by the
+  operator 2026-12-18). Core owns the absolute deadline of every refresh and
+  re-resolution preparation above. A request's FIRST resolution answered
+  `PREPARING` is not a refresh preparation: it is the request's resource on the
+  ordinary resource poll, and a provider bound on it is the provider's own
+  (AllDebrid writes its delayed generation's deadline into the resource context
+  and ends it in `observe`; `docs/internal/architecture/ALLDEBRID_HOST_RUNTIME.md`
+  "Preparation deadline: two owners"). The same ten-minute bound thus has two
+  owners. Liveness holds on both paths, and 1.0.18 does not change the recovery
+  architecture again to remove the drift. **Future obligation:** when the
+  preparation contract is next changed, core applies the one preparation
+  deadline to request-side `PREPARING` too, and the provider reports the bound
+  (`time_left`) only.
 
 Owner map:
 

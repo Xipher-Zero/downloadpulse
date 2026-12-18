@@ -3208,6 +3208,14 @@ class TransferRepository:
         async with get_db() as db:
             return await failed_unverified_target(db, request_id)
 
+    async def request_resource(self, request_id: str) -> ProviderResource | None:
+        """The durable provider resource bound to request ``request_id``
+        (``transfer_requests.resource``), or ``None``: what a member's parent
+        was resolved to, the resource its members were decomposed from."""
+        async with get_db() as db:
+            row = await db.fetchone("SELECT resource FROM transfer_requests WHERE id=?", (request_id,))
+        return codec.resource(codec.load(row["resource"])) if row and row["resource"] else None
+
     async def bound_route_provider(self, request_id: str) -> str | None:
         """Return the provider owning this request's route: the latest durable
         route attempt, else the transfer's collection route binding. A

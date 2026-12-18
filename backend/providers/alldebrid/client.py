@@ -60,7 +60,14 @@ def delayed_address(delayed_id: str, link: str) -> str:
     ``link/delayed`` endpoint WITHOUT the API key, naming AllDebrid's
     generation id and the hoster link it was started for. It is the payload
     of the one member a delayed generation decomposes into -- persisted and
-    routed back to AllDebrid, useless without the account. The download link
+    routed back to AllDebrid. It is NOT harmless because it holds no key: every
+    principal of a DownloadPulse server shares the server's one AllDebrid
+    account, so the address names a generation on that shared account and its
+    shape alone confers nothing (AUDIT-1.0.18 R1-1). It is honoured only as a
+    member AllDebrid's own manifest produced (``TransferRequest.producer``,
+    core's claim point) and bound to the parent resource it was decomposed
+    from (``AllDebridProvider._bound_member``); submitted, or inside a
+    metalink, it is an ordinary link. The download link
     it yields is read on demand (``AllDebridService.delayed_link``); the
     hoster link is what a later refresh unlocks again, exactly as for a link
     AllDebrid unlocked at once."""

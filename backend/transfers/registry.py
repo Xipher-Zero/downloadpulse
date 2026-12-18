@@ -9,6 +9,7 @@ import logging
 from transfers.applicability import (
     AcquisitionScope,
     ApplicabilityClass,
+    ApplicabilityReadiness,
     ApplicabilityUnresolved,
     ProviderApplicabilityInput,
     assess_provider_applicability,
@@ -241,10 +242,30 @@ class IntegrationRegistry:
         # neutral applicability value. Static sources retain the Item 6
         # snapshot contract; providers with neither use request_types only.
         if isinstance(provider, RequestApplicabilitySource):
-            return provider.applicability_for(request)
-        if isinstance(provider, ApplicabilitySource):
-            return provider.applicability
-        return None
+            facts = provider.applicability_for(request)
+        elif isinstance(provider, ApplicabilitySource):
+            facts = provider.applicability
+        else:
+            return None
+        return IntegrationRegistry._member_provenance(provider, request, facts)
+
+    @staticmethod
+    def _member_provenance(provider: Provider, request: TransferRequest, facts):
+        """THE claim point's provenance rule (AUDIT-1.0.18 R1-1): a claim on a
+        provider's own member address (``ProviderApplicability.member_hosts``)
+        holds only for a member that same provider's manifest produced --
+        core's stamp, ``TransferRequest.producer`` -- and nothing else. Every
+        routing question (selection, eligibility, collection authority, held
+        claimants, scope and collection declarations, conditional claims)
+        reads applicability through here, on every engine stack. Integration
+        identities are compared, never named."""
+        members = tuple(getattr(facts, "member_hosts", ()) or ())
+        if not members:
+            return facts
+        if str(getattr(request, "producer", "") or "") == provider.descriptor.id:
+            return replace(facts, specialized_hosts=tuple(facts.specialized_hosts) + members, specialized=True,
+                           readiness=ApplicabilityReadiness.READY, member_hosts=())
+        return replace(facts, member_hosts=())
 
     @staticmethod
     def entitlement_for(provider: Provider, request: TransferRequest) -> bool | None:

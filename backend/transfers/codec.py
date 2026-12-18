@@ -70,6 +70,7 @@ def request(value: dict) -> TransferRequest:
     data.pop("context", None)
     data.pop("speculative", None)
     data.pop("local_network_permitted", None)
+    data.pop("produced_from", None)
     payload = data["payload"]
     if isinstance(payload, dict) and "$staged" in payload:
         data["payload"] = StagedPayload.from_context(payload["$staged"])

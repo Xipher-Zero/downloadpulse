@@ -88,7 +88,10 @@ def test_container_default_identity_contract_is_99_100() -> None:
     assert "chown -R 99:100 /app /download" not in dockerfile
     ownership = [line.strip() for line in dockerfile.splitlines()
                  if re.search(r"\bchown\b|--chown|\bchmod\b", line) and not line.lstrip().startswith("#")]
-    assert ownership == ["RUN chmod +x /entrypoint.sh", "chown -R 99:100 /app/data /app/config /download"]
+    # The final filesystem operation also clears setuid/setgid bits of regular
+    # files only (AUDIT-1.0.18 R3-D2 set-id corrective): no owner or other mode changes.
+    assert ownership == ["RUN chmod +x /entrypoint.sh", "chown -R 99:100 /app/data /app/config /download && \\",
+                         "find / -xdev -type f -perm /6000 -exec chmod ug-s {} + && \\"]
 
 
 def test_frontend_docs_state_the_single_owner_invariants_with_no_recorded_deviations() -> None:
