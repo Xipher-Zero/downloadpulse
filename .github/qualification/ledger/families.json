@@ -4682,7 +4682,9 @@
       "evidence": [
         "ledger: 50149545022/1",
         "gate9-packets/1.0.18-c7-unit-alignment-oracle/evidence/ci/shard4-trace-network-phases.txt (per-phase timings; the trace artifact expires)",
-        "release-1.0.18/STATE.md (Combined push CI 9b14e0b7)"
+        "release-1.0.18/STATE.md (Combined push CI 9b14e0b7)",
+        "gate9-packets/1.0.18-fh3-locale-setup/",
+        "gate9-packets/1.0.18-fh4-request-timing/"
       ],
       "correction": null,
       "closure": null,
@@ -4695,6 +4697,203 @@
           "date": "2026-12-17",
           "status": "unresolved",
           "note": "1.0.18 combined push 9b14e0b7: new family; failed operation established from trace and source; stall cause open"
+        },
+        {
+          "date": "2026-12-17",
+          "status": "unresolved",
+          "note": "FH-3 (b52eb84e) moved the six specs' layout setup off the live catalog timer; FH-4 (fc1f12c0) adds qualification request timing, logged only in failing shards' container logs. after the FH-5 rebalance the case ran in browser-runtime 9/11 and passed in 50177875216 (job 154742696926) and 50186408656 (job 154772175334); FH-3 also changed the case (now :221): no evidence about the historical ~7 s stall, which stays unresolved (operator: a later green run is not proof)"
+        }
+      ]
+    },
+    {
+      "id": "pt-1018-help-label-count-oracle",
+      "title": "Help label-map count oracle still expected 816 spans / 546 control after C4 added the Help span 'Consolidated · Match pending:'",
+      "status": "corrected",
+      "kind": "deterministic",
+      "domain": "pytest",
+      "members": [
+        {
+          "case_id": "tests/test_localization_catalogs.py::test_ws5_a_well_formed_planned_catalog_passes_and_its_gaps_are_debt_not_errors",
+          "signature_id": "sha256:baca77dccd2130d3fe606730a561b62ec20cd602e47abd40075cbf17d6ead80e"
+        }
+      ],
+      "design": "stale oracle: report['labels'] pins the English Help <b>-span counts; C4 (847a906a, operator-approved) added <b>Consolidated · Match pending:</b> to help.howitworks.what_status_words.done and mapped it in frontend/i18n/en.labels.json as kind control (status.consolidated_match_pending); validate.mjs counts label-map entries deterministically. C4's qualification did not run this test. Same oracle went stale in 1.0.16 (observations.jsonl:560)",
+      "cause": {
+        "classification": "the oracle contradicts the approved C4 Help text; the catalogs and validator behave as designed",
+        "confidence": "established"
+      },
+      "materiality": "1 execution (50177875197/1, contract 2/8, job 154742697269); classifier CANDIDATE_REGRESSION: all 24 candidate isolated runs failed with the identical assertion, 0/24 on the anchor 9b14e0b7, but the classifier split them into two signatures (10 sha256:baca77dc..., 14 sha256:dcf96619...) because pytest prints the dict's 'Differing items' lines in varying order; that split forced the 16-run discriminator stage (separate pending classifier objective, not this family)",
+      "rationale": "Deterministic by construction (local single run on fc1f12c0 fails 817 vs 816; validate.mjs on the real catalogs: no errors, 817/547, all 18 locales). Corrected test-only by FH-6 (operator APPROVED tree 64a97475); the required Tests run on the correcting commit passed with the test included",
+      "evidence": [
+        "ledger: 50177875197/1",
+        "gate9-packets/1.0.18-fh6-help-span-oracle/ (PACKET.md, INDEPENDENT-REVIEW.md, evidence/before.*, after.*, ci/)"
+      ],
+      "correction": {
+        "commit": "ee2919b3645ceb00df9516d32bb362e9f70bdb98",
+        "description": "1.0.18 FH-6: oracle 816→817 spans, 546→547 control, with C4's span named"
+      },
+      "closure": {
+        "qualification_runs": [
+          "Tests 50186408574 on ee2919b3 (success)"
+        ],
+        "rationale": "deterministic stale oracle; the required Tests run containing the correction passed. Standing rule (operator 2026-12-17): changes to Help <b> spans or en.labels.json include this test in their focused qualification",
+        "closed_at": "2026-12-18T00:20:23Z"
+      },
+      "residual": "Classifier dictionary-ordering signature split: separate pending maintenance objective (not authorized)",
+      "related": [
+        "be-1016-stale-contract-oracles"
+      ],
+      "history": [
+        {
+          "date": "2026-12-17",
+          "status": "corrected",
+          "note": "1.0.18: new family from fc1f12c0; corrected by FH-6 ee2919b3; Tests 50186408574 passed"
+        }
+      ]
+    },
+    {
+      "id": "pt-1018-desktop-local-port-move-409",
+      "title": "Desktop local-port move answered 409 instead of 200 (not reproduced)",
+      "status": "unresolved",
+      "kind": "intermittent",
+      "domain": "pytest",
+      "members": [
+        {
+          "case_id": "tests/test_v114_desktop_local_port.py::test_local_port_serves_the_application_and_moves_at_once",
+          "signature_id": "sha256:243ef0dc7c4f87c1b3f50713504ded554d92c2402965f3b0de67902f6e82f9d0"
+        }
+      ],
+      "design": "the test picks both ports with free_port() up front (:75) and releases them; the second is bound only by the PUT /api/settings/local-port move (:90)",
+      "cause": {
+        "classification": "not established; a possible mechanism (another process on the runner taking the released second port before the move) is source reading only",
+        "confidence": "unknown"
+      },
+      "materiality": "1 execution (50177875197/1, contract 7/8, job 154742697303); classifier INCONCLUSIVE: did not reproduce in 8 candidate isolated runs (anchor 8 runs clean); passed in 50186408574 (ee2919b3), which proves nothing about the cause",
+      "rationale": "First observation of this case. No correction: the mechanism is neither established nor shown material. Kept open per operator (a later green run is not proof)",
+      "evidence": [
+        "ledger: 50177875197/1",
+        "gate9-packets/1.0.18-fh6-help-span-oracle/evidence/ci/job-154742697303.log"
+      ],
+      "correction": null,
+      "closure": null,
+      "residual": "Reconsider on recurrence; establish whether the 409 is the port-in-use refusal before any change",
+      "related": [],
+      "history": [
+        {
+          "date": "2026-12-17",
+          "status": "unresolved",
+          "note": "1.0.18 fc1f12c0: new family, record only"
+        }
+      ]
+    },
+    {
+      "id": "br-1018-activity-filter-overlay-390-apply",
+      "title": "Activity Log filter panel at 390px: panel not within the window and Apply out of reach (not reproduced)",
+      "status": "unresolved",
+      "kind": "intermittent",
+      "domain": "browser",
+      "members": [
+        {
+          "case_id": "activity-log-filter-overlay.spec.js › narrow (390px): Search and the control stay one row; the panel stacks its columns inside the window, Apply in reach; leaving the page discards a draft",
+          "signature_id": "sha256:20e77f82aa5352cb3e96539186fee0d6a85d5249f9b4de20706db4e5c096000d"
+        }
+      ],
+      "design": "geometry oracle (:349-355): inside = the panel box lies within the window; apply = Apply's bottom within innerHeight and its top at or below the panel top; sampled once after the click",
+      "cause": {
+        "classification": "not established",
+        "confidence": "unknown"
+      },
+      "materiality": "1 execution (50177875216/1, shard 11/11, job 154742696978); classifier INCONCLUSIVE: 0/8 candidate isolated runs; anchor stage skipped by FH-5 anchor-needed (verdict-preserving); passed in 50186408656 (ee2919b3), which proves nothing",
+      "rationale": "Received {apply:false, inside:false} at 22:58:24. FH-4 qualification timing on that shard's open container: event-loop delays 267 ms (22:59:53), 418 ms (23:00:04), 294 ms (23:04:29), no slow-request or stream line: no FH-4 line above its thresholds at the failure time (the spec also serves /api/events from a fixture); no causal claim",
+      "evidence": [
+        "ledger: 50177875216/1",
+        "gate9-packets/1.0.18-fh6-help-span-oracle/evidence/ci/ (job-154742696978.log, browser-11of11-containers/)"
+      ],
+      "correction": null,
+      "closure": null,
+      "residual": "Reconsider on recurrence (whether the panel was still animating when sampled is not known)",
+      "related": [],
+      "history": [
+        {
+          "date": "2026-12-17",
+          "status": "unresolved",
+          "note": "1.0.18 fc1f12c0: new family, record only"
+        }
+      ]
+    },
+    {
+      "id": "br-1018-group-launcher-chooser-escape",
+      "title": "Downloads group launcher: the chooser stayed visible after Escape (not reproduced)",
+      "status": "unresolved",
+      "kind": "intermittent",
+      "domain": "browser",
+      "members": [
+        {
+          "case_id": "group-candidates.spec.js › Downloads: clicking the group launcher opens only the chooser, never Details (regression protection)",
+          "signature_id": "sha256:5e7361e826897cb79a130291d23340b2f0ad58a5eec427ff0085b6aeb27a875c"
+        }
+      ],
+      "design": "after a click on the launcher, page.keyboard.press('Escape') then expect('.dp-group-candidate-menu').toBeHidden() within 8 s (:513-514); the dialog stayed visible for all 20 polls",
+      "cause": {
+        "classification": "not established (whether Escape reached the chooser, e.g. focus elsewhere, is not known)",
+        "confidence": "unknown"
+      },
+      "materiality": "1 execution (50186408656/1, shard 3/11, job 154772175352); classifier INCONCLUSIVE: 0/8 candidate isolated runs; anchor stage skipped (anchor-needed); first observation of this case",
+      "rationale": "Same spec has prior chooser-interaction families (related); not merged: no shared mechanism established. Candidate hypothesis only (not tested): the earlier recorded observation in br-group-candidates-enter-row-details that Escape does not close a still-loading menu",
+      "evidence": [
+        "ledger: 50186408656/1",
+        "Browser Runtime 50186408656 job 154772175352 log"
+      ],
+      "correction": null,
+      "closure": null,
+      "residual": "Reconsider on recurrence",
+      "related": [
+        "br-group-candidates-enter-row-details",
+        "br-group-candidates-launcher-first-render"
+      ],
+      "history": [
+        {
+          "date": "2026-12-17",
+          "status": "unresolved",
+          "note": "1.0.18 ee2919b3: new family, record only"
+        }
+      ]
+    },
+    {
+      "id": "br-1018-settings-window-slide-motion-unsettled",
+      "title": "Settings compact window slide: the 45 s test timeout expired inside settle() late in the test",
+      "status": "unresolved",
+      "kind": "intermittent",
+      "domain": "browser",
+      "members": [
+        {
+          "case_id": "settings-contextual-navigation.spec.js › the window slides only when a choice moves it, the same way as the panel: neighbours, edges, Previous and Next, into either end",
+          "signature_id": "sha256:661febe121a79efe067f96a3478d6c25152ea2a1dd67c225870d61e6354c22ba"
+        }
+      ],
+      "design": "settle() (:40-43) awaits motionSettled (motion-settled.js:15-20, an expect.poll with Playwright's default poll timeout) then two animation frames; the failure was the whole test's 45 s timeout expiring inside settle() called from choose() at :854, after 45 851 ms",
+      "cause": {
+        "classification": "not established; the test routinely uses most of its budget (passed in 37.7 s on fc1f12c0, 30.8 s on 9b14e0b7), so slow progress across the test is as consistent with the evidence as an unfinished animation",
+        "confidence": "unknown"
+      },
+      "materiality": "1 execution (50186408656/1, shard 5/11, job 154772175453); classifier INCONCLUSIVE before any isolated run (projected 912 s vs 228 s left; the shard's suite ran 17.3 min); first observation of this case",
+      "rationale": "Recorded context only, no causal claim: FH-5 rebalanced shards so this spec has new neighbours, and this shard's suite ran 17.3 min. The test's own duration headroom (70-84% of 45 s used on passing runs) is recorded as a fact, not a cause",
+      "evidence": [
+        "ledger: 50186408656/1",
+        "Browser Runtime 50186408656 job 154772175453 log"
+      ],
+      "correction": null,
+      "closure": null,
+      "residual": "On recurrence, record per-step timing and any pending animation's target and playState; consider whether the test's budget headroom is itself the oracle defect, in a reviewed change",
+      "related": [
+        "pw-contextual-nav-hit-ignores-clip",
+        "br-motion-finished-supersession-oracle"
+      ],
+      "history": [
+        {
+          "date": "2026-12-17",
+          "status": "unresolved",
+          "note": "1.0.18 ee2919b3: new family, record only"
         }
       ]
     }
