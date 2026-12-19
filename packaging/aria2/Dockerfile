@@ -9,7 +9,7 @@
 #
 # Build context: the repository root.
 #   docker buildx build -f packaging/aria2/Dockerfile .
-FROM python:3.12.14-slim-trixie@sha256:78387bc3881b8273120a12ebe6c1ab22b018ccc2c9adf565ae1ac9b536e184ea AS build
+FROM python:3.12.16-slim-trixie@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS build
 ARG ARIA2_SOURCE_VERSION=1.37.0+debian-3
 ARG ARIA2_PACKAGE_VERSION=1.37.0+debian-3+dp2
 COPY packaging/aria2/ /dp/aria2/
