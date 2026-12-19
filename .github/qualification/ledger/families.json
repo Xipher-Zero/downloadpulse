@@ -5201,6 +5201,111 @@
           "note": "1.0.18 FH-8 4a5f7d5f closed on Browser Runtime 50342411253 (a756f3b7)"
         }
       ]
+    },
+    {
+      "id": "py-1018-member-producer-in-request-payload",
+      "title": "Member provenance stored in the request payload and counted in request equality (1.0.18 R1-1 corrective 4e860296)",
+      "status": "corrected",
+      "kind": "deterministic",
+      "domain": "pytest",
+      "members": [
+        {
+          "case_id": "tests/test_v113_webdav_end_to_end.py::test_a_configured_depth_reaches_subdirectories_through_the_same_selector",
+          "signature_id": "sha256:557351a5c30e7c1a3211d14208388987dfec61ff05dbbd2e6309c495fea0766f"
+        },
+        {
+          "case_id": "tests/test_v113_root_provider_switch.py::test_a_stale_member_decision_is_refused_even_when_the_new_route_issues_the_identical_request",
+          "signature_id": "sha256:7b5bead32f69fc2380c1c09d59e8abe6bbf07579833b4a557413bc7d450ee3ff"
+        }
+      ],
+      "design": "Both tests are valid: one asserts that a decomposed member's request payload stays provider-neutral, the other that equal members issued on a new route compare equal so a stale decision is refused",
+      "cause": {
+        "classification": "candidate product defect introduced by 4e860296 (R1-1): TransferRequest.producer was serialized into the request payload and took part in request equality, breaking both existing invariants",
+        "confidence": "established"
+      },
+      "materiality": "deterministic: Tests 50398902339/1 contract 2/8 (job 155495930546) and contract 6/8 (job 155495930583), classifier CANDIDATE_REGRESSION 8/8 candidate vs 0/8 anchor",
+      "rationale": "Source-established. Producer provenance moved to its own nullable column transfer_requests.producer, written only by core decomposition, excluded from the codec and from equality, attached via codec.provenanced; released 1.0.17 backup fingerprints admitted for restore with released-build fixtures. Independently reviewed (gate9-packets/1.0.18-audit-correctives/core/REVIEW-R1-1-CI1.md, APPROVED, two rounds).",
+      "evidence": [
+        "ledger: 50398902339/1",
+        "gate9-packets/1.0.18-audit-correctives/ci-4e860296/tests-c2-attempt1.log",
+        "gate9-packets/1.0.18-audit-correctives/ci-4e860296/tests-c6-attempt1.log",
+        "gate9-packets/1.0.18-audit-correctives/core/PACKET.md (CI round 1)"
+      ],
+      "correction": {
+        "commit": "8af7a81326c3af81bc4bdb4f6f280b6ca2c1581d",
+        "description": "1.0.18 audit correctives CI round 1 8af7a813: member provenance in its own column; _EvidenceAuth issues from the record for own candidates"
+      },
+      "closure": {
+        "qualification_runs": [
+          "Tests 50410007922 on 8af7a813 (success, all shards, first attempt; ledger collection c-2026-12-19T01:14:21Z, 0 new observations)"
+        ],
+        "rationale": "closed on the required Tests run of the pushed correction; the cause was established from source",
+        "closed_at": "2026-12-19T01:14:21Z"
+      },
+      "history": [
+        {
+          "date": "2026-12-18",
+          "status": "established-product-defect",
+          "note": "1.0.18 4e860296: new family, CANDIDATE_REGRESSION in contract 2/8 and 6/8"
+        },
+        {
+          "date": "2026-12-18",
+          "status": "corrected",
+          "note": "corrected by 8af7a813; closed on Tests 50410007922"
+        }
+      ],
+      "related": [],
+      "residual": "Peer AllDebrid delayed members cannot be issued for sampling and fail closed; recorded under the provider-provenance maintenance objective, not a qualification defect."
+    },
+    {
+      "id": "br-1018-provider-disclosure-click-during-collapse",
+      "title": "Provider disclosure card clicked while the card above it was still collapsing",
+      "status": "corrected",
+      "kind": "intermittent",
+      "domain": "browser",
+      "members": [
+        {
+          "case_id": "settings-provider-disclosure.spec.js › the disclosure still opens and closes each card, and never persists",
+          "signature_id": "sha256:2da0fb79dc064764d6458c8372daa7f415779b5e58c85d09833e36f6cec9155e"
+        }
+      ],
+      "design": "The invariant (each disclosure opens and closes, and never persists) is valid; the oracle clicked the next card's button while the previous card's collapse animation was still moving it",
+      "cause": {
+        "classification": "test oracle race with the settings panel's collapse motion: the trace shows the click landing where the Debrid-Link button had been before the AllDebrid card finished collapsing, under a renderer stall",
+        "confidence": "established"
+      },
+      "materiality": "1 execution (50398902529/1, shard 3/11, job 155495930080); classifier INCONCLUSIVE (budget exhausted); first observation; oracle unchanged by the corrective",
+      "rationale": "Not a candidate regression: the spec and the disclosure code are unchanged by 4e860296. Corrected by waiting for motionSettled on the panel before each click; assertions unchanged. Independently reviewed (gate9-packets/1.0.18-audit-correctives/ci-4e860296/REVIEW-ORACLE.md, APPROVED).",
+      "evidence": [
+        "ledger: 50398902529/1",
+        "gate9-packets/1.0.18-audit-correctives/ci-4e860296/browser-runtime-3of11-attempt1.log",
+        "gate9-packets/1.0.18-audit-correctives/ci-4e860296/REVIEW-ORACLE.md"
+      ],
+      "correction": {
+        "commit": "8af7a81326c3af81bc4bdb4f6f280b6ca2c1581d",
+        "description": "8af7a813: settings-provider-disclosure.spec.js awaits motionSettled(page, sources panel) before each disclosure click"
+      },
+      "closure": {
+        "qualification_runs": [
+          "Browser Runtime 50410008037 on 8af7a813 (success, all 11 shards, first attempt; ledger collection c-2026-12-19T01:14:21Z, 0 new observations)"
+        ],
+        "rationale": "closed on the required Browser Runtime run of the pushed correction; the mechanism was established from the trace",
+        "closed_at": "2026-12-19T01:14:21Z"
+      },
+      "history": [
+        {
+          "date": "2026-12-18",
+          "status": "established-test-defect",
+          "note": "1.0.18 4e860296: new family, INCONCLUSIVE"
+        },
+        {
+          "date": "2026-12-18",
+          "status": "corrected",
+          "note": "corrected by 8af7a813; closed on Browser Runtime 50410008037"
+        }
+      ],
+      "related": [],
+      "residual": "Reopen on recurrence."
     }
   ]
 }

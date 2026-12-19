@@ -252,13 +252,16 @@ For candidate or release deployment:
 
 1. Pull the requested image before changing Compose.
 2. Inspect `org.opencontainers.image.revision` and require exact equality with the expected SHA.
-3. Back up the Compose file.
+3. Back up the Compose file, and make a DownloadPulse backup of the data with the version being replaced, saving its package outside the data volume.
 4. Change only the image reference.
 5. Run `docker compose config --quiet`.
 6. Recreate only the DownloadPulse service.
 7. Inspect container image/status/health.
 8. Query the internal `/api/health` endpoint.
-9. Restore the previous Compose file/image if validation or recreation fails.
+9. Restore the previous Compose file/image if validation or recreation fails. Once the new version has started on
+   the data, going back means starting the previous version on a new, empty data volume (the one the new version
+   used set aside) and restoring the step 3 backup package there: starting an earlier version on data a newer
+   version has used (an in-place downgrade) is not supported.
 
 For staging candidates, use immutable `sha-<full-git-sha>` images. After release publication, move production to the version tag only after verifying the version tag's OCI revision equals the promoted `main` release commit.
 

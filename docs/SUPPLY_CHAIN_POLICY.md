@@ -601,6 +601,27 @@ That is not a proof that it is unreachable.
   curl beyond its local healthcheck. Disposition: **Accepted** by the operator on 2026-12-12 (AUDIT-1.0.15 correctives),
   conditional on that use.
 
+### krb5: CVE-2026-137717 (HIGH; Debian `affected`)
+
+- **What:** an unauthenticated attacker can crash the Kerberos KDC by exhausting its stack with an AS-REQ that
+  carries many padata elements (MIT krb5 1.10 through 1.22.x before 1.22.4; Debian security tracker and Red Hat
+  advisory CVE-2026-137717). The scan flags the image's `libgssapi-krb5-2`, `libk5crypto3`, `libkrb5-3` and
+  `libkrb5support0` 1.21.3-5+deb13u2, built from source package `krb5`.
+- **Reach:** the published advisory limits the flaw to hosts operating as a Kerberos KDC server. Client-only
+  installations are not exposed (Red Hat). The image carries only the Kerberos client libraries, as dependencies
+  of libcurl and libldap. It has no KDC: there is no `krb5-kdc` package, no `krb5kdc` executable and no `libkdb5`.
+  DownloadPulse uses no Kerberos, GSSAPI or Negotiate authentication.
+- **Limits:** none beyond the advisory's own scope statement. The image was read from its file and package listing
+  and never run.
+- **Evidence:** affected source package present; vulnerable server component **absent from both image
+  architectures** (merged layer listing of the exact children `78701bb3…` / `9c825013…` of
+  `sha256:208e47d4…`; AUDIT-1.0.18 correctives closeout).
+- **Fix availability:** no fixed `krb5` package is currently available for Debian trixie (trixie and
+  trixie-security are listed as vulnerable).
+- **Exit:** Debian publishes a fixed `krb5` for trixie (the gate then blocks until the image is rebuilt), or the
+  image gains a KDC, or DownloadPulse starts using Kerberos, GSSAPI or Negotiate authentication. Disposition:
+  **Accepted** by the operator on 2026-12-18 (AUDIT-1.0.18 correctives closeout).
+
 ### dpkg: CVE-2026-91094 (HIGH; Debian `affected`)
 
 - **What:** arbitrary file modification or deletion through symlink traversal in quilt-format source-package handling

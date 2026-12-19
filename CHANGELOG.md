@@ -1,5 +1,68 @@
 # Changelog
 
+## [1.0.18] — A mirror joins a download only when its content matches
+
+### Changed
+
+- **A link from a premium service joins a download already in your list only after a content
+  check.** Debrid-Link, Real-Debrid, AllDebrid and Premiumize links no longer join an existing
+  download just because their file name and size match it. DownloadPulse first checks that the
+  content is the same, as it does for ordinary links, so two different files that share a name
+  and size stay two downloads.
+  - This withdraws the 1.0.17 change "A mirror of a file already in your list joins it sooner
+    with AllDebrid". An AllDebrid link to a file already in your list is now unlocked first. When
+    your AllDebrid account has no download free, such a link waits for the account instead of
+    joining at once.
+- **A link a premium service takes stays with premium services.** If a premium service that is
+  switched on supports a web link when you add it, that link is never downloaded directly, for a
+  single link as well as for a download of several links. If the service later fails, runs out of
+  retries, becomes unavailable, is switched off, or turns out not to cover the link on your plan,
+  the link waits for it, moves to another service that supports it, or fails and shows why.
+  - A link that no switched-on service supports when you add it still downloads directly, as
+    before. Each link added as its own transfer is judged on its own, and downloads that had
+    already started before 1.0.18 keep their earlier behaviour.
+- **A download merged before it is proven to be the same file no longer reads as proven.** It
+  shows **Consolidated · Match pending** while a later check is scheduled to decide it, and
+  **Consolidated · Unverified** when no check is scheduled, instead of an ordinary
+  **Consolidated**.
+- **Units sit inside number fields.** A number field that takes a unit, such as hours or
+  days, shows it inside the field, between the value and its + button.
+
+### Fixed
+
+- **AllDebrid links that take time to generate no longer hold up other downloads.** While
+  AllDebrid prepares a link, other downloads and settings changes carry on. DownloadPulse asks
+  AllDebrid for that link only once, even across a pause or restart, and links added from the web
+  interface no longer wait an extra minute after AllDebrid finishes.
+  - If a download's AllDebrid link expires and AllDebrid needs time to make a new one, the download
+    shows **Waiting for provider** and then continues by itself from where it stopped, as the same
+    download in the same place, even after a pause, restart or Retry. If AllDebrid does not finish
+    within ten minutes, the download stops and shows why.
+- **A Real-Debrid torrent whose stored copy is unavailable moves on to another provider.** When
+  Real-Debrid reports that its own copy of a torrent's file is unavailable, DownloadPulse tries
+  another provider instead of failing the download as if the torrent itself were gone.
+
+### Security
+
+- **The server image no longer contains setuid or setgid programs.** Nothing DownloadPulse runs
+  uses them. Running the container as root, the start-up account setup and switching to your
+  `PUID`/`PGID` are unaffected.
+
+### Known limitations
+
+- **Links unlocked before the upgrade can still be merged once by name and size.** Two links that
+  Debrid-Link, Real-Debrid, AllDebrid or Premiumize unlocked with 1.0.17, and that were still
+  waiting to be matched when you upgraded, can still be merged by their file name and size alone,
+  one time. Links unlocked with 1.0.18 always need the content check.
+
+### Upgrading
+
+- **Going back to an earlier version needs a backup made before the upgrade.** Starting 1.0.17 or
+  earlier on data that 1.0.18 has used is not supported. Before you upgrade, make a backup and save
+  it (**Save Backup**) to a place outside DownloadPulse's data folder. To go back, set aside the data
+  folder 1.0.18 used, start the earlier version with a new, empty data folder, then add the saved
+  backup (**Add Backup**) and restore it. Backups made with 1.0.17 restore in 1.0.18.
+
 ## [1.0.17] — Downloads named after the file they deliver
 
 ### Added

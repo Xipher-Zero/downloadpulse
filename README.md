@@ -33,7 +33,7 @@ Optional, when you want them (each is off until you turn it on, and none is requ
 - Sonarr and Radarr, which can use DownloadPulse as their download client;
 - Discord notifications and Prometheus metrics.
 
-This README describes `v1.0.17`. Check [GHCR](https://github.com/Xipher-Zero/downloadpulse/pkgs/container/downloadpulse) for the published image tags, and [`CHANGELOG.md`](CHANGELOG.md) for what is included and the **known limitations** of each release. The website, with guides for the desktop app, the server and the browser extension, is [downloadpulse.net](https://downloadpulse.net).
+This README describes `v1.0.18`. Check [GHCR](https://github.com/Xipher-Zero/downloadpulse/pkgs/container/downloadpulse) for the published image tags, and [`CHANGELOG.md`](CHANGELOG.md) for what is included and the **known limitations** of each release. The website, with guides for the desktop app, the server and the browser extension, is [downloadpulse.net](https://downloadpulse.net).
 
 ---
 
@@ -134,9 +134,9 @@ DownloadPulse's aria2 is built without BitTorrent and never joins a swarm. The p
 
 ---
 
-## v1.0.17 provider and executor support matrix
+## v1.0.18 provider and executor support matrix
 
-This matrix is the **implemented and qualified v1.0.17 provider/executor set**. Anything not listed here is not supported.
+This matrix is the **implemented and qualified v1.0.18 provider/executor set**. Anything not listed here is not supported.
 
 | Integration | Kind | Enabled on a new installation |
 |---|---|---|
@@ -215,7 +215,7 @@ DownloadPulse runs as a server application with a browser interface; images are 
 Versioned images use the release tag:
 
 ```text
-ghcr.io/xipher-zero/downloadpulse:v1.0.17
+ghcr.io/xipher-zero/downloadpulse:v1.0.18
 ```
 
 Example:
@@ -233,7 +233,7 @@ docker run -d \
   -v /path/to/downloadpulse/config:/app/config \
   -v /path/to/downloadpulse/data:/app/data \
   -v /path/to/downloads:/download \
-  ghcr.io/xipher-zero/downloadpulse:v1.0.17
+  ghcr.io/xipher-zero/downloadpulse:v1.0.18
 ```
 
 Adjust the paths and UID/GID for your system. `CORS_ORIGINS=*` prevents startup: list explicit origins, or leave it unset.
@@ -293,6 +293,8 @@ Configure optional Discord lifecycle notifications.
 DownloadPulse uses a single authoritative SQLite/WAL database. Configure its persistent path through `DB_PATH` or the container data mount.
 
 The **Data & Maintenance** tab configures scheduled backups (backup folder, interval, retention and the number kept), lists and restores backups in the application, holds the statistics snapshot settings and Event Logging, and the guarded **Reset Database** action. Reset stays locked until **Allow Database Reset** is enabled; it always creates a safety backup first and is aborted if that backup fails.
+
+**Going back to an earlier version.** Starting an earlier version on data a newer version has already used is not supported. Before upgrading, make a backup with the version you are running and save it (**Save Backup**) outside DownloadPulse's data folder. To go back, set aside the data folder the newer version used, start the earlier version with a new, empty data folder, then add the saved backup (**Add Backup**) and restore it.
 
 ---
 
@@ -441,7 +443,7 @@ DownloadPulse favors a focused responsibility:
 
 > **Resolve sources, transfer files reliably, and make delivery observable and recoverable.**
 
-Features that improve that workflow belong naturally in DownloadPulse. Providers and download engines are independent implementations of canonical contracts; the ones included in 1.0.17 are listed in the support matrix above.
+Features that improve that workflow belong naturally in DownloadPulse. Providers and download engines are independent implementations of canonical contracts; the ones included in 1.0.18 are listed in the support matrix above.
 
 Recreating an entire media-management or indexer ecosystem inside the download client does not.
 
