@@ -6247,9 +6247,93 @@
     "count": "plural: downloads"
    }
   },
+  "downloads.remove.delete_files": {
+   "category": "critical-warning",
+   "context": "Removal confirmation: the label of one checkbox, unchecked at first, beneath the question. Checked, confirming also deletes the finished files of the removed downloads from the server's disk; unchecked, they stay.",
+   "owner": "frontend/static/ui-downloads.js",
+   "criticality": "critical-warning"
+  },
   "downloads.remove.unavailable": {
    "category": "error",
    "context": "The confirmation dialog could not open.",
+   "owner": "frontend/static/ui-downloads.js",
+   "criticality": "normal"
+  },
+  "downloads.removed.removed": {
+   "category": "toast",
+   "context": "Notice after a removal: one full sentence, shown after others of its kind in the same notice. How many downloads left the Downloads list.",
+   "owner": "frontend/static/ui-downloads.js",
+   "criticality": "normal",
+   "args": {
+    "count": "plural: downloads"
+   }
+  },
+  "downloads.removed.failed": {
+   "category": "toast",
+   "context": "Notice after a removal: one full sentence, shown after others of its kind in the same notice. Removals that failed.",
+   "owner": "frontend/static/ui-downloads.js",
+   "criticality": "normal",
+   "args": {
+    "count": "plural: downloads"
+   }
+  },
+  "downloads.removed.denied": {
+   "category": "toast",
+   "context": "Notice after a removal: one full sentence, shown after others of its kind in the same notice. Removals the server refused: the reader may not remove a download another account asked for.",
+   "owner": "frontend/static/ui-downloads.js",
+   "criticality": "normal",
+   "args": {
+    "count": "plural: downloads"
+   }
+  },
+  "downloads.removed.files_deleted": {
+   "category": "toast",
+   "context": "Notice after a removal: one full sentence, shown after others of its kind in the same notice. Finished files deleted from the disk, as asked.",
+   "owner": "frontend/static/ui-downloads.js",
+   "criticality": "normal",
+   "args": {
+    "count": "plural: downloaded files"
+   }
+  },
+  "downloads.removed.files_missing": {
+   "category": "toast",
+   "context": "Notice after a removal: one full sentence, shown after others of its kind in the same notice. Finished files that no longer existed on the disk.",
+   "owner": "frontend/static/ui-downloads.js",
+   "criticality": "normal",
+   "args": {
+    "count": "plural: downloaded files"
+   }
+  },
+  "downloads.removed.files_kept": {
+   "category": "toast",
+   "context": "Notice after a removal: one full sentence, shown after others of its kind in the same notice. Finished files left on the disk: changed since, or still needed by another download.",
+   "owner": "frontend/static/ui-downloads.js",
+   "criticality": "normal",
+   "args": {
+    "count": "plural: downloaded files"
+   }
+  },
+  "downloads.removed.files_failed": {
+   "category": "toast",
+   "context": "Notice after a removal: one full sentence, shown after others of its kind in the same notice. Finished files the disk refused to delete.",
+   "owner": "frontend/static/ui-downloads.js",
+   "criticality": "normal",
+   "args": {
+    "count": "plural: downloaded files"
+   }
+  },
+  "downloads.removed.files_pending": {
+   "category": "toast",
+   "context": "Notice after a removal: one full sentence, shown after others of its kind in the same notice. Finished files DownloadPulse will delete shortly.",
+   "owner": "frontend/static/ui-downloads.js",
+   "criticality": "normal",
+   "args": {
+    "count": "plural: downloaded files"
+   }
+  },
+  "downloads.removed.files_none": {
+   "category": "toast",
+   "context": "Notice after a removal: one full sentence, shown after others of its kind in the same notice. Deleting the files was asked for, but nothing had finished downloading.",
    "owner": "frontend/static/ui-downloads.js",
    "criticality": "normal"
   },
@@ -6558,6 +6642,120 @@
    "args": {
     "reason": "string: the server's reason"
    }
+  },
+  "details.file_status.preparing": {
+   "category": "tooltip/aria",
+   "context": "Details window, Files list: the tooltip of one file's status badge, one or two short sentences saying what that status means for this file. Status shown: Pending, Resolving or Processing.",
+   "owner": "frontend/static/ui-detail-candidates.js",
+   "criticality": "normal"
+  },
+  "details.file_status.queued": {
+   "category": "tooltip/aria",
+   "context": "Details window, Files list: the tooltip of one file's status badge, one or two short sentences saying what that status means for this file. Status shown: Queued or Ready.",
+   "owner": "frontend/static/ui-detail-candidates.js",
+   "criticality": "normal"
+  },
+  "details.file_status.downloading": {
+   "category": "tooltip/aria",
+   "context": "Details window, Files list: the tooltip of one file's status badge, one or two short sentences saying what that status means for this file. Status shown: Downloading.",
+   "owner": "frontend/static/ui-detail-candidates.js",
+   "criticality": "normal"
+  },
+  "details.file_status.verifying": {
+   "category": "tooltip/aria",
+   "context": "Details window, Files list: the tooltip of one file's status badge, one or two short sentences saying what that status means for this file. Status shown: Verifying.",
+   "owner": "frontend/static/ui-detail-candidates.js",
+   "criticality": "normal"
+  },
+  "details.file_status.completed": {
+   "category": "tooltip/aria",
+   "context": "Details window, Files list: the tooltip of one file's status badge, one or two short sentences saying what that status means for this file. Status shown: Done.",
+   "owner": "frontend/static/ui-detail-candidates.js",
+   "criticality": "normal"
+  },
+  "details.file_status.paused": {
+   "category": "tooltip/aria",
+   "context": "Details window, Files list: the tooltip of one file's status badge, one or two short sentences saying what that status means for this file. Status shown: Paused.",
+   "owner": "frontend/static/ui-detail-candidates.js",
+   "criticality": "normal"
+  },
+  "details.file_status.recovering": {
+   "category": "tooltip/aria",
+   "context": "Details window, Files list: the tooltip of one file's status badge, one or two short sentences saying what that status means for this file. Status shown: Recovering.",
+   "owner": "frontend/static/ui-detail-candidates.js",
+   "criticality": "normal"
+  },
+  "details.file_status.cancelled": {
+   "category": "tooltip/aria",
+   "context": "Details window, Files list: the tooltip of one file's status badge, one or two short sentences saying what that status means for this file. Status shown: Cancelled.",
+   "owner": "frontend/static/ui-detail-candidates.js",
+   "criticality": "normal"
+  },
+  "details.file_status.unknown": {
+   "category": "tooltip/aria",
+   "context": "Details window, Files list: the tooltip of one file's status badge, one or two short sentences saying what that status means for this file. Status shown: Awaiting confirmation (for example after a restart).",
+   "owner": "frontend/static/ui-detail-candidates.js",
+   "criticality": "normal"
+  },
+  "details.file_status.waiting_retry": {
+   "category": "tooltip/aria",
+   "context": "Details window, Files list: the tooltip of one file's status badge, one or two short sentences saying what that status means for this file. Status shown: Waiting for retry.",
+   "owner": "frontend/static/ui-detail-candidates.js",
+   "criticality": "normal"
+  },
+  "details.file_status.waiting_service": {
+   "category": "tooltip/aria",
+   "context": "Details window, Files list: the tooltip of one file's status badge, one or two short sentences saying what that status means for this file. Status shown: Waiting for provider.",
+   "owner": "frontend/static/ui-detail-candidates.js",
+   "criticality": "normal"
+  },
+  "details.file_status.service_disabled": {
+   "category": "tooltip/aria",
+   "context": "Details window, Files list: the tooltip of one file's status badge, one or two short sentences saying what that status means for this file. Status shown: Waiting for provider, because an Admin switched the service off.",
+   "owner": "frontend/static/ui-detail-candidates.js",
+   "criticality": "normal"
+  },
+  "details.file_status.service_quota": {
+   "category": "tooltip/aria",
+   "context": "Details window, Files list: the tooltip of one file's status badge, one or two short sentences saying what that status means for this file. Status shown: Waiting for provider, because the account's quota at the service is used up.",
+   "owner": "frontend/static/ui-detail-candidates.js",
+   "criticality": "normal"
+  },
+  "details.file_status.waiting_storage": {
+   "category": "tooltip/aria",
+   "context": "Details window, Files list: the tooltip of one file's status badge, one or two short sentences saying what that status means for this file. Status shown: Waiting for storage.",
+   "owner": "frontend/static/ui-detail-candidates.js",
+   "criticality": "normal"
+  },
+  "details.file_status.waiting_engine": {
+   "category": "tooltip/aria",
+   "context": "Details window, Files list: the tooltip of one file's status badge, one or two short sentences saying what that status means for this file. Status shown: Waiting for executor.",
+   "owner": "frontend/static/ui-detail-candidates.js",
+   "criticality": "normal"
+  },
+  "details.file_status.input_required": {
+   "category": "tooltip/aria",
+   "context": "Details window, Files list: the tooltip of one file's status badge, one or two short sentences saying what that status means for this file. Status shown: Input Required (a password, a file selection).",
+   "owner": "frontend/static/ui-detail-candidates.js",
+   "criticality": "normal"
+  },
+  "details.file_status.attention": {
+   "category": "tooltip/aria",
+   "context": "Details window, Files list: the tooltip of one file's status badge, one or two short sentences saying what that status means for this file. Status shown: Requires Attn, when no more precise reason is recorded.",
+   "owner": "frontend/static/ui-detail-candidates.js",
+   "criticality": "normal"
+  },
+  "details.file_status.exhausted": {
+   "category": "tooltip/aria",
+   "context": "Details window, Files list: the tooltip of one file's status badge, one or two short sentences saying what that status means for this file. Status shown: Requires Attn, after every automatic attempt failed. It does not say the file can never be downloaded.",
+   "owner": "frontend/static/ui-detail-candidates.js",
+   "criticality": "normal"
+  },
+  "details.file_status.failed": {
+   "category": "tooltip/aria",
+   "context": "Details window, Files list: the tooltip of one file's status badge, one or two short sentences saying what that status means for this file. Status shown: Failed.",
+   "owner": "frontend/static/ui-detail-candidates.js",
+   "criticality": "normal"
   },
   "details.reason.next_attempt": {
    "category": "label",
@@ -11537,6 +11735,30 @@
     "tested": "plural: tested",
     "passed": "number"
    }
+  },
+  "settings.activate.title": {
+   "category": "modal-title",
+   "context": "Settings › Services and the setup wizard: a question asked once after a premium service's connection was saved and passed its Test while the service is switched off. Dialog title.",
+   "owner": "frontend/static/ui-settings-page.js",
+   "criticality": "normal"
+  },
+  "settings.activate.message": {
+   "category": "hint",
+   "context": "Settings › Services and the setup wizard: a question asked once after a premium service's connection was saved and passed its Test while the service is switched off. The question. Activating switches the service on, as its Enable switch does.",
+   "owner": "frontend/static/ui-settings-page.js",
+   "criticality": "normal"
+  },
+  "settings.activate.accept": {
+   "category": "action",
+   "context": "Settings › Services and the setup wizard: a question asked once after a premium service's connection was saved and passed its Test while the service is switched off. Button that switches the service on; beside it, Not now.",
+   "owner": "frontend/static/ui-settings-page.js",
+   "criticality": "normal"
+  },
+  "settings.activate.changed": {
+   "category": "toast",
+   "context": "Settings › Services and the setup wizard: a question asked once after a premium service's connection was saved and passed its Test while the service is switched off. Shown after Activate when the service is no longer saved and verified.",
+   "owner": "frontend/static/ui-settings-page.js",
+   "criticality": "normal"
   },
   "settings.usenet_tuning.cache": {
    "category": "label",
@@ -24823,7 +25045,7 @@
   },
   "update.not_now": {
    "category": "action",
-   "context": "The update notice: a dialog an Admin sees when a newer DownloadPulse release exists, once per browser session (on the desktop application: once per launch). Desktop application only: button that closes the dialog without downloading; the topbar's update badge still offers it later.",
+   "context": "The update notice: a dialog an Admin sees when a newer DownloadPulse release exists, once per browser session (on the desktop application: once per launch). Desktop application only: button that closes the dialog without downloading; the topbar's update badge still offers it later. Also the button that declines activating a premium service that has just been verified (Settings › Services, the setup wizard).",
    "owner": "frontend/static/app.js",
    "criticality": "normal"
   },

@@ -1564,12 +1564,13 @@ async function deleteT(id, eventObj, button) {
   eventObj?.stopPropagation();
   const confirmedIds = await confirmDownloadRemoval([id]);
   if (!confirmedIds) return;
-  const restored = removalConfirmationGone;
+  const {gone: restored, files} = removalConfirmation;
   const targetId = confirmedIds[0];
   setButtonPending(button, true, 'downloads.action.deleting');
   try {
-    await api('DELETE', `/torrents/${targetId}?remove_remote=true`);
-    toast(window.DPI18n.t('downloads.action.deleted'), 'success');
+    const result = await api('DELETE', `/torrents/${targetId}?remove_remote=true` + (files ? '&delete_files=true' : ''));
+    if (files) announceRemoval({removed: 1, files: result?.files});
+    else toast(window.DPI18n.t('downloads.action.deleted'), 'success');
     await loadTorrents();
     loadStats();
   } catch (e) { toast(sanitizeErrorMsg(e.message), 'error'); }
@@ -1579,6 +1580,23 @@ async function deleteT(id, eventObj, button) {
     await settleRemovalFocus(button, restored);
     document.dispatchEvent(new CustomEvent('downloadpulse:downloads-delete-settled', {detail: {id: targetId}}));
   }
+}
+/* What a removal did, in one notice: how many downloads were removed, how many
+ * were not and why, and -- where deleting the files was asked for -- what
+ * became of them (``files``: the server's counts). Green only when all of it
+ * was done. */
+function announceRemoval({removed, failed = 0, denied = 0, files = null}) {
+  const said = [];
+  const say = (key, count) => said.push(window.DPI18n.t(key, {count}));
+  if (removed) say('downloads.removed.removed', removed);
+  if (failed) say('downloads.removed.failed', failed);
+  if (denied) say('downloads.removed.denied', denied);
+  const count = name => Number(files?.[name]) || 0;
+  const outcomes = ['deleted', 'missing', 'kept', 'failed', 'pending'].filter(count);
+  outcomes.forEach(name => say(`downloads.removed.files_${name}`, count(name)));
+  if (files && !outcomes.length) said.push(window.DPI18n.t('downloads.removed.files_none'));
+  const left = failed || denied || count('kept') || count('failed') || count('pending');
+  toast(said.join(' '), left ? 'warn' : 'success');
 }
 async function confirmDownloadRemoval(ids) {
   const stableIds = [...new Set((Array.isArray(ids) ? ids : []).map(stableDownloadId).filter(id => id !== null))];
@@ -1593,24 +1611,26 @@ async function confirmDownloadRemoval(ids) {
     title: window.DPI18n.t('downloads.remove.title', {count}),
     message: window.DPI18n.t('downloads.remove.message', {count}),
     confirmLabel: window.DPI18n.t('transfer.action.remove'), cancelLabel: window.DPI18n.t('common.cancel'), tone: 'danger', withExit: true,
+    option: 'downloads.remove.delete_files',
     keys: {title: 'downloads.remove.title', titleValues: {count}, message: 'downloads.remove.message', messageValues: {count},
            accept: 'transfer.action.remove', cancel: 'common.cancel'},
   });
-  removalConfirmationGone = confirmed.accepted ? confirmed.gone : null;
+  removalConfirmation = {gone: confirmed.accepted ? confirmed.gone : null, files: confirmed.chosen === true};
   return confirmed.accepted ? stableIds : null;
 }
-// The last accepted removal confirmation's ``gone`` (ui-settings-modal.js), read by its caller at once:
-// the dialog is modal, so no other confirmation settles in between.
-let removalConfirmationGone = null;
+// The last removal confirmation's ``gone`` (ui-settings-modal.js) and whether it also asked for the
+// downloaded files, read by its caller at once: the dialog is modal, so no other settles in between.
+let removalConfirmation = {gone: null, files: false};
 async function bulkAction(action, button) {
   if (!_selectedIds.size) return;
   let ids = [..._selectedIds];
   let restored = null;
+  let files = false;
   if (action === 'delete') {
     const confirmedIds = await confirmDownloadRemoval(ids);
     if (!confirmedIds) return;
     ids = confirmedIds;
-    restored = removalConfirmationGone;
+    ({gone: restored, files} = removalConfirmation);
   }
   const pendingLabels = {delete: 'downloads.action.deleting', reset: 'downloads.action.resetting', pause: 'processing.pausing', resume: 'processing.resuming'};
   setButtonPending(button, true, pendingLabels[action] || 'downloads.action.working');
@@ -1620,7 +1640,8 @@ async function bulkAction(action, button) {
     let r;
     for (let confirmed = []; ;) {
       try {
-        r = await api('POST', '/torrents/bulk', action === 'pause' ? {ids, action, confirm_restart: confirmed} : {ids, action});
+        r = await api('POST', '/torrents/bulk', action === 'pause' ? {ids, action, confirm_restart: confirmed}
+          : files ? {ids, action, delete_files: true} : {ids, action});
         break;
       } catch (e) {
         if (action !== 'pause' || e.status !== 409 || e.detail?.confirmation !== 'restart_required' || !Array.isArray(e.detail.transfers)) throw e;
@@ -1628,7 +1649,13 @@ async function bulkAction(action, button) {
         if (!confirmed) return;
       }
     }
-    toast(window.DPI18n.t('downloads.bulk.done', {ok: r.ok, failed: r.failed}), r.failed ? 'warn' : 'success');
+    if (action === 'delete' && (files || r.denied)) {
+      const counts = {};
+      for (const {files: outcome} of r.results || []) {
+        for (const [name, count] of Object.entries(outcome || {})) counts[name] = (counts[name] || 0) + count;
+      }
+      announceRemoval({removed: r.ok, failed: r.failed, denied: r.denied, files: files && r.ok ? counts : null});
+    } else toast(window.DPI18n.t('downloads.bulk.done', {ok: r.ok, failed: r.failed}), r.failed ? 'warn' : 'success');
     // A completed action ends the selection it acted on, and the list shows
     // what happened. When nothing completed the selection stays to retry.
     if (r.ok > 0 || !r.failed) clearSelection();

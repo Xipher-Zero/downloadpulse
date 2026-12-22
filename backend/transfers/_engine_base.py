@@ -1604,6 +1604,7 @@ class TransferEngine:
             started = time.monotonic()
             counts = self._pass_counts = collections.Counter()
             await self._cleanup_executions_pending()
+            await self._delete_payload_pending()
             transfers = await self.repository.active()
             artifacts_by_transfer = {transfer.id: await self.repository.artifacts(transfer.id) for transfer in transfers}
             challenges = {transfer.id: await self.challenges.current(transfer.id) for transfer in transfers}
@@ -3124,7 +3125,9 @@ class TransferEngine:
                     # A canonical artifact that appeared after the cohort
                     # decision and may be this very object: re-decide against
                     # it through the ordinary cohort semantics, never beside it.
-                    if undecided and await plausibly_equivalent(primary.candidates):
+                    # An owner whose recovery is exhausted has no writer to
+                    # be beside (``cohorts._mapping``).
+                    if undecided and primary.state != "error" and await plausibly_equivalent(primary.candidates):
                         return
                     continue
                 if await bound(primary, proof):
@@ -5313,21 +5316,38 @@ class TransferEngine:
                 errors.append(error)
         return tuple(errors)
 
-    async def delete(self, transfer_id: int, *, remote=True, expected_demand=None, owned_cleanup=False):
+    async def _delete_payload_pending(self, *, transfer_id: int | None = None) -> None:
+        """Discharge the deletion of completed downloads a Delete asked for
+        (``TransferRepository.discharge_payload_deletion``), on the same
+        cadence and retry limit as every other cleanup of a deleted transfer."""
+        now = self.clock()
+        for attempt_id in await self.repository.pending_payload_deletion(now, transfer_id=transfer_id):
+            outcome = await self.repository.discharge_payload_deletion(
+                attempt_id, root=str(self.root), now=now, retry_at=self._execution_cleanup_poll_at(now),
+                max_attempts=self.policy.max_attempts)
+            left = {name: outcome[name] for name in ("kept", "failed", "pending") if outcome and outcome[name]}
+            if left:
+                logger.warning("downloaded files not deleted attempt=%s: %s", attempt_id, left)
+
+    async def delete(self, transfer_id: int, *, remote=True, expected_demand=None, owned_cleanup=False,
+                     payload=False):
         """``expected_demand``: the outstanding demand the delete was
         authorized against. The tombstone is the decisive write and checks it
         in its own transaction, so it comes first: a refused delete has
         changed nothing, and the transfer's input material is released only
-        once it can no longer accept input."""
+        once it can no longer accept input. ``payload``: also delete the
+        completed downloaded files; the answer then says what became of them
+        (``payload_deletion_counts``)."""
         challenge = await self.challenges.current(transfer_id)
         await self.repository.delete(transfer_id, remote=remote, now=self.clock(), expected_demand=expected_demand,
-                                     owned_cleanup=owned_cleanup)
+                                     owned_cleanup=owned_cleanup, payload=payload)
         if challenge:
             await self.inputs.clear(challenge.id)
         await self.challenges.clear_transfer(transfer_id)
         await self.inputs.discard_transfer(transfer_id)
         await self._cleanup_executions_pending(transfer_id=transfer_id)
         await self._retire_detached_material(transfer_id)
+        await self._delete_payload_pending(transfer_id=transfer_id)
         if remote:
             await self._cleanup_resources(transfer_id, explicit=True)
         elif owned_cleanup:
@@ -5335,6 +5355,7 @@ class TransferEngine:
             # the route's and each backup's -- that DownloadPulse created or
             # adopted is given back; nothing it merely observed.
             await self._cleanup_resources(transfer_id, explicit=False)
+        return await self.repository.payload_deletion_counts(transfer_id) if payload else None
 
     async def retire_vacated_collection(self, transfer_id: int, *, expected_demand, settled=None) -> dict[int, str]:
         """Remove the empty folders of the transfer's completed material, once

@@ -515,8 +515,10 @@
     tone = 'warning',
     typedPhrase = '',
     withExit = false,
+    option = '',
     keys = null,
   } = {}) {
+    let optionBox = null;
     const dialog = open({
       role: 'alertdialog',
       tone,
@@ -550,10 +552,23 @@
           typedInput.addEventListener('input', () => handle.setAcceptEnabled(typedInput.value === typedPhrase));
           body.appendChild(typed);
         }
+        // ``option`` (a catalog key): one more thing the person may ask for, unchecked until they do.
+        if (option) {
+          const choice = document.createElement('label');
+          choice.className = 'dp-modal-option';
+          choice.innerHTML = '<input type="checkbox"><span></span>';
+          sayInto(choice.querySelector('span'), catalogSaid(option));
+          optionBox = choice.querySelector('input');
+          body.appendChild(choice);
+        }
         return messageEl;
       },
     });
-    // ``withExit``: the whole outcome, ``{accepted, gone}``, for a client that places focus itself.
+    // ``withExit``: the whole outcome, ``{accepted, gone}``, for a client that places focus itself --
+    // and, where it offered an ``option``, ``chosen``: whether that was accepted with it.
+    if (withExit && option) {
+      return dialog.closed.then(result => Object.freeze({...result, chosen: result.accepted && optionBox.checked}));
+    }
     return withExit ? dialog.closed : dialog.closed.then(result => result.accepted);
   }
 

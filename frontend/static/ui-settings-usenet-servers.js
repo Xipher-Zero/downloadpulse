@@ -389,9 +389,10 @@
    * canonical namespace through this, so a record has exactly one writer and a
    * request carries only what that control changed. */
   function requestServerWrite(card, values) {
-    return api('PUT', `/usenet/servers/${encodeURIComponent(serverId(card))}`,
-               withTestedDrafts(card, values), 30000)
-      .then(publishAccepted);
+    return window.DPSettingsPage.offerOnceProven('usenet',
+      api('PUT', `/usenet/servers/${encodeURIComponent(serverId(card))}`,
+          withTestedDrafts(card, values), 30000)
+        .then(publishAccepted));
   }
 
   /* A request carries only what its control changed. Proof of a successful
@@ -820,6 +821,7 @@
       await resumeCreation(card, result, server.display_name);
       const native = nativeMessage(result);
       toast(native || t('settings.usenet.saved', {name}), native ? 'warn' : 'success');
+      window.DPSettingsPage.offerAfterSave('usenet');
       // Created -- what a surface that creates it with its own Save waits for.
       return true;
     } catch (error) {
@@ -887,6 +889,7 @@
     const server = readCard(card);
     if (!server.host) { validation(card, 'settings.usenet.host_required'); return; }
     validation(card, '');
+    let proven = false;
     busy(button, true);
     try {
       const result = await api('POST', '/usenet/servers/test', {
@@ -902,12 +905,14 @@
       publishAccepted(result);
       toast(result?.message || t(result?.ok ? 'settings.usenet.test_ok' : 'settings.usenet.test_failed'),
             result?.ok ? 'success' : 'error');
+      proven = result?.ok === true;
     } catch (error) {
       forgetTestedDrafts(card);
       toast(t('settings.usenet.test_failed_reason', {reason: error?.message || error}), 'error');
     } finally {
       busy(button, false);
     }
+    if (proven) void window.DPSettingsPage.offerActivation('usenet');
   }
 
   /* The rename dialog is the application's, never the browser's: a native

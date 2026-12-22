@@ -10,14 +10,18 @@ touching it.
 from __future__ import annotations
 
 import asyncio
+import ctypes
 from dataclasses import dataclass
 import errno
 import hashlib
 import os
 from pathlib import Path, PurePosixPath
 import re
+import secrets
 import shutil
 import stat
+import sys
+from typing import Callable
 
 from core.settings_constraints import native_absolute, path_within, windows_reserved_name
 from transfers.errors import Category, Domain, NormalizedError, Retryability, Stage, TransferError
@@ -36,7 +40,6 @@ from transfers.size_evidence import SizeEvidenceKind, classify_size_evidence
 # code runs.
 _WINDOWS = os.name == "nt"
 if _WINDOWS:
-    import ctypes
     import msvcrt
     from ctypes import wintypes
 # ``st_reparse_tag`` of a junction (or volume mount point), which ``lstat``
@@ -891,6 +894,428 @@ DIRECTORY_NOT_EMPTY = "not_empty"
 DIRECTORY_REFUSED = "refused"
 
 
+def _parts_beneath(root: str, target: str) -> tuple[str, list[str]] | None:
+    """The normal root and the path components of ``target`` below it, or
+    ``None`` for anything but an exact, already-normal path strictly beneath
+    the root: ".." or "." is never resolved lexically (a lexical ".." after a
+    symlinked component means elsewhere)."""
+    base, path = os.path.normpath(str(root)), str(target)
+    if _WINDOWS:
+        # ``native_absolute`` also refuses streams, devices and names Windows
+        # would rewrite; the case-insensitive containment is Windows'.
+        if (not native_absolute(base) or not native_absolute(path) or not path_within(base, path)
+                or path_within(path, base)):
+            return None
+    elif (os.path.normpath(path) != path or not os.path.isabs(base) or not os.path.isabs(path) or path == base
+          or not path.startswith(base.rstrip("/") + "/")):
+        return None
+    parts = path[len(base.rstrip(os.sep)) + 1:].split(os.sep)
+    return None if any(part in {"", ".", ".."} for part in parts) else (base, parts)
+
+
+def _open_parent(base: str, parts: list[str]) -> int:
+    """POSIX: a descriptor of the directory holding the last of ``parts``,
+    every component opened relative to its parent's, no symlink followed.
+    ``OSError`` names what stopped the walk; the caller closes the result."""
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0)
+    parent = os.open(base, os.O_RDONLY | os.O_DIRECTORY | getattr(os, "O_CLOEXEC", 0))
+    try:
+        for part in parts[:-1]:
+            child = os.open(part, flags, dir_fd=parent)
+            os.close(parent)
+            parent = child
+    except OSError:
+        os.close(parent)
+        raise
+    return parent
+
+
+# Outcomes for one recorded file (``take_recorded_file``, ``PayloadDeletion``).
+FILE_REMOVED = "removed"
+FILE_ABSENT = "absent"
+FILE_CHANGED = "changed"
+FILE_REFUSED = "refused"
+FILE_RECORDED = "recorded"
+FILE_HELD = "held"
+WRITER_ACTIVE = "writer_active"
+FILE_FAILED = "failed"
+
+
+# renameat2(RENAME_NOREPLACE) on Linux, renameatx_np(RENAME_EXCL) on macOS.
+_NO_REPLACE = {"linux": ("renameat2", 1), "darwin": ("renameatx_np", 4)}.get(sys.platform)
+
+
+def _rename_no_replace(source: str, source_fd: int, target: str, target_fd: int) -> None:
+    """Move one directory entry in ONE step that fails (``EEXIST``) rather
+    than replace anything. ``OSError`` ``ENOSYS`` where the platform cannot."""
+    call = getattr(ctypes.CDLL(None, use_errno=True), _NO_REPLACE[0], None) if _NO_REPLACE else None
+    if call is None:
+        raise OSError(errno.ENOSYS, os.strerror(errno.ENOSYS))
+    call.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
+    call.restype = ctypes.c_int
+    if call(source_fd, os.fsencode(source), target_fd, os.fsencode(target), _NO_REPLACE[1]):
+        code = ctypes.get_errno()
+        raise OSError(code, os.strerror(code))
+
+
+def _recorded_parent(root: str, target: str, identity: str) -> tuple[int, str] | str:
+    """POSIX: a descriptor of the directory holding ``target``, reached without
+    following a link, and the last name; or the outcome that stopped it."""
+    beneath = _parts_beneath(root, target)
+    if (beneath is None or not re.fullmatch(r"[0-9]+:[0-9]+", str(identity or ""))
+            or not hasattr(os, "O_NOFOLLOW") or not hasattr(os, "O_DIRECTORY")
+            or not {os.open, os.stat, os.mkdir, os.rename, os.unlink, os.rmdir} <= os.supports_dir_fd):
+        return FILE_REFUSED
+    base, parts = beneath
+    if not os.path.isdir(base):
+        return FILE_FAILED                                # the storage itself is not there: nothing is known
+    try:
+        return _open_parent(base, parts), parts[-1]
+    except FileNotFoundError:
+        return FILE_ABSENT
+    except OSError as exc:
+        return FILE_REFUSED if exc.errno in {errno.ELOOP, errno.ENOTDIR} else FILE_FAILED
+
+
+def _entry_identity(name: str, parent: int) -> tuple[str, os.stat_result] | None:
+    try:
+        facts = os.stat(name, dir_fd=parent, follow_symlinks=False)
+    except FileNotFoundError:
+        return None
+    return f"{facts.st_dev}:{facts.st_ino}", facts
+
+
+def _recorded_entry(name: str, parent: int, size: int, identity: str) -> bool | None:
+    """Whether the entry ``name`` is the recorded regular file; ``None``: no entry."""
+    found = _entry_identity(name, parent)
+    return None if found is None else (
+        stat.S_ISREG(found[1].st_mode) and (found[0], found[1].st_size) == (identity, int(size)))
+
+
+def take_recorded_file(root: str, target: str, *, size: int, identity: str) -> str:
+    """Whether the one regular file at ``target`` beneath ``root`` is still the
+    file DownloadPulse recorded there: the whole recorded ``identity``
+    (``PayloadFacts.identity``, filesystem and file) and ``size``. Every
+    component is opened relative to its parent without following a link.
+
+    On Windows such a file is deleted here, checked and removed through one
+    handle of the file itself: ``"removed"``. POSIX can unlink only a name,
+    under which another process may put another file at any instant, so there
+    nothing is touched and ``"recorded"`` says the file may be held
+    (``PayloadDeletion``).
+
+    Otherwise ``"absent"`` (nothing there), ``"changed"`` (another file, or
+    another size), ``"refused"`` (outside ``root``, a link or non-directory on
+    the way, no recorded identity) or ``"failed"`` (the storage could not
+    answer: worth another try). Never raises for these.
+    """
+    if _WINDOWS:
+        beneath = _parts_beneath(root, target)
+        if beneath is None or not re.fullmatch(r"[0-9]+:[0-9]+", str(identity or "")):
+            return FILE_REFUSED
+        return _remove_recorded_file_windows(*beneath, size=int(size), identity=identity)
+    opened = _recorded_parent(root, target, identity)
+    if isinstance(opened, str):
+        return opened
+    parent, name = opened
+    try:
+        return {None: FILE_ABSENT, True: FILE_RECORDED, False: FILE_CHANGED}[_recorded_entry(name, parent, size, identity)]
+    except OSError:
+        return FILE_FAILED
+    finally:
+        os.close(parent)
+
+
+_QUARANTINE = ".downloadpulse-delete-"
+_DIRECTORY_FLAGS = (os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
+                    | getattr(os, "O_CLOEXEC", 0))
+
+
+def _private(facts: os.stat_result) -> bool:
+    return stat.S_ISDIR(facts.st_mode) and facts.st_uid == os.geteuid() and not facts.st_mode & 0o022
+
+
+def _create_quarantine(root: str, place: str) -> tuple[str, str] | str:
+    """A NEW empty directory in ``place`` that only this process's user can
+    change: ``(name, identity)``, or the outcome that prevented it. Its name is
+    random and an existing one is never used. POSIX cannot create a directory
+    and identify it in one step: between the two another process could put
+    another directory under this random name, and only an empty one of the same
+    user, not writable by others, would be taken for it. A storage that ignores
+    owners and modes cannot give one, and is refused."""
+    name = _QUARANTINE + secrets.token_hex(16)
+    opened = _recorded_parent(root, os.path.join(place, name), "0:0")
+    if isinstance(opened, str):
+        return opened
+    parent, _name = opened
+    try:
+        os.mkdir(name, 0o700, dir_fd=parent)
+        held = os.open(name, _DIRECTORY_FLAGS, dir_fd=parent)
+        try:
+            facts, empty = os.fstat(held), not os.listdir(held)
+        finally:
+            os.close(held)
+        identity = f"{facts.st_dev}:{facts.st_ino}"
+        if _private(facts) and empty:
+            return name, identity
+        if empty and facts.st_uid == os.geteuid():
+            _remove_quarantine_entry(parent, name, identity)
+        return FILE_REFUSED
+    except OSError:
+        return FILE_FAILED
+    finally:
+        os.close(parent)
+
+
+def _open_quarantine(root: str, place: str, name: str, identity: str) -> tuple[int, int] | None:
+    """``(parent, directory)`` descriptors of the directory ``_create_quarantine``
+    made, or ``None`` when the name holds nothing or anything else, which is
+    left alone. ``OSError``: the storage could not answer."""
+    opened = _recorded_parent(root, os.path.join(place, name), identity)
+    if isinstance(opened, str):
+        if opened == FILE_FAILED:
+            raise OSError(errno.EIO, os.strerror(errno.EIO))
+        return None
+    parent, held = opened[0], None
+    try:
+        held = os.open(name, _DIRECTORY_FLAGS, dir_fd=parent)
+        facts = os.fstat(held)
+        if _private(facts) and f"{facts.st_dev}:{facts.st_ino}" == identity:
+            result, parent, held = (parent, held), None, None
+            return result
+        return None
+    except OSError as exc:
+        if exc.errno in {errno.ENOENT, errno.ELOOP, errno.ENOTDIR}:
+            return None
+        raise
+    finally:
+        for descriptor in (held, parent):
+            if descriptor is not None:
+                os.close(descriptor)
+
+
+def _remove_quarantine_entry(parent: int, name: str, identity: str) -> bool:
+    """Remove the directory made as ``name`` while the name still is that
+    directory; the kernel refuses one that is not empty. POSIX has no removal
+    conditional on identity: between the two calls another process could put
+    another EMPTY directory under this random name, and that one would go."""
+    try:
+        found = _entry_identity(name, parent)
+        if found is None or found[0] != identity:
+            return False
+        os.rmdir(name, dir_fd=parent)                     # refused by the kernel unless it is empty
+        return True
+    except OSError:
+        return False
+
+
+def _hold(held: int, entry: str, root: str, target: str, size: int, identity: str) -> str:
+    """Move the recorded file at ``target`` into the quarantine as ``entry``
+    and identify it THERE: ``"held"``. What another process put under the name
+    meanwhile is moved too, recognized, and put back: ``"changed"``. An entry
+    an interrupted call already moved is decided the same way, and is looked
+    for FIRST: its folder may be gone since, while the file is here."""
+    try:
+        found = _recorded_entry(entry, held, size, identity)
+    except OSError:
+        return FILE_FAILED
+    opened = _recorded_parent(root, target, identity)
+    if isinstance(opened, str):
+        if found is None or opened == FILE_FAILED:
+            return opened
+        return FILE_HELD if found else FILE_CHANGED       # nowhere to put another file back: it stays here, whole
+    parent, name = opened
+    try:
+        if found and _recorded_entry(name, parent, size, identity):
+            os.unlink(entry, dir_fd=held)                 # put back by a hard link, then interrupted: it has its name
+            found = None
+        if found is None:
+            there = _recorded_entry(name, parent, size, identity)
+            if not there:
+                return FILE_ABSENT if there is None else FILE_CHANGED       # nothing is moved
+            try:
+                os.rename(name, entry, src_dir_fd=parent, dst_dir_fd=held)  # absent in a private place: replaces nothing
+            except FileNotFoundError:
+                return FILE_ABSENT
+            except OSError as exc:
+                return FILE_REFUSED if exc.errno == errno.EXDEV else FILE_FAILED
+            found = _recorded_entry(entry, held, size, identity)
+        if found:
+            return FILE_HELD
+        _put_back(held, entry, parent, name)
+        return FILE_CHANGED
+    except OSError:
+        return FILE_FAILED
+    finally:
+        os.close(parent)
+
+
+def _move_no_replace(source: str, source_fd: int, target: str, target_fd: int) -> None:
+    """``_rename_no_replace``, or a hard link where the storage has no such
+    move (FUSE and network mounts): neither ever replaces an entry."""
+    try:
+        return _rename_no_replace(source, source_fd, target, target_fd)
+    except FileExistsError:
+        raise
+    except OSError:
+        os.link(source, target, src_dir_fd=source_fd, dst_dir_fd=target_fd, follow_symlinks=False)
+        os.unlink(source, dir_fd=source_fd)
+
+
+def _put_back(held: int, entry: str, parent: int, name: str) -> None:
+    """Return a held entry to its name, never over another: beside it, under a
+    new name, when another entry has it by now. An entry the storage cannot
+    move back this way stays in the quarantine, whole."""
+    stem, suffix = os.path.splitext(name)
+    for target in (name, f"{stem[:40]}.kept-{secrets.token_hex(8)}{suffix[:16]}"):
+        try:
+            return _move_no_replace(entry, held, target, parent)
+        except FileExistsError:
+            continue
+        except (OSError, NotImplementedError):
+            return
+
+
+@dataclass
+class PayloadDeletion:
+    """The deletion of ONE execution attempt's recorded files, in stages the
+    caller commits one by one (``TransferRepository.discharge_payload_deletion``).
+
+    ``letters`` is the durable outcome of EACH file, in the order the completion
+    recorded them: ``p`` pending, ``h`` held (identified inside the quarantine;
+    only its deletion comes next), ``d`` deleted, ``m`` missing, ``k`` kept,
+    ``f`` failed. A decided file is never looked at again, whatever its path
+    holds later. ``quarantine`` is the ``(name, identity)`` of the directory
+    this deletion created in ``place``: recorded before anything is moved into
+    it, so after an interruption that very directory is recognized and any
+    other -- by the same name, or the same kind of name -- is left alone.
+
+    What an interruption leaves is always decidable: a ``p`` file is at its
+    path or in the quarantine, and an ``h`` file that is in neither place was
+    deleted here, since nothing puts an ``h`` file back.
+    """
+    root: str
+    place: str
+    files: tuple[tuple[str, int, str], ...]
+    letters: list[str]
+    quarantine: tuple[str, str] | None = None
+    authority: str = ""                                   # why nothing may be deleted now; "" when it may
+    claimed: Callable[[str], bool] = lambda _path: False  # another transfer's path
+    reason: str = ""
+
+    def _decide(self, index: int, outcome: str) -> None:
+        self.letters[index] = {FILE_REMOVED: "d", FILE_ABSENT: "m", FILE_CHANGED: "k", FILE_REFUSED: "k",
+                               FILE_HELD: "h"}.get(outcome, "p")
+        if outcome in (FILE_FAILED, FILE_CHANGED, FILE_REFUSED) and self.reason != FILE_FAILED:
+            self.reason = outcome if outcome != FILE_REFUSED else self.reason or outcome
+
+    def _open(self) -> tuple[int, int] | None:
+        if self.quarantine is None:
+            return None
+        try:
+            opened = _open_quarantine(self.root, self.place, *self.quarantine)
+        except OSError:
+            self.reason = FILE_FAILED
+            return None
+        if opened is None:                                # not there, or not ours: what it holds is unknown
+            self.quarantine = None
+            for index, letter in enumerate(self.letters):
+                path, size, identity = self.files[index]
+                if letter == "h" or (letter == "p" and take_recorded_file(
+                        self.root, path, size=size, identity=identity) == FILE_ABSENT):
+                    self._decide(index, FILE_CHANGED)     # it may be in there: never "missing"
+        return opened
+
+    def _pending(self, letter: str = "p") -> list[int]:
+        return [index for index, item in enumerate(self.letters) if item == letter]
+
+    def take(self) -> None:
+        """Decide what is plain already, and create the quarantine for the rest."""
+        if self.authority:
+            return
+        for descriptor in self._open() or ():
+            os.close(descriptor)
+        if self.quarantine is not None:
+            return                                        # interrupted: ``hold`` goes on with it
+        recorded = []
+        for index in self._pending():
+            path, size, identity = self.files[index]
+            outcome = FILE_REFUSED if self.claimed(path) else take_recorded_file(
+                self.root, path, size=size, identity=identity)
+            self._decide(index, outcome)
+            if outcome == FILE_RECORDED:
+                recorded.append(index)
+        if recorded:
+            made = _create_quarantine(self.root, self.place)
+            if isinstance(made, str):
+                for index in recorded:
+                    self._decide(index, FILE_FAILED if made == FILE_ABSENT else made)
+            else:
+                self.quarantine = made
+
+    def hold(self) -> None:
+        """Move the recorded files into the quarantine and identify them there."""
+        opened = None if self.authority else self._open()
+        if opened is None:
+            return
+        try:
+            for index in self._pending():
+                if not self.claimed(self.files[index][0]):
+                    path, size, identity = self.files[index]
+                    self._decide(index, _hold(opened[1], str(index), self.root, path, size, identity))
+        finally:
+            for descriptor in opened:
+                os.close(descriptor)
+
+    def delete(self) -> None:
+        """Delete the held files. One that may not be deleted now, or could not
+        be, is pending again: recorded so before ``settle`` puts it back."""
+        opened = self._open() if "h" in self.letters else None
+        if opened is None:
+            return
+        try:
+            for index in self._pending("h"):
+                path, size, identity = self.files[index]
+                try:
+                    found = _recorded_entry(str(index), opened[1], size, identity)
+                    if found and not self.authority and not self.claimed(path):
+                        os.unlink(str(index), dir_fd=opened[1])
+                        found = None
+                    self._decide(index, FILE_REMOVED if found is None else FILE_RECORDED)
+                except OSError:
+                    self._decide(index, FILE_FAILED)
+        finally:
+            for descriptor in opened:
+                os.close(descriptor)
+
+    def settle(self) -> None:
+        """Put back what is still in the quarantine and remove it, empty."""
+        opened = self._open()
+        if opened is not None:
+            parent, held = opened
+            try:
+                for index, (path, _size, identity) in enumerate(self.files):
+                    try:
+                        if self.letters[index] in "dh" or _entry_identity(str(index), held) is None:
+                            continue
+                    except OSError:
+                        continue
+                    beside = _recorded_parent(self.root, path, identity)
+                    if not isinstance(beside, str):
+                        try:
+                            _put_back(held, str(index), *beside)
+                        finally:
+                            os.close(beside[0])
+                if _remove_quarantine_entry(parent, *self.quarantine):
+                    self.quarantine = None
+            finally:
+                for descriptor in opened:
+                    os.close(descriptor)
+        for index in self._pending():
+            if (self.authority and self.authority != WRITER_ACTIVE) or self.claimed(self.files[index][0]):
+                self._decide(index, FILE_REFUSED)
+
+
 def remove_empty_directory(root: str, target: str) -> str:
     """Remove ``target`` if, at that instant, it is an empty directory
     DownloadPulse owns beneath ``root`` -- never anything else.
@@ -919,18 +1344,11 @@ def remove_empty_directory(root: str, target: str) -> str:
     user, and is deleted through that very handle, which Windows refuses for
     a non-empty directory.
     """
+    beneath = _parts_beneath(root, target)
+    if beneath is None:
+        return DIRECTORY_REFUSED
+    base, parts = beneath
     if _WINDOWS:
-        base = os.path.normpath(str(root))
-        path = str(target)
-        # Only an exact, already-normal, fully qualified path strictly beneath
-        # the root (``native_absolute`` also refuses streams, devices and names
-        # Windows would rewrite); the case-insensitive containment is Windows'.
-        if (not native_absolute(base) or not native_absolute(path) or not path_within(base, path)
-                or path_within(path, base)):
-            return DIRECTORY_REFUSED
-        parts = path[len(base.rstrip(os.sep)) + 1:].split(os.sep)
-        if any(part in {"", ".", ".."} for part in parts):
-            return DIRECTORY_REFUSED
         # The root is opened as the entry itself too, so a root that is a
         # junction, directory symlink or other reparse point is refused by its
         # handle's own attributes, never followed to wherever it points.
@@ -976,33 +1394,15 @@ def remove_empty_directory(root: str, target: str) -> str:
             or os.rmdir not in os.supports_dir_fd or os.stat not in os.supports_dir_fd
             or os.open not in os.supports_dir_fd):
         return DIRECTORY_REFUSED
-    base = os.path.normpath(str(root))
-    path = str(target)
-    # Only an exact, already-normal path: ".." or "." is never resolved
-    # lexically (a lexical ".." after a symlinked component means elsewhere).
-    if os.path.normpath(path) != path:
+    if not os.path.isdir(base):
         return DIRECTORY_REFUSED
-    if not os.path.isabs(base) or not os.path.isabs(path) or path == base \
-            or not path.startswith(base.rstrip("/") + "/"):
-        return DIRECTORY_REFUSED
-    parts = path[len(base.rstrip("/")) + 1:].split("/")
-    if any(part in {"", ".", ".."} for part in parts):
-        return DIRECTORY_REFUSED
-    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0)
     try:
-        parent = os.open(base, os.O_RDONLY | os.O_DIRECTORY | getattr(os, "O_CLOEXEC", 0))
+        parent = _open_parent(base, parts)
+    except FileNotFoundError:
+        return DIRECTORY_ABSENT
     except OSError:
-        return DIRECTORY_REFUSED
+        return DIRECTORY_REFUSED                  # a symlink (ELOOP), a non-directory, no access
     try:
-        for part in parts[:-1]:
-            try:
-                child = os.open(part, flags, dir_fd=parent)
-            except FileNotFoundError:
-                return DIRECTORY_ABSENT
-            except OSError:
-                return DIRECTORY_REFUSED          # a symlink (ELOOP), a non-directory, no access
-            os.close(parent)
-            parent = child
         name = parts[-1]
         try:
             facts = os.stat(name, dir_fd=parent, follow_symlinks=False)
@@ -1037,6 +1437,7 @@ if _WINDOWS:
     _ATTRIBUTE_DIRECTORY, _ATTRIBUTE_REPARSE_POINT = 0x10, 0x400
     # NtCreateFile: open (never create) a directory, as the entry itself.
     _NT_FILE_OPEN, _NT_DIRECTORY_FILE, _NT_SYNCHRONOUS_IO_NONALERT, _NT_OPEN_REPARSE_POINT = 1, 0x1, 0x20, 0x00200000
+    _NT_NON_DIRECTORY_FILE = 0x40
     _OBJ_CASE_INSENSITIVE = 0x40
     _STATUS_MISSING = {0xC0000034, 0xC000003A}            # object name / path not found
     _FILE_DISPOSITION_INFO = 4
@@ -1101,10 +1502,10 @@ if _WINDOWS:
             return None
         return information.dwFileAttributes, information.dwVolumeSerialNumber
 
-    def _open_relative(parent, name: str, access: int):
-        """``NtCreateFile`` of directory ``name`` relative to the open
-        ``parent`` handle, as the entry itself: ``(handle, missing)``, the
-        handle None on failure."""
+    def _open_relative(parent, name: str, access: int, *, kind: int = _NT_DIRECTORY_FILE):
+        """``NtCreateFile`` of directory ``name`` (or of a file: ``kind``
+        ``_NT_NON_DIRECTORY_FILE``) relative to the open ``parent`` handle, as
+        the entry itself: ``(handle, missing)``, the handle None on failure."""
         size = len(name) * 2
         object_name = _UnicodeString(size, size, name)
         attributes = _ObjectAttributes(ctypes.sizeof(_ObjectAttributes), parent, ctypes.pointer(object_name),
@@ -1112,11 +1513,58 @@ if _WINDOWS:
         handle, status_block = wintypes.HANDLE(), _IoStatusBlock()
         status = _ntdll.NtCreateFile(ctypes.byref(handle), access | _SYNCHRONIZE, ctypes.byref(attributes),
                                      ctypes.byref(status_block), None, 0, _SHARE_ALL, _NT_FILE_OPEN,
-                                     _NT_DIRECTORY_FILE | _NT_SYNCHRONOUS_IO_NONALERT | _NT_OPEN_REPARSE_POINT,
+                                     kind | _NT_SYNCHRONOUS_IO_NONALERT | _NT_OPEN_REPARSE_POINT,
                                      None, 0)
         if status < 0:
             return None, (status & 0xFFFFFFFF) in _STATUS_MISSING
         return handle.value, False
+
+    def _remove_recorded_file_windows(base: str, parts: list[str], *, size: int, identity: str) -> str:
+        """``take_recorded_file`` by handles: the root and each component
+        opened as the entry itself, then the file checked and deleted through
+        the one handle it was opened with. Its identity is read as the record's
+        was (``os.fstat``), so the two are the same form of the same fact."""
+        root_handle = _kernel32.CreateFileW(base, _FILE_LIST_DIRECTORY | _FILE_TRAVERSE | _FILE_READ_ATTRIBUTES,
+                                            _SHARE_ALL, None, _OPEN_EXISTING,
+                                            _FLAG_OPEN_REPARSE_POINT | _FLAG_BACKUP_SEMANTICS, None)
+        if root_handle is None or root_handle == _INVALID_HANDLE:
+            return FILE_FAILED
+        handles, descriptor = [root_handle], None
+        try:
+            facts = _handle_facts(root_handle)
+            if facts is None or facts[0] & _ATTRIBUTE_REPARSE_POINT or not facts[0] & _ATTRIBUTE_DIRECTORY:
+                return FILE_REFUSED
+            volume, current = facts[1], root_handle
+            for index, part in enumerate(parts):
+                final = index == len(parts) - 1
+                child, missing = _open_relative(
+                    current, part, _FILE_READ_ATTRIBUTES | (_DELETE if final else _FILE_LIST_DIRECTORY | _FILE_TRAVERSE),
+                    kind=_NT_NON_DIRECTORY_FILE if final else _NT_DIRECTORY_FILE)
+                if child is None:
+                    return FILE_ABSENT if missing else FILE_FAILED
+                handles.append(child)
+                current = child
+                facts = _handle_facts(child)
+                if facts is None:
+                    return FILE_FAILED
+                if facts[0] & _ATTRIBUTE_REPARSE_POINT or facts[1] != volume:
+                    return FILE_REFUSED
+            descriptor = msvcrt.open_osfhandle(current, os.O_RDONLY)        # it owns the handle from here
+            handles.pop()
+            found = os.fstat(descriptor)
+            if not stat.S_ISREG(found.st_mode) or (f"{found.st_dev}:{found.st_ino}", found.st_size) != (identity, size):
+                return FILE_CHANGED
+            delete = ctypes.c_ubyte(1)                    # FILE_DISPOSITION_INFO.DeleteFile
+            if _kernel32.SetFileInformationByHandle(current, _FILE_DISPOSITION_INFO, ctypes.byref(delete), 1):
+                return FILE_REMOVED                       # removed as this handle closes
+            return FILE_FAILED
+        except OSError:
+            return FILE_FAILED
+        finally:
+            if descriptor is not None:
+                os.close(descriptor)
+            for handle in reversed(handles):
+                _kernel32.CloseHandle(handle)
 
     def _process_user():
         """This process's user SID (the token's ``TokenUser``) and the buffer

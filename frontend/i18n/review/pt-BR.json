@@ -7772,9 +7772,91 @@
    ],
    "backTranslation": "{count, plural, one {Remove this download from the Downloads list?} many {Remove these {count} downloads from the Downloads list?} other {Remove these {count} downloads from the Downloads list?}}"
   },
+  "downloads.remove.delete_files": {
+   "source": "540781c3a6a9a454",
+   "translation": "b311cce82ffd9357",
+   "provenance": [
+    "ai-generated",
+    "ai-review",
+    "ai-back-translation"
+   ],
+   "backTranslation": "Also delete the downloaded files"
+  },
   "downloads.remove.unavailable": {
    "source": "777c7292e12ac3a3",
    "translation": "99faa6520b6e8c33",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "downloads.removed.removed": {
+   "source": "906c34780dc39dde",
+   "translation": "11061e6514f7fbdd",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "downloads.removed.failed": {
+   "source": "bd656b255d254551",
+   "translation": "be883b96b5b8b199",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "downloads.removed.denied": {
+   "source": "3fed10afbcbcfd8d",
+   "translation": "f9152fa69f362e22",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "downloads.removed.files_deleted": {
+   "source": "b897df3fe55d4f24",
+   "translation": "a7cecd38400222ec",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "downloads.removed.files_missing": {
+   "source": "ceda2743eb5c3755",
+   "translation": "29d4c5da2dd3de27",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "downloads.removed.files_kept": {
+   "source": "7da139715d1b8949",
+   "translation": "158e4d0d37aed08e",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "downloads.removed.files_failed": {
+   "source": "128a87aa0b9f3cde",
+   "translation": "7e0cac9d71fc51cf",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "downloads.removed.files_pending": {
+   "source": "753b44d1a835ee07",
+   "translation": "525bdbdede06e249",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "downloads.removed.files_none": {
+   "source": "b7bcc718b9534cd2",
+   "translation": "139e9ef0b83c0d28",
    "provenance": [
     "ai-generated",
     "ai-review"
@@ -8171,6 +8253,174 @@
   "details.reason.failed": {
    "source": "984ff82f779b0139",
    "translation": "3622e3ec176dc7db",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.preparing": {
+   "source": "fe21c302e1eb3973",
+   "translation": "176b7cc8328625b9",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.queued": {
+   "source": "fee0cc184b089c73",
+   "translation": "039b220459ccc613",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.downloading": {
+   "source": "bc23e6bc27d48767",
+   "translation": "d0a7dcf9ab384fda",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.verifying": {
+   "source": "4b711b9771c3d151",
+   "translation": "b90e8519a7dad8e8",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.completed": {
+   "source": "fbf23aee91af893c",
+   "translation": "c16e216558dff1df",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.paused": {
+   "source": "7c40dc5ff85cff11",
+   "translation": "7b30df723991d494",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.recovering": {
+   "source": "4fd642cf64bf7db1",
+   "translation": "ca89b77acb63cc88",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ],
+   "findings": [
+    {
+     "kind": "style",
+     "note": "Reviewer: \"Retomando\" is the termbase word for Resume (Retomar), blurring resuming a pause with the Recovering status, whose label is \"Recuperando\" and which Help explains as \"sendo recuperado\".",
+     "status": "resolved",
+     "resolution": "Corrected as the reviewer proposed."
+    }
+   ]
+  },
+  "details.file_status.cancelled": {
+   "source": "3c72ec19d9bae322",
+   "translation": "b880db014d48a2e6",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.unknown": {
+   "source": "bc4ff7682517532c",
+   "translation": "43f2e816930df38d",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.waiting_retry": {
+   "source": "f2dea0826d1024df",
+   "translation": "ec31303221fc9d68",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.waiting_service": {
+   "source": "b05c47445b44560a",
+   "translation": "4fac8ccf1bbf96d9",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.service_disabled": {
+   "source": "bcc682cb78fdf5da",
+   "translation": "1b4bc8411c2f69ed",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ],
+   "findings": [
+    {
+     "kind": "style",
+     "note": "Reviewer: Existing strings consistently say \"desativado\" for a switched-off service; \"desligado\" departs from that wording.",
+     "status": "resolved",
+     "resolution": "Corrected as the reviewer proposed."
+    }
+   ]
+  },
+  "details.file_status.service_quota": {
+   "source": "e43b8dc329dfdea9",
+   "translation": "8b185a828ff29441",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.waiting_storage": {
+   "source": "35d88869b26ed2e3",
+   "translation": "f5b59811a65623da",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.waiting_engine": {
+   "source": "1bdbd9b33df8ad84",
+   "translation": "50e699701baaf6c4",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.input_required": {
+   "source": "ba5272b42024211a",
+   "translation": "2f812dff4508c254",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.attention": {
+   "source": "df0700b26bd825c2",
+   "translation": "44719a0822512f0d",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.exhausted": {
+   "source": "430f225c8e4d4a48",
+   "translation": "83b26874363e3fcb",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.failed": {
+   "source": "ada6435bc8f3436d",
+   "translation": "2c72a9fb32657024",
    "provenance": [
     "ai-generated",
     "ai-review"
@@ -14559,6 +14809,38 @@
   "settings.usenet_test.verified": {
    "source": "218335f63533f670",
    "translation": "6d381248a22e91de",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "settings.activate.title": {
+   "source": "1b4a941d96ef4c43",
+   "translation": "9a202e0dfe98a725",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "settings.activate.message": {
+   "source": "1f1677f3d1181bf9",
+   "translation": "177b160243ac2e0f",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "settings.activate.accept": {
+   "source": "24433c70eba5b153",
+   "translation": "631205572827d2f7",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "settings.activate.changed": {
+   "source": "6d65804fc8e6e219",
+   "translation": "a08838e1f3451eea",
    "provenance": [
     "ai-generated",
     "ai-review"
@@ -24964,8 +25246,8 @@
    ]
   },
   "help.howitworks.what_status_words.failed_requires_attention_cancelled": {
-   "source": "1e0bdc9a640a9437",
-   "translation": "9ae26fe186d053b5",
+   "source": "59ffc40108d60e4c",
+   "translation": "7c4d2495a5af1f8e",
    "provenance": [
     "ai-generated",
     "ai-review"
@@ -25388,14 +25670,14 @@
    ]
   },
   "help.howitworks.pause_resume_retry.remove": {
-   "source": "be0b8e1389c5aa73",
-   "translation": "aa84149d5c42385c",
+   "source": "a66996d55c324141",
+   "translation": "9daba5dd863dcb43",
    "provenance": [
     "ai-generated",
     "ai-review",
     "ai-back-translation"
    ],
-   "backTranslation": "<b>Remove</b> takes a download off the list. DownloadPulse also cleans up the copy it created on the service and all the unfinished partial files it was writing. <b>Files whose download was completed stay in your folder.</b>"
+   "backTranslation": "<b>Remove</b> takes a download off the list. DownloadPulse also cleans up the copy it created on the service and all the unfinished partial files it was writing. <b>Files whose download was completed remain in your folder</b>, unless you check <b>Also delete the downloaded files</b> when confirming. In that case, DownloadPulse deletes the files it can confirm to be the ones it downloaded and keeps those that were changed or that another download still needs."
   },
   "help.howitworks.pause_resume_retry.admin_can_remove": {
    "source": "1cef8b557e9292cf",
@@ -25532,11 +25814,19 @@
    ]
   },
   "help.services.how_service_card.test": {
-   "source": "250f119acf9bfebf",
-   "translation": "db5939a24964d2d5",
+   "source": "740424efc8353036",
+   "translation": "ff6294975711be36",
    "provenance": [
     "ai-generated",
     "ai-review"
+   ],
+   "findings": [
+    {
+     "kind": "style",
+     "note": "Reviewer: Existing strings consistently say \"desativado\" for a switched-off service; \"desligado\" departs from that wording.",
+     "status": "resolved",
+     "resolution": "Corrected as the reviewer proposed."
+    }
    ]
   },
   "help.services.how_service_card.additional_settings": {

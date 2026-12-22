@@ -97,6 +97,7 @@
       control.checked = value === true || value === '1';
     } else {
       control.value = String(value ?? '');
+      window.fitNumberField?.(control);
       // An assigned value raises no event: a projected select redraws its label.
       if (control.tagName === 'SELECT') window.DPDropdowns?.sync(control);
     }

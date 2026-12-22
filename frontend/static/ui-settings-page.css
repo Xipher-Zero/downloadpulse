@@ -847,13 +847,10 @@
    number physically ends where the unit begins. It is a reading, not a
    control: no pointer events, no selection, no tab stop. */
 #view-settings .dp-settings-field-unit {
-  flex: 0 0 auto;
-  padding-inline: 2px 4px;
   color: var(--dp-text-muted);
   font-size: 10.5px;
   font-weight: 600;
   line-height: 1;
-  white-space: nowrap;
   pointer-events: none;
   user-select: none;
 }
@@ -1324,10 +1321,11 @@
 
 /* A control that carries a unit inside its own border is the same cell control
    in the same place; it is simply wider, because the number and the unit are
-   siblings rather than one overlapping the other. */
+   siblings rather than one overlapping the other -- and wider still where a
+   language's longer unit needs it, up to its cell. */
 #view-settings .dp-settings-tuning-grid .dp-settings-field > .dp-action-field {
-  width: min(100%, 150px);
-  min-width: 0;
+  width: fit-content;
+  min-width: min(100%, 150px);
   max-width: 100%;
   box-sizing: border-box;
   text-align: left;

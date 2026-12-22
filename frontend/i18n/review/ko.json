@@ -7725,9 +7725,91 @@
    ],
    "backTranslation": "{count, plural, other {Remove these {count} downloads from the download list?}}"
   },
+  "downloads.remove.delete_files": {
+   "source": "540781c3a6a9a454",
+   "translation": "71311c6de3d7cc7e",
+   "provenance": [
+    "ai-generated",
+    "ai-review",
+    "ai-back-translation"
+   ],
+   "backTranslation": "Also delete downloaded files"
+  },
   "downloads.remove.unavailable": {
    "source": "777c7292e12ac3a3",
    "translation": "71fdefc0ce0b83a6",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "downloads.removed.removed": {
+   "source": "906c34780dc39dde",
+   "translation": "07b49ed12764279f",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "downloads.removed.failed": {
+   "source": "bd656b255d254551",
+   "translation": "ab6d789978f347ae",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "downloads.removed.denied": {
+   "source": "3fed10afbcbcfd8d",
+   "translation": "4ebe4a379c5ed70a",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "downloads.removed.files_deleted": {
+   "source": "b897df3fe55d4f24",
+   "translation": "c8994d8353629601",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "downloads.removed.files_missing": {
+   "source": "ceda2743eb5c3755",
+   "translation": "c22451b7b946d20b",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "downloads.removed.files_kept": {
+   "source": "7da139715d1b8949",
+   "translation": "f51feac03a79823b",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "downloads.removed.files_failed": {
+   "source": "128a87aa0b9f3cde",
+   "translation": "6f30558322cdbda8",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "downloads.removed.files_pending": {
+   "source": "753b44d1a835ee07",
+   "translation": "30736c2c4dc7d96f",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "downloads.removed.files_none": {
+   "source": "b7bcc718b9534cd2",
+   "translation": "680127e028519ae0",
    "provenance": [
     "ai-generated",
     "ai-review"
@@ -8177,6 +8259,158 @@
   "details.reason.failed": {
    "source": "984ff82f779b0139",
    "translation": "5efab41b498fd3fd",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.preparing": {
+   "source": "fe21c302e1eb3973",
+   "translation": "96275bd80b6bcce6",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.queued": {
+   "source": "fee0cc184b089c73",
+   "translation": "68d629d6d6739350",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.downloading": {
+   "source": "bc23e6bc27d48767",
+   "translation": "3316d72da11bbbeb",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.verifying": {
+   "source": "4b711b9771c3d151",
+   "translation": "4403a21e9b28ad58",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.completed": {
+   "source": "fbf23aee91af893c",
+   "translation": "b278396884ba7724",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.paused": {
+   "source": "7c40dc5ff85cff11",
+   "translation": "488145984f83dcdd",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.recovering": {
+   "source": "4fd642cf64bf7db1",
+   "translation": "fe813078ffe9b3ae",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.cancelled": {
+   "source": "3c72ec19d9bae322",
+   "translation": "f092dcee570c9fdb",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.unknown": {
+   "source": "bc4ff7682517532c",
+   "translation": "a4f15c5e88159a8d",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.waiting_retry": {
+   "source": "f2dea0826d1024df",
+   "translation": "fd1ff7ff6f938169",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.waiting_service": {
+   "source": "b05c47445b44560a",
+   "translation": "3940d829f4ae3823",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.service_disabled": {
+   "source": "bcc682cb78fdf5da",
+   "translation": "09f06859dc810032",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.service_quota": {
+   "source": "e43b8dc329dfdea9",
+   "translation": "b83a6f648fd26353",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.waiting_storage": {
+   "source": "35d88869b26ed2e3",
+   "translation": "3fc7c8cdef832679",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.waiting_engine": {
+   "source": "1bdbd9b33df8ad84",
+   "translation": "8720a87869d0d3ee",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.input_required": {
+   "source": "ba5272b42024211a",
+   "translation": "a6d91b13ebac17a2",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.attention": {
+   "source": "df0700b26bd825c2",
+   "translation": "ccf4f38c93630664",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.exhausted": {
+   "source": "430f225c8e4d4a48",
+   "translation": "2ee7d4d9310bdeeb",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.failed": {
+   "source": "ada6435bc8f3436d",
+   "translation": "bbd79f7492a48a54",
    "provenance": [
     "ai-generated",
     "ai-review"
@@ -14662,6 +14896,38 @@
      "status": "resolved",
      "resolution": "The translator chose the wording recorded in the note."
     }
+   ]
+  },
+  "settings.activate.title": {
+   "source": "1b4a941d96ef4c43",
+   "translation": "f4babf1dc911bf31",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "settings.activate.message": {
+   "source": "1f1677f3d1181bf9",
+   "translation": "60081f853175dc45",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "settings.activate.accept": {
+   "source": "24433c70eba5b153",
+   "translation": "0b9ce0d77804bee0",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "settings.activate.changed": {
+   "source": "6d65804fc8e6e219",
+   "translation": "08c5fd8064b372b2",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
    ]
   },
   "settings.usenet_tuning.cache": {
@@ -25055,8 +25321,8 @@
    ]
   },
   "help.howitworks.what_status_words.failed_requires_attention_cancelled": {
-   "source": "1e0bdc9a640a9437",
-   "translation": "938bec60139b62a6",
+   "source": "59ffc40108d60e4c",
+   "translation": "90271a3851164cc4",
    "provenance": [
     "ai-generated",
     "ai-review"
@@ -25413,14 +25679,14 @@
    ]
   },
   "help.howitworks.pause_resume_retry.remove": {
-   "source": "be0b8e1389c5aa73",
-   "translation": "7f2d1b8f6a32b688",
+   "source": "a66996d55c324141",
+   "translation": "c7fd905d4b50126e",
    "provenance": [
     "ai-generated",
     "ai-review",
     "ai-back-translation"
    ],
-   "backTranslation": "<b>Remove</b> takes the download off the list. DownloadPulse also cleans up the copy it made at the service and the unfinished partial files it was writing. <b>Files that finished downloading stay in the folder as they are.</b>"
+   "backTranslation": "<b>Remove</b> gets rid of the download from the list. DownloadPulse also cleans up the copy made on the service and the incomplete partial files that were being written. Unless you select <b>Also delete downloaded files</b> when confirming, <b>files whose download is complete remain in the folder as they are</b>. If you select this item, DownloadPulse deletes files that it can confirm are files it downloaded itself, and leaves files that have been changed or are still needed by another download."
   },
   "help.howitworks.pause_resume_retry.admin_can_remove": {
    "source": "1cef8b557e9292cf",
@@ -25525,8 +25791,8 @@
    ]
   },
   "help.services.how_service_card.test": {
-   "source": "250f119acf9bfebf",
-   "translation": "781bf84a35500a74",
+   "source": "740424efc8353036",
+   "translation": "2cc51caebfdf996c",
    "provenance": [
     "ai-generated",
     "ai-review"

@@ -6,10 +6,12 @@ is persisted only as opaque context on a resource or execution attempt.
 """
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import json
 import math
+import os
 import time
 from collections import Counter
 from dataclasses import dataclass, replace
@@ -35,7 +37,7 @@ from transfers.mirrors import logical_key
 from transfers.models import (
     BITTORRENT_REQUEST_KINDS, Artifact, CachePresence, CleanupAuthority, ContinuationCapability, ContinuationPlan,
     ContinuationStrategy, DeliveryKind, ExecutionAttempt, ExecutionHandle, ExecutionState, MaterializationAdmission,
-    MaterializationAdmissionKind, MaterializationResult, OutcomeKind, Ownership, ProviderResource, RequestRecord, ResolutionAttempt, ResolutionResult,
+    MaterializationAdmissionKind, MaterializationKind, MaterializationResult, OutcomeKind, Ownership, ProviderResource, RequestRecord, ResolutionAttempt, ResolutionResult,
     ResourceState, SizeKnowledge, SourceEntry, SubmissionDemand, Transfer, TransferCandidate, TransferOutcome,
     TransferRequest, TransferState, TransferProgress, new_identity,
 )
@@ -1251,6 +1253,37 @@ class KnownProviderResource(Exception):
 # retired with the final external demand (only what DownloadPulse itself
 # created or adopted).
 DELETE_REMOTE_KEEP, DELETE_REMOTE_USER_REQUEST, DELETE_REMOTE_OWNED = 0, 1, 2
+
+
+# ``execution_attempts.cleanup_state`` of a finished download whose Delete also
+# asked for its downloaded files (``TransferRepository.delete(payload=True)``):
+# the consent itself, held by the exact attempt that wrote the material, and
+# once its files were looked at, the outcome of EACH of them, one letter per
+# file in the recorded order, and while files are being moved the quarantine
+# directory this deletion created (``filesystem.PayloadDeletion``):
+# ``payload_delete:dpk:<name>:<device>:<inode>``; ``payload_done:dmk`` when it
+# ended. An attempt without one of these never loses completed material, and a
+# release that does not know them leaves the files alone.
+PAYLOAD_DELETE = "payload_delete"
+PAYLOAD_DONE = "payload_done"
+PAYLOAD_OUTCOMES = {"deleted": "d", "missing": "m", "kept": "k", "failed": "f", "pending": "ph"}
+
+
+def payload_state(stage: str, letters, quarantine: tuple[str, str] | None = None) -> str:
+    return ":".join((stage, "".join(letters), *(quarantine or ())))
+
+
+def payload_letters(state: str, total: int) -> tuple[list[str], tuple[str, str] | None]:
+    """The outcome of each of an attempt's ``total`` files and its quarantine,
+    as ``payload_state`` recorded them; a bare consent has looked at none."""
+    _stage, _, recorded = str(state).partition(":")
+    letters, _, rest = recorded.partition(":")
+    name, _, identity = rest.partition(":")
+    return list(letters or "p" * total), (name, identity) if name else None
+
+
+def payload_counts(letters) -> dict[str, int]:
+    return {name: sum(letter in codes for letter in letters) for name, codes in PAYLOAD_OUTCOMES.items()}
 
 
 def terminal_cleanup_authority(status: str, delete_remote) -> str | None:
@@ -3169,6 +3202,175 @@ class TransferRepository:
                 (attempt_id,),
             )
             await db.commit()
+
+    async def pending_payload_deletion(self, now: float, *, transfer_id: int | None = None) -> tuple[str, ...]:
+        """The attempts whose completed material a Delete still owes (``PAYLOAD_DELETE``), due now."""
+        async with get_db() as db:
+            rows = await db.fetchall(
+                """SELECT e.id FROM execution_attempts e JOIN torrents t ON t.id=e.transfer_id
+                    WHERE e.cleanup_state LIKE ? AND e.cleanup_retry_at<=? AND t.status='deleted'"""
+                + (" AND e.transfer_id=?" if transfer_id is not None else "") + " ORDER BY e.transfer_id,e.rowid",
+                (PAYLOAD_DELETE + "%", now, *((transfer_id,) if transfer_id is not None else ())))
+        return tuple(str(row["id"]) for row in rows)
+
+    async def payload_deletion_counts(self, transfer_id: int, *, db=None) -> dict[str, int]:
+        """What became of each downloaded FILE this transfer's Delete asked to
+        remove -- a collection counts its files -- by ``PAYLOAD_OUTCOMES``."""
+        if db is None:
+            async with get_db() as own:
+                return await self.payload_deletion_counts(transfer_id, db=own)
+        counts = dict.fromkeys(PAYLOAD_OUTCOMES, 0)
+        for row in await db.fetchall("SELECT cleanup_state,materialization FROM execution_attempts "
+                                     "WHERE transfer_id=? AND cleanup_state LIKE 'payload!_%' ESCAPE '!'",
+                                     (int(transfer_id),)):
+            letters, _quarantine = payload_letters(
+                row["cleanup_state"], self._payload_file_count(row["materialization"]))
+            for name, count in payload_counts(letters).items():
+                counts[name] += count
+        return counts
+
+    @staticmethod
+    def _payload_file_count(materialization) -> int:
+        material = codec.materialization(materialization)
+        return len(material.entries) if material is not None and material.kind == MaterializationKind.COLLECTION else 1
+
+    async def discharge_payload_deletion(self, attempt_id: str, *, root: str, now: float, retry_at: float,
+                                         max_attempts: int) -> dict[str, int] | None:
+        """Delete the completed material attempt ``attempt_id`` wrote, if its
+        transfer's Delete asked for it (``PAYLOAD_DELETE``). Four stages
+        (``filesystem.PayloadDeletion``), each ONE committed write transaction
+        that proves everything again before a file is touched:
+
+        * the transfer is still deleted, and this attempt is still the
+          completed artifact's current and latest writer, durably owning its
+          material, with no other writer live;
+        * no other transfer was consolidated onto the artifact, and none has
+          material planned at the file or above it: that transfer still needs it;
+        * each file is one the verified completion recorded, and is still that
+          same file.
+
+        Only those files go -- never a folder's other contents -- and then the
+        folders they leave empty, up to the download's own folder. A file that
+        cannot be proven is kept; storage that fails is tried again until
+        ``max_attempts``. Interrupted anywhere, the next run goes on from the
+        last committed stage; a file whose outcome is recorded is never looked
+        at again. Returns the attempt's files by ``PAYLOAD_OUTCOMES``, or
+        ``None`` when nothing was owed."""
+        outcome = None
+        for stage in ("take", "hold", "delete", "settle"):
+            outcome = await self._payload_deletion_stage(
+                stage, str(attempt_id), root=root, now=now, retry_at=retry_at, max_attempts=max_attempts)
+            if outcome is None:
+                break
+        return outcome
+
+    async def _payload_deletion_stage(self, stage: str, attempt_id: str, *, root: str, now: float, retry_at: float,
+                                      max_attempts: int) -> dict[str, int] | None:
+        from transfers import filesystem as fs
+
+        async with get_db() as db:
+            await db.execute("BEGIN IMMEDIATE")
+            row = await db.fetchone(
+                """SELECT e.id,e.transfer_id,e.artifact_id,e.cleanup_state,e.material_owner_attempt_id,e.materialization,
+                        e.cleanup_attempts,e.cleanup_retry_at,e.cleanup_error,f.status,f.execution_attempt_id,
+                        f.local_path,f.size_bytes,t.collection_root,
+                        t.collection_root_conflict,m.destination,m.destination_identity,m.member_ranges,
+                        m.checkpoint_attempt_id,
+                        (SELECT l.id FROM execution_attempts l WHERE l.artifact_id=f.id ORDER BY l.rowid DESC LIMIT 1)
+                            AS latest,
+                        EXISTS(SELECT 1 FROM execution_attempts w WHERE w.artifact_id=f.id AND w.authorized=1
+                            AND w.state NOT IN ('succeeded','failed','cancelled','absent')) AS writing,
+                        EXISTS(SELECT 1 FROM artifact_consolidations ac JOIN torrents s ON s.id=ac.source_transfer_id
+                            WHERE ac.canonical_artifact_id=f.id AND s.id!=t.id
+                            AND s.status NOT IN ('deleted','cancelled')) AS shared
+                    FROM execution_attempts e JOIN download_files f ON f.id=e.artifact_id
+                    JOIN torrents t ON t.id=e.transfer_id LEFT JOIN artifact_material_state m ON m.artifact_id=f.id
+                    WHERE e.id=? AND e.cleanup_state LIKE ? AND e.cleanup_retry_at<=? AND t.status='deleted'""",
+                (attempt_id, PAYLOAD_DELETE + "%", now))
+            if row is None:
+                await db.rollback()
+                return None
+            transfer_id, target = int(row["transfer_id"]), str(row["local_path"] or "")
+            authority, folder, others = "", "", []
+            if row["writing"]:
+                authority = fs.WRITER_ACTIVE
+            elif (row["status"] != "completed" or row["execution_attempt_id"] != row["id"] or row["latest"] != row["id"]
+                  or not row["material_owner_attempt_id"] or not target or row["destination"] != target
+                  or row["checkpoint_attempt_id"] != row["id"]):
+                authority = "ownership_unproven"
+            elif row["shared"]:
+                authority = "shared"
+            material = codec.materialization(row["materialization"])
+            if material is not None and material.kind == MaterializationKind.COLLECTION:
+                identities = dict(mat.decode_members(row["member_ranges"])[1])
+                files = tuple((os.path.join(target, *entry.relative_path.split("/")), int(entry.bytes or 0),
+                               identities.get(entry.relative_path, "")) for entry in material.entries)
+                place = folder = target
+            else:
+                files = ((target, int(row["size_bytes"] or 0), str(row["destination_identity"] or "")),)
+                place = os.path.dirname(target)
+                if row["collection_root"] and not row["collection_root_conflict"]:
+                    planned = os.path.join(str(root), str(row["collection_root"]))
+                    folder = planned if target.startswith(planned + os.sep) else ""
+            if not authority:
+                scope = folder or target
+                others = [str(item["local_path"]) for item in await db.fetchall(
+                    """SELECT DISTINCT f.local_path FROM download_files f JOIN torrents t ON t.id=f.torrent_id
+                        WHERE f.torrent_id!=:transfer AND t.status!='deleted' AND COALESCE(f.local_path,'')!=''
+                        AND (f.local_path=:scope COLLATE NOCASE
+                            OR substr(f.local_path,1,length(:scope)+1)=:scope||:sep COLLATE NOCASE
+                            OR substr(:scope,1,length(f.local_path)+1)=f.local_path||:sep COLLATE NOCASE)""",
+                    {"transfer": transfer_id, "scope": scope, "sep": os.sep})]
+
+            def claimed(path: str) -> bool:
+                path = os.path.normcase(path)
+                return any(path == other or path.startswith(other + os.sep) for other in map(os.path.normcase, others))
+
+            def retire_empty_folders() -> None:
+                empty = set()
+                for path, _size, _identity in files:
+                    parent = os.path.dirname(path)
+                    while parent == folder or parent.startswith(folder + os.sep):
+                        empty.add(parent)
+                        parent = os.path.dirname(parent)
+                for parent in sorted(empty, key=len, reverse=True):
+                    if not any(os.path.normcase(other + os.sep).startswith(os.path.normcase(parent + os.sep))
+                               for other in others):
+                        fs.remove_empty_directory(root, parent)
+
+            letters, quarantine = payload_letters(row["cleanup_state"], len(files))
+            work = fs.PayloadDeletion(root=str(root), place=place, files=files, letters=letters, quarantine=quarantine,
+                                      authority=authority, claimed=claimed)
+            await asyncio.to_thread(getattr(work, stage))
+            attempts, again = int(row["cleanup_attempts"] or 0), True
+            if stage == "settle":
+                unresolved = payload_counts(work.letters)["pending"] > 0
+                attempts += unresolved
+                again = unresolved and attempts < max(1, int(max_attempts))
+                if not again:
+                    work.letters = ["f" if letter in "ph" else letter for letter in work.letters]
+                if folder and not authority and not unresolved:
+                    await asyncio.to_thread(retire_empty_folders)
+            state = (payload_state(PAYLOAD_DELETE, work.letters, work.quarantine) if again
+                     else payload_state(PAYLOAD_DONE, work.letters))
+            outcome, reason = payload_counts(work.letters), authority or work.reason
+            error = row["cleanup_error"]                                      # an earlier stage's or try's
+            if reason:
+                error = codec.dump(NormalizedError(Domain.CLEANUP, Category.LOCAL_CLEANUP_FAILED, Stage.CLEANUP,
+                                                   diagnostic=reason))
+            elif not again and not outcome["kept"] and not outcome["failed"]:
+                error = None
+            await db.execute(
+                """UPDATE execution_attempts SET cleanup_state=?,cleanup_attempts=?,cleanup_retry_at=?,cleanup_error=?,
+                    updated_at=CURRENT_TIMESTAMP WHERE id=?""",
+                (state, attempts, (retry_at if again else 0) if stage == "settle" else row["cleanup_retry_at"], error,
+                 row["id"]))
+            if not again:
+                counts = await self.payload_deletion_counts(transfer_id, db=db)
+                if any(counts.values()) and not counts["pending"]:
+                    await journal(db, je.payload_deletion(transfer_id, counts))
+            await db.commit()
+        return outcome
 
     async def execution_cleanup_status(self, attempt_id: str):
         async with get_db() as db:
@@ -6262,7 +6464,7 @@ class TransferRepository:
             await db.commit()
 
     async def delete(self, transfer_id: int, *, remote: bool, now: float = 0, expected_demand=None,
-                     owned_cleanup: bool = False) -> None:
+                     owned_cleanup: bool = False, payload: bool = False) -> None:
         """Atomically tombstone a transfer and retain responsibility for launched executions.
 
         Delete also permanently retires the transfer's active dedupe identity: the
@@ -6279,6 +6481,13 @@ class TransferRepository:
         "remove from the provider"), else ``owned_cleanup`` (a retirement by
         the final external demand: what DownloadPulse created or adopted), else
         nothing.
+
+        ``payload``: the operator also asked for the completed downloaded files.
+        That consent is recorded here, on the attempt that wrote each completed
+        file (``PAYLOAD_DELETE``), only by the Delete that tombstones the
+        transfer; ``discharge_payload_deletion`` honors it. Any other Delete
+        leaves completed material alone, and ends a consent an earlier life of
+        the transfer left open.
         """
         mode = (DELETE_REMOTE_USER_REQUEST if remote else
                 DELETE_REMOTE_OWNED if owned_cleanup else DELETE_REMOTE_KEEP)
@@ -6308,6 +6517,17 @@ class TransferRepository:
             else:
                 await db.execute("""UPDATE torrents SET status='deleted',delete_remote=?,lifecycle_epoch=lifecycle_epoch+1,
                     updated_at=CURRENT_TIMESTAMP WHERE id=?""", (mode, transfer_id))
+            if row and row["status"] != "deleted":
+                await db.execute("UPDATE execution_attempts SET cleanup_state=NULL,cleanup_error=NULL WHERE transfer_id=? "
+                                 "AND cleanup_state LIKE 'payload!_%' ESCAPE '!'", (transfer_id,))
+                if payload:
+                    await db.execute(
+                        """UPDATE execution_attempts SET cleanup_state=?,cleanup_attempts=0,cleanup_retry_at=?,
+                            cleanup_error=NULL,updated_at=CURRENT_TIMESTAMP
+                            WHERE transfer_id=? AND COALESCE(cleanup_state,'') NOT IN ('pending','blocked')
+                            AND id IN (SELECT execution_attempt_id FROM download_files
+                                WHERE torrent_id=? AND status='completed')""",
+                        (PAYLOAD_DELETE, now, transfer_id, transfer_id))
             # Deleting a transfer ends its current file-selection intent; its
             # provider generations' selections stay as history. A later re-add
             # of the same source is a new transfer and chooses afresh.

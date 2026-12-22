@@ -358,6 +358,47 @@ async def test_an_unrelated_option_write_keeps_the_verification_it_found():
     assert result["verified"] is True
 
 
+@pytest.mark.asyncio
+async def test_a_change_for_one_verified_configuration_is_refused_once_another_is_saved():
+    """The offer to activate names the configuration it was made for. Another
+    one -- saved, verified and switched off as well -- is never switched on by
+    its answer, whatever the client had read."""
+    def stored(key, *, verified=True):
+        options = {"api_key": key}
+        return _settings(alldebrid=IntegrationSettings(
+            enabled=False, options=options,
+            verification=_fingerprints(alldebrid_definition, options) if verified else {}))
+
+    def name(settings):
+        return public_integrations(settings, DEFINITIONS)["alldebrid"]["verified_configuration"]
+
+    async def activate(current, configuration):
+        saved = []
+        with patch("api.routes.get_settings", return_value=current.model_copy(deep=True)), \
+             patch("api.routes.load_settings", return_value=current.model_copy(deep=True)), \
+             patch("api.routes.save_settings", side_effect=saved.append), \
+             patch("api.routes.apply_settings"):
+            try:
+                await routes.patch_integration_configuration(
+                    "alldebrid", routes.IntegrationConfigurationUpdate(
+                        enabled=True, verified_configuration=configuration), application=_application())
+            except routes.HTTPException as exc:
+                assert saved == []
+                return exc.status_code
+        return saved[0].integrations["alldebrid"].enabled
+
+    offered, replaced = stored("key-a"), stored("key-b")
+    assert name(offered) and name(replaced) and name(offered) != name(replaced)
+    assert name(offered) == name(stored("key-a"))
+    assert name(stored("key-a", verified=False)) is None
+    fingerprint = _fingerprints(alldebrid_definition, {"api_key": "key-a"})["credential"]
+    assert fingerprint not in repr(public_integrations(offered, DEFINITIONS))
+    assert await activate(replaced, name(offered)) == 412
+    assert await activate(stored("key-a", verified=False), name(offered)) == 412
+    assert await activate(offered, name(offered)) is True
+    assert await activate(replaced, None) is True                               # the ordinary switch asks for none
+
+
 # ── Test is never a configuration writer ─────────────────────────────────────
 
 @pytest.mark.asyncio

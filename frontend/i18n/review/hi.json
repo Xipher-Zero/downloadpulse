@@ -7969,9 +7969,91 @@
     }
    ]
   },
+  "downloads.remove.delete_files": {
+   "source": "540781c3a6a9a454",
+   "translation": "af3e3e33dcc7a0eb",
+   "provenance": [
+    "ai-generated",
+    "ai-review",
+    "ai-back-translation"
+   ],
+   "backTranslation": "Also erase the downloaded files"
+  },
   "downloads.remove.unavailable": {
    "source": "777c7292e12ac3a3",
    "translation": "7a7c9fc01736f2b6",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "downloads.removed.removed": {
+   "source": "906c34780dc39dde",
+   "translation": "829b59225a878af0",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "downloads.removed.failed": {
+   "source": "bd656b255d254551",
+   "translation": "604de074938234e4",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "downloads.removed.denied": {
+   "source": "3fed10afbcbcfd8d",
+   "translation": "1400654e98361c53",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "downloads.removed.files_deleted": {
+   "source": "b897df3fe55d4f24",
+   "translation": "43a469d060d572f7",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "downloads.removed.files_missing": {
+   "source": "ceda2743eb5c3755",
+   "translation": "2ea0d7acbe2cd83c",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "downloads.removed.files_kept": {
+   "source": "7da139715d1b8949",
+   "translation": "5bf8d02d0be141e7",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "downloads.removed.files_failed": {
+   "source": "128a87aa0b9f3cde",
+   "translation": "213926807dd3ae2d",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "downloads.removed.files_pending": {
+   "source": "753b44d1a835ee07",
+   "translation": "f6a2057e9fd8963d",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "downloads.removed.files_none": {
+   "source": "b7bcc718b9534cd2",
+   "translation": "62ca07378288f99a",
    "provenance": [
     "ai-generated",
     "ai-review"
@@ -8357,6 +8439,166 @@
   "details.reason.failed": {
    "source": "984ff82f779b0139",
    "translation": "cfacdfaa5e8bccb4",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.preparing": {
+   "source": "fe21c302e1eb3973",
+   "translation": "c85ce4e4b7e5bbd2",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.queued": {
+   "source": "fee0cc184b089c73",
+   "translation": "1c3646f7c193263e",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.downloading": {
+   "source": "bc23e6bc27d48767",
+   "translation": "a3c32790e030ec20",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.verifying": {
+   "source": "4b711b9771c3d151",
+   "translation": "4514ec2792504ac4",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.completed": {
+   "source": "fbf23aee91af893c",
+   "translation": "e45cd6157b0d05c6",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.paused": {
+   "source": "7c40dc5ff85cff11",
+   "translation": "cce018fd02cbc6ad",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ],
+   "findings": [
+    {
+     "kind": "style",
+     "note": "Reviewer: \"जारी किए जाने तक\" without \"फिर से\" reads as \"until the download is issued\"; existing strings express being resumed as \"फिर से जारी\".",
+     "status": "resolved",
+     "resolution": "Corrected as the reviewer proposed."
+    }
+   ]
+  },
+  "details.file_status.recovering": {
+   "source": "4fd642cf64bf7db1",
+   "translation": "b0e1075f820d7333",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.cancelled": {
+   "source": "3c72ec19d9bae322",
+   "translation": "94e949c71f241594",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.unknown": {
+   "source": "bc4ff7682517532c",
+   "translation": "65f3ef2814921657",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.waiting_retry": {
+   "source": "f2dea0826d1024df",
+   "translation": "1287fce85ecfaf3e",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.waiting_service": {
+   "source": "b05c47445b44560a",
+   "translation": "56f50b346b572c2e",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.service_disabled": {
+   "source": "bcc682cb78fdf5da",
+   "translation": "620321cc46f1a905",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.service_quota": {
+   "source": "e43b8dc329dfdea9",
+   "translation": "3dd2f244f7ef8bf7",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.waiting_storage": {
+   "source": "35d88869b26ed2e3",
+   "translation": "ab2ebf92426e4aac",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.waiting_engine": {
+   "source": "1bdbd9b33df8ad84",
+   "translation": "090a15b97ebaaa1b",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.input_required": {
+   "source": "ba5272b42024211a",
+   "translation": "f4fd0fb9e5820d45",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.attention": {
+   "source": "df0700b26bd825c2",
+   "translation": "849e5aac6b28fdac",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.exhausted": {
+   "source": "430f225c8e4d4a48",
+   "translation": "d16cd5e003894c8d",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.failed": {
+   "source": "ada6435bc8f3436d",
+   "translation": "d672d9d537f959c4",
    "provenance": [
     "ai-generated",
     "ai-review"
@@ -14873,6 +15115,38 @@
   "settings.usenet_test.verified": {
    "source": "218335f63533f670",
    "translation": "4e0ac08c6983fa68",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "settings.activate.title": {
+   "source": "1b4a941d96ef4c43",
+   "translation": "ed7e47d6ac74dbb1",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "settings.activate.message": {
+   "source": "1f1677f3d1181bf9",
+   "translation": "6c4462f3f53af11f",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "settings.activate.accept": {
+   "source": "24433c70eba5b153",
+   "translation": "18acaf350b0aa118",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "settings.activate.changed": {
+   "source": "6d65804fc8e6e219",
+   "translation": "1d06be8a78ca3b78",
    "provenance": [
     "ai-generated",
     "ai-review"
@@ -25322,8 +25596,8 @@
    ]
   },
   "help.howitworks.what_status_words.failed_requires_attention_cancelled": {
-   "source": "1e0bdc9a640a9437",
-   "translation": "4feb0289b0c1bf7f",
+   "source": "59ffc40108d60e4c",
+   "translation": "5af4485ef6232e64",
    "provenance": [
     "ai-generated",
     "ai-review"
@@ -25656,14 +25930,14 @@
    ]
   },
   "help.howitworks.pause_resume_retry.remove": {
-   "source": "be0b8e1389c5aa73",
-   "translation": "89d8d3e800b6b059",
+   "source": "a66996d55c324141",
+   "translation": "cdd9eaa87c5d760d",
    "provenance": [
     "ai-generated",
     "ai-review",
     "ai-back-translation"
    ],
-   "backTranslation": "<b>Remove</b> removes a download from the list. DownloadPulse also cleans up the copy it created on the service and all incomplete partial files being written. <b>Files that have been fully downloaded remain in your folder.</b>"
+   "backTranslation": "<b>Remove</b> removes a download from the list. DownloadPulse also clears the copy it made on the service and all the incomplete partial files being written. <b>Files that have been completely downloaded remain in your folder</b>, unless you put a check mark on <b>Also erase the downloaded files</b> while confirming. When the mark is placed, DownloadPulse erases the files about which it can confirm that it was the one that downloaded them, and keeps the files that have changed or that some other download still needs."
   },
   "help.howitworks.pause_resume_retry.admin_can_remove": {
    "source": "1cef8b557e9292cf",
@@ -25784,19 +26058,11 @@
    ]
   },
   "help.services.how_service_card.test": {
-   "source": "250f119acf9bfebf",
-   "translation": "cf6a404b70cd0dd0",
+   "source": "740424efc8353036",
+   "translation": "ce3fe506874cd385",
    "provenance": [
     "ai-generated",
     "ai-review"
-   ],
-   "findings": [
-    {
-     "kind": "terminology",
-     "note": "Reviewer: 'plan' rendered योजना; the UI (settings.provider.header_copy_nzb) and the other Help chunks use प्लान for a provider plan.",
-     "status": "resolved",
-     "resolution": "plan → प्लान with masculine agreement (आपके … प्लान)."
-    }
    ]
   },
   "help.services.how_service_card.additional_settings": {

@@ -349,7 +349,7 @@ When Username & Password authentication is enabled, REST clients may use standar
 | `POST` | `/api/torrents/add-file` | Upload a `.torrent` file |
 | `GET` | `/api/torrents` | List tracked downloads |
 | `GET` | `/api/torrents/{id}` | Retrieve a tracked download |
-| `DELETE` | `/api/torrents/{id}` | Delete a tracked download. `remove_remote` (default `true`) also removes its copy at the premium service, if it has one; `remove_remote=false` keeps that copy. The older name `from_alldebrid` is still accepted; sending both with different values is refused (HTTP 422) and nothing is deleted |
+| `DELETE` | `/api/torrents/{id}` | Delete a tracked download. `remove_remote` (default `true`) also removes its copy at the premium service, if it has one; `remove_remote=false` keeps that copy. The older name `from_alldebrid` is still accepted; sending both with different values is refused (HTTP 422) and nothing is deleted. `delete_files=true` (default `false`) also deletes the files this download saved; a file that has changed since, or that another download uses, is kept |
 | `POST` | `/api/torrents/{id}/pause` | Pause a download |
 | `POST` | `/api/torrents/{id}/resume` | Resume a paused download |
 | `POST` | `/api/torrents/{id}/cancel` | Cancel a download |

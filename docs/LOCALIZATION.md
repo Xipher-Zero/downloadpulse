@@ -1,8 +1,9 @@
 # Localization
 
-Status: **18 complete, AI-reviewed target catalogs, all `supported` (activated together on 2026-11-11).
+Status: **19 complete, AI-reviewed target catalogs, all `supported` (18 activated together on
+2026-11-11, Bulgarian added in 1.0.19).
 The language choice (My Account, and the installation default under Users & Access → Deployment &
-Language, §5) offers English and the 18 targets.** The operating guide, the per-language readiness
+Language, §5) offers English and the 19 targets.** The operating guide, the per-language readiness
 matrix and the release-decision ledger (what is verified, corrected, accepted, unresolved and
 activation-dependent) are in [`LOCALIZATION_RELEASE.md`](LOCALIZATION_RELEASE.md). The runtime, the
 catalogs, the validators, the pseudo locales, the per-account language and the coded-error seam exist.
@@ -62,7 +63,7 @@ These surfaces read the catalog:
 
 The census finds no first-party interface literal outside the catalog or the
 reviewed exemptions. The language choice (§5) lists English and the `supported`
-targets only: all 18.
+targets only: all 19.
 
 Languages are qualified with the translation tooling in §4 (Translation checks): the concept register
 and protected names, termbases and review ledgers, the Help label map, the review sheet and the locale
@@ -95,6 +96,9 @@ with the English (the ledger records each step). No human or native review has t
   independently from English, never converted from one script to the other: zh-Hans follows mainland
   software usage (服务器, 用户, 文件夹, “ ” quotes), zh-Hant follows Taiwan software usage (伺服器, 使用者,
   資料夾, 「」 quotes). Both use the single CLDR `other` plural category with measure words after numbers.
+- **Bulgarian** (`bg`): the polite plural (вие) in prose and verbal nouns on buttons, „…“ quotes, the
+  count form after numbers (5 файла) in the CLDR `one`/`other` categories, and its own termbase: an
+  independent translation from the English, not a variant of Russian or Ukrainian.
 - **Arabic** (`ar`): Modern Standard Arabic with all six CLDR plural categories (`zero`, `one`, `two`,
   `few`, `many`, `other`) wherever English varies by count, Arabic punctuation (، ؛ ؟) and « » quotes,
   Western digits, and Latin-script technical literals kept intact. The catalog carries no Unicode bidi
@@ -180,7 +184,7 @@ A `planned` target is never admitted, and the test setting does not admit one.
 Choosing a locale that is not admitted returns 422 and changes nothing. A
 stored value that is not (or is no longer) admitted, such as an older build's
 planned tag, reads as English and is left as stored. Every target in the
-repository is `supported`, so an account can hold English or any of the 18.
+repository is `supported`, so an account can hold English or any of the 19.
 Tests that need a planned or a withdrawn target point `STATIC_DIR` at a
 synthetic catalog directory (test doubles, not translations), or start from
 the development manifest (`_development_manifest` in

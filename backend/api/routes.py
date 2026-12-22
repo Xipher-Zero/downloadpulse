@@ -23,7 +23,7 @@ from fastapi import Depends, APIRouter, File, Form, HTTPException, Query, Reques
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse, Response
 from starlette.background import BackgroundTask
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, ValidationError
 
 from core.branding import APP_SHORT_NAME
 from core.config import (
@@ -1956,18 +1956,20 @@ async def save_transfer_trace(torrent_id: int, request: Request,
 
 @router.delete("/torrents/{torrent_id}")
 async def delete_torrent(torrent_id: int, request: Request, remove_remote: bool | None = None,
-                         from_alldebrid: bool | None = None,
+                         from_alldebrid: bool | None = None, delete_files: bool = False,
                          application: ApplicationService = Depends(get_application)):
     """``remove_remote`` (default true): also remove the transfer's copy at
     the provider. ``from_alldebrid`` is its old name, still accepted; both
-    given with different values is refused before anything is deleted."""
+    given with different values is refused before anything is deleted.
+    ``delete_files`` (default false), independent of it: also delete the
+    completed downloaded files from this server's storage."""
     if remove_remote is not None and from_alldebrid is not None and remove_remote != from_alldebrid:
         raise RequestValidationError([{"type": "value_conflict", "loc": ("query", "remove_remote"),
                                        "msg": "remove_remote and from_alldebrid disagree", "input": None}])
     remote = next((value for value in (remove_remote, from_alldebrid) if value is not None), True)
     expected = await require_destruction(request, application.repository, torrent_id)
     try:
-        return await application.delete(torrent_id, remote=remote, expected_demand=expected)
+        return await application.delete(torrent_id, remote=remote, expected_demand=expected, files=delete_files)
     except KeyError:
         raise DisplayError(404, "Transfer not found", code="transfer.not_found")
 
@@ -2073,6 +2075,8 @@ class BulkAction(BaseModel):
     # restart the operator confirmed (``[]`` asks first). Absent: the pause
     # applies as before, without asking.
     confirm_restart: list[str] | None = Field(default=None, max_length=1024)
+    # ``delete`` only: also delete the completed downloaded files.
+    delete_files: StrictBool = False
 
 
 def _pause_restart_error(exc: RestartConfirmationRequired) -> HTTPException:
@@ -2112,11 +2116,14 @@ async def bulk_action(body: BulkAction, request: Request, application: Applicati
     for value in body.ids:
         try:
             tid = int(value)
+            files = {}
             if body.action == "delete":
                 permitted, expected = await destruction_precondition(principal, application.repository, tid)
                 if permitted:
                     try:
-                        await application.delete(tid, remote=True, expected_demand=expected)
+                        done = await application.delete(tid, remote=True, expected_demand=expected,
+                                                        files=body.delete_files)
+                        files = {"files": done["files"]} if body.delete_files else {}
                     except DemandChanged:
                         permitted = False
                 if not permitted:
@@ -2132,7 +2139,7 @@ async def bulk_action(body: BulkAction, request: Request, application: Applicati
             elif body.action == "remove_label":
                 await application.set_metadata(tid, label="")
             ok += 1
-            results.append({"id": tid, "outcome": "applied"})
+            results.append({"id": tid, "outcome": "applied", **files})
         except Exception:
             failed += 1
             results.append({"id": value, "outcome": "failed"})
@@ -2854,6 +2861,10 @@ class IntegrationConfigurationUpdate(BaseModel):
     # server-side from the configuration this request saves, and a proof is
     # accepted only for that. A forged or asserted token matches nothing.
     verification: list[str] = Field(default_factory=list)
+    # The verified configuration this change is for, as this server named it
+    # (``verified_configuration`` of the projection). Refused with 412, nothing
+    # changed, once another one is saved. Absent: no such condition, as before.
+    verified_configuration: str | None = Field(None, min_length=1, max_length=128)
 
 
 def _integration_definition(application: ApplicationService, integration_id: str):
@@ -2887,7 +2898,8 @@ async def patch_integration_configuration(
     it is not exempt merely because this is a scoped route."""
     definition = _integration_definition(application, integration_id)
     from integrations.configuration_mutation import (
-        ConfigurationRefused, InvalidIntegrationOptions, SettingsStore, mutate_integration_configuration,
+        ConfigurationChanged, ConfigurationRefused, InvalidIntegrationOptions, SettingsStore,
+        mutate_integration_configuration,
     )
 
     async def apply_aria2():
@@ -2901,6 +2913,7 @@ async def patch_integration_configuration(
             application, definition, options=body.options, enabled=body.enabled, priority=body.priority,
             preference=body.preference,
             clear_secrets=body.clear_secrets, verification=body.verification,
+            verified_configuration=body.verified_configuration,
             # This route's own bound view of the settings owner.
             store=SettingsStore(get_settings, load_settings, save_settings, apply_settings, config_write_lock),
             apply_native=apply_aria2 if integration_id == "aria2" else None)
@@ -2910,6 +2923,8 @@ async def patch_integration_configuration(
         raise refusal(400, _sanitize_error(exc.__cause__ or exc), exc) from None
     except ConfigurationRefused as exc:
         raise refusal(409, str(exc), exc) from None
+    except ConfigurationChanged as exc:
+        raise HTTPException(412, str(exc)) from None
     clean, applied, runtime = result.settings, result.applied, result.native
     from integrations.configuration import public_integrations
     public = _with_option_availability(public_integrations(clean, application.definitions),

@@ -27,6 +27,7 @@
   "zh-Hans": {"name": "Chinese (Simplified)", "native": "简体中文", "dir": "ltr", "status": "supported", "batch": "C"},
   "zh-Hant": {"name": "Chinese (Traditional)", "native": "繁體中文", "dir": "ltr", "status": "supported", "batch": "C"},
   "ar": {"name": "Arabic", "native": "العربية", "dir": "rtl", "status": "supported", "batch": "D"},
+  "bg": {"name": "Bulgarian", "native": "Български", "dir": "ltr", "status": "supported", "batch": "E"},
   "en-XA": {"name": "Pseudo (expanded, accented)", "native": "Pseudo (expanded, accented)", "dir": "ltr", "status": "pseudo", "base": "en"},
   "ar-XB": {"name": "Pseudo (right-to-left)", "native": "Pseudo (right-to-left)", "dir": "rtl", "status": "pseudo", "base": "en"}
  }

@@ -2179,9 +2179,15 @@
     "reason": "'takes a download off the list' is the transfer row Remove button, not API-key, Usenet, backup or user Remove."
    },
    {
-    "text": "Files that finished downloading stay in your folder.",
+    "text": "Files that finished downloading stay in your folder",
     "kind": "emphasis",
     "reason": "Emphasised sentence."
+   },
+   {
+    "text": "Also delete downloaded files",
+    "kind": "control",
+    "key": "downloads.remove.delete_files",
+    "reason": "The removal confirmation's checkbox."
    }
   ],
   "help.howitworks.pause_resume_retry.admin_can_remove": [

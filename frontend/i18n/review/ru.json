@@ -7764,9 +7764,91 @@
     }
    ]
   },
+  "downloads.remove.delete_files": {
+   "source": "540781c3a6a9a454",
+   "translation": "63671fa7e7f86ba5",
+   "provenance": [
+    "ai-generated",
+    "ai-review",
+    "ai-back-translation"
+   ],
+   "backTranslation": "Also delete downloaded files"
+  },
   "downloads.remove.unavailable": {
    "source": "777c7292e12ac3a3",
    "translation": "56e9997eb5eaeaff",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "downloads.removed.removed": {
+   "source": "906c34780dc39dde",
+   "translation": "b8bf3f7e677b3ee6",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "downloads.removed.failed": {
+   "source": "bd656b255d254551",
+   "translation": "b5c9a4411db2e131",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "downloads.removed.denied": {
+   "source": "3fed10afbcbcfd8d",
+   "translation": "5d6f27ee14a06224",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "downloads.removed.files_deleted": {
+   "source": "b897df3fe55d4f24",
+   "translation": "2fcfdadf40fd8912",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "downloads.removed.files_missing": {
+   "source": "ceda2743eb5c3755",
+   "translation": "716619fcf24c1613",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "downloads.removed.files_kept": {
+   "source": "7da139715d1b8949",
+   "translation": "b2f3679062a98ca0",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "downloads.removed.files_failed": {
+   "source": "128a87aa0b9f3cde",
+   "translation": "c8f40d0b9a72ad6d",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "downloads.removed.files_pending": {
+   "source": "753b44d1a835ee07",
+   "translation": "d458fe63e5cf1c8b",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "downloads.removed.files_none": {
+   "source": "b7bcc718b9534cd2",
+   "translation": "711557a03ef4ce3d",
    "provenance": [
     "ai-generated",
     "ai-review"
@@ -8184,6 +8266,166 @@
   "details.reason.failed": {
    "source": "984ff82f779b0139",
    "translation": "87cb3805aff235b7",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.preparing": {
+   "source": "fe21c302e1eb3973",
+   "translation": "29e7b055d5c62c84",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.queued": {
+   "source": "fee0cc184b089c73",
+   "translation": "3f32022f8a3a6f63",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.downloading": {
+   "source": "bc23e6bc27d48767",
+   "translation": "db4924512484760b",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.verifying": {
+   "source": "4b711b9771c3d151",
+   "translation": "4e16c97cd38d1c0a",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.completed": {
+   "source": "fbf23aee91af893c",
+   "translation": "a318e895cfadabcc",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.paused": {
+   "source": "7c40dc5ff85cff11",
+   "translation": "ea9b8fb576910187",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.recovering": {
+   "source": "4fd642cf64bf7db1",
+   "translation": "01775038598aea08",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ],
+   "findings": [
+    {
+     "kind": "style",
+     "note": "Reviewer: \"Возобновляет\" is the termbase word for Resume (Возобновить), blurring resuming a pause with the Recovering status, which Help explains as \"снова берётся в работу\".",
+     "status": "resolved",
+     "resolution": "Corrected as the reviewer proposed."
+    }
+   ]
+  },
+  "details.file_status.cancelled": {
+   "source": "3c72ec19d9bae322",
+   "translation": "a0ea9190a4d67352",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.unknown": {
+   "source": "bc4ff7682517532c",
+   "translation": "02de00dbc8e13854",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.waiting_retry": {
+   "source": "f2dea0826d1024df",
+   "translation": "48c3de6f154064f4",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.waiting_service": {
+   "source": "b05c47445b44560a",
+   "translation": "6273122930f420da",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.service_disabled": {
+   "source": "bcc682cb78fdf5da",
+   "translation": "4d5f77b9cbbfc115",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.service_quota": {
+   "source": "e43b8dc329dfdea9",
+   "translation": "76d8a8e9a318dea2",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.waiting_storage": {
+   "source": "35d88869b26ed2e3",
+   "translation": "3752dc436c32aa8e",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.waiting_engine": {
+   "source": "1bdbd9b33df8ad84",
+   "translation": "31d6b698aacb7555",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.input_required": {
+   "source": "ba5272b42024211a",
+   "translation": "02a8acbae0f528f7",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.attention": {
+   "source": "df0700b26bd825c2",
+   "translation": "c16ccdf6f7a79dce",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.exhausted": {
+   "source": "430f225c8e4d4a48",
+   "translation": "0d88d5c828c7ccc1",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.failed": {
+   "source": "ada6435bc8f3436d",
+   "translation": "ca7ead6b733f6677",
    "provenance": [
     "ai-generated",
     "ai-review"
@@ -14608,6 +14850,38 @@
     "ai-review"
    ]
   },
+  "settings.activate.title": {
+   "source": "1b4a941d96ef4c43",
+   "translation": "a31fc40f3a5f4e58",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "settings.activate.message": {
+   "source": "1f1677f3d1181bf9",
+   "translation": "db1f16e600c19657",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "settings.activate.accept": {
+   "source": "24433c70eba5b153",
+   "translation": "a54eaf37858d1a30",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "settings.activate.changed": {
+   "source": "6d65804fc8e6e219",
+   "translation": "98e131d1d823cd9f",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
   "settings.usenet_tuning.cache": {
    "source": "dc721adff840b81a",
    "translation": "8813ee87a1a86b5e",
@@ -18891,23 +19165,17 @@
   },
   "settings.unit.backups": {
    "source": "9d488c8887ad0009",
-   "translation": "d4e8e0cbf89ba214",
+   "translation": "e468ea28a73da3df",
    "provenance": [
     "ai-generated",
     "ai-review"
    ],
    "findings": [
     {
-     "kind": "ambiguity",
-     "note": "Translator: Unit follows a number of any value; genitive plural \"резервных копий\" chosen (most numeric values); days/hours/minutes use standard abbreviations дн./ч/мин to avoid plural agreement.",
+     "kind": "style",
+     "note": "Text-only fit (1.0.19): the unit did not fit its number field.",
      "status": "resolved",
-     "resolution": "The translator chose the wording recorded in the note."
-    },
-    {
-     "kind": "other",
-     "note": "Reviewer (open): Unit after a free numeric value is fixed to genitive plural «резервных копий»; it is ungrammatical after 1/21 («1 резервных копий») and 2–4. No ICU argument exists to agree; a neutral form would need a source change (e.g. a plural message).",
-     "status": "resolved",
-     "resolution": "Coordinator decision: Accepted as a known limitation: the unit follows a free numeric input without an ICU argument, so it cannot agree with every number; it needs a code/key-side plural (deferred)."
+     "resolution": "Shortened in the catalog; the field is unchanged."
     }
    ]
   },
@@ -24965,8 +25233,8 @@
    ]
   },
   "help.howitworks.what_status_words.failed_requires_attention_cancelled": {
-   "source": "1e0bdc9a640a9437",
-   "translation": "1688ebafa83d4123",
+   "source": "59ffc40108d60e4c",
+   "translation": "18e56a4d050daffb",
    "provenance": [
     "ai-generated",
     "ai-review"
@@ -25352,14 +25620,22 @@
    ]
   },
   "help.howitworks.pause_resume_retry.remove": {
-   "source": "be0b8e1389c5aa73",
-   "translation": "8a4901b10f7040e4",
+   "source": "a66996d55c324141",
+   "translation": "fe0e229f2976dd6c",
    "provenance": [
     "ai-generated",
     "ai-review",
     "ai-back-translation"
    ],
-   "backTranslation": "The <b>Remove</b> button removes the download from the list. DownloadPulse also deletes the copy it created at the service and any unfinished partial files it was writing. <b>Files whose download finished remain in your folder.</b>"
+   "backTranslation": "The <b>Remove</b> button removes the download from the list. DownloadPulse also deletes the copy it created at the service, and all unfinished partial files that it was writing. <b>Files whose download has finished stay in your folder</b>, unless you tick the <b>Also delete downloaded files</b> checkbox when confirming. If the checkbox is ticked, DownloadPulse deletes those files which it can confirm it downloaded itself, and leaves those that have changed or are still needed by another download.",
+   "findings": [
+    {
+     "kind": "meaning",
+     "note": "Back-translation comparison: \"in this case\" followed \"if the box is not ticked\", so the text could be read as deleting files without the consent.",
+     "status": "resolved",
+     "resolution": "The sentence now starts \"If the box is ticked\"; back-translated again and compared."
+    }
+   ]
   },
   "help.howitworks.pause_resume_retry.admin_can_remove": {
    "source": "1cef8b557e9292cf",
@@ -25502,8 +25778,8 @@
    ]
   },
   "help.services.how_service_card.test": {
-   "source": "250f119acf9bfebf",
-   "translation": "5981939b48015a4e",
+   "source": "740424efc8353036",
+   "translation": "9951ceca3e1f735e",
    "provenance": [
     "ai-generated",
     "ai-review"

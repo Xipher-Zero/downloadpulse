@@ -291,3 +291,141 @@ test('a number field with a unit draws [-] value unit [+]; one without keeps [-]
   expect(rtl.map(({dir, ordered, inside}) => ({dir, ordered, inside})))
     .toEqual(UNIT_FIELDS.maintenance.map(() => ({dir: 'rtl', ordered: true, inside: true})));
 });
+
+/* VALUE SPACE UNIT is ONE group, centred between the steps: the value's drawn
+ * text and its unit's, never clipped and never overlapping. Read from the
+ * rendered boxes of every stepper given, whatever the page's direction. */
+function stepperCentring(page, selectors) {
+  return page.evaluate(selectors => selectors.map(selector => {
+    const input = document.querySelector(selector);
+    const stepper = input.closest('.runtime-cap-stepper');
+    const box = node => node.getBoundingClientRect();
+    const glyphs = [...stepper.querySelectorAll(':scope > .runtime-cap-step svg')].map(box).sort((a, b) => a.left - b.left);
+    const steps = [...stepper.querySelectorAll(':scope > .runtime-cap-step')].map(box).sort((a, b) => a.left - b.left);
+    const unitNode = stepper.querySelector('.dp-settings-field-unit');
+    // The unit's words as drawn, every line of them.
+    let unit = null;
+    if (unitNode) { const words = document.createRange(); words.selectNodeContents(unitNode); unit = box(words); }
+    const value = box(input);
+    const group = unit ? {left: Math.min(value.left, unit.left), right: Math.max(value.right, unit.right)} : value;
+    const gap = unit ? (value.left < unit.left ? unit.left - value.right : value.left - unit.right) : null;
+    const field = box(stepper.closest('.dp-action-field') || stepper);
+    return {selector, offCentre: Math.abs((group.left + group.right) / 2 - (steps[0].right + steps[1].left) / 2),
+      gap, clipped: input.scrollWidth - input.clientWidth,
+      clear: !unit || (group.left >= glyphs[0].right + 2 && group.right <= glyphs[1].left - 2
+        && unit.top >= field.top && unit.bottom <= field.bottom),
+      symmetric: Math.abs((steps[0].left - field.left) - (field.right - steps[1].right)) <= 1,
+      type: input.type, align: getComputedStyle(input).textAlign};
+  }), selectors);
+}
+
+function expectCentred(measured, label) {
+  for (const field of measured) {
+    const at = `${label} ${field.selector} ${JSON.stringify(field)}`;
+    expect(field.offCentre, at).toBeLessThanOrEqual(1.5);
+    expect(field.clipped, at).toBeLessThanOrEqual(0);
+    expect(field.clear, at).toBe(true);
+    expect(field.symmetric, at).toBe(true);
+    expect(field.type, at).toBe('number');
+    if (field.gap !== null) { expect(field.gap, at).toBeGreaterThanOrEqual(2); expect(field.gap, at).toBeLessThanOrEqual(7); }
+    else expect(field.align, at).toBe('center');
+  }
+}
+
+test('a value and its unit are one group centred between the steps, at every width, value length, language and direction', async ({page}) => {
+  await isolateExternalFonts(page);
+  await page.goto('/');
+  const units = UNIT_FIELDS.maintenance.map(key => `#view-settings [data-setting="${key}"]`);
+  const setAll = value => page.evaluate(([selectors, value]) => selectors.forEach(selector => {
+    const input = document.querySelector(selector);
+    input.value = value || input.max;                  // drawn only: no commit boundary is crossed
+  }), [units, value]);
+  await unitFieldsIn(page, 'maintenance');
+  for (const width of [1440, 780, 390, 320]) {
+    await page.setViewportSize({width, height: 900});
+    await motionSettled(page, '#view-settings');
+    for (const value of ['7', '30', '']) {              // '': the longest value the field takes
+      await setAll(value);
+      expectCentred(await stepperCentring(page, units), `en @${width} ${value}`);
+    }
+  }
+  if (process.env.DP_EVIDENCE_DIR) await page.locator('.dp-settings-backups-retention-card').screenshot({path: `${process.env.DP_EVIDENCE_DIR}/stepper-320.png`});
+  // The longest units of the supported languages, and right to left.
+  for (const [locale, dir] of [['es', 'ltr'], ['uk', 'ltr'], ['ar', 'rtl']]) {
+    await showLocale(page, locale, dir);
+    for (const width of [320, 1440]) {
+      await page.setViewportSize({width, height: 900});
+      await motionSettled(page, '#view-settings');
+      await setAll('');
+      expectCentred(await stepperCentring(page, units), `${locale} @${width}`);
+    }
+    if (process.env.DP_EVIDENCE_DIR) await page.locator('.dp-settings-backups-retention-card').screenshot({path: `${process.env.DP_EVIDENCE_DIR}/stepper-${locale}.png`});
+  }
+});
+
+/* An engine without content-sized controls (Firefox) sizes the control by the
+ * value's length. Its one rule is applied here in place of the native sizing. */
+test('without content-sized controls the group stays centred as the value is typed, stepped and assigned', async ({page}) => {
+  await isolateExternalFonts(page);
+  await page.goto('/');
+  if (await page.evaluate(() => CSS.supports('field-sizing', 'content'))) {
+    const rule = await page.evaluate(async () => {
+      const css = await fetch('/ui-dropdown-contract.css').then(response => response.text());
+      return css.split('@supports not (field-sizing: content) {')[1].split('\n}')[0];
+    });
+    await page.addStyleTag({content: `.runtime-cap-stepper--unit > input { field-sizing: fixed !important; } ${rule}`});
+  }
+  await unitFieldsIn(page, 'maintenance');
+  const units = UNIT_FIELDS.maintenance.map(key => `#view-settings [data-setting="${key}"]`);
+  const input = page.locator(units[0]);
+  const accepted = await input.inputValue();
+  for (const [locale, dir] of [['en', 'ltr'], ['ar', 'rtl']]) {
+    if (locale !== 'en') await showLocale(page, locale, dir);
+    for (const width of [1440, 320]) {
+      await page.setViewportSize({width, height: 900});
+      await motionSettled(page, '#view-settings');
+      expectCentred(await stepperCentring(page, units), `${locale} @${width} drawn`);
+      for (const value of ['7', '168']) {
+        await input.fill(value);
+        expectCentred(await stepperCentring(page, [units[0]]), `${locale} @${width} ${value}`);
+      }
+      await input.fill('99');
+      await input.locator('xpath=..').locator('[data-dp-number-step="1"]').click();
+      await expect(input).toHaveValue('100');
+      expectCentred(await stepperCentring(page, [units[0]]), `${locale} @${width} stepped`);
+      await input.press('Escape');                       // the accepted value is assigned back
+      await page.evaluate(([selector, value]) => {
+        const field = document.querySelector(selector);
+        if (field.value !== value) { field.value = value; fitNumberField(field); }
+      }, [units[0], accepted]);
+      expectCentred(await stepperCentring(page, [units[0]]), `${locale} @${width} assigned`);
+    }
+  }
+});
+
+test('a press beside the value focuses it, and the steps, keys and typing still draft the same number', async ({page}) => {
+  await isolateExternalFonts(page);
+  await page.goto('/');
+  const writes = [];
+  await page.route('**/api/settings', route => (route.request().method() === 'PUT'
+    ? (writes.push(route.request().postDataJSON().backup_keep_days), route.fulfill({status: 503, json: {detail: 'not saved here'}}))
+    : route.fallback()));
+  await unitFieldsIn(page, 'maintenance');
+  const input = page.locator('#view-settings [data-setting="backup_keep_days"]');
+  const stepper = input.locator('xpath=..');
+  const before = Number(await input.inputValue());
+  const box = await stepper.boundingBox();
+  const value = await input.boundingBox();
+  await page.mouse.click(value.x - 8, box.y + box.height / 2);
+  await expect(input).toBeFocused();
+  await stepper.locator('[data-dp-number-step="1"]').click();
+  await expect(input).toHaveValue(String(before + 1));
+  await expect(input).toBeFocused();
+  await input.press('ArrowUp');
+  await expect(input).toHaveValue(String(before + 2));
+  await input.fill('300');
+  expectCentred(await stepperCentring(page, ['#view-settings [data-setting="backup_keep_days"]']), 'typed');
+  expect(writes).toEqual([]);                 // still a draft
+  await input.blur();
+  await expect.poll(() => writes).toEqual([300]);
+});

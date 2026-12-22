@@ -106,8 +106,8 @@ test('compact tunables centre their value whatever its type; paths, addresses an
   const readings = ['event_journal_recorded'];
   const fields = await page.evaluate(readings => [...document.querySelectorAll('#view-settings input.input')].map(input => ({
     key: input.dataset.setting || input.dataset.usenetField || input.id, type: input.type,
-    // A stepper that draws its unit ([-] value unit [+], 1.0.18 C7) ends its
-    // value where the unit begins: logical end, whatever the page's direction.
+    // A stepper that draws its unit centres value and unit as one group
+    // (settings-field-geometry.spec.js owns that geometry).
     unit: !!input.closest('.runtime-cap-stepper--unit'),
     tunable: input.type === 'number' || !!input.closest('.dp-settings-tuning-grid .dp-settings-field')
       || (input.readOnly && readings.includes(input.dataset.setting)),
@@ -127,8 +127,7 @@ test('compact tunables centre their value whatever its type; paths, addresses an
   for (const key of ['update_check_interval_hours', 'backup_keep_days']) {
     expect(unitBearing.map(field => field.key), key).toContain(key);
   }
-  unitBearing.forEach(field => expect(field.align, field.key).toBe('end'));
-  tunables.filter(field => !field.unit).forEach(field => expect(field.align, field.key).toBe('center'));
+  tunables.forEach(field => expect(field.align, field.key).toBe('center'));
   // Paths, addresses, names and credentials keep the ordinary alignment.
   for (const key of ['download_folder', 'backup_folder', 'alldebrid_api_key', 'oidc_issuer_url', 'discord_username']) {
     expect(others.map(field => field.key), key).toContain(key);

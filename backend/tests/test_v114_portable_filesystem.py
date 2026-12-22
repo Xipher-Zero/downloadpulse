@@ -15,6 +15,7 @@ where it does not.
 """
 from __future__ import annotations
 
+import errno
 import hashlib
 import ntpath
 import os
@@ -344,6 +345,173 @@ def test_retirement_never_follows_or_removes_a_link(tmp_path, kind, position):
     target = root / "linked" if position == "final" else root / "linked" / "empty"
     assert filesystem.remove_empty_directory(str(root), str(target)) == filesystem.DIRECTORY_REFUSED
     assert filesystem.is_link(root / "linked") and (elsewhere / "empty").is_dir()
+
+
+# ── A recorded file's own deletion ────────────────────────────────────────────
+
+def _remove_recorded(root, target, *, size, identity):
+    """One file through every stage of its deletion; its outcome."""
+    work = filesystem.PayloadDeletion(root=root, place=os.path.dirname(target), files=((target, size, identity),),
+                                      letters=["p"])
+    for stage in (work.take, work.hold, work.delete, work.settle):
+        stage()
+    assert work.reason in {"", filesystem.FILE_CHANGED, filesystem.FILE_REFUSED, filesystem.FILE_FAILED}
+    return {"d": filesystem.FILE_REMOVED, "m": filesystem.FILE_ABSENT}.get(work.letters[0], work.reason)
+
+
+def test_a_recorded_file_is_removed_only_while_it_is_that_file(tmp_path):
+    root = tmp_path / "downloads"
+    (root / "Show").mkdir(parents=True)
+    path, outside = root / "Show" / "episode.mkv", tmp_path / "outside.mkv"
+    outside.write_bytes(PAYLOAD)
+    path.write_bytes(PAYLOAD)
+    identity = filesystem.payload_facts(str(path)).identity
+    remove, size = _remove_recorded, len(PAYLOAD)
+    assert remove(str(root), str(path), size=size + 1, identity=identity) == filesystem.FILE_CHANGED
+    assert remove(str(root), str(path), size=size, identity="") == filesystem.FILE_REFUSED
+    assert remove(str(root), str(outside), size=size,
+                  identity=filesystem.payload_facts(str(outside)).identity) == filesystem.FILE_REFUSED
+    assert remove(str(root), str(root / "Show" / ".." / ".." / "outside.mkv"), size=size,
+                  identity=filesystem.payload_facts(str(outside)).identity) == filesystem.FILE_REFUSED
+    replacement = root / "Show" / "new"
+    replacement.write_bytes(PAYLOAD)
+    os.replace(replacement, path)
+    assert remove(str(root), str(path), size=size, identity=identity) == filesystem.FILE_CHANGED
+    assert path.read_bytes() == PAYLOAD and outside.read_bytes() == PAYLOAD
+    current = filesystem.payload_facts(str(path)).identity
+    # The same file number on another filesystem is another file; half an identity is none.
+    device, inode = map(int, current.split(":"))
+    assert remove(str(root), str(path), size=size, identity=f"{device + 1}:{inode}") == filesystem.FILE_CHANGED
+    assert remove(str(root), str(path), size=size, identity=f":{inode}") == filesystem.FILE_REFUSED
+    assert path.read_bytes() == PAYLOAD
+    assert remove(str(root), str(path), size=size, identity=current) == filesystem.FILE_REMOVED
+    assert not path.exists() and path.parent.is_dir()
+    assert remove(str(root), str(path), size=size, identity=current) == filesystem.FILE_ABSENT
+    assert remove(str(tmp_path / "unmounted"), str(tmp_path / "unmounted" / "episode.mkv"), size=size,
+                  identity=current) == filesystem.FILE_FAILED
+
+
+@pytest.mark.parametrize("kind", LINK_KINDS)
+def test_a_recorded_file_is_never_reached_through_a_link(tmp_path, kind):
+    root, elsewhere = tmp_path / "downloads", tmp_path / "elsewhere"
+    root.mkdir(), elsewhere.mkdir()
+    (elsewhere / "file.bin").write_bytes(b"x")
+    _link(kind, elsewhere, root / "linked")
+    identity = filesystem.payload_facts(str(elsewhere / "file.bin")).identity
+    assert _remove_recorded(str(root), str(root / "linked" / "file.bin"), size=1,
+                            identity=identity) == filesystem.FILE_REFUSED
+    assert (elsewhere / "file.bin").read_bytes() == b"x"
+
+
+if not WINDOWS:
+    # Windows checks and deletes through one handle of the file; POSIX has only
+    # names, so what happens BETWEEN the check and the unlink is proved here.
+    def _recorded(tmp_path):
+        folder = tmp_path / "downloads" / "Show"
+        folder.mkdir(parents=True)
+        path = folder / "episode.mkv"
+        path.write_bytes(PAYLOAD)
+        identity = filesystem.payload_facts(str(path)).identity
+        return path, lambda: _remove_recorded(str(tmp_path / "downloads"), str(path),
+                                              size=len(PAYLOAD), identity=identity)
+
+    def _after_checks(monkeypatch, *actions):
+        """Run the next of ``actions`` right after each identity check answered."""
+        real, waiting = os.stat, list(actions)
+
+        def checked(name, *args, dir_fd=None, **kwargs):
+            facts = real(name, *args, dir_fd=dir_fd, **kwargs)
+            if dir_fd is not None and waiting:
+                waiting.pop(0)()
+            return facts
+
+        monkeypatch.setattr(os, "supports_dir_fd", {*os.supports_dir_fd, checked})
+        monkeypatch.setattr(os, "stat", checked)
+        return waiting
+
+    def _without_the_one_step_move(monkeypatch):
+        """Storage such as FUSE and network mounts."""
+        def unsupported(*_args):
+            raise OSError(errno.EINVAL, "unsupported")
+        monkeypatch.setattr(filesystem, "_rename_no_replace", unsupported)
+
+    @pytest.mark.parametrize("storage", ["native", "mounted"])
+    @pytest.mark.parametrize("case", ["replaced", "replaced_twice", "new_file_later", "folder"])
+    def test_a_file_put_in_place_during_the_removal_is_never_deleted(tmp_path, monkeypatch, case, storage):
+        path, remove = _recorded(tmp_path)
+        if storage == "mounted":
+            _without_the_one_step_move(monkeypatch)
+
+        def put(content):
+            def act():
+                incoming = tmp_path / "incoming"
+                incoming.write_bytes(content)
+                os.replace(incoming, path)
+            return act
+
+        def folder():
+            path.unlink()
+            path.mkdir()
+            (path / "inside").write_bytes(b"theirs")
+
+        def nothing():
+            pass
+
+        # Checked: before anything is made; at its name, right before the move
+        # (the instant that matters); in the quarantine, before it is deleted
+        # or put back.
+        waiting = _after_checks(monkeypatch, nothing, *{
+            "replaced": [put(b"theirs")], "replaced_twice": [put(b"theirs"), put(b"newer")],
+            "new_file_later": [nothing, put(b"theirs")], "folder": [folder]}[case])
+        outcome = remove()
+        assert not waiting
+        found = {str(item.relative_to(path.parent)): item.read_bytes() for item in path.parent.rglob("*") if item.is_file()}
+        if case == "new_file_later":                    # the recorded file went; the one that took its name stays
+            assert outcome == filesystem.FILE_REMOVED and found == {"episode.mkv": b"theirs"}
+        else:
+            assert outcome == filesystem.FILE_CHANGED
+            assert sorted(found.values()) == ([b"newer", b"theirs"] if case == "replaced_twice" else [b"theirs"])
+            if case != "folder":
+                assert found["episode.mkv"] == (b"newer" if case == "replaced_twice" else b"theirs")
+            else:
+                # Without that move a folder cannot go back safely: it stays, whole, where it was moved to.
+                name, = found
+                assert name == "episode.mkv/inside" if storage == "native" else name.endswith("/0/inside")
+        left = [item for item in path.parent.iterdir() if item.name.startswith(".")]
+        assert bool(left) is (case == "folder" and storage == "mounted")
+
+    def test_a_file_put_back_by_a_link_and_interrupted_is_not_reported_deleted_while_it_is_there(tmp_path):
+        path, _remove = _recorded(tmp_path)
+        work = filesystem.PayloadDeletion(
+            root=str(tmp_path / "downloads"), place=str(path.parent), letters=["p"],
+            files=((str(path), len(PAYLOAD), filesystem.payload_facts(str(path)).identity),))
+        work.take()
+        os.link(path, path.parent / work.quarantine[0] / "0")                   # both names, as the interruption left it
+        for stage in (work.hold, work.delete, work.settle):
+            stage()
+        assert work.letters == ["d"] and list(path.parent.iterdir()) == []
+
+    @pytest.mark.parametrize("case", ["not_private", "name_taken"])
+    def test_without_a_private_directory_of_its_own_nothing_is_moved(tmp_path, monkeypatch, case):
+        path, remove = _recorded(tmp_path)
+        if case == "not_private":
+            real = os.mkdir
+
+            def shared(name, mode=0o777, *, dir_fd=None):
+                real(name, mode, dir_fd=dir_fd)
+                os.chmod(path.parent / name, 0o777)
+            monkeypatch.setattr(os, "supports_dir_fd", {*os.supports_dir_fd, shared})
+            monkeypatch.setattr(os, "mkdir", shared)
+            assert remove() == filesystem.FILE_REFUSED
+            assert [item.name for item in path.parent.iterdir()] == ["episode.mkv"]
+        else:
+            monkeypatch.setattr(filesystem.secrets, "token_hex", lambda size: "0" * 2 * size)
+            taken = path.parent / (filesystem._QUARANTINE + "0" * 32)
+            taken.mkdir(0o700)
+            (taken / "0").write_bytes(b"theirs")
+            assert remove() == filesystem.FILE_FAILED
+            assert [item.name for item in taken.iterdir()] == ["0"] and (taken / "0").read_bytes() == b"theirs"
+        assert path.read_bytes() == PAYLOAD
 
 
 if WINDOWS:

@@ -32,6 +32,12 @@ class RecoveryTrigger(StrEnum):
     USER_ROUTE_SWITCH = "user_route_switch"
 
 
+# The wake condition of a file whose exhausted recovery is owed one new decision
+# because another proven source joined it
+# (``transfers.repository.TransferRepository.reopen_exhausted_recovery``).
+SOURCE_ATTACHED_WAKE = "source_attached"
+
+
 @dataclass(frozen=True)
 class TriggerAuthority:
     reset_exhaustion: bool = False

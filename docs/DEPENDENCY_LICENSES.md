@@ -488,7 +488,7 @@ not licensed by them.
 ## Language flags
 
 The flag beside each language in the language list
-(`frontend/static/icons/flags/<region>.svg`, 19 files, drawn by
+(`frontend/static/icons/flags/<region>.svg`, 20 files, drawn by
 `frontend/static/ui-language-picker.js`) is the waved flag of Noto's
 region-flags, copied unchanged from `third_party/region-flags/waved-svg/` of
 googlefonts/noto-emoji at commit `b3e3051a088047d19fd4d49b1c3ac42fb8c3aaf8`,

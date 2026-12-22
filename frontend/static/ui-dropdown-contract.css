@@ -389,13 +389,21 @@ body.light .dp-dropdown-menu {
 .runtime-cap-step[data-step="-1"] { inset-inline-start: 4px; }
 .runtime-cap-step[data-step="1"] { inset-inline-end: 4px; }
 /* A field that carries a unit draws [-] value unit [+] (ui-settings-page.js
-   numberStepper): the unit follows the value inside the field, the value ends
-   where the unit begins, and the unit keeps clear of the plus at the field's
-   inline end (its inset and width). Its own width keeps the same room for the
-   value (five digits), less the plus's padding it no longer reserves.
-   Logical sides, so right-to-left mirrors it. */
-.runtime-cap-stepper--unit > input { padding-inline-end: 0; width: calc(5ch + 34px); text-align: end; }
-.runtime-cap-stepper--unit > input + :not(.runtime-cap-step) { flex: 0 0 auto; margin-inline-end: 28px; }
+   numberStepper): the value and its unit are one group, a space between them,
+   centred between the steps. The control is as wide as its value, and a press
+   beside the group goes to it (app.js). Neither is ever cut. Logical sides,
+   so right-to-left mirrors it. */
+.runtime-cap-stepper--unit { justify-content: center; padding-inline: 28px; cursor: text; }
+.runtime-cap-stepper--unit > input {
+  flex: 0 0 auto; width: auto; min-width: 1ch; max-width: 100%; padding-inline: 0;
+  field-sizing: content;
+}
+.runtime-cap-stepper--unit > input + :not(.runtime-cap-step) { flex: 0 0 auto; margin-inline-start: 4px; white-space: nowrap; }
+/* A browser without content-sized controls: as wide as the value's digits,
+   all of one width (tabular, app.js fitNumberField). */
+@supports not (field-sizing: content) {
+  .runtime-cap-stepper--unit > input { width: calc(var(--dp-value-length, 3) * 1ch + 1px); }
+}
 .runtime-cap-step svg { width: 14px; height: 14px; }
 .runtime-cap-step:hover:not(:disabled),
 .runtime-cap-step:focus-visible { background: var(--surface3); color: var(--accent); }

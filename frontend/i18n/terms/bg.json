@@ -1,0 +1,189 @@
+{
+ "schema": "downloadpulse-terms/1",
+ "locale": "bg",
+ "register": "Bulgarian. Polite plural 'вие' (lower case) wherever the reader is addressed, with the imperative plural in prose (Изберете, Проверете). Buttons and menu commands use the verbal noun standard in Bulgarian software (Запазване, Отказ, Премахване, Изтриване, Добавяне); headings and labels use nouns. Correct gender, number and definite article (full -ът/-ят only for a masculine subject, short -а/-я otherwise). Bulgarian typography („…“ quotes, a spaced en dash). Established IT words where Bulgarian usage is settled (токен, сървър, уебкука, парола, папка, файл, модул за изтегляне for a download engine). Bulgarian only: never a variant of the Russian or Ukrainian catalog; no Russian letters ы, э, ё.",
+ "terms": {
+  "transfer": {
+   "target": "Трансфер",
+   "forms": [
+    "Трансфери",
+    "Трансфера",
+    "Трансферът",
+    "Трансферите"
+   ],
+   "forbidden": [
+    "Задание",
+    "Заданието",
+    "Поръчка"
+   ]
+  },
+  "downloads_page": {
+   "target": "Изтегляния"
+  },
+  "premium_services": {
+   "target": "Премиум услуги",
+   "forms": [
+    "Премиум услугите",
+    "Премиум услуга",
+    "Премиум услугата"
+   ]
+  },
+  "network_sources": {
+   "target": "Мрежови източници",
+   "forms": [
+    "Мрежовите източници",
+    "Мрежов източник",
+    "Мрежовия източник",
+    "Мрежовият източник"
+   ]
+  },
+  "role_admin": {
+   "target": "Администратор",
+   "forms": [
+    "Администратора",
+    "Администраторът",
+    "Администратори",
+    "Администраторите"
+   ]
+  },
+  "role_user": {
+   "target": "Потребител"
+  },
+  "role_readonly": {
+   "target": "Потребител само за четене",
+   "forms": [
+    "Потребителя само за четене",
+    "Потребителят само за четене",
+    "Потребители само за четене",
+    "Потребителите само за четене",
+    "само за четене"
+   ]
+  },
+  "role_integration": {
+   "target": "Интеграция"
+  },
+  "display_name": {
+   "target": "Показвано име",
+   "forms": [
+    "Показваното име",
+    "Показвани имена",
+    "Показваните имена"
+   ]
+  },
+  "actual_name": {
+   "target": "Истинско име",
+   "forms": [
+    "Истинското име",
+    "Истински имена",
+    "Истинските имена"
+   ]
+  },
+  "my_account": {
+   "target": "Моят профил",
+   "forms": [
+    "Моя профил"
+   ]
+  },
+  "sign_in": {
+   "target": "Вход"
+  },
+  "log_out": {
+   "target": "Изход"
+  },
+  "easy": {
+   "target": "Лесен",
+   "forms": [
+    "Лесния",
+    "Лесният",
+    "Лесно",
+    "Лесното"
+   ]
+  },
+  "advanced": {
+   "target": "Разширен",
+   "forms": [
+    "Разширения",
+    "Разширеният",
+    "Разширено",
+    "Разширеното",
+    "Разширени",
+    "Разширените"
+   ]
+  },
+  "server": {
+   "target": "Сървър"
+  },
+  "standalone": {
+   "target": "Самостоятелен",
+   "forms": [
+    "Самостоятелна",
+    "Самостоятелната",
+    "Самостоятелния",
+    "Самостоятелният",
+    "Самостоятелно",
+    "Самостоятелното"
+   ]
+  },
+  "help_license": {
+   "target": "Помощ и лиценз"
+  },
+  "field_manual": {
+   "target": "Наръчник",
+   "forms": [
+    "Наръчника",
+    "Наръчникът"
+   ]
+  },
+  "activity_log": {
+   "target": "Дневник на активността",
+   "forms": [
+    "Дневника на активността",
+    "Дневникът на активността"
+   ]
+  },
+  "download_activity": {
+   "target": "Активност на изтеглянията",
+   "forms": [
+    "Активността на изтеглянията"
+   ]
+  },
+  "download_engine_activity": {
+   "target": "Активност на модулите за изтегляне",
+   "forms": [
+    "Активността на модулите за изтегляне"
+   ]
+  },
+  "dashboard": {
+   "target": "Табло"
+  },
+  "settings": {
+   "target": "Настройки"
+  },
+  "statistics": {
+   "target": "Статистика"
+  },
+  "restore_point": {
+   "target": "Точка за възстановяване",
+   "forms": [
+    "Точката за възстановяване",
+    "Точки за възстановяване",
+    "Точките за възстановяване"
+   ]
+  },
+  "provider": {
+   "target": "Доставчик"
+  },
+  "source": {
+   "target": "Източник"
+  },
+  "retry": {
+   "target": "Нов опит"
+  },
+  "resume": {
+   "target": "Продължаване"
+  },
+  "recovery": {
+   "target": "Възстановяване"
+  }
+ }
+}

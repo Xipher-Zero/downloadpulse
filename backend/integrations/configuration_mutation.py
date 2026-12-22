@@ -42,6 +42,12 @@ class ConfigurationRefused(Coded, ValueError):
     an option the connected account is not entitled to)."""
 
 
+class ConfigurationChanged(ValueError):
+    """The change was asked for one verified configuration
+    (``verified_configuration``) and another is saved now, or it is no longer
+    verified. Nothing was changed."""
+
+
 class NativeConfigurationRefused(Coded, ValueError):
     """An integration's native apply (``apply_native``) found the saved
     configuration unusable by the service it configures -- the managed daemon
@@ -84,12 +90,18 @@ async def mutate_integration_configuration(
         application, definition, *, options: dict | None = None, enabled: bool | None = None,
         priority: int | None = None, preference: int | None = None,
         clear_secrets: list[str] | tuple = (), verification: list[str] | tuple = (),
+        verified_configuration: str | None = None,
         store: SettingsStore | None = None,
         apply_native: Callable[[], Awaitable[None]] | None = None) -> MutationResult:
     """Merge only the supplied option keys into ``definition``'s namespace --
     every unrelated integration and option is preserved untouched -- and
     enforce the proven configuration invariants
     (``ApplicationService.validate_configuration``) before saving.
+
+    ``verified_configuration``: the configuration this change is for, as
+    ``IntegrationDefinition.verified_configuration`` names it. It is compared
+    with what is saved inside the config-write lock, so no other write can come
+    between; otherwise ``ConfigurationChanged``, and nothing is written.
 
     ``apply_native``: an integration's native apply that must run inside the
     same lock, after reconfiguring (the caller's, e.g. aria2's daemon
@@ -124,6 +136,10 @@ async def mutate_integration_configuration(
             existing = current.integrations.get(integration_id)
             was_enabled = bool(getattr(previous.integrations.get(integration_id), "enabled", False))
             existing_options = existing.options if isinstance(existing, IntegrationSettings) else {}
+            if verified_configuration is not None and verified_configuration != (
+                    definition.verified_configuration(existing.options, existing.verification)
+                    if isinstance(existing, IntegrationSettings) else None):
+                raise ConfigurationChanged("The service's configuration changed; nothing was changed")
             # Every option this write CHANGES meets its field's rule exactly --
             # strictly, never coerced -- while untouched stored options are not
             # re-judged (``core.settings_constraints``). A clear can only name

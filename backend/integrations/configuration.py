@@ -433,6 +433,10 @@ def public_integrations(settings, definitions):
             # verification-relevant configuration is covered by successful test
             # evidence. The evidence itself stays internal.
             "verified": definition.verified(entry.options, entry.verification) if definition else False,
+            # Which verified configuration that is, opaquely: what a client
+            # returns to act on this one and no other. Absent unless verified.
+            "verified_configuration": (definition.verified_configuration(entry.options, entry.verification)
+                                       if definition else None),
             # Derived, never stored: whether "verified" is a question this
             # integration can even be asked. An integration that declares no
             # verification subjects has nothing to prove, so a presentation

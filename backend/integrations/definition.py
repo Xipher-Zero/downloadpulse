@@ -506,6 +506,21 @@ class IntegrationDefinition:
         stored = evidence or {}
         return all(stored.get(subject) == fingerprint for subject, fingerprint in required.items())
 
+    def verified_configuration(self, options: dict, evidence) -> str | None:
+        """An opaque name for the CURRENT SAVED configuration while it is
+        ``verified``, else ``None``: the same for the same participating
+        subjects and material, different for any other. A client that acts on a
+        configuration it was shown hands it back, and the mutation refuses once
+        it names another one (``mutate_integration_configuration``). It is keyed
+        like a proof, so it says nothing about the material, and it is not a
+        proof: it never makes anything verified."""
+        if not self.verified(options, evidence):
+            return None
+        required = {subject: fingerprint for subject, (fingerprint, needed)
+                    in self.verification_fingerprints(options).items() if needed}
+        return hmac.new(_PROOF_KEY, b"configuration:" + verification_fingerprint(required).encode("utf-8"),
+                        hashlib.sha256).hexdigest()
+
     def configured(self, options: dict) -> bool:
         """Return persisted configuration presence without exposing secret data.
 

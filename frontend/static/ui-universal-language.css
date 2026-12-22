@@ -279,8 +279,6 @@ textarea.input {
    the control keeps its own focus, caret, selection and horizontal scroll. */
 .dp-action-field > :is(.input, .dp-field),
 .dp-action-field > .runtime-cap-stepper > .input {
-  flex: 1 1 auto;
-  min-width: 0;
   min-height: 0;
   border: 0;
   border-radius: 0;
@@ -288,6 +286,7 @@ textarea.input {
   box-shadow: none;
 }
 
+.dp-action-field > :is(.input, .dp-field) { flex: 1 1 auto; min-width: 0; }
 .dp-action-field > .runtime-cap-stepper { flex: 1 1 auto; align-self: stretch; }
 /* A stepper that draws its own unit is the field's only content: its plus
    is the field's last thing, as far from the end as its minus is from the start. */

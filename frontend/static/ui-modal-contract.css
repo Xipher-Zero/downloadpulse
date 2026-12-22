@@ -494,6 +494,34 @@ body.light .dp-modal-dialog {
   line-height: 1.45;
 }
 
+/* A confirmation's one optional addition (DPSettingsModal.confirm option):
+   the box and its words are one target, in the dialog's own reading. */
+.dp-modal-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  justify-self: start;
+  max-width: 100%;
+  color: var(--dp-text-primary);
+  font-size: 13px;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.dp-modal-option > input {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  margin: 1px 0 0;
+  accent-color: var(--dp-accent-purple);
+  cursor: pointer;
+}
+
+.dp-modal-option > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .dp-modal-typed {
   display: grid;
   gap: 7px;

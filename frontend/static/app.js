@@ -1824,9 +1824,10 @@ function pct(part, total) {
   if (!total) return 0;
   return Math.round((part / total) * 100);
 }
-function badge(s, detail) {
+// ``explained`` (optional): see DPIcons.statusBadge.
+function badge(s, detail, explained) {
   const shown = statusShown(s, detail);
-  const html = window.DPIcons.statusBadge(shown.tone, shown.label, shown.category, shown.reason);
+  const html = window.DPIcons.statusBadge(shown.tone, shown.label, shown.category, shown.reason, explained);
   return shown.projected ? html.replace('<span class="badge ', '<span data-dp-lifecycle-status="' + esc(shown.projected) + '" class="badge ') : html;
 }
 // The same status as a glyph alone (a handheld Transfer Summary's metadata line).
@@ -6040,7 +6041,9 @@ async function applyTopbarSpeedCap(bps) {
  *
  * Settings marks its steps ``data-dp-number-step``: one press listener here
  * serves them wherever they are rendered. A press never takes focus from the
- * field (mousedown), so it is never a commit boundary of its own. */
+ * field (mousedown), so it is never a commit boundary of its own. A field with
+ * a unit is a control only as wide as its value: a press beside it, still
+ * inside the field, goes to that control. */
 function stepNumberField(input, delta) {
   if (!input || input.disabled || input.readOnly) return false;
   // stepUp/stepDown alone: from a blank or out-of-range value they give what
@@ -6053,8 +6056,25 @@ function stepNumberField(input, delta) {
   input.dispatchEvent(new Event('change', {bubbles: true}));
   return true;
 }
+/* A field with a unit is as wide as its value, so the two are one centred
+ * group (ui-dropdown-contract.css). Where the browser cannot size a control by
+ * its content, the length of the value says how wide: kept here while the
+ * operator types or steps, and by whoever assigns a value, which raises no
+ * event. A draft the browser holds back (value '') keeps the room it had. */
+function fitNumberField(input) {
+  var field = input && input.closest && input.closest('.runtime-cap-stepper--unit');
+  if (!field || (input.validity && input.validity.badInput)) return;
+  field.style.setProperty('--dp-value-length', String(Math.max(1, input.value.length)));
+}
+document.addEventListener('input', function(event) { fitNumberField(event.target); });
 document.addEventListener('mousedown', function(event) {
-  if (event.target.closest && event.target.closest('[data-dp-number-step]')) event.preventDefault();
+  if (!event.target.closest) return;
+  if (event.target.closest('[data-dp-number-step]')) { event.preventDefault(); return; }
+  var field = event.target.closest('.runtime-cap-stepper--unit');
+  var input = field && field.querySelector('input');
+  if (!input || event.target === input || input.disabled) return;
+  event.preventDefault();
+  input.focus({preventScroll: true});
 });
 document.addEventListener('click', function(event) {
   var step = event.target.closest && event.target.closest('[data-dp-number-step]');

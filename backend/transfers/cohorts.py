@@ -158,6 +158,9 @@ class MappingResult:
     plausible: tuple = ()
     # The match rests on a proof past the names (``CanonicalOutcome``).
     past_name: bool = False
+    # An attempted, unresolved proof against an owner whose recovery is
+    # exhausted (``_mapping``): it never holds, but may be tried again.
+    exhausted_unresolved: EquivalenceEvidence | None = None
 
     @property
     def matched(self) -> bool:
@@ -355,11 +358,31 @@ def _mapping_decision(outcomes) -> MappingResult:
 
 async def _mapping(canonicals, incoming, registry, context=None, unbound=frozenset()) -> MappingResult:
     """Require one and only one canonical target; never guess around unproven peers.
-    ``unbound``: the ids of the owners whose names need not match."""
-    return _mapping_decision([
-        await _proof_against_primary(primary, incoming, registry, context, names_bind=primary.id not in unbound)
-        for primary in canonicals
-    ])
+    ``unbound``: the ids of the owners whose names need not match.
+
+    An owner whose recovery is exhausted (state ``error``,
+    ``CanonicalOwnership.equivalence_targets``) has no writer to protect. It is
+    asked only once every other owner is ruled out, and only its affirmative
+    answer counts: the one proven match, or a proven distinction. Short of
+    that it decides nothing and holds nobody; an attempted proof that stayed
+    unresolved is reported in ``exhausted_unresolved``."""
+    async def decide(owners):
+        return _mapping_decision([
+            await _proof_against_primary(primary, incoming, registry, context, names_bind=primary.id not in unbound)
+            for primary in owners
+        ])
+
+    exhausted = tuple(item for item in canonicals if item.state == "error")
+    others = tuple(item for item in canonicals if item.state != "error")
+    mapping = await decide(others)
+    if not exhausted or (others and mapping.outcome not in {
+            MappingOutcome.NONPAIRING, MappingOutcome.CONTRADICTORY}):
+        return mapping
+    stopped = await decide(exhausted)
+    if stopped.matched or (stopped.outcome == MappingOutcome.CONTRADICTORY
+                           and mapping.outcome != MappingOutcome.CONTRADICTORY):
+        return stopped
+    return replace(mapping, exhausted_unresolved=stopped.evidence) if stopped.must_hold else mapping
 
 
 async def _name_independent_targets(engine, record, incoming, canonicals) -> frozenset:
@@ -740,12 +763,14 @@ async def own_routes_to_prove(engine, record, candidates) -> tuple:
     disposition = await _disposition(record.id)
     associated = (await _association_target(engine, record))[1] if disposition == _UNVERIFIED_DISPOSITION else None
     targets = (associated,) if associated is not None else await engine.canonical.equivalence_targets(record)
-    if targets:
-        return tuple(route for route in incoming if any(
-            requires_sampling(_with_known_size(left, target.expected_bytes), route)
-            for target in targets for left in target.candidates))
+    against = tuple(route for route in incoming if any(
+        requires_sampling(_with_known_size(left, target.expected_bytes), route)
+        for target in targets for left in target.candidates))
+    if any(target.state != "error" for target in targets):
+        return against
+    # Exhausted owners alone leave the bootstrap barrier's self-proof due too.
     if disposition == "bootstrap_unprovable" or await engine.canonical.collection_owner(record.transfer_id) is not None:
-        return ()
+        return against
     records = await engine.repository.requests(record.transfer_id)
     keys = set()
     for sibling in _same_transfer_material_cohort(records, record):
@@ -754,7 +779,7 @@ async def own_routes_to_prove(engine, record, candidates) -> tuple:
         routes = await engine.repository.resolved_candidates(sibling.id)
         keys |= {logical_key(item) for item in routes} if routes else {_prospective_logical_key(sibling)}
     return tuple(route for route in incoming
-                 if any(_could_compete(key, logical_key(route)) for key in keys))
+                 if route in against or any(_could_compete(key, logical_key(route)) for key in keys))
 
 
 async def _association_target(engine, record):
@@ -1300,6 +1325,17 @@ async def _completed_material_or_record(engine, record, incoming, context) -> bo
     return landed
 
 
+async def _admit_without_owner(engine, record, incoming, disposition: str, context) -> bool:
+    """The decision of a request with no canonical owner to pair with."""
+    if await _hold_for_collection_owner(engine, record, incoming):
+        return True
+    # No live or lineage owner: already-completed material it is proven to
+    # be may still satisfy a standalone request -- never by name or size.
+    if await _completed_material_or_record(engine, record, incoming, context):
+        return True
+    return await _bootstrap_admission(engine, record, incoming, disposition, context)
+
+
 async def identification_contribution(engine, record, candidates) -> bool:
     """The equivalence owner's one decision for a request's early
     IDENTIFICATION (``ResolutionResult.identification``): attach it as a proven
@@ -1415,16 +1451,22 @@ async def coordinate_collection(engine, record, candidates, context: EvidenceCon
     # decides what a match means (``attach``), never whether it is visible.
     canonicals = await engine.canonical.equivalence_targets(record)
     if not canonicals:
-        if await _hold_for_collection_owner(engine, record, incoming):
-            return True
-        # No live or lineage owner: already-completed material it is proven to
-        # be may still satisfy a standalone request -- never by name or size.
-        if await _completed_material_or_record(engine, record, incoming, context):
-            return True
-        return await _bootstrap_admission(engine, record, incoming, disposition, context)
+        return await _admit_without_owner(engine, record, incoming, disposition, context)
 
     current_mapping = await _mapping(canonicals, incoming, engine.registry, context,
                                      await _name_independent_targets(engine, record, incoming, canonicals))
+    unresolved = current_mapping.exhausted_unresolved
+    if (unresolved is not None and unresolved.retryable and unresolved.reason != REMOTE_CAPACITY_REASON
+            and await _schedule_proof_retry(engine, record, incoming, unresolved, mapping_cardinality=0,
+                                            exhaustion_disposition="")):
+        # This may be another source of a file whose own source is exhausted:
+        # the ordinary bounded proof retries come before an independent copy.
+        return True
+    if (not current_mapping.matched and current_mapping.outcome != MappingOutcome.CONTRADICTORY
+            and all(item.state == "error" for item in canonicals)):
+        # Only exhausted owners, and none proven to be this file: there is no
+        # writer to pair with, exactly as with no canonical owner at all.
+        return await _admit_without_owner(engine, record, incoming, disposition, context)
     if not current_mapping.matched:
         # A proven distinction needs no further evidence; anything else that
         # this request's own evidence could still decide waits for its input.

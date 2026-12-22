@@ -7906,6 +7906,16 @@
    ],
    "backTranslation": "{count, plural, one {Remove this download from Downloads?} many {Remove these {count} downloads from Downloads?} other {Remove these {count} downloads from Downloads?}}"
   },
+  "downloads.remove.delete_files": {
+   "source": "540781c3a6a9a454",
+   "translation": "6a117c22684eb144",
+   "provenance": [
+    "ai-generated",
+    "ai-review",
+    "ai-back-translation"
+   ],
+   "backTranslation": "Also delete the downloaded files"
+  },
   "downloads.remove.unavailable": {
    "source": "777c7292e12ac3a3",
    "translation": "4919908af6751ca1",
@@ -7920,6 +7930,78 @@
      "status": "resolved",
      "resolution": "The translator chose the wording recorded in the note."
     }
+   ]
+  },
+  "downloads.removed.removed": {
+   "source": "906c34780dc39dde",
+   "translation": "63b3999383bfaede",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "downloads.removed.failed": {
+   "source": "bd656b255d254551",
+   "translation": "9730a9efb842817d",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "downloads.removed.denied": {
+   "source": "3fed10afbcbcfd8d",
+   "translation": "4baa2256831ab398",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "downloads.removed.files_deleted": {
+   "source": "b897df3fe55d4f24",
+   "translation": "8ddb63e0a3089d66",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "downloads.removed.files_missing": {
+   "source": "ceda2743eb5c3755",
+   "translation": "ed00dbc29af8c345",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "downloads.removed.files_kept": {
+   "source": "7da139715d1b8949",
+   "translation": "bef926819ca8f9cb",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "downloads.removed.files_failed": {
+   "source": "128a87aa0b9f3cde",
+   "translation": "a2ca7723b44e1f6e",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "downloads.removed.files_pending": {
+   "source": "753b44d1a835ee07",
+   "translation": "20d877e5e1055846",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "downloads.removed.files_none": {
+   "source": "b7bcc718b9534cd2",
+   "translation": "909dc95eaac25a21",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
    ]
   },
   "downloads.action.deleting": {
@@ -8321,6 +8403,166 @@
   "details.reason.failed": {
    "source": "984ff82f779b0139",
    "translation": "05390bcfd392620e",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.preparing": {
+   "source": "fe21c302e1eb3973",
+   "translation": "018a3976c388b8c5",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.queued": {
+   "source": "fee0cc184b089c73",
+   "translation": "4f0e45f50ab87d07",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.downloading": {
+   "source": "bc23e6bc27d48767",
+   "translation": "66be558b40732637",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.verifying": {
+   "source": "4b711b9771c3d151",
+   "translation": "952a3bfef6fa990e",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.completed": {
+   "source": "fbf23aee91af893c",
+   "translation": "e2d0710892116c7f",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.paused": {
+   "source": "7c40dc5ff85cff11",
+   "translation": "fb3b8a37df746858",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ],
+   "findings": [
+    {
+     "kind": "style",
+     "note": "Reviewer: \"En espera\" is the interface's label for waiting (activity filter lists it beside \"En pausa\", and the waiting tooltips start with it), so the Paused status reads as waiting rather than paused.",
+     "status": "resolved",
+     "resolution": "Corrected as the reviewer proposed."
+    }
+   ]
+  },
+  "details.file_status.recovering": {
+   "source": "4fd642cf64bf7db1",
+   "translation": "31904eb6ff880654",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.cancelled": {
+   "source": "3c72ec19d9bae322",
+   "translation": "93f7d963c605f0f2",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.unknown": {
+   "source": "bc4ff7682517532c",
+   "translation": "e271da45d38efeb6",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.waiting_retry": {
+   "source": "f2dea0826d1024df",
+   "translation": "cc636324d266c756",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.waiting_service": {
+   "source": "b05c47445b44560a",
+   "translation": "fe0872c699ea9f9f",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.service_disabled": {
+   "source": "bcc682cb78fdf5da",
+   "translation": "1a6e90cf681e3ba5",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.service_quota": {
+   "source": "e43b8dc329dfdea9",
+   "translation": "ce1cf8a2bc570e3d",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.waiting_storage": {
+   "source": "35d88869b26ed2e3",
+   "translation": "66474edc94ba6347",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.waiting_engine": {
+   "source": "1bdbd9b33df8ad84",
+   "translation": "7f309abdd6da877f",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.input_required": {
+   "source": "ba5272b42024211a",
+   "translation": "6661730881aed15e",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.attention": {
+   "source": "df0700b26bd825c2",
+   "translation": "4dc666b34d6be06b",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.exhausted": {
+   "source": "430f225c8e4d4a48",
+   "translation": "fc63352611920872",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.failed": {
+   "source": "ada6435bc8f3436d",
+   "translation": "603ab6f7763b97f6",
    "provenance": [
     "ai-generated",
     "ai-review"
@@ -14836,6 +15078,38 @@
     "ai-review"
    ]
   },
+  "settings.activate.title": {
+   "source": "1b4a941d96ef4c43",
+   "translation": "bfdc427f8348ebf8",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "settings.activate.message": {
+   "source": "1f1677f3d1181bf9",
+   "translation": "c65e9b2c0f5bc3c4",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "settings.activate.accept": {
+   "source": "24433c70eba5b153",
+   "translation": "8e38c2571d87f6ee",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "settings.activate.changed": {
+   "source": "6d65804fc8e6e219",
+   "translation": "92269515a4aeebb0",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
   "settings.usenet_tuning.cache": {
    "source": "dc721adff840b81a",
    "translation": "0332c20bd10d799c",
@@ -19322,10 +19596,18 @@
   },
   "settings.unit.backups": {
    "source": "9d488c8887ad0009",
-   "translation": "2ac635213f417ade",
+   "translation": "d9b730fe90c99713",
    "provenance": [
     "ai-generated",
     "ai-review"
+   ],
+   "findings": [
+    {
+     "kind": "style",
+     "note": "Text-only fit (1.0.19): the unit did not fit its number field.",
+     "status": "resolved",
+     "resolution": "Shortened in the catalog; the field is unchanged."
+    }
    ]
   },
   "settings.unit.days": {
@@ -25519,8 +25801,8 @@
    ]
   },
   "help.howitworks.what_status_words.failed_requires_attention_cancelled": {
-   "source": "1e0bdc9a640a9437",
-   "translation": "630d9af3fbbdae1c",
+   "source": "59ffc40108d60e4c",
+   "translation": "7e8235750ed63404",
    "provenance": [
     "ai-generated",
     "ai-review"
@@ -25881,14 +26163,14 @@
    ]
   },
   "help.howitworks.pause_resume_retry.remove": {
-   "source": "be0b8e1389c5aa73",
-   "translation": "2adfd4bb5727f11b",
+   "source": "a66996d55c324141",
+   "translation": "eb8ca31193a5cc68",
    "provenance": [
     "ai-generated",
     "ai-review",
     "ai-back-translation"
    ],
-   "backTranslation": "<b>Remove</b> takes a download off the list. DownloadPulse also cleans up the copy it created on the service and any unfinished partial file it was writing. <b>Files that finished downloading remain in their folder.</b>"
+   "backTranslation": "<b>Remove</b> takes a download out of the list. DownloadPulse also cleans up the copy it created on the service and any unfinished partial file it was writing. <b>Files that finished downloading remain in your folder</b>, unless you check <b>Also delete the downloaded files</b> when confirming. In that case, DownloadPulse deletes the files it can confirm are the ones it downloaded and keeps those that have changed or that another download still needs."
   },
   "help.howitworks.pause_resume_retry.admin_can_remove": {
    "source": "1cef8b557e9292cf",
@@ -26033,8 +26315,8 @@
    ]
   },
   "help.services.how_service_card.test": {
-   "source": "250f119acf9bfebf",
-   "translation": "de767cefd9d51675",
+   "source": "740424efc8353036",
+   "translation": "7fab97a24c4ef1a8",
    "provenance": [
     "ai-generated",
     "ai-review"

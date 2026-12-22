@@ -179,20 +179,20 @@ async def test_an_unknown_or_foreign_choice_is_refused_and_changes_nothing(live,
     assert await _stored(DEFAULT_ADMIN_ID) is None
 
 
-TARGETS = ("es", "fr", "de", "it", "pt-BR", "nl", "pt-PT", "pl", "tr", "ru", "uk", "id", "hi", "ja", "ko", "zh-Hans", "zh-Hant", "ar")
+TARGETS = ("es", "fr", "de", "it", "pt-BR", "nl", "pt-PT", "pl", "tr", "ru", "uk", "id", "hi", "ja", "ko", "zh-Hans", "zh-Hant", "ar", "bg")
 
 
 async def test_production_admits_english_and_supported_targets_only_never_a_planned_one(live, tmp_path, monkeypatch, config_file):
     client, as_ = live.client, live.as_
     alice = live.people["alice"].id
-    # The repository as shipped: English and the 18 activated targets, in the manifest's order.
+    # The repository as shipped: English and the 19 activated targets, in the manifest's order.
     assert localization.locale_tags() == ("en", *TARGETS)
     # Each is an account's own choice and the installation's default, read back as saved.
     for tag in TARGETS:
         assert (await client.put(OWN, headers=as_("alice"), json={"locale": tag})).json() == said(tag, tag), tag
     for tag in TARGETS:
         assert (await client.put(DEFAULT, headers=as_("admin"), json={"locale": tag})).json() == {"locale": tag, "configured": tag}, tag
-    assert (await client.put(OWN, headers=as_("alice"), json={"locale": "en"})).json() == said("en", "en", "ar")
+    assert (await client.put(OWN, headers=as_("alice"), json={"locale": "en"})).json() == said("en", "en", TARGETS[-1])
     # Never a pseudo locale, an unknown tag or a variant of a known one, on either surface; nothing changes.
     before = config_file.read_bytes()
     for tag in ("en-XA", "ar-XB", "xx", "EN", "DE", "de-DE", "pt", "zh", "ar-SA"):

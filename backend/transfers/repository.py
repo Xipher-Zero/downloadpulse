@@ -75,7 +75,7 @@ from transfers.models import (
     Ownership, ProviderResource, ResolutionAttempt, ResourceState, SourceEntry, TransferProgress, new_identity,
 )
 from transfers.policy import TERMINAL_TRANSFER_STATES, failure_signature, meaningful_progress_threshold
-from transfers.recovery_execution import RecoveryClaim
+from transfers.recovery_execution import SOURCE_ATTACHED_WAKE, RecoveryClaim
 
 
 class RecoveryResetAuthority(StrEnum):
@@ -531,6 +531,45 @@ class TransferRepository(_QualifiedTransferRepository):
                 ON CONFLICT(artifact_id) DO UPDATE SET {update_assignments},updated_at=CURRENT_TIMESTAMP""",
             tuple(params),
         )
+
+    async def reopen_exhausted_recovery(self, db, artifact_id: int) -> bool:
+        """A file whose automatic recovery was exhausted gained another proven
+        source: recovery owes it ONE new decision, recorded inside the caller's
+        transaction. Nothing is decided here, and no budget, failure count or
+        attempt history changes. The file waits for its next recovery turn
+        (``SOURCE_ATTACHED_WAKE``), where ``TransferPolicy.recover`` chooses from
+        the recorded error and the counters as they stand: an eligible
+        alternate is tried, otherwise the file is exhausted again. False when
+        the file is not waiting on exhaustion, or its transfer has ended: this
+        is the one writer of that change, so an ended transfer stays ended
+        whichever caller asks, and however late."""
+        row = await db.fetchone(
+            """SELECT f.torrent_id,f.status,f.recovery_failures,f.recovery_refreshes FROM download_files f
+                JOIN torrents t ON t.id=f.torrent_id WHERE f.id=?
+                AND t.status NOT IN ('completed','consolidated','deleted','cancelled','error')""",
+            (int(artifact_id),))
+        if not row or row["status"] != "error":
+            return False
+        snapshot = await self._recovery_snapshot(db, int(artifact_id), row=row)
+        if snapshot.get("quiescence_reason") != "recovery_exhausted":
+            return False
+        snapshot.update({"quiescence_reason": "retry_backoff", "wake_condition": SOURCE_ATTACHED_WAKE,
+                         "blocked_retry_at": 0.0})
+        await db.execute(
+            "UPDATE download_files SET status='recovery_wait',retry_at=0,updated_at=CURRENT_TIMESTAMP WHERE id=?",
+            (int(artifact_id),))
+        await self._save_recovery_snapshot(db, int(row["torrent_id"]), int(artifact_id), snapshot)
+        await self._append_recovery_audit(db, int(row["torrent_id"]), int(artifact_id), "source_attached",
+                                          wake_condition=SOURCE_ATTACHED_WAKE)
+        return True
+
+    async def reopen_exhausted_artifact(self, artifact_id: int) -> bool:
+        """``reopen_exhausted_recovery`` in a transaction of its own."""
+        async with get_db() as db:
+            await db.execute("BEGIN IMMEDIATE")
+            reopened = await self.reopen_exhausted_recovery(db, artifact_id)
+            await db.commit()
+        return reopened
 
     @staticmethod
     async def _append_recovery_audit(db, transfer_id: int, artifact_id: int, transition: str, **fields) -> None:

@@ -26,9 +26,37 @@
     return typeof window.fmtSize === 'function' ? window.fmtSize(value) : String(value || 0);
   }
 
+  // What each status of ONE file means, for its badge's tooltip.
+  const FILE_STATUS = Object.freeze({
+    pending: 'details.file_status.preparing', unresolved: 'details.file_status.preparing', processing: 'details.file_status.preparing',
+    queued: 'details.file_status.queued', waiting_for_slot: 'details.file_status.queued', ready: 'details.file_status.queued',
+    downloading: 'details.file_status.downloading', verifying: 'details.file_status.verifying', completed: 'details.file_status.completed',
+    paused: 'details.file_status.paused', recovering: 'details.file_status.recovering', cancelled: 'details.file_status.cancelled', unknown: 'details.file_status.unknown',
+    waiting_for_retry: 'details.file_status.waiting_retry', waiting_for_provider: 'details.file_status.waiting_service',
+    waiting_for_storage: 'details.file_status.waiting_storage', waiting_for_executor: 'details.file_status.waiting_engine',
+    input_required: 'details.file_status.input_required', requires_attention: 'details.file_status.attention', failed: 'details.file_status.failed',
+  });
+  // ... and what it means for the reason the server recorded for this file, where it says more.
+  const FILE_REASON = Object.freeze({
+    'requires_attention:recovery_exhausted': 'details.file_status.exhausted',
+    'waiting_for_provider:provider_disabled': 'details.file_status.service_disabled',
+    'waiting_for_provider:provider_quota': 'details.file_status.service_quota',
+  });
+
+  /* This file's own status explained, from the server's typed facts about this
+   * file alone. A row that already says why (an unverified or failed
+   * association) keeps that; a status without an explanation keeps its label. */
+  function statusExplained(file) {
+    if (file.unverified_reason || file.failure_reason) return undefined;
+    const status = String(file.presentation_status || '');
+    const name = FILE_REASON[status + ':' + String(file.quiescence_reason || '')] || FILE_STATUS[status];
+    // Every file may be Done: those are not each a stop for the keyboard.
+    return name ? {text: t(name), focus: status !== 'completed'} : undefined;
+  }
+
   function fileStatus(file) {
     return typeof window.badge === 'function'
-      ? window.badge(file.status, file)
+      ? window.badge(file.status, file, statusExplained(file))
       : '<span>' + html(file.status || '') + '</span>';
   }
 

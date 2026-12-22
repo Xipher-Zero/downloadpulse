@@ -86,9 +86,9 @@ def test_the_repository_catalogs_validate_and_report_their_translation_debt():
     english = json.loads((I18N / "en.json").read_text(encoding="utf-8"))["messages"]
     assert report["keys"] == len(english) >= 150
     # Every target has a catalog: WS5-A1 (de), WS5-A2 (fr, es, it), WS5-A3 (pt-BR, pt-PT, nl), WS5-B1
-    # (pl, ru, uk), WS5-B2 (tr, id, hi), WS5-C1 (ja, ko), WS5-C2 (zh-Hans, zh-Hant) and WS5-D (ar):
-    # complete, reviewed catalogs, all 18 supported since their activation (an account may hold each).
-    targets = ("de", "fr", "es", "it", "pt-BR", "pt-PT", "nl", "pl", "ru", "uk", "tr", "id", "hi", "ja", "ko", "zh-Hans", "zh-Hant", "ar")
+    # (pl, ru, uk), WS5-B2 (tr, id, hi), WS5-C1 (ja, ko), WS5-C2 (zh-Hans, zh-Hant), WS5-D (ar)
+    # and Bulgarian (bg, 1.0.19): complete, reviewed catalogs, all 19 supported (an account may hold each).
+    targets = ("de", "fr", "es", "it", "pt-BR", "pt-PT", "nl", "pl", "ru", "uk", "tr", "id", "hi", "ja", "ko", "zh-Hans", "zh-Hant", "ar", "bg")
     assert set(report["locales"]) == set(targets)             # no target dropped, none without a catalog
     for tag in targets:
         row = report["locales"][tag]
@@ -623,11 +623,11 @@ def test_the_english_catalog_asset_is_versioned_by_its_content_and_the_server_re
     assert index.index('/ui-theme-bootstrap.js') < index.index('/ui-i18n.js') < index.index('<aside id="sidebar"')
     assert index.index('/ui-i18n-formatter.js') < index.index(f"/i18n/en.js?v={version}") < index.index('/app.js?v=')
     assert set(localization.manifest()["locales"]) >= {"en", "es", "fr", "de", "it", "pt-BR", "nl", "pt-PT", "pl", "tr",
-                                                        "ru", "uk", "id", "hi", "ja", "ko", "zh-Hans", "zh-Hant", "ar"}
-    # The activation: English canonical, the 18 targets supported, the two pseudo locales test-only.
+                                                        "ru", "uk", "id", "hi", "ja", "ko", "zh-Hans", "zh-Hant", "ar", "bg"}
+    # The activation: English canonical, the 19 targets supported, the two pseudo locales test-only.
     census = {tag: info["status"] for tag, info in localization.manifest()["locales"].items()}
     assert census == {"en": "canonical", **dict.fromkeys(("es", "fr", "de", "it", "pt-BR", "nl", "pt-PT", "pl", "tr", "ru", "uk",
-                                                          "id", "hi", "ja", "ko", "zh-Hans", "zh-Hant", "ar"), "supported"),
+                                                          "id", "hi", "ja", "ko", "zh-Hans", "zh-Hant", "ar", "bg"), "supported"),
                       "en-XA": "pseudo", "ar-XB": "pseudo"}
 
 

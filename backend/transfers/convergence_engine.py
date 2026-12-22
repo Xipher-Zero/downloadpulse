@@ -32,7 +32,7 @@ from transfers.models import (
     OutcomeKind, PauseIntent, ResolutionAttempt, ResolutionResult, ResourceState, TransferOutcome, TransferState,
 )
 from transfers.policy import RecoveryAction, TERMINAL_TRANSFER_STATES, failure_signature
-from transfers.recovery_execution import RecoveryClaim, RecoveryTrigger, trigger_authority
+from transfers.recovery_execution import SOURCE_ATTACHED_WAKE, RecoveryClaim, RecoveryTrigger, trigger_authority
 from transfers.size_evidence import reported_sizes_compatible
 
 
@@ -512,6 +512,12 @@ class TransferEngine(_QualifiedTransferEngine):
             decision_id=decision_id,
             next_index=next_index,
         )
+        if applied and next_index is None and decision.quiescence_reason == "recovery_exhausted":
+            # A source may have joined the file while this decision, taken
+            # without it, was being applied: it is owed the same new decision.
+            parked = await self._current_artifact(current.transfer_id, current.id)
+            if parked is not None and await self._next_alternate_index(parked) is not None:
+                await self.repository.reopen_exhausted_artifact(current.id)
         return applied, decision.action.value, decision.reason, (
             decision.action == RecoveryAction.TRY_ALTERNATE_CANDIDATE and applied
         )
@@ -1042,6 +1048,14 @@ class TransferEngine(_QualifiedTransferEngine):
             return _Step(True, True, RecoveryAction.BACKOFF.value,
                          "backoff_still_active", "retry_backoff",
                          retirement_reason=retirement_reason)
+
+        if (stored.get("wake_condition") == SOURCE_ATTACHED_WAKE and error is None and current.error is not None
+                and trigger != RecoveryTrigger.USER_RETRY):
+            # Another proven source joined the file after its recovery was
+            # exhausted (``reopen_exhausted_recovery``): the policy decides
+            # again from the recorded failure, which is not a new one.
+            return await self._decision_step(
+                claim, current, current.error, count_failure=False, retirement_reason=retirement_reason)
 
         if current.state == "refresh_pending":
             refreshed, refresh_reason, refresh_error = await self._refresh_claimed(claim, current)
@@ -2600,6 +2614,12 @@ class TransferEngine(_QualifiedTransferEngine):
                         await wake(artifact, trigger=RecoveryTrigger.EXECUTOR_RECOVERY)
                 elif reason == "storage_unavailable" and self.dispatch_permitted:
                     await wake(artifact, trigger=RecoveryTrigger.AUTO_RETRY)
+                elif context.get("wake_condition") == SOURCE_ATTACHED_WAKE:
+                    # A source joined after exhaustion. While only a provider
+                    # quota hold keeps it from being tried, the file waits.
+                    if (await self._next_alternate_index(artifact) is not None
+                            or await self._next_alternate_index(artifact, include_quota_held=True) is None):
+                        await wake(artifact, trigger=RecoveryTrigger.AUTO_RETRY)
                 elif reason == "retry_backoff" and artifact.retry_at <= self.clock():
                     await wake(artifact, trigger=RecoveryTrigger.AUTO_RETRY)
                 elif reason == "provider_quota" and (

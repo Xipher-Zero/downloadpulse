@@ -1391,12 +1391,16 @@ class ApplicationService:
                 await self._publish(transfer_id)
             return settled
 
-    async def delete(self, transfer_id, *, remote=True, expected_demand=None):
+    async def delete(self, transfer_id, *, remote=True, expected_demand=None, files=False):
+        """``files``: also delete the completed downloaded files. Only then
+        does the answer carry ``files``: how many FILES were deleted, were
+        already missing, were kept, failed, or are still pending."""
         async with self.application_operation():
             await self.require(transfer_id)
-            await self.engine.delete(transfer_id, remote=remote, expected_demand=expected_demand)
+            outcome = await self.engine.delete(transfer_id, remote=remote, expected_demand=expected_demand,
+                                               payload=files)
             await self._publish(transfer_id)
-            return {"ok": True}
+            return {"ok": True, **({"files": outcome} if files else {})}
 
     async def select_artifact(self, transfer_id, artifact_id, *, selected, expected_demand=None):
         async with self.application_operation():

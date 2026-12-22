@@ -150,7 +150,7 @@ def test_the_avatar_field_has_one_embedded_action_upload_or_clear():
     # Room for the text is structural: the control and the action are siblings
     # inside one compound field, so entered text cannot run beneath the button.
     assert ".dp-action-field {" in source(LANGUAGE)
-    assert "flex: 1 1 auto" in block(source(LANGUAGE), ".dp-action-field > :is(.input, .dp-field),", "}")
+    assert "flex: 1 1 auto" in block(source(LANGUAGE), ".dp-action-field > :is(.input, .dp-field) {", "}")
 
 
 def test_the_avatar_action_follows_the_field_in_one_fixed_slot_and_never_submits_a_draft_to_clear_it():

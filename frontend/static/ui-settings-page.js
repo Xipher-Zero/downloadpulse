@@ -1215,12 +1215,14 @@
    * keys step it, as before. Each is named for its field.
    *
    * A field that carries a UNIT (fieldUnit) draws ``[-] value unit [+]``: the
-   * unit is the stepper's own, between the control and its steps, so the value
-   * reads with its unit and the plus stays the field's last thing. */
+   * unit is the stepper's own, right after the control, so the value and its
+   * unit read as one group, centred between the steps. Its control starts as
+   * wide as its value (app.js fitNumberField keeps it so). */
   function numberStepper(control, label, unit = '') {
     const step = (delta, key) => `<button type="button" class="runtime-cap-step" data-step="${delta}" data-dp-number-step="${delta}" tabindex="-1"${
       keyed(null, {'aria-label': say(key, {field: label})})}>${window.DPIcons?.svg ? window.DPIcons.svg(delta < 0 ? 'minus' : 'plus') : ''}</button>`;
-    return `<div class="runtime-cap-stepper${unit ? ' runtime-cap-stepper--unit' : ''}">${named(control, label)}${unit}${
+    const length = unit ? Math.max(1, /\bvalue="([^"]*)"/.exec(control)?.[1].length || 0) : 0;
+    return `<div class="runtime-cap-stepper${unit ? ` runtime-cap-stepper--unit" style="--dp-value-length:${length}` : ''}">${named(control, label)}${unit}${
       step(-1, 'settings.number.decrease')}${step(1, 'settings.number.increase')}</div>`;
   }
   /* A stepped input inside a wrapping <label> would take its accessible name from
@@ -2392,6 +2394,7 @@
       notify(t('settings.account.code_expired', {provider: name}), 'warn');
     }
     renderDeviceConnection(id);
+    if (result?.state === 'connected') void offerActivation(id);
   }
 
   async function cancelDeviceAuthorization(id, button) {
@@ -2453,12 +2456,14 @@
 
   async function testDeviceAccount(id, button) {
     const {name, identity} = DEVICE_ACCOUNTS[id];
+    let proven = false;
     await window.DPSettingsPersistence.settle(settleScope(button));
     setBusy(button, true, say('settings.testing'));
     try {
       const result = await request('POST', `/settings/validate-${id}`, undefined, 20000);
       deviceConnections[id].account = result;
       publishAccepted(result);
+      proven = true;
       if (!deviceConnections[id].authorization) renderDeviceConnection(id);
       const who = identity(result);
       notify(t(who ? 'settings.account.connected_toast_as' : 'settings.account.connected_toast', {provider: name, who}), 'success');
@@ -2467,6 +2472,7 @@
     } finally {
       setBusy(button, false);
     }
+    if (proven) void offerActivation(id);
   }
 
   /* The API-key providers' card actions (Test, Remove key), wherever their
@@ -7096,6 +7102,7 @@
         controls.import_root.value = existing ? (existing.import_root || existing.local_root) : controls.local_root.value;
         importEdited = Boolean(existing?.import_root && existing.import_root !== existing.local_root);
         controls.retention_hours.value = String(existing?.retention_hours || DEFAULT_RETENTION_HOURS);
+        fitNumberField(controls.retention_hours);
         body.querySelectorAll('[data-profile-kind]').forEach(box => { box.checked = draft.kinds.has(box.dataset.profileKind); });
         paintCategories();
         paintClients();
@@ -7627,6 +7634,7 @@
         control.checked = draft.checked;
       } else {
         control.value = draft.value;
+        fitNumberField(control);
         if (control.tagName === 'SELECT') window.DPDropdowns?.sync(control);
       }
     });
@@ -7826,7 +7834,9 @@
    * identity comes from the control itself, so every toggle of this class
    * shares one path. Every ordinary settings field crosses its own declared
    * field boundary (COMMIT_FIELDS); neither waits for anything. */
-  async function providerEnableChanged(input) {
+  // ``verified`` (optional): switch on this verified configuration and no other;
+  // the server refuses (412) once another one is saved.
+  async function providerEnableChanged(input, verified = '') {
     const identity = input.dataset.integrationEnabled;
     const card = input.closest('.dp-settings-provider-card');
     if (!identity || !card) return;
@@ -7846,7 +7856,7 @@
     try {
       const result = await request(
         'PATCH', `/integrations/${encodeURIComponent(identity)}/configuration`,
-        {enabled: desired}, 15000);
+        verified ? {enabled: desired, verified_configuration: verified} : {enabled: desired}, 15000);
       adoptIntegration(identity, result);
       const accepted = state.settings?.integrations?.[identity] || {};
       // A card replaced while this was in flight was rendered from canonical
@@ -7874,11 +7884,81 @@
         }
         renderIntegrationState(card, identity);
       }
-      notify(error.message, 'error');
+      if (verified && error.status === 412) notify(t('settings.activate.changed'), 'warn');
+      else notify(error.message, 'error');
     } finally {
       input.disabled = false;
     }
     try { window.DPProviderStatus?.refresh(); } catch (_) {}
+  }
+
+  /* A premium service the operator has just saved and proven, but that is
+   * switched off, is offered its activation: once for each explicit action
+   * that got it there -- a Test or an account connection that succeeded
+   * (offerActivation), a save the server accepted as verified
+   * (offerAfterSave) -- and never for a refresh, a render or a language
+   * change, which call neither. The offer is for ONE configuration: the
+   * verified one that action left accepted, by the server's own name for it
+   * (``awaitsActivation``). Another one, verified or not, is never switched on
+   * by its answer: the state is read again once the operator answers, and the
+   * server compares the name again as it writes. What it becomes is
+   * providerEnableChanged's to write, on the card's own Enable control. */
+  function awaitsActivation(identity) {
+    const accepted = state.settings?.integrations?.[identity];
+    return PREMIUM_SERVICES.includes(identity) && !!accepted
+      && accepted.enabled === false && !!accepted.configured && !!accepted.verified
+      ? String(accepted.verified_configuration || '') : '';
+  }
+  // Only over the service's own card: an account authorized after its view was left interrupts nothing.
+  const shownProviderCard = identity => providerCards(identity).find(card => card.getClientRects().length);
+  let activationOffered = false;
+  async function offerActivation(identity, proven = awaitsActivation(identity)) {
+    const card = shownProviderCard(identity);
+    if (activationOffered || !card || !proven || awaitsActivation(identity) !== proven) return;
+    // A proof of what is saved, never of a draft that is still unsaved.
+    const persistence = window.DPSettingsPersistence;
+    if (Array.from(card.querySelectorAll('[data-commit-key]')).some(field => persistence.dirty(field))) return;
+    activationOffered = true;
+    try {
+      const accepted = await window.DPSettingsModal.confirm({
+        tone: 'success',
+        title: say('settings.activate.title'),
+        message: say('settings.activate.message'),
+        confirmLabel: say('settings.activate.accept'),
+        cancelLabel: say('update.not_now'),
+      });
+      if (!accepted) return;
+      syncGlobalSettings(await request('GET', '/settings', undefined, 10000));
+      for (const drawn of providerCards(identity)) renderIntegrationState(drawn, identity);
+      if (state.settings?.integrations?.[identity]?.enabled !== false) return;   // switched on meanwhile
+      const control = shownProviderCard(identity)?.querySelector(`[data-integration-enabled="${identity}"]`);
+      if (!control || control.disabled || awaitsActivation(identity) !== proven) {
+        notify(t('settings.activate.changed'), 'warn');
+        return;
+      }
+      control.checked = true;
+      await providerEnableChanged(control, proven);
+    } catch (error) {
+      notify(error.message, 'error');
+    } finally {
+      activationOffered = false;
+    }
+  }
+  // While the setup wizard's Save is writing, its services wait here for the
+  // one offer made when all of it was accepted (mountProvider save).
+  let savedTogether = null;
+  function offerAfterSave(identity) {
+    if (savedTogether) { savedTogether.add(identity); return; }
+    // Once this save has settled: its field is still the draft until then.
+    const proven = awaitsActivation(identity);
+    if (proven) setTimeout(() => { void offerActivation(identity, proven); }, 0);
+  }
+  // A write that may make the saved configuration a proven one (a Usenet server's fields).
+  async function offerOnceProven(identity, write) {
+    const before = awaitsActivation(identity);
+    const result = await write;
+    if (awaitsActivation(identity) !== before) offerAfterSave(identity);
+    return result;
   }
 
   // Whether the operator has edits in a provider card that putting it away
@@ -8313,6 +8393,7 @@
         // previous key, and ask for the current one.
         forgetApiKeyAccount(identity);
         try { window.DPProviderStatus?.forget(identity); window.DPProviderStatus?.refresh(); } catch (_) {}
+        if (String(draft ?? '')) offerAfterSave(identity);
         return '';
       },
     });
@@ -8694,6 +8775,7 @@
       premiumize: '/settings/validate-premiumize',
     };
     const labels = {alldebrid: 'AllDebrid', debridlink: 'Debrid-Link', premiumize: 'Premiumize'};
+    let proven = false;
     setBusy(button, true, say('settings.testing'));
     try {
       // A Test on the setup wizard's surface reads that surface's own field
@@ -8703,6 +8785,7 @@
       const payload = surface ? {api_key: String(own?.value ?? '').trim()} : connectionTestPayload(kind);
       const result = await request('POST', endpoints[kind], payload, 20000);
       rememberTestedDraft(kind, result.verification);
+      proven = true;
       // A Test of exactly the SAVED configuration establishes durable
       // verification, so the header must stop saying Unverified about a
       // configuration this action just proved. Published through the one
@@ -8715,6 +8798,7 @@
     } finally {
       setBusy(button, false);
     }
+    if (proven) void offerActivation(kind);
   }
 
   /* The Discord section's own Test.
@@ -8777,10 +8861,12 @@
    * per-server evidence the individual Test records. */
   async function testUsenet(button) {
     await window.DPSettingsPersistence.settle(settleScope(button));
+    let proven = false;
     setBusy(button, true, say('settings.testing'));
     try {
       const result = await request('POST', '/usenet/test', undefined, 60000);
       publishAccepted(result);
+      proven = !!result.tested && !!result.ok;
       if (!result.tested) {
         notify(t('settings.usenet_test.none'), 'warn');
       } else if (result.ok) {
@@ -8795,6 +8881,7 @@
     } finally {
       setBusy(button, false);
     }
+    if (proven) void offerActivation('usenet');
   }
 
   /* Uploading an avatar produces a canonical URL, so it is completed the way
@@ -9749,6 +9836,7 @@
       async save() {
         const writes = [];
         const creating = new Set();
+        const saved = savedTogether = new Set();
         for (const field of fields().filter(control => persistence.dirty(control))) {
           // A record with no id yet is created whole, from what it shows, by
           // its scope's one creation -- once, never field by field.
@@ -9761,7 +9849,11 @@
           }
         }
         const results = await Promise.all(writes);
-        return results.every(result => result === true);
+        savedTogether = null;
+        const accepted = results.every(result => result === true);
+        // Before the wizard leaves this view, whose Enable control it answers on.
+        if (accepted && saved.has(identity)) await offerActivation(identity);
+        return accepted;
       },
     });
   }
@@ -9770,6 +9862,7 @@
    * changes a settings-document value outside this page (the setup wizard's
    * Download Directory): never a second write path. */
   window.DPSettingsPage = Object.freeze({load, openTab, writeDocument: overrides => writeSettingsDocument(overrides), providerStatuses, mountProvider,
+    offerActivation, offerAfterSave, offerOnceProven,
     providerArtwork,
     // A card's contextual Help chip, from this page's one emitter, for a surface
     // that offers the same topic outside Settings (the setup wizard's Premium

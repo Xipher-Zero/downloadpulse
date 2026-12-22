@@ -25,7 +25,7 @@
   const FLAGS = Object.freeze({
     en: 'us', de: 'de', fr: 'fr', es: 'es', it: 'it', nl: 'nl', 'pt-BR': 'br', 'pt-PT': 'pt',
     pl: 'pl', ru: 'ru', uk: 'ua', tr: 'tr', id: 'id', hi: 'in', ja: 'jp', ko: 'kr',
-    'zh-Hans': 'cn', 'zh-Hant': 'tw', ar: 'sa',
+    'zh-Hans': 'cn', 'zh-Hant': 'tw', ar: 'sa', bg: 'bg',
   });
   const OFFERED = new Set(['canonical', 'supported']);
   const CHECK = '<svg class="lucide dp-utility-icon" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg>';

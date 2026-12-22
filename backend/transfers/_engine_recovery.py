@@ -184,7 +184,7 @@ class TransferEngine(_QualifiedTransferEngine):
         if await self._candidate_signature(record.transfer_id) != before:
             self._candidates_committed(record.transfer_id)
 
-    async def _next_alternate_index(self, artifact: Artifact) -> int | None:
+    async def _next_alternate_index(self, artifact: Artifact, *, include_quota_held: bool = False) -> int | None:
         """First eligible, not-yet-attempted candidate in index order (DP 1.0.12
         recovery leveling, Section 12).
 
@@ -194,7 +194,8 @@ class TransferEngine(_QualifiedTransferEngine):
         ``candidate_attempt_history`` (transfers.repository.TransferRepository
         .record_candidate_attempt) is the actual attempt record; a lower-index
         candidate that was never activated remains eligible regardless of how
-        far the selection has moved past it.
+        far the selection has moved past it. ``include_quota_held`` also counts
+        one that only a provider quota hold keeps from being chosen now.
         """
         attempted = frozenset(
             str(item) for item in
@@ -211,7 +212,7 @@ class TransferEngine(_QualifiedTransferEngine):
                 continue
             # A source in a provider quota scope under hold is not chosen now
             # (it stays untried: once the hold requalifies it is eligible).
-            if await self._quota_held_until(artifact, candidate) is not None:
+            if not include_quota_held and await self._quota_held_until(artifact, candidate) is not None:
                 continue
             return index
         return None

@@ -82,6 +82,23 @@ def deleted(transfer_id: int, *, remote: bool) -> JournalEvent:
                      detail="Provider resources are removed too" if remote else None)
 
 
+def payload_deletion(transfer_id: int, counts: dict) -> JournalEvent:
+    """How the deletion of a deleted transfer's downloaded files, asked for with
+    that Delete, ended, file by file -- once, when none is still pending."""
+    kept, failed, gone = counts["kept"], counts["failed"], counts["missing"]
+    parts = [f"{count} {words}" for count, words in (
+        (counts["deleted"], "deleted"), (kept, "kept: not confirmed safe to delete"),
+        (failed, "could not be deleted"), (gone, "no longer there")) if count]
+    if failed or kept:
+        return _transfer(transfer_id, "transfer.files_kept", "error" if failed else "warning",
+                         "Downloaded files not all deleted", detail="; ".join(parts))
+    if not counts["deleted"]:
+        return _transfer(transfer_id, "transfer.files_missing", "info", "Downloaded files were no longer there",
+                         detail="; ".join(parts))
+    return _transfer(transfer_id, "transfer.files_deleted", "info", "Downloaded files deleted",
+                     detail="; ".join(parts))
+
+
 def retired(transfer_id: int) -> JournalEvent:
     """A cancelled transfer left the ordinary lists because the automation that
     asked for it withdrew its last request (``retire_unclaimed``): its

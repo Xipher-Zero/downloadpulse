@@ -38,6 +38,14 @@ _MATERIAL_OWNER = """f.request_id IS NOT NULL AND COALESCE(f.blocked,0)=0
 # A live owner: its writer may still run, so an equivalent source joins it.
 _LIVE_OWNER = """f.status NOT IN ('completed','cancelled','error','duplicate')
     AND t.status NOT IN ('completed','consolidated','deleted','cancelled','error')"""
+# A file of a live transfer whose automatic recovery is exhausted
+# (``recovery_exhausted``, waiting for the operator). Its writer is stopped, but
+# its identity stands: another source of the SAME transfer may still be proven
+# to be this file and joins it as an alternate. Every other ``error`` owner (a
+# permanent, security or integrity failure) is not one.
+_EXHAUSTED_OWNER = """f.status='error' AND t.status NOT IN ('completed','consolidated','deleted','cancelled','error')
+    AND EXISTS(SELECT 1 FROM artifact_recovery_state x
+        WHERE x.artifact_id=f.id AND x.quiescence_reason='recovery_exhausted')"""
 # A completed owner whose material ownership is frozen but still valid.
 _FROZEN_OWNER = "f.status='completed' AND t.status NOT IN ('deleted','cancelled')"
 
@@ -797,8 +805,10 @@ class CanonicalOwnership:
         """THE canonical material owners ``record`` may be proven equivalent to.
 
         Lifecycle decides what a match means (``attach``), never whether an
-        owner is visible to identity proof: every live owner, plus every
-        COMPLETED owner whose frozen material still owns what an equivalent
+        owner is visible to identity proof: every live owner; every owner of
+        ``record``'s own transfer whose recovery is exhausted
+        (``_EXHAUSTED_OWNER``, always last: ``cohorts._mapping`` asks the others
+        first); plus every COMPLETED owner whose frozen material still owns what an equivalent
         member of ``record``'s transfer would need -- one in a transfer
         ``_frozen_satisfiable`` relates to it (the same transfer, an earlier
         generation of the same logical source, or one recognized collection
@@ -814,9 +824,10 @@ class CanonicalOwnership:
                     JOIN torrents t ON t.id=f.torrent_id
                     LEFT JOIN execution_attempts e ON e.id=f.execution_attempt_id
                     WHERE {_MATERIAL_OWNER} AND f.request_id!=? AND (({_LIVE_OWNER})
+                        OR ({_EXHAUSTED_OWNER} AND f.torrent_id=?)
                         OR ({_FROZEN_OWNER} AND f.torrent_id IN ({marks})))
-                    ORDER BY f.torrent_id,f.id""",
-                (str(record.id), *related),
+                    ORDER BY f.status='error',f.torrent_id,f.id""",
+                (str(record.id), int(record.transfer_id), *related),
             )
         targets = []
         for artifact, row in ((self._artifact(row), row) for row in rows):
@@ -1273,7 +1284,11 @@ class CanonicalOwnership:
         ``reuse`` -- an unrelated completed standalone object ``record`` was
         proven by content to be (``completed_reuse_targets``), still exactly
         the generation that was proven and still within the principal scope
-        (``_completed_material_holds``, read in this transaction). A live owner
+        (``_completed_material_holds``, read in this transaction). An owner of
+        ``record``'s own transfer whose recovery is exhausted is joined like a
+        live one, and recovery is asked, in this transaction, to decide again
+        now that the file has another source
+        (``TransferRepository.reopen_exhausted_recovery``). A live owner
         proven equal only past its name (``past_name``) must likewise still be
         within that one-account scope in this transaction. Either way
         the caller's selection found its material present. Completed material is
@@ -1296,7 +1311,11 @@ class CanonicalOwnership:
                 (primary.id,),
             )
             frozen = bool(current) and current["status"] == "completed"
+            exhausted = bool(current) and int(current["torrent_id"]) == int(record.transfer_id) and await db.fetchone(
+                f"""SELECT 1 FROM download_files f JOIN torrents t ON t.id=f.torrent_id
+                    WHERE f.id=? AND {_EXHAUSTED_OWNER}""", (primary.id,)) is not None
             if current and not (
+                exhausted or
                 (current["status"] not in {"completed", "cancelled", "error", "duplicate"}
                  and current["transfer_status"] not in {"completed", "consolidated", "deleted", "cancelled", "error"})
                 or (frozen and current["transfer_status"] not in {"deleted", "cancelled"}
@@ -1397,6 +1416,8 @@ class CanonicalOwnership:
                         updated_at=CURRENT_TIMESTAMP WHERE id=?""",
                     (codec.dump(retained), size, primary.id, primary.id),
                 )
+            if exhausted:
+                await self.repository.reopen_exhausted_recovery(db, int(primary.id))
             cursor = await db.execute(
                 "UPDATE transfer_requests SET state='resolved',error=NULL WHERE id=? AND transfer_id=? AND state='materializing'",
                 (record.id, record.transfer_id),

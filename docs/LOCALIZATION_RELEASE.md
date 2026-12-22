@@ -6,13 +6,13 @@ catalogs, metadata, validator rules, census, glossary and the language-choice co
 [`LOCALIZATION.md`](LOCALIZATION.md); this file does not repeat it.
 
 **Status.**
-- **All 18 targets are `supported`**: the product owner activated them together on 2026-11-11, once the
-  language choice had landed. English stays `canonical`; `en-XA` and `ar-XB` stay test-only `pseudo`.
-- All 18 catalogs are complete: **3669 of 3669** messages each, current against the English and
+- **All 19 targets are `supported`**: the product owner activated the first 18 together on 2026-11-11, once
+  the language choice had landed, and added Bulgarian in 1.0.19. English stays `canonical`; `en-XA` and `ar-XB` stay test-only `pseudo`.
+- All 19 catalogs are complete: **3923 of 3923** messages each, current against the English and
   reviewed; the strict check of every supported locale (`validate.mjs --release`) passes on the
   repository's own manifest.
 - **The language choice** (`LOCALIZATION.md` §5) -- each account's own in My Account and the installation
-  default in Users & Access → Deployment & Language -- offers English and the 18 targets: 19 languages.
+  default in Users & Access → Deployment & Language -- offers English and the 19 targets: 20 languages.
 - Every translation and review is **AI-made**. No human or native-speaker review has taken place.
 
 ## 1. Product rules that govern localization
@@ -105,11 +105,11 @@ errors, debt warnings and review checks are listed in `LOCALIZATION.md` §4.
 `backend/tests/test_localization_catalogs.py` in its contract layer. The workflow fails a layer if any
 test is skipped, and this module is skipped only when Node is missing.
 - **Hard errors fail CI.** `test_the_repository_catalogs_validate_and_report_their_translation_debt`
-  asserts that the validator exits 0, that **all 18 targets** have a catalog, termbase and ledger, are
+  asserts that the validator exits 0, that **all 19 targets** have a catalog, termbase and ledger, are
   `supported`, have zero missing, stale, unreviewed and un-back-translated keys and no open finding, that
   each passes `--complete=<tag>`, and that `--release` (every supported locale) passes.
-- **Supported catalogs therefore cannot silently lose completeness:** the CI test checks all 18 against
-  the repository's own manifest, whose status census (English canonical, 18 supported, 2 pseudo) another
+- **Supported catalogs therefore cannot silently lose completeness:** the CI test checks all 19 against
+  the repository's own manifest, whose status census (English canonical, 19 supported, 2 pseudo) another
   test of the module pins.
 - **Other tests in the module** cover each class of broken message, the census of first-party literals
   outside the catalog, the shell's keys, the sign-in page, the pseudo locales and the catalog asset's
@@ -157,11 +157,11 @@ The isolated qualification of the same lifecycle with real catalogs is D2/D3 in 
 
 | # | Requirement | Evidence |
 |---|---|---|
-| V1 | All 18 catalogs are complete and current: 3669/3669 messages, 0 missing, 0 stale, 0 extra | `validate.mjs --release` and `--json`; the catalog test (§3) |
-| V2 | Every message is reviewed for the current English and current text. All 258 critical keys are back-translated and compared in every language | Same (0 unreviewed, 0 without a back-translation, ×18) |
+| V1 | All 19 catalogs are complete and current: 3923/3923 messages, 0 missing, 0 stale, 0 extra | `validate.mjs --release` and `--json`; the catalog test (§3) |
+| V2 | Every message is reviewed for the current English and current text. All 270 critical keys are back-translated and compared in every language | Same (0 unreviewed, 0 without a back-translation, ×19) |
 | V3 | Every termbase covers all 31 concepts; 0 open findings; every rendering identical to English has a recorded reason | Same |
 | V4 | The release check refuses missing, stale and un-back-translated critical text, with per-key diagnostics | Isolated copy with all 18 `supported` (2026-11-11): passes unchanged; refuses each of three broken copies |
-| V5 | No 320 px truncation of page titles (5 pages) or dock labels in any of the 19 languages (Chromium, host fonts) | 19-language fit census (2026-11-11); L24b, L24c |
+| V5 | No 320 px truncation of page titles (5 pages) or dock labels in any of the 20 languages (Chromium, host fonts) | 19-language fit census (2026-11-11), Bulgarian measured in 1.0.19; L24b, L24c |
 | V6 | Dialogs at 320–1440 px (geometry, accessible name and description, focus trap and restoration) in ar, ja and de | Dialog qualification (108/108 checks) |
 | V7 | Right-to-left layout and navigator, and isolation of technical literals in rich text | L03, L03b, L03c |
 | V8 | Fallback, failure and admission behaviour (§4, §5) | Existing tests, re-run 2026-11-11: `test_account_locale.py` 26 passed; L03, L07b, L08a passed |
@@ -218,6 +218,8 @@ owner decided the activation without one.
   `frontend/static/i18n/manifest.json`, nothing else), by the product owner's decision.
   `validate.mjs --release` passes on that manifest. D1–D3 were verified on it; D4 is
   an accepted untested environment, not a condition of the activation.
+- **Bulgarian was added in 1.0.19**, `supported` from its first commit: complete, reviewed, and its critical
+  text back-translated, with `--release` passing on that manifest.
 - **A language added later** is activated the same way: its manifest status becomes `supported` once
   `--release` exits 0 with that manifest, and this ledger is updated.
 - **Rollback** means setting the status back to `planned`. Accounts that chose the language read it as
@@ -229,9 +231,9 @@ owner decided the activation without one.
 
 ## 8. Per-language matrix
 
-Every target: 3669/3669 messages, current and reviewed; 258/258 critical keys back-translated; termbase
+Every target: 3923/3923 messages, current and reviewed; 270/270 critical keys back-translated; termbase
 31/31; `--complete` passes; no 320 px page-title or dock truncation (Chromium); status **`supported`**
-(activated 2026-11-11); AI-only review (A9). D1–D3 verified on the activated manifest; D4 not tested
+(activated 2026-11-11; Bulgarian in 1.0.19); AI-only review (A9). D1–D3 verified on the activated manifest; D4 not tested
 (accepted).
 
 | Language | Script and direction | Notes beyond the common state | State |
@@ -251,9 +253,10 @@ Every target: 3669/3669 messages, current and reviewed; 258/258 critical keys ba
 | hi Hindi | Devanagari, LTR | Largest catalog (763 KB uncompressed, U1) | Supported; accepted limits A9; D4 not tested |
 | ja Japanese | CJK, LTR | A3 and A4 (zero-margin fits) | Supported; accepted limits A3, A4, A9; D4 not tested |
 | ko Korean | Hangul, LTR | `keep-all` word breaking | Supported; accepted limits A9; D4 not tested |
+| bg Bulgarian | Cyrillic, LTR | Added in 1.0.19; count form after numbers | Supported; accepted limits A9; D4 not tested |
 | zh-Hans Chinese (Simplified) | CJK, LTR | Mainland usage | Supported; accepted limits A9; D4 not tested |
 | zh-Hant Chinese (Traditional) | CJK, LTR | Taiwan usage (A6) | Supported; accepted limits A6, A9; D4 not tested |
 | ar Arabic | Arabic, **RTL** | A1 (plain-text bidi) and A4 (zero-margin dock) | Supported; accepted limits A1, A4, A9; D4 not tested |
 
-**Activated is not certified.** The 18 are offered to accounts; no language is declared release-qualified
+**Activated is not certified.** The 19 are offered to accounts; no language is declared release-qualified
 or native-reviewed. D4 is untested, and every translation is AI-only.

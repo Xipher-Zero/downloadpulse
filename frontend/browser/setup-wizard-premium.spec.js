@@ -407,6 +407,11 @@ test('P12: Connect, the code, its Copy and Cancel, then a connection and Disconn
   // Connect again; the emulated provider authorizes at its first poll.
   await card.locator('[data-action="connect-torbox"]').click();
   await expect(card.locator('[data-action="disconnect-torbox"]')).toBeVisible({timeout: 15000});
+  // The connected service is still switched off: the offer to activate it is answered first.
+  const offer = page.locator('.dp-modal-dialog[role="alertdialog"]');
+  await expect(offer.locator('.dp-modal-title')).toHaveText(await t(page, 'settings.activate.title'));
+  await offer.locator('[data-modal-cancel]').click();
+  await expect(offer).toHaveCount(0);
   // Disconnect: Services' confirmation, then at once.
   await card.locator('[data-action="disconnect-torbox"]').click();
   await page.locator('.dp-modal-dialog[role="alertdialog"] [data-modal-accept]').click();

@@ -5,8 +5,8 @@ const { settingsAtRest } = require('./settings-at-rest');
  * chosen) and Users & Access → Deployment & Language's default language
  * (saved by Apply), both through the one language list (ui-language-picker.js).
  *
- * This runs on the image's own manifest, where English and all 18 targets
- * are supported: both lists offer exactly those 19 (LANGUAGES, written out
+ * This runs on the image's own manifest, where English and all 19 targets
+ * are supported: both lists offer exactly those 20 (LANGUAGES, written out
  * here from the manifest and the approved flag table), never a pseudo locale.
  * The state the server holds is read back through the API each time (the
  * stored preference and the language shown are separate facts); failures are
@@ -22,7 +22,7 @@ const LANGUAGES = [
   ['tr', 'tr', 'Türkçe', 'ltr'], ['ru', 'ru', 'Русский', 'ltr'], ['uk', 'ua', 'Українська', 'ltr'],
   ['id', 'id', 'Bahasa Indonesia', 'ltr'], ['hi', 'in', 'हिन्दी', 'ltr'], ['ja', 'jp', '日本語', 'ltr'],
   ['ko', 'kr', '한국어', 'ltr'], ['zh-Hans', 'cn', '简体中文', 'ltr'], ['zh-Hant', 'tw', '繁體中文', 'ltr'],
-  ['ar', 'sa', 'العربية', 'rtl']];
+  ['ar', 'sa', 'العربية', 'rtl'], ['bg', 'bg', 'Български', 'ltr']];
 const listed = (checked = null) => LANGUAGES.map(([tag, flag, native, dir]) =>
   ({value: tag, checked: tag === checked, text: native, flag: `/icons/flags/${flag}.svg`, lang: tag, dir}));
 
@@ -96,7 +96,7 @@ test('LP01: My Account shows the language as a flag and its name, and its list i
   await expect(account(page).locator('[data-modal-accept]')).toBeHidden();
   await expect(account(page).locator('[data-modal-cancel]')).toHaveText('Back');
   await expect(page.getByRole('radiogroup', {name: 'Language'})).toBeVisible();
-  // Use system default, then English and the 18 supported targets: 19 languages, no pseudo locale.
+  // Use system default, then English and the 19 supported targets: 20 languages, no pseudo locale.
   const shown = await rows(page);
   expect(withoutRun(shown.slice(0, 1))).toEqual([{value: '', checked: true, text: 'Use system defaultEnglish', flag: '/icons/flags/us.svg'}]);
   expect(shown.slice(1)).toEqual(listed());
@@ -207,7 +207,7 @@ test('LP04: Default Language keeps a pending choice until Apply; Cancel and a re
   await button.click();
   await expect(languageDialog(page)).toBeVisible();
   await expect(page.locator('.dp-modal-overlay')).toHaveCount(1);
-  // No Use system default here: the default is one of the same 19 languages.
+  // No Use system default here: the default is one of the same 20 languages.
   expect(await rows(page)).toEqual(listed('en'));
   // A row is only the pending choice: Cancel discards it.
   await page.getByRole('radio', {name: 'Deutsch', exact: true}).click();

@@ -7826,6 +7826,16 @@
     }
    ]
   },
+  "downloads.remove.delete_files": {
+   "source": "540781c3a6a9a454",
+   "translation": "600f7b8c3b39e629",
+   "provenance": [
+    "ai-generated",
+    "ai-review",
+    "ai-back-translation"
+   ],
+   "backTranslation": "Also delete downloaded files"
+  },
   "downloads.remove.unavailable": {
    "source": "777c7292e12ac3a3",
    "translation": "733e1178f57bcf36",
@@ -7840,6 +7850,78 @@
      "status": "resolved",
      "resolution": "Dropped the ambiguous noun: «Підтвердження недоступне. Жодне завантаження не прибрано.» The Remove verb «прибрати» (harmonized) stays in the consequence."
     }
+   ]
+  },
+  "downloads.removed.removed": {
+   "source": "906c34780dc39dde",
+   "translation": "d3a62a3936c136a5",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "downloads.removed.failed": {
+   "source": "bd656b255d254551",
+   "translation": "8ddbc2d98eb9570c",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "downloads.removed.denied": {
+   "source": "3fed10afbcbcfd8d",
+   "translation": "a2debcb1996c9851",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "downloads.removed.files_deleted": {
+   "source": "b897df3fe55d4f24",
+   "translation": "58bd453cee2444d0",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "downloads.removed.files_missing": {
+   "source": "ceda2743eb5c3755",
+   "translation": "de1c88f21187f7e1",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "downloads.removed.files_kept": {
+   "source": "7da139715d1b8949",
+   "translation": "c293b66443ae68af",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "downloads.removed.files_failed": {
+   "source": "128a87aa0b9f3cde",
+   "translation": "6a3921a91e37a399",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "downloads.removed.files_pending": {
+   "source": "753b44d1a835ee07",
+   "translation": "48a5dcb8f606b5b2",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "downloads.removed.files_none": {
+   "source": "b7bcc718b9534cd2",
+   "translation": "2a9da92287393b8d",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
    ]
   },
   "downloads.action.deleting": {
@@ -8238,6 +8320,158 @@
   "details.reason.failed": {
    "source": "984ff82f779b0139",
    "translation": "431c6d7c3b53ce9e",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.preparing": {
+   "source": "fe21c302e1eb3973",
+   "translation": "f6caeef63a817adb",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.queued": {
+   "source": "fee0cc184b089c73",
+   "translation": "a6d8b5187efda7c1",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.downloading": {
+   "source": "bc23e6bc27d48767",
+   "translation": "c37feed821a61b40",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.verifying": {
+   "source": "4b711b9771c3d151",
+   "translation": "71701151d4b70d11",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.completed": {
+   "source": "fbf23aee91af893c",
+   "translation": "55d43fd61280a2b3",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.paused": {
+   "source": "7c40dc5ff85cff11",
+   "translation": "11adaec65b741464",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.recovering": {
+   "source": "4fd642cf64bf7db1",
+   "translation": "10148682af6a6d97",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.cancelled": {
+   "source": "3c72ec19d9bae322",
+   "translation": "6bfd0801dfcabdef",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.unknown": {
+   "source": "bc4ff7682517532c",
+   "translation": "b784119df6ea27df",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.waiting_retry": {
+   "source": "f2dea0826d1024df",
+   "translation": "721b7fcb6813caa8",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.waiting_service": {
+   "source": "b05c47445b44560a",
+   "translation": "a8188ff6f1a7985a",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.service_disabled": {
+   "source": "bcc682cb78fdf5da",
+   "translation": "8bfba9982ac4cff6",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.service_quota": {
+   "source": "e43b8dc329dfdea9",
+   "translation": "bc228c1b3af015ed",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.waiting_storage": {
+   "source": "35d88869b26ed2e3",
+   "translation": "ee4cc8293a5eee5c",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.waiting_engine": {
+   "source": "1bdbd9b33df8ad84",
+   "translation": "7e616dfa483bab24",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.input_required": {
+   "source": "ba5272b42024211a",
+   "translation": "53fcf375bdc96c53",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.attention": {
+   "source": "df0700b26bd825c2",
+   "translation": "a0b62d07ecfafcc3",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.exhausted": {
+   "source": "430f225c8e4d4a48",
+   "translation": "e557090619d86a77",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "details.file_status.failed": {
+   "source": "ada6435bc8f3436d",
+   "translation": "f11c1b3747897c67",
    "provenance": [
     "ai-generated",
     "ai-review"
@@ -14914,6 +15148,38 @@
     "ai-review"
    ]
   },
+  "settings.activate.title": {
+   "source": "1b4a941d96ef4c43",
+   "translation": "df262a1d663d896d",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "settings.activate.message": {
+   "source": "1f1677f3d1181bf9",
+   "translation": "f989457059968699",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "settings.activate.accept": {
+   "source": "24433c70eba5b153",
+   "translation": "44ea79787b63d67c",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "settings.activate.changed": {
+   "source": "6d65804fc8e6e219",
+   "translation": "5e4486674b8635c2",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
   "settings.usenet_tuning.cache": {
    "source": "dc721adff840b81a",
    "translation": "d0260686f7283087",
@@ -19389,17 +19655,17 @@
   },
   "settings.unit.backups": {
    "source": "9d488c8887ad0009",
-   "translation": "c535c7f7048d62bb",
+   "translation": "9d389380d88c9d91",
    "provenance": [
     "ai-generated",
     "ai-review"
    ],
    "findings": [
     {
-     "kind": "ambiguity",
-     "note": "Translator: Units after a number field given as genitive plural (резервних копій, днів, годин, хвилин).",
+     "kind": "style",
+     "note": "Text-only fit (1.0.19): the unit did not fit its number field.",
      "status": "resolved",
-     "resolution": "The translator chose the wording recorded in the note."
+     "resolution": "Shortened in the catalog; the field is unchanged."
     }
    ]
   },
@@ -25673,8 +25939,8 @@
    ]
   },
   "help.howitworks.what_status_words.failed_requires_attention_cancelled": {
-   "source": "1e0bdc9a640a9437",
-   "translation": "044f801df95f1bf4",
+   "source": "59ffc40108d60e4c",
+   "translation": "f69712efb31fc4a4",
    "provenance": [
     "ai-generated",
     "ai-review"
@@ -26080,20 +26346,20 @@
    ]
   },
   "help.howitworks.pause_resume_retry.remove": {
-   "source": "be0b8e1389c5aa73",
-   "translation": "d9cd3e153ee6d882",
+   "source": "a66996d55c324141",
+   "translation": "7e8f12f87c38daab",
    "provenance": [
     "ai-generated",
     "ai-review",
     "ai-back-translation"
    ],
-   "backTranslation": "The <b>Remove</b> button removes the download from the list. DownloadPulse also deletes the copy it created on the service and all unfinished partial files it was writing. <b>Files whose download has finished stay in your folder.</b>",
+   "backTranslation": "The <b>Remove</b> button removes the download from the list. DownloadPulse also deletes the copy that it created on the service, and all unfinished partial files that it was writing. <b>Files whose download has finished stay in your folder</b>, unless you tick the <b>Also delete downloaded files</b> checkbox during confirmation. If the checkbox is ticked, DownloadPulse deletes those files for which it can confirm that it downloaded them itself, and leaves those that have changed or are still needed by another download.",
    "findings": [
     {
      "kind": "meaning",
-     "note": "Reviewer: «очищає копію» (clears the copy) is unidiomatic and weaker than the actual effect: the service-side copy is removed (critical-warning passage)",
+     "note": "Back-translation comparison: \"in this case\" followed \"if the box is not ticked\", so the text could be read as deleting files without the consent.",
      "status": "resolved",
-     "resolution": "«видаляє копію»; the warning that finished files stay remains intact"
+     "resolution": "The sentence now starts \"If the box is ticked\"; back-translated again and compared."
     }
    ]
   },
@@ -26232,8 +26498,8 @@
    ]
   },
   "help.services.how_service_card.test": {
-   "source": "250f119acf9bfebf",
-   "translation": "0bab89e191fc03d2",
+   "source": "740424efc8353036",
+   "translation": "8d8f40db93e3e72d",
    "provenance": [
     "ai-generated",
     "ai-review"

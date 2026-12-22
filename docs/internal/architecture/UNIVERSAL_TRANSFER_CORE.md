@@ -98,6 +98,17 @@ resource, and its outstanding cleanup fences the successor exactly like a
 deleted predecessor's. `retry(..., reacquire=True)` is reached only by the
 operator's Retry of a completed/deleted transfer.
 
+**A file whose recovery is exhausted stays joinable by its own transfer's other sources (DP 1.0.19).**
+`equivalence_targets` also shows the material owners of the SAME transfer that wait for the operator on
+exhausted recovery (`canonical._EXHAUSTED_OWNER`: status `error`, quiescence `recovery_exhausted`). A
+permanent, security or integrity failure, and any owner of another transfer, is never one. `cohorts._mapping`
+asks every other owner first, and counts an exhausted owner's answer only when it is affirmative (the one
+proven match, or a proven distinction): short of that it holds nobody, and a retryable unresolved proof takes
+the ordinary bounded proof retries before the source is admitted on its own. A proven source is bound as an
+alternate, and the attaching transaction reopens recovery (`TransferRepository.reopen_exhausted_recovery`):
+the policy decides again from the recorded failure, which is not counted as a new one. Where no route can be
+tried the file is exhausted again, truthfully, and a route only a provider quota holds back is waited for.
+
 **Completed material satisfies an equal standalone object, whatever its name or source (DP 1.0.14).**
 Lineage is not the only way to reach completed material. A standalone single
 object (no collection member slot; the sole material leaf of its submission)

@@ -143,15 +143,18 @@
   }
 
   /* ``reason`` (optional) is the failure the status is about, in words: shown
-   * beneath the badge, and in the tooltip that speaks for a label set aside. */
-  function statusBadge(status, label, category, reason) {
+   * beneath the badge, and in the tooltip that speaks for a label set aside.
+   * ``explained`` (optional, {text, focus}) is the caller's own explanation of
+   * this one status, in place of the status's general one; ``focus`` lets the
+   * keyboard reach it. */
+  function statusBadge(status, label, category, reason, explained) {
     const key = String(status == null ? '' : status).trim().toLowerCase();
     const descriptor = STATUS[key] || {icon: 'info', className: key || 'pending'};
     const words = statusWords(key, descriptor, label);
     const text = escapeHtml(words);
-    const explanation = statusExplanation(descriptor, reason);
+    const explanation = explained ? explained.text : statusExplanation(descriptor, reason);
     const tooltip = explanation
-      ? ' data-tooltip-touch data-tooltip="' + escapeHtml(explanation) + '">'
+      ? (explained && explained.focus ? ' tabindex="0"' : '') + ' data-tooltip-touch data-tooltip="' + escapeHtml(explanation) + '">'
       : ' data-tooltip="' + escapeHtml(statusPhrase(words, reason)) + '" data-tooltip-label=".dp-status-label">';
     return '<span class="badge badge-' + escapeHtml(descriptor.className) + '" data-dp-status="' + escapeHtml(key) + '"' + (category ? ' data-dp-failure-code="' + escapeHtml(category) + '"' : '') +
       tooltip +
