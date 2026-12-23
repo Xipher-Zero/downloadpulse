@@ -516,11 +516,63 @@ async def test_a_users_file_deletion_needs_every_request_ever_recorded_for_the_f
     if history == "withdrawn":
         await routes.delete_torrent(transfer, bob, application=core.application)
         assert (await core.repository.get(transfer)).state == TransferState.DELETED and path.read_bytes() == b"done"
-    elif not history.startswith("unverified"):
+    else:
         answer = await routes.delete_torrent(transfer, acting(Role.ADMIN, "boss"), delete_files=True,
                                              application=core.application)
-        shared = history.startswith("consolidated")                             # another download's too: kept, as ever
+        # Another download's too: kept, as ever -- also while that is unproven (A-M1), not once it has ended.
+        shared = history.startswith("consolidated") or history == "unverified"
         assert answer["files"] == {**NOTHING, "kept" if shared else "deleted": 1} and path.exists() is shared
+
+
+@pytest.mark.native_deletion
+@pytest.mark.parametrize("bundle", [False, True])
+@pytest.mark.parametrize("theirs_is", ["associated", "associated_meanwhile", "associated_through_a_merged_file", "deleted"])
+async def test_a_file_another_download_may_be_is_kept_whoever_deletes(tmp_path, monkeypatch, theirs_is, bundle):
+    """AUDIT-1.0.19 A-M1. An association without a proof keeps the file as a
+    proven one does, for as long as the other download is there -- and stays
+    the unproven association it was."""
+    core, transfer, artifact, path = await world(tmp_path, monkeypatch, "bundle:collection" if bundle else "movie.bin")
+    theirs, _artifact, other = await completed(core, "second.bin")
+    count = len(core.executor.collection_files) if bundle else 1
+    target = artifact.id
+    if theirs_is == "associated_through_a_merged_file":                         # what ``converge`` leaves of it
+        merged, merged_artifact, _path = await completed(core, "third.bin")
+        target = merged_artifact.id
+        await execute("UPDATE download_files SET status='duplicate',mirror_state='standby',mirror_group_id=?,"
+                      "execution_attempt_id=NULL WHERE id=?", artifact.id, target)
+        await core.application.delete(merged)
+
+    async def associate():
+        await execute("UPDATE transfer_requests SET equivalence_disposition='unverified',"
+                      "equivalence_target_artifact_id=?,state='materializing' WHERE transfer_id=?", target, theirs)
+
+    async def association():
+        async with database.get_db() as db:
+            return [tuple(row.values()) for row in await db.fetchall(
+                "SELECT state,equivalence_disposition,equivalence_target_artifact_id FROM transfer_requests "
+                "WHERE transfer_id=?", (theirs,))], await db.fetchall("SELECT * FROM artifact_consolidations")
+
+    before = sorted(item for item in path.rglob("*")) if bundle else path.read_bytes()
+    if theirs_is == "associated_meanwhile":                                     # after the tombstone, before the files
+        await core.repository.delete(transfer, remote=False, now=core.now[0], payload=True)
+        await associate()
+        await core.engine._delete_payload_pending()
+    else:
+        await associate()
+        if theirs_is == "deleted":
+            await core.application.delete(theirs)
+        await core.application.delete(transfer, remote=False, files=True)
+    kept = theirs_is != "deleted"
+    assert await core.repository.payload_deletion_counts(transfer) == {**NOTHING, "kept" if kept else "deleted": count}
+    if kept:
+        core.now[0] += 1000
+        await core.engine._delete_payload_pending()                             # decided: never tried again
+        assert (sorted(item for item in path.rglob("*")) if bundle else path.read_bytes()) == before
+        assert "shared" in await reason(artifact)
+        assert await association() == ([("materializing", "unverified", target)], [])
+    else:
+        assert not path.exists()
+    assert other.exists()
 
 
 @pytest.mark.parametrize("bulk", [False, True])

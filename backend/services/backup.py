@@ -175,10 +175,11 @@ _COPY_CHUNK = 1024 * 1024
 #   integration's own member claim (AUDIT-1.0.18 R1-1) -- likewise both as a
 #   fresh installation and as one holding those four retained tables;
 # * the released v1.0.18 schema (9ce434d6, unchanged on 1.0.19 until the
-#   lookup indexes), which it extends with the recorded index step
-#   ``db.database.LOOKUP_INDEX_STEP`` -- no row is added, changed or
-#   removed -- likewise both as a fresh installation and as one holding those
-#   four retained tables.
+#   lookup indexes), which it extends with the recorded schema step
+#   ``db.database.LOOKUP_INDEX_STEP``: five indexes and the one trigger
+#   that records an ended file association from then on. The upgrade itself
+#   adds, changes and removes no row of the transfers -- likewise both as a
+#   fresh installation and as one holding those four retained tables.
 _UPGRADABLE_SCHEMAS = frozenset({
     "sha256:a4d2f83098507bdf25863ca99a69111511929143094b395d67e94da0cf94767d",
     "sha256:4877a1c666288a4fbef8d6b8fdf9c92165cf7c153a246ce3cfbf3dd2727c7078",

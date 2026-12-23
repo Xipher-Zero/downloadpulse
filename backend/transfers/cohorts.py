@@ -35,7 +35,8 @@ _PROOF_RETRY_DELAY_CAP = 1.0
 # ONE ordinary proof at a low, doubling frequency -- never a hot loop, never a
 # second scheduler -- for a bounded series (about three hours), after which it
 # is the terminal fail-closed hold every STRUCTURALLY_UNPROVABLE hold is from
-# the start. Operator retry reopens either (``reopen_unverified_associations``).
+# the start. A source too busy to answer (``REMOTE_CAPACITY_REASON``) is not
+# one of the series: the hold stays scheduled. Operator retry reopens either (``reopen_unverified_associations``).
 _RECONSIDER_BASE_SECONDS = 60.0
 _RECONSIDER_CAP_SECONDS = 3600.0
 _RECONSIDER_LIMIT = 8
@@ -612,17 +613,28 @@ async def _schedule_proof_retry(engine, record, incoming, evidence, *, mapping_c
         if evidence.reason == REMOTE_CAPACITY_REASON:
             # The source server refused to admit the proof (its own connection
             # limit): nothing was proven or disproven, so no budget is spent --
-            # the proof simply waits for capacity, never becoming a held state.
+            # the proof simply waits for capacity, never becoming a held state
+            # (nor losing one it already is).
             # Siblings refused together must not retry together (they would
             # only collide again): each waits its own stable share of one to
             # four retry delays.
             share = int(hashlib.sha256(str(record.id).encode("utf-8")).hexdigest()[:8], 16) % 3000
             retry_at = now + _retry_delay(engine) * (1 + share / 1000)
-            await db.execute(
-                """UPDATE transfer_requests SET equivalence_reason=?,equivalence_disposition='pending',
-                    equivalence_target_artifact_id=NULL,retry_at=? WHERE id=? AND state='materializing'""",
-                (evidence.reason, retry_at, record.id),
-            )
+            if row.get("equivalence_disposition") == _UNVERIFIED_DISPOSITION:
+                # A due reconsideration was refused. The association stands as
+                # it was -- its contributor may have settled on it, and only it
+                # brings the request back (``CanonicalOwnership.reconsidering``)
+                # -- and is asked again at its own unspent, unchanged cadence.
+                await db.execute(
+                    "UPDATE transfer_requests SET equivalence_reason=?,retry_at=? WHERE id=? AND state='materializing'",
+                    (evidence.reason, retry_at + _reconsideration_delay(retries), record.id),
+                )
+            else:
+                await db.execute(
+                    """UPDATE transfer_requests SET equivalence_reason=?,equivalence_disposition='pending',
+                        equivalence_target_artifact_id=NULL,retry_at=? WHERE id=? AND state='materializing'""",
+                    (evidence.reason, retry_at, record.id),
+                )
             await db.commit()
             _decision(record, incoming, "remote_capacity_wait", evidence.reason,
                       evidence=evidence, mapping_cardinality=mapping_cardinality, retry_count=retries)

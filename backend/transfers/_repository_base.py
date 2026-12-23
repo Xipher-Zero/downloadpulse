@@ -3293,8 +3293,12 @@ class TransferRepository:
         * the transfer is still deleted, and this attempt is still the
           completed artifact's current and latest writer, durably owning its
           material, with no other writer live;
-        * no other transfer was consolidated onto the artifact, and none has
-          material planned at the file or above it: that transfer still needs it;
+        * no other transfer was consolidated onto the artifact or is still
+          associated with it unproven (``unverified_association_sql``: that it
+          may be the same file is enough to keep it, and proves nothing else;
+          also through a file since merged into this one, which the association
+          goes on naming: ``CanonicalOwnership.converge``), and none has material planned at the file or above it: that transfer
+          still needs it;
         * each file is one the verified completion recorded, and is still that
           same file.
 
@@ -3320,7 +3324,7 @@ class TransferRepository:
         async with get_db() as db:
             await db.execute("BEGIN IMMEDIATE")
             row = await db.fetchone(
-                """SELECT e.id,e.transfer_id,e.artifact_id,e.cleanup_state,e.material_owner_attempt_id,e.materialization,
+                f"""SELECT e.id,e.transfer_id,e.artifact_id,e.cleanup_state,e.material_owner_attempt_id,e.materialization,
                         e.cleanup_attempts,e.cleanup_retry_at,e.cleanup_error,f.status,f.execution_attempt_id,
                         f.local_path,f.size_bytes,t.collection_root,
                         t.collection_root_conflict,m.destination,m.destination_identity,m.member_ranges,
@@ -3331,7 +3335,12 @@ class TransferRepository:
                             AND w.state NOT IN ('succeeded','failed','cancelled','absent')) AS writing,
                         EXISTS(SELECT 1 FROM artifact_consolidations ac JOIN torrents s ON s.id=ac.source_transfer_id
                             WHERE ac.canonical_artifact_id=f.id AND s.id!=t.id
-                            AND s.status NOT IN ('deleted','cancelled')) AS shared
+                            AND s.status NOT IN ('deleted','cancelled'))
+                        OR EXISTS(SELECT 1 FROM transfer_requests r JOIN torrents s ON s.id=r.transfer_id
+                            WHERE (r.equivalence_target_artifact_id=f.id OR r.equivalence_target_artifact_id IN (
+                                SELECT x.id FROM download_files x WHERE x.mirror_group_id=f.id AND x.mirror_state='standby'))
+                            AND {unverified_association_sql("r")}
+                            AND s.id!=t.id AND s.status NOT IN ('deleted','cancelled')) AS shared
                     FROM execution_attempts e JOIN download_files f ON f.id=e.artifact_id
                     JOIN torrents t ON t.id=e.transfer_id LEFT JOIN artifact_material_state m ON m.artifact_id=f.id
                     WHERE e.id=? AND e.cleanup_state LIKE ? AND e.cleanup_retry_at<=? AND t.status='deleted'""",

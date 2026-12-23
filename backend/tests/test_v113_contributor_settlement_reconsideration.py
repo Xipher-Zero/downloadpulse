@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import time
+from dataclasses import replace
 
 import pytest
 
@@ -124,6 +125,53 @@ async def test_b3_scheduled_reconsideration_runs_after_settlement_without_resurr
     assert await _bindings_of(row["id"]) == [artifact.id]
     (owned,) = await repository.artifacts(canonical.id)
     assert any("flaky.example" in item.endpoints[0].address for item in owned.candidates)
+    assert len([call for call in vault.calls if call[0] == "start"]) == starts
+
+
+async def test_b3_a_source_too_busy_for_the_reconsideration_ends_neither_association_nor_schedule(base, monkeypatch):
+    """AUDIT-1.0.19 A-R1. A refusal for the source's connection limit proves
+    nothing: the settled contributor stays settled, associated and scheduled,
+    more often than the whole reconsideration series is long, and nothing is
+    spent -- so a later proof still decides."""
+    from transfers import cohorts, mirrors
+
+    repository, engine, vault, now, canonical, artifact, cohort = await _settled_contributor(base)
+    flaky = settled = (await _requests(cohort.id))["flaky.example"]
+    starts = len([call for call in vault.calls if call[0] == "start"])
+    real = vault.fingerprint
+
+    async def busy(subject):
+        answer = await real(subject)
+        return replace(answer, reason=mirrors.REMOTE_CAPACITY_REASON) if answer.reason == "timeout" else answer
+
+    async def due(row):
+        now[0] = float(row["retry_at"]) + 1
+        await engine.tick()
+        return (await _requests(cohort.id))["flaky.example"]
+
+    with monkeypatch.context() as patched:
+        patched.setattr(vault, "fingerprint", busy)
+        for _ in range(cohorts._RECONSIDER_LIMIT + 2):
+            sampled = len(vault.samples)
+            flaky = await due(flaky)
+            assert len(vault.samples) > sampled and flaky["equivalence_reason"] == mirrors.REMOTE_CAPACITY_REASON
+            assert (flaky["state"], flaky["equivalence_disposition"], flaky["equivalence_target_artifact_id"],
+                    flaky["equivalence_retry_count"]) == (
+                "materializing", "unverified", artifact.id, settled["equivalence_retry_count"])
+            assert float(flaky["retry_at"]) - now[0] >= cohorts._RECONSIDER_BASE_SECONDS   # no busy loop
+            assert (await repository.get(cohort.id)).state == TransferState.CONSOLIDATED
+            assert await engine.canonical.reconsidering() == {cohort.id}
+    assert await _bindings_of(flaky["id"]) == []
+    # A genuine failure still counts, from where the series stood ...
+    flaky = await due(flaky)
+    assert (flaky["equivalence_reason"], flaky["equivalence_retry_count"]) == (
+        "timeout", settled["equivalence_retry_count"] + 1)
+    # ... and the source, back again, is proven by the ordinary cadence.
+    vault.flaky = False
+    for _ in range(2):
+        flaky = await due(flaky) if float(flaky["retry_at"] or 0) else flaky
+    assert flaky["equivalence_disposition"] == "recovered" and await _bindings_of(flaky["id"]) == [artifact.id]
+    assert (await repository.get(cohort.id)).state == TransferState.CONSOLIDATED
     assert len([call for call in vault.calls if call[0] == "start"]) == starts
 
 

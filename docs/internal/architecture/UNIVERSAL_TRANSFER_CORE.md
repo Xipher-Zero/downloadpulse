@@ -127,12 +127,21 @@ expiry, integrity and timeouts are never it and keep their own rules.
 - The wait lengthens the transfer's `recovery_audit` trail without limit, so no engine decision reads the trail
   (AUDIT-1.0.19 A-2). Decisions read `TransferRepository.recovery_state` (the current-state row).
   `record_phase3_decision` asks the trail two things, whether an occurrence's outcome is recorded and the bytes at the
-  last failure, each one seek on a partial index (`db.database.LOOKUP_INDEXES`, the recorded schema step
-  `1.0.19-lookup-indexes`). `recovery_context` reads the whole trail and is for explanations only.
+  last failure, each one seek on a partial index. `recovery_context` reads the whole trail and is for explanations only.
+- The recorded schema step `1.0.19-lookup-indexes` (`db.database.SCHEMA_STEPS`) is five indexes and one trigger, no table
+  or column: those two; an artifact's latest attempt (`idx_attempts_latest`); the requests associated with a file
+  unproven (`idx_requests_equivalence_target`); the associations that have ended
+  (`idx_application_events_association_ended`); and `trg_request_file_association_ended`, which records each ended one.
+  It is recorded only when all six exist.
 - Nor does a wake or a retry read the transfer's past attempts: the latest one is a seek (`previous_writer`), the
-  refusals in a row are bounded (`source_refusals`). Three housekeeping reads of every pass still walk
-  `execution_attempts` (`executors_with_live_work`, `pending_execution_cleanup`, `pending_payload_deletion`), as before, and
-  `aggregate_lifecycle` asks one such question while a transfer is paused, when it makes no attempts.
+  refusals in a row are bounded (`source_refusals`).
+- **What still grows (accepted).** Three housekeeping reads of every execution pass have no index and walk the whole
+  `execution_attempts` table: `executors_with_live_work` (what may still use bandwidth), `pending_execution_cleanup` and
+  `pending_payload_deletion` (what a cancel or delete still owes; the last is new in DP 1.0.19). No attempt row is ever
+  removed short of a database wipe, so the walk covers every attempt of every transfer, finished and deleted ones too. It
+  decodes only rows that owe something. While a transfer is paused, `aggregate_lifecycle` adds one such walk for it.
+  Measured on about 1,600 attempts: about 6, 4 and 4 SQLite steps per attempt and pass (9 for a paused transfer), 60 ms
+  for the whole idle pass, 57 ms with 44. The cost is linear; larger tables were not measured.
 - `TransferPolicy._pressure_delay`: doubling from the retry delay to the ordinary ceiling, never under
   `REMOTE_PRESSURE_MIN_INTERVAL` (a retry delay of 0 must not become a loop) and never earlier than a reported
   Retry-After, even past the ceiling. The durable `retry_at`, the ordinary claims and the admission limit pace the
@@ -140,6 +149,11 @@ expiry, integrity and timeouts are never it and keep their own rules.
 - After `same_candidate_no_progress_limit` refusals in a row a proven alternate is used, if there is one.
 - A refusal is no reason to refresh the candidate. If its stated lifetime ends while it only waits, it is renewed once
   for that refusal (`pressure_wait_renewal`) and the refresh budget is left as it is.
+
+The equivalence owner keeps the same line for a proof: a source at its connection limit (`remote_capacity`) spends no
+proof attempt (`cohorts._schedule_proof_retry`). An unverified association whose scheduled reconsideration is refused so
+stays associated and scheduled, its count and its interval (60 seconds or more) unchanged. A source that is always busy
+is therefore asked again at that interval for as long as the association and its target stand: an intended limit too.
 
 A refusal while a link is still being resolved is not an execution and keeps the bounded resolution retries.
 

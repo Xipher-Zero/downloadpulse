@@ -1449,8 +1449,8 @@ LOOKUP_INDEXES = {
         """CREATE INDEX IF NOT EXISTS idx_application_events_association_ended
             ON application_events (detail) WHERE kind='file_association_ended'""",
 }
-# ``equivalence_target_artifact_id`` is current state: a retry, a new proof or a
-# busy source clears it. That the request was once settled onto that file stays
+# ``equivalence_target_artifact_id`` is current state: a retry, a new proof or
+# the failure or withdrawal of that file clears it. That the request was once settled onto that file stays
 # recorded, whichever statement clears it, because it stays a claim on the file
 # (``file_claims_many``, AUDIT-1.0.19 A-1). ``claimed``: a fact, not an event to
 # publish.
