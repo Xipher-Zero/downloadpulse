@@ -5859,9 +5859,10 @@
         "description": "choose() of help-contextual-navigation.spec.js paints each key press before the next; the same pacing added to settings-contextual-navigation.spec.js with the 1.0.19 release candidate"
       },
       "closure": null,
-      "residual": "Cause inferred, not reproduced; reopen on recurrence. section-navigator-endpoints has the same key-press shape, unchanged.",
+      "residual": "Cause inferred, not reproduced; reopen on recurrence. section-navigator-endpoints has the same key-press shape, unchanged. Its case is split since the next 1.0.19 candidate: the 800 to 780 px comparison is in the part \"from 900px to 780px\", so a recurrence arrives under that name.",
       "related": [
-        "br-help-compact-hit-unclipped"
+        "br-help-compact-hit-unclipped",
+        "br-1019-help-compact-sweep-90s"
       ],
       "history": [
         {
@@ -5873,6 +5874,11 @@
           "date": "2026-12-23",
           "status": "unresolved",
           "note": "release reconciliation: paced since 53c30067 and passed there; the Settings twin paced now; not blocking"
+        },
+        {
+          "date": "2026-12-23",
+          "status": "unresolved",
+          "note": "the case is split for its time budget only; not a correction of this family"
         }
       ]
     },
@@ -6159,7 +6165,7 @@
     {
       "id": "br-1019-drop-owner-global-replaced",
       "title": "Dropping files or links on the window did nothing",
-      "status": "established-product-defect",
+      "status": "corrected",
       "kind": "deterministic",
       "domain": "browser",
       "members": [
@@ -6220,24 +6226,35 @@
         "release-1.0.19/logs/drop-and-lists.log (Q-24, 30 passed)"
       ],
       "correction": {
-        "commit": null,
+        "commit": "86829fc7343b1025783fea77fd1b675ef65c3913",
         "description": "the file lists' global is window.DPFileLists; a new contract test holds every window global to one assigning file"
       },
-      "closure": null,
-      "residual": "Close as corrected after the next 1.0.19 candidate's run.",
+      "closure": {
+        "qualification_runs": [
+          "Browser Runtime 51285382138 (86829fc7): the corrected cases passed; its one failure is another family"
+        ],
+        "rationale": "Established mechanism; the corrected cases passed in the first full execution on the corrected commit.",
+        "closed_at": "2026-12-23T08:45:00Z"
+      },
+      "residual": null,
       "related": [],
       "history": [
         {
           "date": "2026-12-23",
           "status": "established-product-defect",
           "note": "1.0.19 release candidate ae6bbcad: new family; corrected in the next candidate"
+        },
+        {
+          "date": "2026-12-23",
+          "status": "corrected",
+          "note": "correction 86829fc7, passed in its first full run"
         }
       ]
     },
     {
       "id": "br-1019-retry-delay-row-measured-its-neighbour",
       "title": "Retry Delay height case measured the longer Download Error Retries hint",
-      "status": "established-test-defect",
+      "status": "corrected",
       "kind": "deterministic",
       "domain": "browser",
       "members": [
@@ -6259,24 +6276,35 @@
         "release-1.0.19/logs/retry-delay-height.log (Q-21, negative control)"
       ],
       "correction": {
-        "commit": null,
+        "commit": "86829fc7343b1025783fea77fd1b675ef65c3913",
         "description": "Retry Delay is measured at its own height, same 30 px limit; the longer hint has its own limit. The case's title is changed with it"
       },
-      "closure": null,
-      "residual": "Close as corrected after the next 1.0.19 candidate's run.",
+      "closure": {
+        "qualification_runs": [
+          "Browser Runtime 51285382138 (86829fc7): the corrected cases passed; its one failure is another family"
+        ],
+        "rationale": "Established mechanism; the corrected cases passed in the first full execution on the corrected commit.",
+        "closed_at": "2026-12-23T08:45:00Z"
+      },
+      "residual": null,
       "related": [],
       "history": [
         {
           "date": "2026-12-23",
           "status": "established-test-defect",
           "note": "1.0.19 release candidate ae6bbcad: new family; corrected in the next candidate"
+        },
+        {
+          "date": "2026-12-23",
+          "status": "corrected",
+          "note": "correction 86829fc7, passed in its first full run"
         }
       ]
     },
     {
       "id": "py-1019-pre-change-database-kept-new-indexes",
       "title": "Upgrade case: the emulated 1.0.12 database still had 1.0.19 indexes",
-      "status": "established-test-defect",
+      "status": "corrected",
       "kind": "deterministic",
       "domain": "pytest",
       "members": [
@@ -6297,24 +6325,35 @@
         "release-1.0.19/logs/schema-upgrade-case-2.log (Q-23)"
       ],
       "correction": {
-        "commit": null,
+        "commit": "86829fc7343b1025783fea77fd1b675ef65c3913",
         "description": "the fixture also removes the 1.0.19 indexes and trigger; the snapshot, now taken before, proves the upgrade restores them"
       },
-      "closure": null,
-      "residual": "Close as corrected after the next 1.0.19 candidate's run.",
+      "closure": {
+        "qualification_runs": [
+          "Tests 51285382106 (86829fc7, success)"
+        ],
+        "rationale": "Established mechanism; the corrected cases passed in the first full execution on the corrected commit.",
+        "closed_at": "2026-12-23T08:54:37Z"
+      },
+      "residual": null,
       "related": [],
       "history": [
         {
           "date": "2026-12-23",
           "status": "established-test-defect",
           "note": "1.0.19 release candidate ae6bbcad: new family; corrected in the next candidate"
+        },
+        {
+          "date": "2026-12-23",
+          "status": "corrected",
+          "note": "correction 86829fc7, passed in its first full run"
         }
       ]
     },
     {
       "id": "py-1019-refusal-split-over-two-literals",
       "title": "A refusal sentence split over two source literals",
-      "status": "established-test-defect",
+      "status": "corrected",
       "kind": "deterministic",
       "domain": "pytest",
       "members": [
@@ -6335,17 +6374,71 @@
         "release-1.0.19/logs/owner-codes.log (Q-26)"
       ],
       "correction": {
-        "commit": null,
+        "commit": "86829fc7343b1025783fea77fd1b675ef65c3913",
         "description": "the sentence is one literal in auth/permissions.py, same words"
       },
-      "closure": null,
-      "residual": "Close as corrected after the next 1.0.19 candidate's run.",
+      "closure": {
+        "qualification_runs": [
+          "Tests 51285382106 (86829fc7, success)"
+        ],
+        "rationale": "Established mechanism; the corrected cases passed in the first full execution on the corrected commit.",
+        "closed_at": "2026-12-23T08:54:37Z"
+      },
+      "residual": null,
       "related": [],
       "history": [
         {
           "date": "2026-12-23",
           "status": "established-test-defect",
           "note": "1.0.19 release candidate ae6bbcad: new family; corrected in the next candidate"
+        },
+        {
+          "date": "2026-12-23",
+          "status": "corrected",
+          "note": "correction 86829fc7, passed in its first full run"
+        }
+      ]
+    },
+    {
+      "id": "br-1019-help-compact-sweep-90s",
+      "title": "Help compact window sweep: nine widths in one test reached its 90 s limit",
+      "status": "established-test-defect",
+      "kind": "intermittent",
+      "domain": "browser",
+      "members": [
+        {
+          "case_id": "help-contextual-navigation.spec.js › the compact window holds as many Help sections as fit, fewer as the header narrows, three wherever three can fit, and every one it shows opens its section",
+          "signature_id": "sha256:86fc93e9b08abb4ef1bbd7106adbcb8163df6a4571c82dcb5aefe85241a5027d"
+        }
+      ],
+      "design": "Every assertion is valid; one test swept nine widths by five sections, 8 to 12.6 s a width on this runner",
+      "cause": {
+        "classification": "test work budget, no hang: the trace advances steadily and starts the ninth width at 89.8 s. The runner was slow for that stretch: the first three Help cases took about 1.6 times their previous duration, the later ones 1.03 to 1.17",
+        "confidence": "high"
+      },
+      "materiality": "No product effect; run 51285382138/1. The same case took 77, 54, 59, 80, 53, 68 (failed on an assertion), 56 and 59 s in eight earlier runs",
+      "rationale": "Same mechanism and correction as br-1019-settings-section-sweep-45s. The classifier could not fit the case before the job deadline, so its INCONCLUSIVE is no evidence either way",
+      "evidence": [
+        "ledger: 51285382138/1",
+        "release-1.0.19/logs/help-compact-split.log (Q-29)",
+        "release-1.0.19/logs/help-compact-control.log (Q-30, negative control)",
+        "release-1.0.19/logs/settings-slides-split.log (Q-31)"
+      ],
+      "correction": {
+        "commit": null,
+        "description": "help-contextual-navigation.spec.js: the sweep is three tests under the unchanged 90 s, every assertion kept, neighbouring parts sharing a width. settings-contextual-navigation.spec.js: the slides case nearest its limit (up to 41 of 45 s) is two tests"
+      },
+      "closure": null,
+      "residual": "Close as corrected after the next 1.0.19 candidate's run.",
+      "related": [
+        "br-1019-settings-section-sweep-45s",
+        "br-1019-help-compact-window-fewer-positions-at-800"
+      ],
+      "history": [
+        {
+          "date": "2026-12-23",
+          "status": "established-test-defect",
+          "note": "1.0.19 release candidate 86829fc7: new family; corrected in the next candidate"
         }
       ]
     }

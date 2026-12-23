@@ -818,7 +818,7 @@ test(`${SLIDES}: a whole section it already shows, between the ends, at two widt
   expect(await page.evaluate(() => window.__dpEnds)).toEqual([]);
 });
 
-test(`${SLIDES}: a cut section, Previous and Next, and one section at a time into either end`, async ({page}) => {
+test(`${SLIDES}: a cut section, and Previous and Next into either end`, async ({page}) => {
   await openSettings(page, 1100);
   const order = (await header(page)).order;
   let h;
@@ -848,6 +848,16 @@ test(`${SLIDES}: a cut section, Previous and Next, and one section at a time int
     }
     expect(Math.abs((way === 'forward' ? h.atEnd : h.atStart) - h.edge)).toBeLessThanOrEqual(1);
   }
+  expect(await page.evaluate(() => window.__dpEnds)).toEqual([]);
+});
+
+test(`${SLIDES}: one section at a time into either end`, async ({page}) => {
+  await openSettings(page, 1100);
+  const order = (await header(page)).order;
+  let h;
+  let slide;
+  await resize(page, 1100);
+  await choose(page, order[0]);
 
   // Walking to the end one section at a time: each move that shifts the
   // window slides forward, the last of them into the end arrangement; the

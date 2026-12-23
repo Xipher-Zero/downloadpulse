@@ -390,10 +390,15 @@ for (const fonts of ['web fonts', 'fallback fonts']) {
   });
 }
 
-test('the compact window holds as many Help sections as fit, fewer as the header narrows, three wherever three can fit, and every one it shows opens its section', async ({page}) => {
-  // Nine widths x five sections, each chosen, verified and settled: 32-45s on
-  // hosted runners when it passes (CI logs, Oct 2026), at the suite's 45s
-  // default -- the sweep's own budget, not a wait for anything.
+// Nine widths x five sections, each chosen, verified and settled, 8-12s a width
+// on hosted runners: three tests. Each starts at the width the one before ends
+// at, so "fewer as the header narrows" holds from the widest to 780px.
+for (const [range, widths] of [
+  ['from the complete strip to 1100px', ['compact', 1300, 1200, 1100]],
+  ['from 1100px to 900px', [1100, 1000, 900]],
+  ['from 900px to 780px', [900, 850, 800, 780]],
+]) test(`the compact window holds as many Help sections as fit, fewer as the header narrows, three wherever three can fit, and every one it shows opens its section: ${range}`, async ({page}) => {
+  // The sweep's own budget, not a wait for anything.
   test.setTimeout(90_000);
   await openHelp(page, 1920);
   const reference = await header(page);
@@ -404,7 +409,7 @@ test('the compact window holds as many Help sections as fit, fewer as the header
   const picks = [0, 1, Math.floor(order.length / 2), order.length - 2, order.length - 1];
   const rows = [];
   let previous = Infinity;
-  for (const width of [threshold - 1, 1300, 1200, 1100, 1000, 900, 850, 800, 780]) {
+  for (const width of widths.map(at => (at === 'compact' ? threshold - 1 : at))) {
     await resize(page, width);
     const row = {width, positions: [], window: 0};
     for (const k of picks) {
@@ -438,7 +443,7 @@ test('the compact window holds as many Help sections as fit, fewer as the header
     previous = Math.max(...row.positions);
     rows.push(row);
   }
-  expect(Math.max(...rows[0].positions)).toBeGreaterThan(3);
+  if (widths[0] === 'compact') expect(Math.max(...rows[0].positions)).toBeGreaterThan(3);
   test.info().annotations.push({type: 'capacity', description: rows.map(row => `${row.width}px ${row.window.toFixed(0)}px [${row.positions.join(',')}]`).join('; ')});
 });
 
