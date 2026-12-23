@@ -245,6 +245,8 @@ test('L12-WS3a: an open Statistics period menu and an open Full List are re-word
   await page.locator('#stats-period').click();
   const menu = page.locator('#stats-period-menu');
   await expect(menu).toBeVisible();
+  // Open, it takes focus on its chosen period, in the popover's own toggle event: a task after it is shown.
+  await expect(menu.locator('[role="option"][aria-selected="true"]')).toBeFocused();
   await page.keyboard.press('ArrowDown');
   const focused = await page.evaluate(() => { const node = document.activeElement; node.dataset.mark = 'focused'; return node.dataset.period; });
   expect(focused).toBeTruthy();

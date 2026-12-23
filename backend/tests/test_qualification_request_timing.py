@@ -226,11 +226,12 @@ async def test_event_loop_delay_is_written(timing):
         await asyncio.sleep(0.15)  # lets it arm its first wake-up
         await client.get("/api/block")
         await asyncio.sleep(0.15)
+    # A starved runner may add its own delays: a late wake-up, a slow first request. Both are true lines.
     loop_lines = _lines(timing, "event loop woke")
     assert loop_lines, timing.text
-    assert float(loop_lines[0].split("woke ", 1)[1].split(" ms", 1)[0]) >= 300
-    (slow,) = _lines(timing, "slow request")
-    assert "GET /api/block status=200" in slow
+    assert max(float(line.split("woke ", 1)[1].split(" ms", 1)[0]) for line in loop_lines) >= 300
+    (blocked,) = [line for line in _lines(timing, "slow request") if "GET /api/block " in line]
+    assert "status=200" in blocked
 
 
 @pytest.mark.asyncio

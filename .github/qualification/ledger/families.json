@@ -1298,6 +1298,11 @@
           "date": "2026-12-09",
           "status": "valid-test",
           "note": "1.0.15 stabilization"
+        },
+        {
+          "date": "2026-12-23",
+          "status": "valid-test",
+          "note": "again for the 1.66 update; the contract is right, the bump never landed"
         }
       ],
       "id": "py-browser-lockfile-pin-playwright-165",
@@ -1313,6 +1318,10 @@
         {
           "case_id": "tests/test_release_promotion_contract.py::test_browser_dependency_graph_is_lockfile_reproducible",
           "signature_id": "sha256:bcdfa701a83f23d8b706b33163ab17017a8afc17085f55320d8f090b93ec6cfa"
+        },
+        {
+          "case_id": "tests/test_release_promotion_contract.py::test_browser_dependency_graph_is_lockfile_reproducible",
+          "signature_id": "sha256:d44a6a8056fef6a9395f2d66a8716668737b0ffed274bd0271f4b676801b9312"
         }
       ]
     },
@@ -2039,6 +2048,50 @@
         {
           "case_id": "tests/test_v114_desktop_supervisor.py::test_the_windows_runtime_lock_keeps_every_canonical_pin",
           "signature_id": "sha256:f418ae61bff908b3cccd6165df255f9099d284c60d131d21bf61be939c605734"
+        },
+        {
+          "case_id": "tests/test_license_policy.py::test_runtime_license_inventory_matches_lock_exactly",
+          "signature_id": "sha256:2dfef8f9802fbea09cd13440a9f646774a1c4a400b6597ec78e7d9b4ae8f16bc"
+        },
+        {
+          "case_id": "tests/test_license_policy.py::test_runtime_license_inventory_matches_lock_exactly",
+          "signature_id": "sha256:c2c484a882fee614346b39ecea0341faf4dba353cd26c6a1e7b020be95f1f1b5"
+        },
+        {
+          "case_id": "tests/test_v114_desktop_supervisor.py::test_the_linux_runtime_lock_keeps_every_canonical_pin_and_adds_only_the_session_bus_client",
+          "signature_id": "sha256:7a440b800706d365c1d91219f8210991b1e040600891dcde9120b52eff9a9f92"
+        },
+        {
+          "case_id": "tests/test_v114_desktop_supervisor.py::test_the_linux_runtime_lock_keeps_every_canonical_pin_and_adds_only_the_session_bus_client",
+          "signature_id": "sha256:80eff23e02f2d50d3325cba8812a008af834076364cf93f5ff56a96624f520f5"
+        },
+        {
+          "case_id": "tests/test_v114_desktop_supervisor.py::test_the_macos_runtime_lock_keeps_every_canonical_pin_and_adds_only_pyobjc",
+          "signature_id": "sha256:7a440b800706d365c1d91219f8210991b1e040600891dcde9120b52eff9a9f92"
+        },
+        {
+          "case_id": "tests/test_v114_desktop_supervisor.py::test_the_macos_runtime_lock_keeps_every_canonical_pin_and_adds_only_pyobjc",
+          "signature_id": "sha256:80eff23e02f2d50d3325cba8812a008af834076364cf93f5ff56a96624f520f5"
+        },
+        {
+          "case_id": "tests/test_v114_desktop_supervisor.py::test_the_windows_runtime_lock_keeps_every_canonical_pin",
+          "signature_id": "sha256:36bd019e6798e0e6623f80d72b27c049baf338d4d25b21e03d856cfd952cfcec"
+        },
+        {
+          "case_id": "tests/test_v114_desktop_supervisor.py::test_the_windows_runtime_lock_keeps_every_canonical_pin",
+          "signature_id": "sha256:4a19e81e8ee4149df20ceb600e035f4f0a17009994827462f4aa08719942e243"
+        },
+        {
+          "case_id": "tests/test_aria2_package_artifact_contract.py::test_the_feature_set_is_qualified_from_the_installed_binary",
+          "signature_id": "sha256:f7eab685fbcb30e5bab8a3937e42b98fb16f8e65604baf810b31c7f136543e8e"
+        },
+        {
+          "case_id": "tests/test_ffmpeg_package_artifact_contract.py::test_the_capability_set_is_qualified_from_the_installed_binaries",
+          "signature_id": "sha256:f7eab685fbcb30e5bab8a3937e42b98fb16f8e65604baf810b31c7f136543e8e"
+        },
+        {
+          "case_id": "tests/test_license_policy.py::test_container_runtime_declares_trixie_and_rar_codec_notices",
+          "signature_id": "sha256:f7eab685fbcb30e5bab8a3937e42b98fb16f8e65604baf810b31c7f136543e8e"
         }
       ],
       "design": "valid contracts on unmerged branches",
@@ -2076,6 +2129,16 @@
           "date": "2026-12-09",
           "status": "obsolete",
           "note": "1.0.15 residual sweep (uncommitted; correction commit recorded on closure, after its CI)"
+        },
+        {
+          "date": "2026-12-23",
+          "status": "obsolete",
+          "note": "two more dependency branches (d0c7049c1c, 3d56f99e54) with the same contracts; branch-only, never on a release line"
+        },
+        {
+          "date": "2026-12-23",
+          "status": "obsolete",
+          "note": "base-image branch 5f502d42 (Python 3.12.16): four pin contracts, with a new signature; branch-only"
         }
       ]
     },
@@ -5310,7 +5373,7 @@
     {
       "id": "py-1019-mapping-owner-standins-lack-state",
       "title": "cohorts._mapping cases built owners without a state",
-      "status": "established-test-defect",
+      "status": "corrected",
       "kind": "deterministic",
       "domain": "pytest",
       "members": [
@@ -5436,24 +5499,35 @@
         "gate9-packets/1.0.19-ws1-ci/ci-logs/"
       ],
       "correction": {
-        "commit": null,
+        "commit": "53c3006702e2df458bf04ecccf535b0837d69dcf",
         "description": "owners built as the production Artifact, state queued; expected outcomes unchanged"
       },
-      "closure": null,
-      "residual": "Close as corrected after the correction's own Tests run.",
+      "closure": {
+        "qualification_runs": [
+          "Tests 51207870655 (53c30067, success)"
+        ],
+        "rationale": "Established mechanism; the corrected cases passed in the first full execution on the corrected commit.",
+        "closed_at": "2026-12-23T00:51:42Z"
+      },
+      "residual": null,
       "related": [],
       "history": [
         {
           "date": "2026-12-22",
           "status": "established-test-defect",
           "note": "1.0.19 WS1 09fde2e5: new family; correction in the uncommitted Gate 9 candidate"
+        },
+        {
+          "date": "2026-12-23",
+          "status": "corrected",
+          "note": "1.0.19 release reconciliation: correction 53c30067, passed in its first full run"
         }
       ]
     },
     {
       "id": "py-1019-delete-standin-without-files",
       "title": "Delete route case: the stand-in callee lacked the files keyword",
-      "status": "established-test-defect",
+      "status": "corrected",
       "kind": "deterministic",
       "domain": "pytest",
       "members": [
@@ -5475,24 +5549,35 @@
         "gate9-packets/1.0.19-ws1-ci/ci-logs/"
       ],
       "correction": {
-        "commit": null,
+        "commit": "53c3006702e2df458bf04ecccf535b0837d69dcf",
         "description": "the stand-in accepts files and the case also asserts that omitted intent arrives as False"
       },
-      "closure": null,
-      "residual": "Close as corrected after the correction's own Tests run.",
+      "closure": {
+        "qualification_runs": [
+          "Tests 51207870655 (53c30067, success)"
+        ],
+        "rationale": "Established mechanism; the corrected cases passed in the first full execution on the corrected commit.",
+        "closed_at": "2026-12-23T00:51:42Z"
+      },
+      "residual": null,
       "related": [],
       "history": [
         {
           "date": "2026-12-22",
           "status": "established-test-defect",
           "note": "1.0.19 WS1 09fde2e5: new family; correction in the uncommitted Gate 9 candidate"
+        },
+        {
+          "date": "2026-12-23",
+          "status": "corrected",
+          "note": "1.0.19 release reconciliation: correction 53c30067, passed in its first full run"
         }
       ]
     },
     {
       "id": "py-1019-settings-page-export-literal",
       "title": "Two source-contract cases quote the DPSettingsPage export literally",
-      "status": "established-test-defect",
+      "status": "corrected",
       "kind": "deterministic",
       "domain": "pytest",
       "members": [
@@ -5518,24 +5603,35 @@
         "gate9-packets/1.0.19-ws1-ci/ci-logs/"
       ],
       "correction": {
-        "commit": null,
+        "commit": "53c3006702e2df458bf04ecccf535b0837d69dcf",
         "description": "both literals name the three functions"
       },
-      "closure": null,
-      "residual": "Close as corrected after the correction's own Tests run.",
+      "closure": {
+        "qualification_runs": [
+          "Tests 51207870655 (53c30067, success)"
+        ],
+        "rationale": "Established mechanism; the corrected cases passed in the first full execution on the corrected commit.",
+        "closed_at": "2026-12-23T00:51:42Z"
+      },
+      "residual": null,
       "related": [],
       "history": [
         {
           "date": "2026-12-22",
           "status": "established-test-defect",
           "note": "1.0.19 WS1 09fde2e5: new family; correction in the uncommitted Gate 9 candidate"
+        },
+        {
+          "date": "2026-12-23",
+          "status": "corrected",
+          "note": "1.0.19 release reconciliation: correction 53c30067, passed in its first full run"
         }
       ]
     },
     {
       "id": "py-1019-help-remove-copy-and-label-count",
       "title": "Help copy and label count superseded by Also delete downloaded files",
-      "status": "established-test-defect",
+      "status": "corrected",
       "kind": "deterministic",
       "domain": "pytest",
       "members": [
@@ -5561,24 +5657,35 @@
         "gate9-packets/1.0.19-ws1-ci/ci-logs/"
       ],
       "correction": {
-        "commit": null,
+        "commit": "53c3006702e2df458bf04ecccf535b0837d69dcf",
         "description": "the sentence with its qualification; 818 spans, 548 controls"
       },
-      "closure": null,
-      "residual": "Close as corrected after the correction's own Tests run.",
+      "closure": {
+        "qualification_runs": [
+          "Tests 51207870655 (53c30067, success)"
+        ],
+        "rationale": "Established mechanism; the corrected cases passed in the first full execution on the corrected commit.",
+        "closed_at": "2026-12-23T00:51:42Z"
+      },
+      "residual": null,
       "related": [],
       "history": [
         {
           "date": "2026-12-22",
           "status": "established-test-defect",
           "note": "1.0.19 WS1 09fde2e5: new family; correction in the uncommitted Gate 9 candidate"
+        },
+        {
+          "date": "2026-12-23",
+          "status": "corrected",
+          "note": "1.0.19 release reconciliation: correction 53c30067, passed in its first full run"
         }
       ]
     },
     {
       "id": "br-1019-unit-stepper-lost-its-room",
       "title": "A number field with a unit became as narrow as its value, moving the row around it",
-      "status": "established-product-defect",
+      "status": "corrected",
       "kind": "deterministic",
       "domain": "browser",
       "members": [
@@ -5604,24 +5711,35 @@
         "gate9-packets/1.0.19-ws1-ci/ci-logs/"
       ],
       "correction": {
-        "commit": null,
+        "commit": "53c3006702e2df458bf04ecccf535b0837d69dcf",
         "description": "ui-dropdown-contract.css: the unused room stands in equal parts beside the centred group"
       },
-      "closure": null,
-      "residual": "Close as corrected after the correction's own Browser Runtime run.",
+      "closure": {
+        "qualification_runs": [
+          "Browser Runtime 51207870366 (53c30067): the corrected cases passed; its two failures are other families"
+        ],
+        "rationale": "Established mechanism; the corrected cases passed in the first full execution on the corrected commit.",
+        "closed_at": "2026-12-23T00:53:18Z"
+      },
+      "residual": null,
       "related": [],
       "history": [
         {
           "date": "2026-12-22",
           "status": "established-product-defect",
           "note": "1.0.19 WS1 09fde2e5: new family; correction in the uncommitted Gate 9 candidate"
+        },
+        {
+          "date": "2026-12-23",
+          "status": "corrected",
+          "note": "1.0.19 release reconciliation: correction 53c30067, passed in its first full run"
         }
       ]
     },
     {
       "id": "br-1019-wizard-device-connect-mock",
       "title": "P12 mocked a device connection the server never answers",
-      "status": "established-test-defect",
+      "status": "corrected",
       "kind": "deterministic",
       "domain": "browser",
       "members": [
@@ -5643,17 +5761,28 @@
         "gate9-packets/1.0.19-ws1-ci/ci-logs/"
       ],
       "correction": {
-        "commit": null,
+        "commit": "53c3006702e2df458bf04ecccf535b0837d69dcf",
         "description": "the mock answers enabled and verified; the case expects no offer"
       },
-      "closure": null,
-      "residual": "Close as corrected after the correction's own Browser Runtime run.",
+      "closure": {
+        "qualification_runs": [
+          "Browser Runtime 51207870366 (53c30067): the corrected cases passed; its two failures are other families"
+        ],
+        "rationale": "Established mechanism; the corrected cases passed in the first full execution on the corrected commit.",
+        "closed_at": "2026-12-23T00:53:18Z"
+      },
+      "residual": null,
       "related": [],
       "history": [
         {
           "date": "2026-12-22",
           "status": "established-test-defect",
           "note": "1.0.19 WS1 09fde2e5: new family; correction in the uncommitted Gate 9 candidate"
+        },
+        {
+          "date": "2026-12-23",
+          "status": "corrected",
+          "note": "1.0.19 release reconciliation: correction 53c30067, passed in its first full run"
         }
       ]
     },
@@ -5682,17 +5811,22 @@
         "gate9-packets/1.0.19-ws1-ci/ci-logs/"
       ],
       "correction": {
-        "commit": null,
-        "description": "Test step matching the inferred cause, assertions unchanged: openModal waits for Username to take focus where the dialog offers fields"
+        "commit": "53c3006702e2df458bf04ecccf535b0837d69dcf",
+        "description": "openModal waits for the dialog's first focus before anything is typed (made with the WS1 correction; recorded here 2026-12-23)"
       },
       "closure": null,
-      "residual": "A passing run does not establish the cause. Keep unresolved until it is reproduced or enough later runs pass; reopen the inference on any recurrence.",
+      "residual": "The inferred race is closed at its wait. The original failure was not reproduced, so the cause stays inferred; reopen on recurrence.",
       "related": [],
       "history": [
         {
           "date": "2026-12-22",
           "status": "unresolved",
           "note": "1.0.19 WS1 09fde2e5: one observation; cause inferred, not reproduced"
+        },
+        {
+          "date": "2026-12-23",
+          "status": "unresolved",
+          "note": "release reconciliation: the wait is in place since 53c30067 and passed there; cause still inferred, not blocking"
         }
       ]
     },
@@ -5721,11 +5855,11 @@
         "gate9-packets/1.0.19-ws1-ci/ci-logs/"
       ],
       "correction": {
-        "commit": null,
-        "description": "Test step matching the inferred cause, assertions unchanged: choose() waits one painted frame after each key press"
+        "commit": "53c3006702e2df458bf04ecccf535b0837d69dcf",
+        "description": "choose() of help-contextual-navigation.spec.js paints each key press before the next; the same pacing added to settings-contextual-navigation.spec.js with the 1.0.19 release candidate"
       },
       "closure": null,
-      "residual": "A passing run does not establish the cause. Keep unresolved until it is reproduced or enough later runs pass; reopen the inference on any recurrence. The same key-press shape in settings-contextual-navigation and section-navigator-endpoints is unchanged.",
+      "residual": "Cause inferred, not reproduced; reopen on recurrence. section-navigator-endpoints has the same key-press shape, unchanged.",
       "related": [
         "br-help-compact-hit-unclipped"
       ],
@@ -5734,13 +5868,18 @@
           "date": "2026-12-22",
           "status": "unresolved",
           "note": "1.0.19 WS1 09fde2e5: one observation; cause inferred, not reproduced"
+        },
+        {
+          "date": "2026-12-23",
+          "status": "unresolved",
+          "note": "release reconciliation: paced since 53c30067 and passed there; the Settings twin paced now; not blocking"
         }
       ]
     },
     {
       "id": "br-1019-statistics-period-arrow-before-focus",
       "title": "Statistics period menu: no option had focus after ArrowDown, seen once",
-      "status": "unresolved",
+      "status": "established-test-defect",
       "kind": "unknown",
       "domain": "browser",
       "members": [
@@ -5749,69 +5888,238 @@
           "signature_id": "sha256:0bc21a10ccd46cd2b167ce80fc2e9f196a1c3934713fc65bad723cc47ca5b8ee"
         }
       ],
-      "design": "Observed: after the menu was visible and ArrowDown was pressed, no period option had focus (undefined at line 250). The language change under test was never reached. Whether the test or the product caused it is not proven",
+      "design": "Defective wait: the test pressed ArrowDown once the menu was visible. The menu takes focus on its chosen period in the popover's toggle event, a task after it is shown (ui-statistics.js bindPeriodControl)",
       "cause": {
-        "classification": "Inferred, not reproduced: ui-statistics.js focuses the first option in the popover's toggle event, which can arrive after the menu is visible, and the test waits only for visibility",
-        "confidence": "medium"
+        "classification": "test race, reproduced: with ArrowDown pressed before the toggle event arrives, focus is still on the control and dataset.period is undefined, exactly as in CI; waiting for the focused chosen period removes it, also with the event held back 600 ms",
+        "confidence": "established"
       },
       "materiality": "One observation, run 51207870366/1, shard 3/11 (202 of 203 passed). It did not reproduce in the classifier's bounded isolated runs, so the anchor was not run",
-      "rationale": "Unresolved: neither a proven test defect nor a proven regression. The spec and ui-statistics.js are unchanged from 9ce434d6. The case did not fail at 09fde2e5, and no anchor run exists, so it is not shown to be inherited",
+      "rationale": "The keyboard contract is valid and the product meets it: opening the menu focuses the chosen period. No person presses a key within that task. Spec and product are unchanged from 9ce434d6",
       "evidence": [
         "ledger: 51207870366/1",
         "release-1.0.19/audit/R3.md §11.3",
-        "release-1.0.19/audit/phase0/browser-runtime-51207870366.failed.log"
+        "release-1.0.19/audit/phase0/browser-runtime-51207870366.failed.log",
+        "release-1.0.19/logs/toggle-probe-2.log (release record)"
       ],
       "correction": {
         "commit": null,
-        "description": "None made"
+        "description": "localization-shell.spec.js waits for the chosen period to have focus, which it now also asserts, before ArrowDown"
       },
       "closure": null,
-      "residual": "Discriminating evidence still needed: hold the toggle event back and see whether the same signature appears. A passing run settles nothing.",
+      "residual": "Close as corrected after the 1.0.19 candidate's Browser Runtime run.",
       "related": [],
       "history": [
         {
           "date": "2026-12-22",
           "status": "unresolved",
           "note": "1.0.19 53c30067: one observation, classifier INCONCLUSIVE; cause inferred, not reproduced (AUDIT-1.0.19 A-D4)"
+        },
+        {
+          "date": "2026-12-23",
+          "status": "established-test-defect",
+          "note": "reproduced with the toggle event held back; corrected at the wait"
         }
       ]
     },
     {
       "id": "br-1019-settings-section-sweep-45s",
-      "title": "Settings section sweep reached its 45 s limit before the reduced-motion step, seen once",
-      "status": "unresolved",
-      "kind": "unknown",
+      "title": "Settings and Help navigator sweeps: one test's work reached the 45 s limit",
+      "status": "established-test-defect",
+      "kind": "intermittent",
       "domain": "browser",
       "members": [
         {
           "case_id": "settings-contextual-navigation.spec.js › a new section opens at its top while the one leaving keeps its place, and an edit keeps the section where it is",
           "signature_id": "sha256:7ee5b6c32b6d7a6dc23b366b12696c5be0454f94b7a5ce591dff89237d7f8887"
+        },
+        {
+          "case_id": "settings-contextual-navigation.spec.js › a new section opens at its top while the one leaving keeps its place, and an edit keeps the section where it is",
+          "signature_id": "sha256:661febe121a79efe067f96a3478d6c25152ea2a1dd67c225870d61e6354c22ba"
+        },
+        {
+          "case_id": "help-contextual-navigation.spec.js › with web fonts, the Help edge preview clicked again and again at one point chooses the next section each time, both ways, and the end section snaps while the content slides",
+          "signature_id": "sha256:7ee5b6c32b6d7a6dc23b366b12696c5be0454f94b7a5ce591dff89237d7f8887"
         }
       ],
-      "design": "Observed: the whole test reached its 45 s limit while waiting for motion to end (line 1127). Its checks at 1000 px and 390 px had passed; the reduced-motion check was not reached. No product statement was found false",
+      "design": "One test swept 1000 px, 390 px and reduced motion (29-47 s on hosted runners). Its siblings that sweep several widths came to 40-48 s",
       "cause": {
-        "classification": "Inferred: too little time for a long sweep. The limit that fired was the test's, not the wait's own 8 s. A slowdown caused by the candidate is not excluded",
-        "confidence": "low"
+        "classification": "test budget, not a candidate slowdown: the case also reached 45 s on 5f502d42, which is 1.0.18 with only packaging images changed (46.6 s), and took 44.8 s on efa218ba. In the failing 1.0.19 run it was 1.11 times its v1.0.18 duration, the median of the other 27 cases of the same file was also 1.11; at 09fde2e5 (1.0.19) it took 29.1 s",
+        "confidence": "high"
       },
-      "materiality": "One observation, run 51207870366/1, shard 5/11 (167 of 168 passed). No isolated and no anchor run was started (about 922 s needed, 146 s left): there is no reproduction evidence either way",
-      "rationale": "Unresolved: neither a proven test defect nor a proven regression. The case did not fail at 09fde2e5, but Settings scripts and styles changed in 1.0.19, also between the two commits. The shard took 19.0 minutes here and 14.5 at 09fde2e5",
+      "materiality": "Two executions on two source lines (51207870366/1, 50429845184/1); the Help sibling once (50429857819/1, Playwright 1.65 branch)",
+      "rationale": "Same mechanism and correction as br-1018-settings-780-floor-sweep-budget: bounded work a test under the unchanged 45 s default, every assertion kept",
       "evidence": [
         "ledger: 51207870366/1",
         "release-1.0.19/audit/R3.md §11.3",
-        "release-1.0.19/audit/phase0/browser-runtime-51207870366.failed.log"
+        "release-1.0.19/audit/phase0/browser-runtime-51207870366.failed.log",
+        "ledger: 50429845184/1, 50429857819/1",
+        "durations: browser-executed results.json of runs 50342411253, 50410008037, 50425452922, 50429857819, 50429845184, 50737352866, 51180728350, 51207870366"
       ],
       "correction": {
         "commit": null,
-        "description": "None made"
+        "description": "settings-contextual-navigation.spec.js: the section sweep is three tests (1000 px, 390 px, 390 px with reduced motion), the repeated edge click one width a test, the reclaimed place two widths a test; help-contextual-navigation.spec.js: the repeated edge click one width a test. Local: 3.8-17.2 s each"
       },
       "closure": null,
-      "residual": "Discriminating evidence still needed: this case's duration on 9ce434d6 and on the candidate, on one machine. Giving it more time without that would hide a slowdown.",
-      "related": [],
+      "residual": "Close as corrected after the 1.0.19 candidate's Browser Runtime run.",
+      "related": [
+        "br-1018-settings-780-floor-sweep-budget",
+        "br-1018-settings-window-slide-motion-unsettled"
+      ],
       "history": [
         {
           "date": "2026-12-22",
           "status": "unresolved",
           "note": "1.0.19 53c30067: one observation, classifier INCONCLUSIVE; cause inferred, not reproduced (AUDIT-1.0.19 A-D4)"
+        },
+        {
+          "date": "2026-12-23",
+          "status": "established-test-defect",
+          "note": "also failed on unmodified 1.0.18 source; durations compared across eight runs; split"
+        }
+      ]
+    },
+    {
+      "id": "py-1019-event-loop-delay-single-slow-line",
+      "title": "Event-loop delay case: a second slow-request line",
+      "status": "established-test-defect",
+      "kind": "intermittent",
+      "domain": "pytest",
+      "members": [
+        {
+          "case_id": "tests/test_qualification_request_timing.py::test_event_loop_delay_is_written",
+          "signature_id": "sha256:0a9faf5134cab0c2267dd38f0761412f1b5f06c59925f2a64a0a1fb89113ab74"
+        }
+      ],
+      "design": "Defective oracle: it required exactly one slow-request line, although its first request may also be slow (over the 150 ms the fixture sets) on a starved runner",
+      "cause": {
+        "classification": "by source reading: the case makes two requests, each logs at most one line, and the failure is more than one line, so the first request was logged as slow, which is what the product is for",
+        "confidence": "established"
+      },
+      "materiality": "One execution, 50429857821/1, on a branch that changes only the browser lockfile",
+      "rationale": "The invariant is that the blocking request is named once and the loop delay is recorded; an extra true line does not break it",
+      "evidence": [
+        "ledger: 50429857821/1"
+      ],
+      "correction": {
+        "commit": null,
+        "description": "test_qualification_request_timing.py: exactly one line for GET /api/block, and the longest recorded delay is at least 300 ms"
+      },
+      "closure": null,
+      "residual": "Close as corrected after the 1.0.19 candidate's Tests run.",
+      "related": [],
+      "history": [
+        {
+          "date": "2026-12-23",
+          "status": "established-test-defect",
+          "note": "found in dependency-branch runs by the 1.0.19 release reconciliation"
+        }
+      ]
+    },
+    {
+      "id": "br-1018-downloads-table-scrolls-at-1560",
+      "title": "Downloads desktop geometry: the table or page scrolled sideways once at 1560 px, dark",
+      "status": "unresolved",
+      "kind": "unknown",
+      "domain": "browser",
+      "members": [
+        {
+          "case_id": "desktop-table-geometry.spec.js › Downloads keeps every column, whole, through the desktop with either sidebar",
+          "signature_id": "sha256:e918a1e28659353ccd02f81d5f83cb634ddf0b080e43bd156062158b2a809afb"
+        }
+      ],
+      "design": "The invariant is valid. Whether the measurement was early or the layout really overflowed is not established",
+      "cause": {
+        "classification": "Unknown. 1600 to 1560 px keeps the full sidebar, so its width transition is not involved; the read waits two frames for the table fitters. Not reproduced",
+        "confidence": "low"
+      },
+      "materiality": "One execution, 50429845184/1, on 1.0.18 source; it passed in both 1.0.19 runs (51180728350, 51207870366). A person would at worst see a sideways scrollbar",
+      "rationale": "Does not block 1.0.19: one unreproduced observation on the previous release, spec unchanged since, no evidence of a 1.0.19 regression; no change is made on a guess",
+      "evidence": [
+        "ledger: 50429845184/1"
+      ],
+      "correction": null,
+      "closure": null,
+      "residual": "Cause unknown; investigate on recurrence with the trace.",
+      "related": [],
+      "history": [
+        {
+          "date": "2026-12-23",
+          "status": "unresolved",
+          "note": "found in dependency-branch runs by the 1.0.19 release reconciliation"
+        }
+      ]
+    },
+    {
+      "id": "br-dependency-branch-playwright-166",
+      "title": "Playwright 1.66 branch: two layout cases fail",
+      "status": "unresolved",
+      "kind": "unknown",
+      "domain": "browser",
+      "members": [
+        {
+          "case_id": "localization-foundation.spec.js › L24b: 320px: Japanese and Arabic keep the whole Dashboard name in the header and dock; Japanese and Korean break lines as their scripts do",
+          "signature_id": "sha256:5dda85a3b931ee9002499a2824504d5c1d07a88b4b053a711a63c11d50e6a435"
+        },
+        {
+          "case_id": "mobile-shell-framework.spec.js › handheld shell, open runtime (every capability) › crossing 779/780px: one navigation at a time, and an open sheet closes rather than outliving its shell",
+          "signature_id": "sha256:99d99d15fa4568c16c8c2a1679413a3986b5ddf74c2525c5d63427fa32246c04"
+        }
+      ],
+      "design": "Not assessed: valid under the pinned Playwright 1.65.2",
+      "cause": {
+        "classification": "Possibly the newer Chromium of Playwright 1.66; not established",
+        "confidence": "low"
+      },
+      "materiality": "One execution, 50429857819/1, on a dependency branch that did not land",
+      "rationale": "Does not block 1.0.19: the release pins 1.65.2, where both cases pass; must be settled before that update is taken",
+      "evidence": [
+        "ledger: 50429857819/1"
+      ],
+      "correction": null,
+      "closure": null,
+      "residual": "Settle with the Playwright update.",
+      "related": [],
+      "history": [
+        {
+          "date": "2026-12-23",
+          "status": "unresolved",
+          "note": "found in dependency-branch runs by the 1.0.19 release reconciliation"
+        }
+      ]
+    },
+    {
+      "id": "infra-dependency-branch-browser-install",
+      "title": "Browser Runtime 9/11 on a dependency branch: the browser packages did not install",
+      "status": "deferred-nonblocking",
+      "kind": "infrastructure",
+      "domain": "infrastructure",
+      "members": [
+        {
+          "case_id": "job:browser-runtime.yml:browser-runtime 9/11",
+          "signature_id": "sha256:ec0dc0d49f9538cef3bf0ef438b78182d254d512f4c7a89a5b7ae5815e5620c0"
+        }
+      ],
+      "design": "No test ran in that shard; its inventory job failed for want of its results",
+      "cause": {
+        "classification": "apt ended with exit 100 while installing the browser packages (job log)",
+        "confidence": "high"
+      },
+      "materiality": "One execution, 50737352866/1",
+      "rationale": "Runner package installation, outside the product and its tests",
+      "evidence": [
+        "ledger: 50737352866/1"
+      ],
+      "correction": null,
+      "closure": {
+        "rationale": "The runner failed to install packages before any test; nothing in the product or its tests to correct."
+      },
+      "residual": "Nothing to correct in the product or its tests.",
+      "related": [],
+      "history": [
+        {
+          "date": "2026-12-23",
+          "status": "deferred-nonblocking",
+          "note": "found in dependency-branch runs by the 1.0.19 release reconciliation"
         }
       ]
     }

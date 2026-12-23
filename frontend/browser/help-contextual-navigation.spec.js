@@ -935,15 +935,16 @@ test('the Help window slides only when a choice moves it, the same way as the pa
  * every move. Where the window then shows the first or last section, choosing
  * it puts the selector in its end arrangement at once (no selector slide;
  * its travel action gone, its place the window's) while the content
- * viewport slides as for any choice. */
+ * viewport slides as for any choice. One width a run: both in one test came to
+ * 40-48s on hosted runners, at the suite's 45s default. */
 for (const fonts of ['web fonts', 'fallback fonts']) {
-  test(`with ${fonts}, the Help edge preview clicked again and again at one point chooses the next section each time, both ways, and the end section snaps while the content slides`, async ({page}) => {
-    await openHelp(page, 1920, {fallbackFonts: fonts === 'fallback fonts'});
-    const order = (await header(page)).order;
-    const n = order.length;
-    const under = point => page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest('[data-tab]')?.dataset.tab ?? null, [point.x, point.y]);
-    const rows = [];
-    for (const width of [780, 1100]) {
+  for (const width of [780, 1100]) {
+    test(`with ${fonts}, the Help edge preview clicked again and again at one point chooses the next section each time, both ways, and the end section snaps while the content slides, at ${width}px`, async ({page}) => {
+      await openHelp(page, 1920, {fallbackFonts: fonts === 'fallback fonts'});
+      const order = (await header(page)).order;
+      const n = order.length;
+      const under = point => page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest('[data-tab]')?.dataset.tab ?? null, [point.x, point.y]);
+      const rows = [];
       await resize(page, width);
       for (const dir of ['forward', 'backward']) {
         const step = dir === 'forward' ? 1 : -1;
@@ -989,10 +990,10 @@ for (const fonts of ['web fonts', 'fallback fonts']) {
         if (width === 780) await page.locator('#view-help .dp-help-master-header').screenshot({
           path: `test-results/checkpoint-help-navigator-repeat-${fonts.split(' ')[0]}-${dir}-780.png`});
       }
-    }
-    expect(await page.evaluate(() => window.__dpEnds)).toEqual([]);
-    test.info().annotations.push({type: `one point, repeated (${fonts})`, description: rows.join('; ')});
-  });
+      expect(await page.evaluate(() => window.__dpEnds)).toEqual([]);
+      test.info().annotations.push({type: `one point, repeated (${fonts})`, description: rows.join('; ')});
+    });
+  }
 }
 
 /* A quick choice of a shown end section, made while a slide of the selector

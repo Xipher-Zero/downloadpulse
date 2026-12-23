@@ -353,7 +353,13 @@ async function choose(page, id) {
   } else {
     await selected(page).focus();
     const key = k > at.index ? 'ArrowRight' : 'ArrowLeft';
-    for (let step = 0; step < Math.abs(k - at.index); step += 1) await page.keyboard.press(key);
+    // One step at a time, each on screen before the next: a press made before
+    // the last one's frame is painted is judged from the window still shown
+    // (as choose() of help-contextual-navigation.spec.js).
+    for (let step = 0; step < Math.abs(k - at.index); step += 1) {
+      await page.keyboard.press(key);
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    }
   }
   await expect(selected(page)).toHaveAttribute('data-tab', id);
   await expect(page.locator(`#view-settings [data-panel="${id}"]`)).toBeVisible();
@@ -664,7 +670,8 @@ test('at the 780px floor, where the end pair cannot fit even trimmed (the hosted
 });
 
 for (const fonts of ['web fonts', 'fallback fonts']) {
-  test(`with ${fonts}, a Previous or Next that is gone takes no room: the window grows into its place, the list fills it, and the control stays where it is`, async ({page}) => {
+  // Two widths a run: all four in one test came to 43s on hosted runners, at the suite's 45s default.
+  for (const widths of [[780, 900], [1100, 1200]]) test(`with ${fonts}, a Previous or Next that is gone takes no room: the window grows into its place, the list fills it, and the control stays where it is, at ${widths.join(' and ')}px`, async ({page}) => {
     await openSettings(page, 1920, {fallbackFonts: fonts === 'fallback fonts'});
     const order = (await header(page)).order;
     const n = order.length;
@@ -672,7 +679,7 @@ for (const fonts of ['web fonts', 'fallback fonts']) {
     // cut, so both actions are there. (At 1300px, with the room the inset shell
     // gives the header since af5496ef, the window shows the first section whole
     // and First is rightly gone: section-navigator-endpoints covers that.)
-    for (const width of [780, 900, 1100, 1200]) {
+    for (const width of widths) {
       await resize(page, width);
       const at = k => `${order[k]} at ${width}px`;
       // Between the ends: both actions, each over one end of the strip, the
@@ -915,15 +922,16 @@ test(`${SLIDES}: a quick return turns back with it, and rapid choices end on the
  * every move. Where the window then shows the first or last section, choosing
  * it puts the selector in its end arrangement at once (no selector slide;
  * its travel action gone, its place the window's) while the content
- * viewport slides as for any choice. */
+ * viewport slides as for any choice. One width a run: both in one test came to
+ * 40-48s on hosted runners, at the suite's 45s default. */
 for (const fonts of ['web fonts', 'fallback fonts']) {
-  test(`with ${fonts}, the Settings edge preview clicked again and again at one point chooses the next section each time, both ways, and the end section snaps while the content slides`, async ({page}) => {
-    await openSettings(page, 1920, {fallbackFonts: fonts === 'fallback fonts'});
-    const order = (await header(page)).order;
-    const n = order.length;
-    const under = point => page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest('[data-tab]')?.dataset.tab ?? null, [point.x, point.y]);
-    const rows = [];
-    for (const width of [780, 1100]) {
+  for (const width of [780, 1100]) {
+    test(`with ${fonts}, the Settings edge preview clicked again and again at one point chooses the next section each time, both ways, and the end section snaps while the content slides, at ${width}px`, async ({page}) => {
+      await openSettings(page, 1920, {fallbackFonts: fonts === 'fallback fonts'});
+      const order = (await header(page)).order;
+      const n = order.length;
+      const under = point => page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest('[data-tab]')?.dataset.tab ?? null, [point.x, point.y]);
+      const rows = [];
       await resize(page, width);
       for (const dir of ['forward', 'backward']) {
         const step = dir === 'forward' ? 1 : -1;
@@ -969,10 +977,10 @@ for (const fonts of ['web fonts', 'fallback fonts']) {
         if (width === 780) await page.locator('#view-settings .dp-settings-master-header').screenshot({
           path: `test-results/checkpoint-settings-navigator-repeat-${fonts.split(' ')[0]}-${dir}-780.png`});
       }
-    }
-    expect(await page.evaluate(() => window.__dpEnds)).toEqual([]);
-    test.info().annotations.push({type: `one point, repeated (${fonts})`, description: rows.join('; ')});
-  });
+      expect(await page.evaluate(() => window.__dpEnds)).toEqual([]);
+      test.info().annotations.push({type: `one point, repeated (${fonts})`, description: rows.join('; ')});
+    });
+  }
 }
 
 /* A quick choice of a shown end section, made while a slide of the selector
@@ -1051,8 +1059,10 @@ test('the presentation changing keeps the section, its panel, an unsent edit and
  * last one was scrolled: by a tab, Previous / Next, the keyboard, or two
  * choices in a row, with and without motion. The section leaving keeps its
  * place while it slides away (it is kept, drawn where it stood), and an edit
- * within a section keeps that section where it is. */
-test('a new section opens at its top while the one leaving keeps its place, and an edit keeps the section where it is', async ({page}) => {
+ * within a section keeps that section where it is. One width a run, and without
+ * motion a third: all in one test came to 29-47s on hosted runners (1.0.18 and
+ * 1.0.19 alike), at the suite's 45s default. */
+for (const [width, motion] of [[1000, true], [390, true], [390, false]]) test(`a new section opens at its top while the one leaving keeps its place, and an edit keeps the section where it is, at ${width}px${motion ? '' : ' with reduced motion'}`, async ({page}) => {
   await openSettings(page, 1000, {fallbackFonts: true});
   const deck = '#view-settings .dp-settings-scroll';
   const order = await page.evaluate(() => [...new Set([...document.querySelectorAll('#view-settings .dp-settings-tabs:not(.dp-motion-still) [data-tab]')].map(tab => tab.dataset.tab))]);
@@ -1075,64 +1085,65 @@ test('a new section opens at its top while the one leaving keeps its place, and 
   const nextControl = () => page.locator('#view-settings .dp-settings-nav-end[data-settings-end="next"]:visible').first();
   // A window short enough that neighbouring sections scroll.
   const size = async width => { await page.setViewportSize({width, height: 700}); await settle(page); };
-  for (const width of [1000, 390]) {
+  // Without motion: at once, from the top.
+  if (!motion) {
+    await page.emulateMedia({reducedMotion: 'reduce'});
     await size(width);
-    // A deep section whose next one is deep too, so an inherited place would show.
     const deep = {};
     for (const id of order) { await choose(page, id); deep[id] = await depth(); }
-    const start = order.slice(0, -1).sort((a, b) => Math.min(deep[b], deep[order[order.indexOf(b) + 1]]) - Math.min(deep[a], deep[order[order.indexOf(a) + 1]]))[0];
-    const following = order[order.indexOf(start) + 1];
-    expect(Math.min(deep[start], deep[following]), `${width}px: two deep neighbours`).toBeGreaterThan(40);
-    const ways = {
-      tab: () => choose(page, following),
-      next: () => nextControl().click(),
-      keyboard: async () => { await selected(page).focus(); await page.keyboard.press('ArrowRight'); },
-      twice: async () => { await selected(page).focus(); await page.keyboard.press('ArrowRight'); await page.keyboard.press('ArrowRight'); },
-    };
-    for (const [way, act] of Object.entries(ways)) {
-      await choose(page, start);
-      const scrolled = await toBottom();
-      expect(scrolled, `${width}px ${way}: scrolled down`).toBeGreaterThan(40);
-      const stood = await panel(start).evaluate(node => node.getBoundingClientRect().top);
-      await watch();
-      await act();
-      await settle(page);
-      const seen = await frames();
-      const arrived = seen.filter(frame => frame.shown && frame.shown !== start);
-      expect(arrived.length, `${width}px ${way}: the new section drawn`).toBeGreaterThan(0);
-      expect(arrived.filter(frame => frame.scroll !== 0), `${width}px ${way}: from its top in every frame`).toEqual([]);
-      const leaving = seen.filter(frame => frame.leaving === start);
-      expect(leaving.length, `${width}px ${way}: the section leaving slides`).toBeGreaterThan(0);
-      expect(leaving.filter(frame => Math.abs(frame.top - stood) > 0.5), `${width}px ${way}: where it stood`).toEqual([]);
-    }
-    // An edit within a section keeps it where it is.
+    const start = order.slice(0, -1).find(id => deep[id] > 40 && deep[order[order.indexOf(id) + 1]] > 40);
     await choose(page, start);
-    const kept = await page.locator(deck).evaluate(node => { node.scrollTop = Math.round((node.scrollHeight - node.clientHeight) / 2); return node.scrollTop; });
-    const field = await page.locator(deck).evaluate((node, id) => {
-      const view = node.getBoundingClientRect();
-      const input = [...node.querySelectorAll(`[data-panel="${id}"] input[type="number"], [data-panel="${id}"] input[type="text"]`)]
-        .find(each => { const box = each.getBoundingClientRect(); return !each.disabled && box.height && box.top > view.top && box.bottom < view.bottom; });
-      if (!input) return false;
-      input.focus({preventScroll: true});
-      return true;
-    }, start);
-    if (field) {
-      await page.keyboard.press('End');
-      await page.keyboard.type('1');
-      expect(await page.locator(deck).evaluate(node => node.scrollTop), `${width}px: an edit keeps the section's place`).toBe(kept);
-    }
+    await toBottom();
+    await nextControl().click();
+    await settle(page);
+    expect(await page.locator(deck).evaluate(node => node.scrollTop), 'reduced motion: from its top').toBe(0);
+    return;
   }
-  // Without motion: at once, from the top.
-  await page.emulateMedia({reducedMotion: 'reduce'});
-  await size(390);
+  await size(width);
+  // A deep section whose next one is deep too, so an inherited place would show.
   const deep = {};
   for (const id of order) { await choose(page, id); deep[id] = await depth(); }
-  const start = order.slice(0, -1).find(id => deep[id] > 40 && deep[order[order.indexOf(id) + 1]] > 40);
+  const start = order.slice(0, -1).sort((a, b) => Math.min(deep[b], deep[order[order.indexOf(b) + 1]]) - Math.min(deep[a], deep[order[order.indexOf(a) + 1]]))[0];
+  const following = order[order.indexOf(start) + 1];
+  expect(Math.min(deep[start], deep[following]), `${width}px: two deep neighbours`).toBeGreaterThan(40);
+  const ways = {
+    tab: () => choose(page, following),
+    next: () => nextControl().click(),
+    keyboard: async () => { await selected(page).focus(); await page.keyboard.press('ArrowRight'); },
+    twice: async () => { await selected(page).focus(); await page.keyboard.press('ArrowRight'); await page.keyboard.press('ArrowRight'); },
+  };
+  for (const [way, act] of Object.entries(ways)) {
+    await choose(page, start);
+    const scrolled = await toBottom();
+    expect(scrolled, `${width}px ${way}: scrolled down`).toBeGreaterThan(40);
+    const stood = await panel(start).evaluate(node => node.getBoundingClientRect().top);
+    await watch();
+    await act();
+    await settle(page);
+    const seen = await frames();
+    const arrived = seen.filter(frame => frame.shown && frame.shown !== start);
+    expect(arrived.length, `${width}px ${way}: the new section drawn`).toBeGreaterThan(0);
+    expect(arrived.filter(frame => frame.scroll !== 0), `${width}px ${way}: from its top in every frame`).toEqual([]);
+    const leaving = seen.filter(frame => frame.leaving === start);
+    expect(leaving.length, `${width}px ${way}: the section leaving slides`).toBeGreaterThan(0);
+    expect(leaving.filter(frame => Math.abs(frame.top - stood) > 0.5), `${width}px ${way}: where it stood`).toEqual([]);
+  }
+  // An edit within a section keeps it where it is.
   await choose(page, start);
-  await toBottom();
-  await nextControl().click();
-  await settle(page);
-  expect(await page.locator(deck).evaluate(node => node.scrollTop), 'reduced motion: from its top').toBe(0);
+  const kept = await page.locator(deck).evaluate(node => { node.scrollTop = Math.round((node.scrollHeight - node.clientHeight) / 2); return node.scrollTop; });
+  const field = await page.locator(deck).evaluate((node, id) => {
+    const view = node.getBoundingClientRect();
+    const input = [...node.querySelectorAll(`[data-panel="${id}"] input[type="number"], [data-panel="${id}"] input[type="text"]`)]
+      .find(each => { const box = each.getBoundingClientRect(); return !each.disabled && box.height && box.top > view.top && box.bottom < view.bottom; });
+    if (!input) return false;
+    input.focus({preventScroll: true});
+    return true;
+  }, start);
+  if (field) {
+    await page.keyboard.press('End');
+    await page.keyboard.type('1');
+    expect(await page.locator(deck).evaluate(node => node.scrollTop), `${width}px: an edit keeps the section's place`).toBe(kept);
+  }
 });
 
 test('below 780px the handheld header is one row with the same compact navigator', async ({page}) => {

@@ -1,5 +1,61 @@
 # Changelog
 
+## [1.0.19] — See each file in a download, and delete its files when you remove it
+
+### Added
+
+- **See the files of a download without leaving the list.** A download with several files can be
+  opened in place, on Downloads and in Download Activity on the Dashboard. Each file shows its name,
+  progress and status, and what it is waiting for.
+- **Remove can delete the downloaded files too.** When you remove a download, you can tick **Also
+  delete downloaded files**. The box is never ticked for you, and without it finished files stay in
+  your folder as before.
+  - DownloadPulse deletes only files it can confirm are the ones it downloaded. It keeps a file that
+    has changed, and one that another download still uses or may be using. The message afterwards says
+    how many files were deleted, kept or already gone.
+  - A User can delete downloaded files only when no other account ever requested them. Where that is not
+    certain, the box is not shown, and the download can still be removed without deleting its files. An
+    Admin is not held to this, but files another download needs are kept for an Admin too.
+- **A file's status explains itself.** In a download's details, point at a file's status to read what
+  it means and what the file is waiting for.
+- **An offer to switch on a premium service that works.** When the connection of a premium service that
+  is switched off is verified, DownloadPulse asks whether to activate it.
+- **Bulgarian.** DownloadPulse is now available in 20 languages. The Bulgarian translation was made and
+  checked by AI; no native speaker has reviewed it yet.
+
+### Changed
+
+- **A busy server no longer uses up a file's retries.** While the server a file comes from answers
+  only that it is getting too many requests or connections right now, the file waits and asks again
+  automatically, at a limited pace and never sooner than the server allows. Any other failure is handled as before.
+  - This waiting has no time limit. It also applies when Download Error Retries is 0. To end it, pause or
+    remove the download.
+- **A number and its unit stand together** in the middle of a number field, in every supported browser.
+
+### Fixed
+
+- **Another link to the same file can rescue it after its retries run out.** When one of a download's
+  links is confirmed to be the same file only after that file has used up its automatic retries, the file
+  now continues from that link, as long as the download itself has not ended.
+- **A busy server no longer ends the check of a merged download.** A download shown as **Consolidated ·
+  Match pending** is checked again later, instead of never, when the server was too busy to answer.
+
+### Known limitations
+
+- **Downloads that already failed stay as they are.** Updating does not restart a download that ran out
+  of retries in an earlier version. Use **Retry** on it where that is offered.
+- **A merged download can stay unverified.** If an earlier version lost track of which file it was merged
+  with, 1.0.19 cannot restore that. If its file is later merged into another download, the automatic check
+  stops until you use **Retry**.
+
+### Upgrading
+
+- **Make a backup before you upgrade.** Starting 1.0.18 or earlier on data that 1.0.19 has used is not
+  supported. Make a backup and save it (**Save Backup**) to a place outside DownloadPulse's data folder.
+  Keep it private: it contains your accounts and settings. To go back, set aside the data folder 1.0.19
+  used, start the earlier version with a new, empty data folder, then add the saved backup (**Add
+  Backup**) and restore it. Backups made with 1.0.18 restore in 1.0.19.
+
 ## [1.0.18] — A mirror joins a download only when its content matches
 
 ### Changed
