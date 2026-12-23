@@ -455,7 +455,8 @@ class AggregateLifecycleOutcome:
     artifacts: tuple
 
 
-def active_execution_progress_sql(transfer_scope: str, *, reconstruction_only: bool = False) -> str:
+def active_execution_progress_sql(transfer_scope: str, *, reconstruction_only: bool = False,
+                                  per_artifact: bool = False) -> str:
     """THE one read of in-flight execution progress that is not DP material.
 
     A current, authorized writer's executor progress (running, or paused --
@@ -470,7 +471,8 @@ def active_execution_progress_sql(transfer_scope: str, *, reconstruction_only: b
     checkpointed into canonical progress, so it has no second lane.
     ``reconstruction_only`` keeps the DESTINATION_AWARE writers alone (what a
     source switch abandons). ``transfer_scope`` is a SQL predicate over
-    ``f.torrent_id``; one row per transfer: ``transfer_id``,
+    ``f.torrent_id``; one row per transfer (``per_artifact``: per file, also
+    naming its ``artifact_id``): ``transfer_id``,
     ``execution_completed``, ``execution_total``, and the facts
     ``active_execution_projection`` decides a percentage from: how many
     writers, how many still acquiring, how many state an exact byte total,
@@ -502,7 +504,7 @@ def active_execution_progress_sql(transfer_scope: str, *, reconstruction_only: b
     # current writer: it keeps showing the progress it had established
     # (``TransferRepository.execution`` keeps it), never a false 0% (WS3.2).
     states = "'running'" if reconstruction_only else "'running', 'paused', 'unknown'"
-    return f"""SELECT f.torrent_id AS transfer_id,
+    return f"""SELECT f.torrent_id AS transfer_id,{" f.id AS artifact_id," if per_artifact else ""}
             SUM(MAX(0, COALESCE(json_extract(e.progress, '$.completed_bytes'), 0))) AS execution_completed,
             SUM(MAX(0, COALESCE(json_extract(e.progress, '$.total_bytes'), 0))) AS execution_total,
             COUNT(*) AS execution_writers,
@@ -521,7 +523,7 @@ def active_execution_progress_sql(transfer_scope: str, *, reconstruction_only: b
         WHERE e.state IN ({states}) AND e.authorized = 1
           AND {not_yet_material}
           AND ({transfer_scope})
-        GROUP BY f.torrent_id"""
+        GROUP BY {"f.id" if per_artifact else "f.torrent_id"}"""
 
 
 def active_execution_projection(row, prefix: str = "") -> tuple[float | None, str | None]:
@@ -4810,17 +4812,22 @@ class TransferRepository:
         return {str(row["root_id"]) for row in rows}
 
     @staticmethod
-    async def _replacement_held_artifacts(db, transfer_ids) -> frozenset[int]:
+    async def _replacement_held_artifacts(db, transfer_ids, artifact_ids=None) -> frozenset[int]:
         """Inside the caller's session, set-oriented: the unfinished artifacts
         of ``transfer_ids`` that ``_route_replacement_admission`` HOLDS -- an
         artifact of a root request (a member's own artifact is governed by its
         decomposition generation instead, ``_decomposition_admission``) whose
         selected candidate's every origin is a root an operator switched since
         -- so they wait for that root's new provider, not for an executor.
-        One query for any number of transfers."""
+        One query for any number of transfers. ``artifact_ids`` (a page of
+        them) asks about those alone: nothing else is read or answered."""
         ids = [int(item) for item in transfer_ids]
-        if not ids:
+        page = None if artifact_ids is None else [int(item) for item in artifact_ids]
+        if not ids or page == []:
             return frozenset()
+        # The page's own rows lead; ``+`` keeps the transfer's index out of it.
+        scope = f"f.torrent_id IN ({','.join('?' * len(ids))})" if page is None else (
+            f"f.id IN ({','.join('?' * len(page))}) AND +f.torrent_id IN ({','.join('?' * len(ids))})")
         rows = await db.fetchall(
             f"""SELECT f.id FROM download_files f
                JOIN transfer_requests fr ON fr.id=f.request_id AND fr.parent_id IS NULL
@@ -4829,10 +4836,10 @@ class TransferRepository:
                JOIN canonical_candidate_origins o ON o.binding_id=b.id
                JOIN transfer_requests r ON r.id=o.request_id
                LEFT JOIN route_attempt_provenance op ON op.resolution_attempt_id=o.resolution_attempt_id
-               WHERE f.torrent_id IN ({",".join("?" * len(ids))}) AND f.status NOT IN ('completed','deleted')
+               WHERE {scope} AND f.status NOT IN ('completed','deleted')
                GROUP BY f.id
                HAVING COUNT(*)=SUM(CASE WHEN {_SWITCH_SUBJECT_ORIGIN} AND {_OWN_TRANSFER} AND {_SWITCHED_AFTER_ORIGIN}
-                   THEN 1 ELSE 0 END)""", tuple(ids))
+                   THEN 1 ELSE 0 END)""", (*(page or ()), *ids))
         return frozenset(int(row["id"]) for row in rows)
 
     async def member_landing_possible(self, root_id: str) -> bool:

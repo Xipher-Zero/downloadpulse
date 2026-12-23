@@ -8,7 +8,7 @@ catalogs, metadata, validator rules, census, glossary and the language-choice co
 **Status.**
 - **All 19 targets are `supported`**: the product owner activated the first 18 together on 2026-11-11, once
   the language choice had landed, and added Bulgarian in 1.0.19. English stays `canonical`; `en-XA` and `ar-XB` stay test-only `pseudo`.
-- All 19 catalogs are complete: **3923 of 3923** messages each, current against the English and
+- All 19 catalogs are complete: **3924 of 3924** messages each, current against the English and
   reviewed; the strict check of every supported locale (`validate.mjs --release`) passes on the
   repository's own manifest.
 - **The language choice** (`LOCALIZATION.md` §5) -- each account's own in My Account and the installation
@@ -157,7 +157,7 @@ The isolated qualification of the same lifecycle with real catalogs is D2/D3 in 
 
 | # | Requirement | Evidence |
 |---|---|---|
-| V1 | All 19 catalogs are complete and current: 3923/3923 messages, 0 missing, 0 stale, 0 extra | `validate.mjs --release` and `--json`; the catalog test (§3) |
+| V1 | All 19 catalogs are complete and current: 3924/3924 messages, 0 missing, 0 stale, 0 extra | `validate.mjs --release` and `--json`; the catalog test (§3) |
 | V2 | Every message is reviewed for the current English and current text. All 270 critical keys are back-translated and compared in every language | Same (0 unreviewed, 0 without a back-translation, ×19) |
 | V3 | Every termbase covers all 31 concepts; 0 open findings; every rendering identical to English has a recorded reason | Same |
 | V4 | The release check refuses missing, stale and un-back-translated critical text, with per-key diagnostics | Isolated copy with all 18 `supported` (2026-11-11): passes unchanged; refuses each of three broken copies |
@@ -231,7 +231,7 @@ owner decided the activation without one.
 
 ## 8. Per-language matrix
 
-Every target: 3923/3923 messages, current and reviewed; 270/270 critical keys back-translated; termbase
+Every target: 3924/3924 messages, current and reviewed; 270/270 critical keys back-translated; termbase
 31/31; `--complete` passes; no 320 px page-title or dock truncation (Chromium); status **`supported`**
 (activated 2026-11-11; Bulgarian in 1.0.19); AI-only review (A9). D1–D3 verified on the activated manifest; D4 not tested
 (accepted).

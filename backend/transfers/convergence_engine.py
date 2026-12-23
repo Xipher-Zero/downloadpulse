@@ -31,7 +31,7 @@ from transfers.models import (
     ExecutionSubject, ExecutorRuntimeCapability, MaterializationAdmissionKind, Ownership,
     OutcomeKind, PauseIntent, ResolutionAttempt, ResolutionResult, ResourceState, TransferOutcome, TransferState,
 )
-from transfers.policy import RecoveryAction, TERMINAL_TRANSFER_STATES, failure_signature
+from transfers.policy import RecoveryAction, TERMINAL_TRANSFER_STATES, failure_signature, remote_source_pressure
 from transfers.recovery_execution import SOURCE_ATTACHED_WAKE, RecoveryClaim, RecoveryTrigger, trigger_authority
 from transfers.size_evidence import reported_sizes_compatible
 
@@ -419,6 +419,24 @@ class TransferEngine(_QualifiedTransferEngine):
             retirement_reason=retirement_reason,
         )
 
+    async def _waited_out_refusal(self, artifact: Artifact, error: NormalizedError) -> str | None:
+        """The identity of the renewal due when the selected candidate's own
+        stated lifetime ended while the file waited out a remote-pressure
+        refusal, else ``None``. Once for each refusal: a renewal that failed,
+        or brought material no attempt could use in time, is new evidence and
+        takes the ordinary expiry path, as does an expiry the source reports."""
+        candidate = self._candidate(artifact)
+        if (error.category != Category.CANDIDATE_EXPIRED or error.stage != Stage.CANDIDATE_PREPARATION
+                or artifact.state == "refresh_pending" or candidate is None
+                or not self._candidate_past_expiry(candidate)):
+            return None
+        _refusals, attempt = await self.repository.source_refusals(artifact.id, str(candidate.id))
+        if attempt is None:
+            return None
+        identity = f"waited-out:{attempt}"
+        stored = await self.repository.recovery_context(artifact.id)
+        return None if identity in str(stored.get("last_refresh_decision_id") or "") else identity
+
     async def _decide_and_apply(
         self,
         claim: RecoveryClaim,
@@ -449,7 +467,18 @@ class TransferEngine(_QualifiedTransferEngine):
         occurrence = f"{claim.generation}/{refused_candidate}" if refused_candidate is not None else None
         failure_identity = self._failure_identity(artifact, error, observed, occurrence=occurrence)
         completed_bytes = observed.progress.completed_bytes if observed is not None else 0
-        if count_failure:
+        renewal = await self._waited_out_refusal(artifact, error)
+        refusal: TransferOutcome | None = None
+        if renewal is not None:
+            # The candidate's lifetime ended while it only waited: a renewal,
+            # not a failure -- one for each refusal waited out.
+            failure_identity = renewal
+        elif count_failure and remote_source_pressure(error):
+            # The source refuses for now: transparent to every failure and
+            # refresh budget. This attempt's outcome is recorded with the
+            # decision about it, once (``record_phase3_decision``).
+            refusal = TransferOutcome(OutcomeKind.FAILURE, error)
+        elif count_failure:
             _failures, _refreshes, consumed = await self.repository.record_source_failure_once(
                 artifact.id, error, failure_identity,
             )
@@ -480,6 +509,7 @@ class TransferEngine(_QualifiedTransferEngine):
             executor_ready=False if force_executor_not_ready else context.executor_ready,
             storage_ready=False if force_storage_not_ready else context.storage_ready,
             input_required=current.state == "input_required",
+            expired_while_waiting=renewal is not None,
             # A fact, not a decision: only bytes the executor itself reported
             # for this attempt. A missing observation, or one synthesized
             # because the executor could not report (UNKNOWN/ABSENT), carries a
@@ -495,6 +525,7 @@ class TransferEngine(_QualifiedTransferEngine):
         if undelayed and decision.quiescence_reason == "retry_backoff":
             decision = replace(decision, retry_at=self.clock(), quiescence_reason=None, wake_condition=None)
         decision_id = f"{current.id}:{context.recovery_epoch}:{failure_identity}:{decision.action.value}"
+        attempt_id = artifact.execution.attempt_id if artifact.execution else None
         if not await self.repository.record_phase3_decision(
             claim,
             decision_id=decision_id,
@@ -502,6 +533,9 @@ class TransferEngine(_QualifiedTransferEngine):
             reason=decision.reason,
             error=error,
             completed_bytes=completed_bytes,
+            outcome=refusal,
+            attempt_id=attempt_id,
+            occurrence=attempt_id or f"{current.id}:{context.recovery_epoch}:{failure_identity}",
         ):
             return False, decision.action.value, decision.reason, False
         applied = await self._apply_recovery_decision(
@@ -1728,6 +1762,7 @@ class TransferEngine(_QualifiedTransferEngine):
                 claim,
                 decision_id,
                 limit=max(1, self.policy.refreshes_per_recovery_epoch),
+                spends_budget=decision.spends_refresh_budget,
             ):
                 if next_index is not None:
                     return await self._apply_recovery_decision(

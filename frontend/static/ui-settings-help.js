@@ -392,6 +392,7 @@
         ]},
         {heading: 'help.topic.heading.recovery', list: [
           'help.topic.disk_recovery.recovery.download_error_retries',
+          'help.howitworks.when_something_fails.server_refuses_now',
           'help.topic.disk_recovery.recovery.stalled_download_timeout',
         ]},
       ],

@@ -24776,6 +24776,14 @@
     }
    ]
   },
+  "help.howitworks.when_something_fails.server_refuses_now": {
+   "source": "ba30bd7b50c26baa",
+   "translation": "735b63ad5a2be387",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
   "help.howitworks.when_something_fails.problem_one_service": {
    "source": "c532bd588551eb81",
    "translation": "1eef84b53d9c0811",

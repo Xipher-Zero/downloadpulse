@@ -237,6 +237,8 @@ class TransferEngine(_QualifiedTransferEngine):
             executor_ready=executor_ready,
             storage_ready=bool(self.dispatch_permitted),
             quota_held_until=await self._quota_held_until(artifact, candidate),
+            source_refusals=(await self.repository.source_refusals(artifact.id, str(candidate.id)))[0]
+            if candidate is not None else 0,
         )
 
     async def _quota_held_until(self, artifact: Artifact, candidate) -> float | None:

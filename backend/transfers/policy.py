@@ -61,8 +61,13 @@ _MANDATORY_WAIT_CATEGORIES = frozenset({Category.RATE_LIMITED, Category.CONCURRE
 _MANDATORY_WAIT_RETRYABILITY = frozenset({
     Retryability.BACKOFF, Retryability.AFTER_REAUTH, Retryability.AFTER_RESOURCE_CHANGE,
 })
-# Waiting on remote capacity never grows the retry delay past this exponent.
-_CAPACITY_BACKOFF_STEPS = 32
+# Waiting on remote pressure never grows the retry delay past this exponent, and
+# the durable attempts read to count its refusals never exceed it.
+REMOTE_PRESSURE_BACKOFF_STEPS = 32
+# The shortest wait between two asks of a source that refuses for now, whatever
+# the retry settings: waiting may be unlimited, so its cadence may never be
+# zero. ``TransferPolicy.retry_delay``'s own default, used only as a floor.
+REMOTE_PRESSURE_MIN_INTERVAL = 5.0
 
 
 def remote_source_capacity(error: NormalizedError) -> bool:
@@ -77,6 +82,24 @@ def remote_source_capacity(error: NormalizedError) -> bool:
     account's own concurrency limit is a provider fact (``Domain.PROVIDER``) and
     keeps its ordinary bounded budget."""
     return error.domain == Domain.NETWORK and error.category == Category.CONCURRENCY_LIMITED
+
+
+def remote_source_pressure(error: NormalizedError) -> bool:
+    """The source refuses this execution only for now, and says so: it is at
+    its own capacity (``remote_source_capacity``), or it rate-limits requests.
+
+    Like capacity, that is not evidence against the candidate or its route: the
+    file waits, at a bounded cadence and for as long as the source says so, and
+    the refusal neither spends nor resets a recovery budget
+    (``TransferPolicy.recover``). Every fact must be stated by the reporter --
+    the remote source as origin, retry after waiting, temporary -- so a rate
+    limit of unknown permanence keeps the ordinary bounded budget. A provider's
+    or an account's limit (``Domain.PROVIDER``) is never this, nor is a refusal
+    outside execution, where resolution's own bounded retries apply."""
+    return remote_source_capacity(error) or (
+        error.domain == Domain.NETWORK and error.category == Category.RATE_LIMITED
+        and error.stage == Stage.EXECUTION and error.origin == Origin.REMOTE_SOURCE
+        and error.retryability == Retryability.BACKOFF and error.permanence == Permanence.TEMPORARY)
 
 
 # A source route that is permanently unusable as submitted. Intrinsically so:
@@ -319,6 +342,13 @@ class RecoveryContext:
     # When the selected source's provider quota hold lets it be asked again
     # (``TransferRepository.quota_hold_until``); ``None`` while no hold applies.
     quota_held_until: float | None = None
+    # Remote-pressure refusals (``remote_source_pressure``) the selected
+    # candidate's latest attempts ended with, in a row and without progress
+    # between them. Evidence of its own: never part of the failure counts above.
+    source_refusals: int = 0
+    # The selected candidate's stated lifetime ended while it only waited out
+    # such a refusal: nothing refused the candidate itself.
+    expired_while_waiting: bool = False
 
 
 @dataclass(frozen=True)
@@ -328,6 +358,9 @@ class RecoveryDecision:
     retry_at: float | None = None
     quiescence_reason: str | None = None
     wake_condition: str | None = None
+    # A refresh that renews a candidate nothing refused is not a recovery
+    # attempt and leaves the refresh budget as it is.
+    spends_refresh_budget: bool = True
 
     @property
     def automatic(self) -> bool:
@@ -406,6 +439,14 @@ class TransferPolicy:
         if error.retry_after_seconds is not None:
             delay = max(delay, float(error.retry_after_seconds))
         return max(0.0, delay)
+
+    def _pressure_delay(self, error: NormalizedError, refusals: int) -> float:
+        """How long to leave a source that refuses for now: doubling from the
+        retry delay to its ceiling, never under the minimum interval, and never
+        earlier than the source itself asked for, even past that ceiling."""
+        steps = min(max(1, int(refusals)), REMOTE_PRESSURE_BACKOFF_STEPS) - 1
+        delay = min(self.max_retry_delay, max(self.retry_delay, REMOTE_PRESSURE_MIN_INTERVAL) * 2 ** steps)
+        return max(REMOTE_PRESSURE_MIN_INTERVAL, delay, float(error.retry_after_seconds or 0))
 
     @staticmethod
     def _zero_progress_without_mandatory_wait(error: NormalizedError, context: RecoveryContext) -> bool:
@@ -518,6 +559,11 @@ class TransferPolicy:
                 quiescence_reason="recovery_exhausted", wake_condition="operator_retry",
             )
         if error.category in _EXPIRY_CATEGORIES:
+            if context.expired_while_waiting and context.can_refresh:
+                return RecoveryDecision(
+                    RecoveryAction.REFRESH_CANDIDATE, "pressure_wait_renewal", retry_at=now,
+                    spends_refresh_budget=False,
+                )
             if can_refresh:
                 return RecoveryDecision(
                     RecoveryAction.REFRESH_CANDIDATE, "candidate_expired_refresh", retry_at=now,
@@ -532,14 +578,18 @@ class TransferPolicy:
             )
 
         no_progress = max(context.consecutive_no_progress_failures, context.same_signature_failures)
-        if remote_source_capacity(error):
-            if no_progress >= max(1, self.same_candidate_no_progress_limit) and context.has_alternate:
+        if remote_source_pressure(error):
+            # No budget ends this wait: only different evidence does.
+            capacity = remote_source_capacity(error)
+            if context.source_refusals >= max(1, self.same_candidate_no_progress_limit) and context.has_alternate:
                 return RecoveryDecision(
-                    RecoveryAction.TRY_ALTERNATE_CANDIDATE, "remote_capacity_alternate", retry_at=now,
+                    RecoveryAction.TRY_ALTERNATE_CANDIDATE,
+                    "remote_capacity_alternate" if capacity else "rate_limited_alternate", retry_at=now,
                 )
-            retry_at = now + self._delay(error, min(max(1, no_progress), _CAPACITY_BACKOFF_STEPS))
+            retry_at = now + self._pressure_delay(error, context.source_refusals)
             return RecoveryDecision(
-                RecoveryAction.BACKOFF, "remote_capacity_wait", retry_at=retry_at,
+                RecoveryAction.BACKOFF, "remote_capacity_wait" if capacity else "rate_limited_backoff",
+                retry_at=retry_at,
                 quiescence_reason="retry_backoff", wake_condition=f"retry_at:{retry_at}",
             )
         if error.category in _RECONCILE_CATEGORIES:
@@ -627,7 +677,7 @@ class TransferPolicy:
             if attempts >= max(1, self.max_attempts) and has_alternate:
                 return RetryDecision(Recovery.TRY_ALTERNATE_CANDIDATE, now)
             return RetryDecision(Recovery.RETRY, now + self._delay(error, min(max(1, attempts),
-                                                                             _CAPACITY_BACKOFF_STEPS)))
+                                                                             REMOTE_PRESSURE_BACKOFF_STEPS)))
         if error.retryability == Retryability.UNKNOWN:
             if attempts >= max(1, self.max_attempts):
                 if has_alternate:

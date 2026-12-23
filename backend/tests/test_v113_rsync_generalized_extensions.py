@@ -242,13 +242,12 @@ def test_a_source_servers_capacity_refusal_never_spends_the_recovery_budget():
     assert remote_source_capacity(error)
     delays = []
     for failures in (0, 1, 2, 3, 10, 10_000):
-        decision = policy.recover(error, RecoveryContext(consecutive_no_progress_failures=failures,
-                                                         same_signature_failures=failures), 0.0)
+        decision = policy.recover(error, RecoveryContext(source_refusals=failures), 0.0)
         assert (decision.action, decision.reason) == (RecoveryAction.BACKOFF, "remote_capacity_wait")
         assert decision.automatic and decision.quiescence_reason == "retry_backoff"
         delays.append(decision.retry_at)
     assert delays == sorted(delays) and max(delays) == 300
-    moved = policy.recover(error, RecoveryContext(consecutive_no_progress_failures=2, has_alternate=True), 0.0)
+    moved = policy.recover(error, RecoveryContext(source_refusals=2, has_alternate=True), 0.0)
     assert moved.action == RecoveryAction.TRY_ALTERNATE_CANDIDATE
     # The resolution stage (discovery against a full server) waits the same way.
     resolution = _capacity(stage=Stage.RESOLUTION)

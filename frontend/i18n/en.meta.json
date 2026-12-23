@@ -19201,6 +19201,12 @@
    "owner": "frontend/static/ui-help-page.js",
    "criticality": "normal"
   },
+  "help.howitworks.when_something_fails.server_refuses_now": {
+   "category": "long-form-help",
+   "context": "Help: a list item, shown in the Field Manual (How It Works → When something fails) and in a Settings card's help dialog (Disk Space & Recovery → Recovery), after the items about automatic retries.",
+   "owner": "frontend/static/ui-help-page.js",
+   "criticality": "normal"
+  },
   "help.howitworks.when_something_fails.problem_one_service": {
    "category": "long-form-help",
    "context": "Field Manual (the Help page), How It Works → When something fails: a list item. Bold words name the interface's own labels and places; use the words the interface itself shows. Some passages have several wordings, each shown only to the readers it fits; translate each as a whole.",

@@ -1,0 +1,110 @@
+/* A transfer's files in place beneath its row (ui-transfer-files.js), in
+   Downloads and the Dashboard's Download Activity. */
+
+/* The chevron, at the inline end of the name: the line's own height, its
+   target reaching past it, so no row is taller for having one. It points to
+   the reading end while closed and down while open, as the Activity Log's. */
+.dp-files-toggle {
+  position: relative;
+  flex: 0 0 18px;
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  margin-block: -2px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text2);
+  cursor: pointer;
+}
+.dp-files-toggle::before {
+  content: "";
+  position: absolute;
+  inset: -5px;
+}
+.dp-files-toggle:hover {
+  color: var(--text);
+  background: color-mix(in srgb, var(--surface2) 80%, var(--text) 20%);
+}
+.dp-files-toggle svg {
+  width: 14px;
+  height: 14px;
+  transition: transform .15s ease;
+}
+.dp-files-toggle[aria-expanded="true"] svg { transform: rotate(90deg); }
+[dir="rtl"] .dp-files-toggle[aria-expanded="false"] svg { transform: scaleX(-1); }
+@media (prefers-reduced-motion: reduce) {
+  .dp-files-toggle svg { transition: none; }
+}
+
+/* The list: bounded by the window, scrolled within itself. Its width is the
+   row's, whatever a name's length (inline-size containment). */
+:is(#dash-tbody, #t-tbody) > .dp-files-row > td {
+  padding: 0 14px 10px !important;
+  white-space: normal;
+}
+.dp-files {
+  contain: inline-size;
+  box-sizing: border-box;
+  max-height: min(324px, 45vh, var(--dp-files-room, 324px));
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  overflow-anchor: none;      /* its height never changes as pages come: nothing to correct */
+  border: 1px solid var(--dp-table-row-border);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--surface2) 55%, transparent);
+}
+:is(.dp-files, .dp-files-toggle):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.dp-files-note {
+  margin: 0;
+  padding: 11px 12px;
+  color: var(--text2);
+  font-size: 12px;
+}
+.dp-files-note[hidden] { display: none; }
+.dp-files-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+/* One file, a fixed 48px (ui-transfer-files.js ROW): a badge and its reason fit. */
+.dp-files-list > li {
+  box-sizing: border-box;
+  height: 48px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 190px) minmax(0, 170px);
+  align-items: center;
+  column-gap: 14px;
+  padding: 0 12px;
+  overflow: hidden;
+}
+.dp-files-list > li + li { border-top: 1px solid var(--dp-table-row-border); }
+.dp-files-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: start;
+  font-size: 12px;
+}
+.dp-files-progress .prog { min-width: 0; margin: 0; }
+.dp-files-progress .prog-line { flex-wrap: nowrap; overflow: hidden; white-space: nowrap; }
+/* The transfer's row has the one rate and estimate. */
+:is(#dash-tbody, #t-tbody) .dp-files-progress .prog-tail { display: none; }
+/* A badge's glow shows past its column; a reason kept for screen readers alone
+   (a narrow table) stays within it. */
+.dp-files-status { position: relative; min-width: 0; overflow: clip; overflow-clip-margin: 14px; }
+@media (max-width: 779px) {
+  .dp-files-list > li {
+    grid-template-columns: minmax(0, 1fr) 72px auto;
+    column-gap: 10px;
+    padding: 0 8px;
+  }
+  .dp-files { scroll-margin-bottom: 84px; }      /* clear of the dock */
+  .dp-files-progress .prog-words { display: none; }
+}

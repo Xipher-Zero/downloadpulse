@@ -1782,10 +1782,13 @@ function transferTitle(t) {
  * The name truncates first; the count keeps its whole figure. */
 function transferNameLine(t, nameMarkup) {
   const count = Number(t && t.link_count);
-  if (!Number.isInteger(count) || count < 2) return nameMarkup;
-  const label = esc(DPI18n.t('transfer.link_count', {count}));
-  return '<div class="dp-transfer-name-line"><span class="dp-link-count" role="img" aria-label="' + label +
-    '" data-tooltip="' + label + '">' + esc(DPI18n.number(count)) + '</span>' + nameMarkup + '</div>';
+  // After the name: the files' disclosure, where the transfer has several (ui-transfer-files.js).
+  const files = window.DPTransferFiles?.toggleMarkup(t) || '';
+  const links = Number.isInteger(count) && count > 1;
+  if (!links && !files) return nameMarkup;
+  const label = links ? esc(DPI18n.t('transfer.link_count', {count})) : '';
+  return '<div class="dp-transfer-name-line">' + (links ? '<span class="dp-link-count" role="img" aria-label="' + label +
+    '" data-tooltip="' + label + '">' + esc(DPI18n.number(count)) + '</span>' : '') + nameMarkup + files + '</div>';
 }
 function fmtTransferRate(bps, rollover) {
   const speed = Number(bps);

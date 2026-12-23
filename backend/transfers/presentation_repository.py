@@ -1120,6 +1120,8 @@ class TransferRepository(_CanonicalTransferRepository):
             # members in ``artifact_mappings``. What the settlement is shown
             # as is ``consolidation_presentation`` alone.
         result["retained_bytes"] = total_retained
+        # How many files it actually has, as ``transfer_files`` lists them.
+        result["actual_file_count"] = len(voting_presentations)
         result["active_execution_progress"], result["active_execution_basis"] = active_execution_projection(
             execution_row)
         if str(result.get("status") or "").lower() == "completed":
@@ -1197,6 +1199,70 @@ class TransferRepository(_CanonicalTransferRepository):
             )
             result["execution_contributors"] = await self.execution_contributors(transfer_id)
         return result
+
+    async def transfer_files(self, transfer_id: int, *, offset: int, limit: int,
+                             capacity_only_blocked_ids=frozenset()) -> dict | None:
+        """One bounded page of a transfer's actual files, for the lists'
+        read-only disclosure; ``None`` when there is no such transfer.
+
+        A file is a canonical artifact (``canonical_artifact_membership_sql``),
+        in artifact order: never a link, mirror, alias or association. Each
+        carries only its identity, name, the same status Details gives it
+        (``recovery_presentation``), the failure that status names with its
+        real schedule (``failure_selection`` over this file alone; the
+        category only, never the error's words) and progress from its own
+        facts alone: verified material of its own size, and its own writer's
+        in-flight figure. What is not known stays ``None``. The number of
+        reads is fixed, whatever the number of files."""
+        async with get_db() as db:
+            transfer = await db.fetchone(
+                """SELECT t.id,COALESCE((SELECT paused FROM transfer_pause_intents WHERE torrent_id=t.id),0) AS paused,
+                          EXISTS(SELECT 1 FROM transfer_input_challenges WHERE transfer_id=t.id) AS challenged,
+                          (SELECT COUNT(*) FROM download_files f
+                            WHERE f.torrent_id=t.id AND """ + canonical_artifact_membership_sql() + """) AS total
+                     FROM torrents t WHERE t.id=?""", (transfer_id,))
+            if transfer is None:
+                return None
+            rows = await db.fetchall(
+                "SELECT f.id,f.filename,f.status,f.size_bytes,f.size_knowledge,CASE WHEN json_valid(f.normalized_error)"
+                " THEN json_extract(f.normalized_error,'$.category') END AS error_category,"
+                + ",".join(f"rs.{key}" for key in ARTIFACT_PRESENTATION_SNAPSHOT_KEYS)
+                + """ FROM download_files f LEFT JOIN artifact_recovery_state rs ON rs.artifact_id=f.id
+                     WHERE f.torrent_id=? AND """ + canonical_artifact_membership_sql()
+                + " ORDER BY f.id LIMIT ? OFFSET ?", (transfer_id, limit, offset))
+            ids = [int(row["id"]) for row in rows]
+            held = await self._replacement_held_artifacts(db, (transfer_id,), ids)
+            material = await self._valid_material_bytes(db, ids)
+            executing = {int(row["artifact_id"]): row for row in await db.fetchall(
+                active_execution_progress_sql(f"f.id IN ({','.join('?' * len(ids))})", per_artifact=True),
+                tuple(ids))} if ids else {}
+        files = []
+        for row in rows:
+            artifact_id, size = int(row["id"]), max(0, int(row["size_bytes"] or 0))
+            shown = recovery_presentation(
+                row["status"], {key: row[key] for key in ARTIFACT_PRESENTATION_SNAPSHOT_KEYS},
+                paused=bool(transfer["paused"]), input_required=bool(transfer["challenged"]),
+                capacity_only_blocked=artifact_id in capacity_only_blocked_ids,
+                awaiting_switched_provider=artifact_id in held)
+            if str(row["status"] or "").lower() == "completed":
+                progress = 100.0
+            elif size > 0:
+                progress = min(100.0, material.get(artifact_id, 0) / size * 100.0)
+            else:
+                progress = (None if SizeKnowledge.durable(row["size_bytes"], row["size_knowledge"])
+                            == SizeKnowledge.UNKNOWN else 0.0)
+            active, basis = active_execution_projection(executing.get(artifact_id))
+            # Held by a pause or a question, it has no next attempt to name, as the transfer has none.
+            wake = None if transfer["paused"] or transfer["challenged"] else shown["wake_condition"]
+            files.append({
+                "id": artifact_id, "filename": row["filename"], "status": row["status"],
+                **{key: shown[key] for key in ("presentation_status", "presentation_label",
+                                               "presentation_badge_status", "quiescence_reason")},
+                **_failure_presentation({**shown, "wake_condition": wake},
+                                        (None, (), ((row["status"], row["error_category"]),))),
+                "progress": progress, "active_execution_progress": active, "active_execution_basis": basis,
+            })
+        return {"total": int(transfer["total"]), "offset": offset, "files": files}
 
     async def execution_contributors(self, transfer_id: int) -> list[dict] | None:
         """The sources each artifact's most recent execution attempt that

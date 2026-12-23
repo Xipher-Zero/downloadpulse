@@ -109,6 +109,31 @@ alternate, and the attaching transaction reopens recovery (`TransferRepository.r
 the policy decides again from the recorded failure, which is not counted as a new one. Where no route can be
 tried the file is exhausted again, truthfully, and a route only a provider quota holds back is waited for.
 
+**A source that refuses only for now is waited for, without a budget (DP 1.0.19).**
+`policy.remote_source_pressure(error)` is the one test: a temporary network failure a remote source answered an
+execution with, saying it gets too many requests (`rate_limited`) or connections (its capacity refusal). It reads
+canonical facts only, never a provider or executor name. Provider and account limits, quotas, authentication,
+expiry, integrity and timeouts are never it and keep their own rules.
+
+- The file waits (`recovery_wait` / `retry_backoff`) and asks again for as long as the source answers only that. No
+  attempt count or elapsed time ends it; other evidence does (a different failure, a proven alternate, completion, or
+  the operator's pause, stop or cancel). A source that never answers anything else is therefore waited for forever:
+  that is the intended limit of this rule.
+- The refusal is transparent to the genuine-failure streaks: it neither raises nor resets the no-progress,
+  same-signature, refresh or switch counts. Its own count (`RecoveryContext.source_refusals`) is read from the durable
+  attempts (`TransferRepository.source_refusals`: consecutive, same candidate, without progress), so a restart keeps
+  the cadence and there is no counter to migrate. The attempt's outcome is written with the
+  decision about it, in the one claim-fenced transaction of `record_phase3_decision`, once for the attempt.
+- `TransferPolicy._pressure_delay`: doubling from the retry delay to the ordinary ceiling, never under
+  `REMOTE_PRESSURE_MIN_INTERVAL` (a retry delay of 0 must not become a loop) and never earlier than a reported
+  Retry-After, even past the ceiling. The durable `retry_at`, the ordinary claims and the admission limit pace the
+  wakes; there is no second scheduler.
+- After `same_candidate_no_progress_limit` refusals in a row a proven alternate is used, if there is one.
+- A refusal is no reason to refresh the candidate. If its stated lifetime ends while it only waits, it is renewed once
+  for that refusal (`pressure_wait_renewal`) and the refresh budget is left as it is.
+
+A refusal while a link is still being resolved is not an execution and keeps the bounded resolution retries.
+
 **Completed material satisfies an equal standalone object, whatever its name or source (DP 1.0.14).**
 Lineage is not the only way to reach completed material. A standalone single
 object (no collection member slot; the sole material leaf of its submission)

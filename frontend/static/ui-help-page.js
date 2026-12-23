@@ -395,6 +395,7 @@ ${c.submit ? `<p ${keyed('help.using.dashboard_quick_add.quick_add')}></p>
             <ul>
               ${adminSees('download-behavior-advanced') ? `<li ${keyed('help.howitworks.when_something_fails.temporary_problem.download_behavior_advanced_shown')}></li>`
                 : `<li ${keyed('help.howitworks.when_something_fails.temporary_problem.download_behavior_advanced_hidden')}></li>`}
+              <li ${keyed('help.howitworks.when_something_fails.server_refuses_now')}></li>
               <li ${keyed('help.howitworks.when_something_fails.problem_one_service')}></li>
               <li ${keyed('help.howitworks.when_something_fails.problem_download_itself')}></li>
               <li ${keyed('help.howitworks.when_something_fails.other_sources_file')}></li>

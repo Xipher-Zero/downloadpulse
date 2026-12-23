@@ -18,12 +18,12 @@ from __future__ import annotations
 
 from db.database import get_db
 from db.event_journal import record as journal
-from transfers import journal_events as je
+from transfers import codec, journal_events as je
 from transfers._repository_base import DemandChanged
 from transfers.errors import NormalizedError
 from transfers.manual_repository import TransferRepository as _QualifiedRepository
 from transfers.models import new_identity
-from transfers.policy import failure_signature
+from transfers.policy import REMOTE_PRESSURE_BACKOFF_STEPS, failure_signature, remote_source_pressure
 from transfers.recovery_execution import RecoveryClaim, RecoveryTrigger
 
 
@@ -523,8 +523,19 @@ class TransferRepository(_QualifiedRepository):
         reason: str,
         error: NormalizedError | None = None,
         completed_bytes: int | None = None,
+        outcome=None,
+        attempt_id: str | None = None,
+        occurrence: str | None = None,
     ) -> bool:
-        """Persist structured classification + policy decision facts under the fence."""
+        """Persist structured classification + policy decision facts under the fence.
+
+        ``outcome``: what execution attempt ``attempt_id`` ended with, where the
+        decision itself records it (a refusal no failure budget counts). It is
+        written in this same transaction, so neither exists without the other
+        and a stale claim writes neither; and once for its ``occurrence`` (the
+        attempt; with none, the failure's own identity), however often that is
+        decided on, whatever was decided in between: the decision that wrote it
+        names the occurrence in its audit record (``outcome_of``)."""
         async with get_db() as db:
             await db.execute("BEGIN IMMEDIATE")
             row = await db.fetchone(
@@ -579,6 +590,16 @@ class TransferRepository(_QualifiedRepository):
                     None if previous is None else max(0, value - int(previous))
                 )
                 audit_fields["bytes_at_failure"] = value
+            if outcome is not None and await db.fetchone(
+                """SELECT 1 FROM application_events WHERE transfer_id=? AND kind='recovery_audit'
+                   AND json_extract(detail,'$.outcome_of')=? LIMIT 1""",
+                (int(row["torrent_id"]), str(occurrence)),
+            ) is None:
+                await db.execute(
+                    "INSERT INTO transfer_outcomes(transfer_id,attempt_id,kind,payload) VALUES(?,?,?,?)",
+                    (int(row["torrent_id"]), attempt_id, outcome.kind, codec.dump(outcome)),
+                )
+                audit_fields["outcome_of"] = str(occurrence)
             await self._append_recovery_audit(
                 db, int(row["torrent_id"]), claim.artifact_id, "decision", **audit_fields,
             )
@@ -730,8 +751,13 @@ class TransferRepository(_QualifiedRepository):
         decision_id: str,
         *,
         limit: int = 1,
+        spends_budget: bool = True,
     ) -> bool:
-        """Idempotently reserve the core-selected refresh exactly once."""
+        """Idempotently reserve the core-selected refresh exactly once.
+
+        ``spends_budget=False``: a renewal of a candidate nothing refused
+        (``RecoveryDecision.spends_refresh_budget``) -- reserved and audited
+        alike, the epoch's refresh budget neither asked nor spent."""
         async with get_db() as db:
             await db.execute("BEGIN IMMEDIATE")
             row = await db.fetchone(
@@ -752,20 +778,21 @@ class TransferRepository(_QualifiedRepository):
                 await db.rollback()
                 return True
             refreshes = int(row.get("recovery_refreshes") or 0)
-            if refreshes >= max(1, int(limit)):
-                await db.rollback()
-                return False
-            cursor = await db.execute(
-                """UPDATE download_files SET recovery_refreshes=recovery_refreshes+1
-                   WHERE id=? AND recovery_refreshes=?""",
-                (claim.artifact_id, refreshes),
-            )
-            if cursor.rowcount != 1:
-                await db.rollback()
-                return False
-            snapshot["candidate_refreshes"] = max(
-                int(snapshot.get("candidate_refreshes") or 0), refreshes + 1,
-            )
+            spent = refreshes
+            if spends_budget:
+                if refreshes >= max(1, int(limit)):
+                    await db.rollback()
+                    return False
+                cursor = await db.execute(
+                    """UPDATE download_files SET recovery_refreshes=recovery_refreshes+1
+                       WHERE id=? AND recovery_refreshes=?""",
+                    (claim.artifact_id, refreshes),
+                )
+                if cursor.rowcount != 1:
+                    await db.rollback()
+                    return False
+                spent = refreshes + 1
+                snapshot["candidate_refreshes"] = max(int(snapshot.get("candidate_refreshes") or 0), spent)
             snapshot["last_refresh_decision_id"] = str(decision_id)
             await self._save_recovery_snapshot(
                 db, int(row["torrent_id"]), claim.artifact_id, snapshot,
@@ -776,10 +803,35 @@ class TransferRepository(_QualifiedRepository):
                 db, int(row["torrent_id"]), claim.artifact_id, "refresh_reserved",
                 decision_id=str(decision_id),
                 last_budget_before={"failures": int(row.get("recovery_failures") or 0), "refreshes": refreshes},
-                last_budget_after={"failures": int(row.get("recovery_failures") or 0), "refreshes": refreshes + 1},
+                last_budget_after={"failures": int(row.get("recovery_failures") or 0), "refreshes": spent},
             )
             await db.commit()
         return True
+
+    async def source_refusals(self, artifact_id: int, candidate_id: str) -> tuple[int, str | None]:
+        """How many of the candidate's latest attempts, in a row, ended with a
+        remote-pressure refusal (``policy.remote_source_pressure``) and the
+        latest such attempt; ``(0, None)`` when its last one did not.
+
+        Read from the durable attempts, newest first and at most
+        ``REMOTE_PRESSURE_BACKOFF_STEPS`` of them: no counter of its own. An
+        attempt that got further than the one before it begins the row anew."""
+        async with get_db() as db:
+            rows = await db.fetchall(
+                """SELECT e.id,e.error,e.progress,p.candidate_id FROM execution_attempt_provenance p
+                   JOIN execution_attempts e ON e.id=p.execution_attempt_id
+                   WHERE p.artifact_id=? ORDER BY p.ordinal DESC LIMIT ?""",
+                (artifact_id, REMOTE_PRESSURE_BACKOFF_STEPS))
+        count, latest, newer = 0, None, None
+        for row in rows:
+            error = codec.error(row["error"])
+            if str(row["candidate_id"]) != candidate_id or error is None or not remote_source_pressure(error):
+                break
+            completed = int(codec.load(row["progress"], {}).get("completed_bytes") or 0)
+            if newer is not None and newer > completed:
+                break
+            count, latest, newer = count + 1, latest or str(row["id"]), completed
+        return count, latest
 
     async def begin_recovery_refresh(
         self,

@@ -907,6 +907,7 @@ async function fetchAndRenderTorrents() {
     torrentTotal = _total;
     const paint = () => {
       const tb = document.getElementById('t-tbody');
+      const keepFiles = window.DPTransferFiles.hold(tb);
       capacityHold = null;
       renderTorrentPagination(torrentTotal, _limit, _offset);
       // A page shown while a reorder is held is a preview: selection is kept.
@@ -919,6 +920,7 @@ async function fetchAndRenderTorrents() {
         fitTransferSummaryLines();
         syncDownloadSelectionUi();
       }
+      keepFiles();
       if (reorder) paintReorder();
       renderedTorrentPage = _requestedPage;
     };
@@ -948,7 +950,9 @@ async function fetchAndRenderTorrents() {
       endTorrentTurn(turn);
       torrentPage = renderedTorrentPage;
       if (turn.shown) replaceTorrentRows(() => {
-        document.getElementById('t-tbody').innerHTML = turn.source;
+        const tb = document.getElementById('t-tbody'), keepFiles = window.DPTransferFiles.hold(tb);
+        tb.innerHTML = turn.source;
+        keepFiles();
         fitTransferSummaryLines();
         syncDownloadSelectionUi();
       });
@@ -965,7 +969,9 @@ async function fetchAndRenderTorrents() {
       capacityHold = null;
       const rows = heldRows(hold);
       replaceTorrentRows(() => {
-        document.getElementById('t-tbody').replaceChildren(...rows);
+        const tb = document.getElementById('t-tbody'), keepFiles = window.DPTransferFiles.hold(tb);
+        tb.replaceChildren(...rows);
+        keepFiles();
         renderTorrentPagination(hold.total, hold.limit, (hold.page - 1) * hold.limit);
         fitTransferSummaryLines();
         syncDownloadSelectionUi();
@@ -1120,7 +1126,8 @@ function anchors() {
   return before === null && after === null ? null : {before_id: before, after_id: after};
 }
 function queueContinuesAfterPage() {
-  const last = document.querySelector('#t-tbody tr[data-torrent-id]:last-child');
+  // The last transfer, not the last row: an open files list stands beneath its own.
+  const last = [...document.querySelectorAll('#t-tbody > tr[data-torrent-id]')].pop();
   return !!last && last.dataset.queueMember === 'true' && torrentPage < pageCount();
 }
 function zoneRects() {

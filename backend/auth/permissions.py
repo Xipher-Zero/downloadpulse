@@ -273,6 +273,7 @@ ACTIONS: dict[str, Capability] = {
     "api.settings_validation_routes.get_bundled_legal_document": _I,
     # Transfers: read.
     "api.operational_downloads.list_operational_torrents": _R,
+    "api.operational_downloads.list_transfer_files": _R,
     "api.operational_downloads.read_root_route": _R,
     "api.operational_downloads.read_transfer_route": _R,
     "api.operational_downloads.preview_artifact_candidate": _R,

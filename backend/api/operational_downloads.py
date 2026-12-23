@@ -667,6 +667,27 @@ async def _with_access(request: Request | None, application, items: list) -> lis
     return items
 
 
+# The most files one read of a transfer's list answers.
+_FILES_PAGE_MAX = 100
+
+
+@router.get("/torrents/{torrent_id}/files")
+async def list_transfer_files(
+    torrent_id: int,
+    offset: int = Query(0, ge=0),
+    limit: int = Query(_FILES_PAGE_MAX, ge=1, le=_FILES_PAGE_MAX),
+    application: ApplicationService = Depends(get_application),
+):
+    """A page of the transfer's actual files, for a list row's read-only
+    disclosure: name, status and progress, nothing a row does not show."""
+    page = await application.repository.transfer_files(
+        torrent_id, offset=offset, limit=limit,
+        capacity_only_blocked_ids=live_admission.capacity_only_blocked_ids(getattr(application, "engine", None)))
+    if page is None:
+        raise DisplayError(404, "Transfer not found", code="transfer.not_found")
+    return page
+
+
 @router.get("/torrents")
 async def list_operational_torrents(
     status: Optional[str] = None,
@@ -763,7 +784,9 @@ async def list_operational_torrents(
         for name in ("completed", "total", "writers", "acquiring", "bytes_known", "units_known",
                      "units_completed", "units_total", "estimates_known", "estimated"):
             projected.pop(f"_execution_{name}", None)
-        projected.pop("_artifact_presentation_facts", None)
+        # How many files the transfer actually has: the same canonical members
+        # its status was just decided from (``transfer_files`` lists them).
+        projected["actual_file_count"] = len(projected.pop("_artifact_presentation_facts", None) or ())
         projected.pop("_presentation_failure", None)
         source_identity = _bounded_source_identity(projected)
         deferred_provider_id = projected.pop("_deferred_provider_id", None)
