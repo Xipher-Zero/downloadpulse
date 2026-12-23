@@ -260,7 +260,7 @@ for (const surface of SURFACES) {
 
     // Rows an owner puts back from their markup bring no second list.
     await page.evaluate(id => {
-      const body = document.getElementById(id), keep = window.DPTransferFiles.hold(body);
+      const body = document.getElementById(id), keep = window.DPFileLists.hold(body);
       body.innerHTML = body.innerHTML;
       keep();
     }, surface.body);

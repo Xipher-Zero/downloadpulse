@@ -1,4 +1,4 @@
-/* A transfer's files, in place (window.DPTransferFiles): the one owner of the
+/* A transfer's files, in place (window.DPFileLists): the one owner of the
  * chevron after a multi-file transfer's name and of the read-only list it opens
  * beneath the row, for Downloads and the Dashboard's Download Activity alike.
  *
@@ -267,5 +267,5 @@
   }));
   window.addEventListener('resize', () => everyOpen(fit), {passive: true});
 
-  window.DPTransferFiles = Object.freeze({toggleMarkup, hold});
+  window.DPFileLists = Object.freeze({toggleMarkup, hold});
 })();

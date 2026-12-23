@@ -140,7 +140,7 @@ test('the locked tunable orders give balanced rows, every row centred', async ({
   await expect(page.locator('[data-setting="media_youtube_player_clients"]')).toHaveCount(1);
 });
 
-test('Retry Delay states every fact in about a third fewer words, and its row is shorter', async ({page}) => {
+test('Retry Delay states every fact in about a third fewer words, and needs little more height than the row above', async ({page}) => {
   const OLD = 265;
   await open(page, 'downloads', 900);
   const hint = page.locator('#dp-settings-field-aria2-error-retry-delay-seconds').locator('xpath=ancestor::div[contains(@class,"dp-settings-field")][1]').locator('.form-hint');
@@ -149,10 +149,18 @@ test('Retry Delay states every fact in about a third fewer words, and its row is
   expect(text.length).toBeLessThanOrEqual(Math.round(OLD * 0.72));
   // One description, no second accessible copy of it.
   await expect(page.getByText('Plain retries double the delay', {exact: false})).toHaveCount(1);
-  // At this width the row holding it is no taller than its peers by more than a line or two.
-  const heights = await page.locator('.dp-settings-download-recovery-card .dp-settings-tuning-grid .dp-settings-field')
-    .evaluateAll(cells => cells.map(cell => cell.getBoundingClientRect().height));
-  expect(Math.max(...heights) - Math.min(...heights)).toBeLessThanOrEqual(30);
+  // At this width it needs no more height than the row above it by more than a line or two. Each setting is
+  // measured at its own height: in one row they share the tallest one's, here Download Error Retries, whose
+  // hint says more since 1.0.19.
+  const heights = await page.locator('.dp-settings-download-recovery-card .dp-settings-tuning-grid').evaluate(grid => {
+    const cells = [...grid.querySelectorAll('.dp-settings-field')];
+    for (const cell of cells) cell.style.alignSelf = 'start';
+    return Object.fromEntries(cells.map(cell => [cell.querySelector('.form-label').textContent.trim(), cell.getBoundingClientRect().height]));
+  });
+  const peers = ['Stalled Download Timeout (hours)', 'Minimum Free Disk Space (GB)', 'Resume Free Space Buffer (GB)'].map(label => heights[label]);
+  expect(heights['Retry Delay (seconds)'] - Math.max(...peers)).toBeLessThanOrEqual(30);
+  // Four lines at most for the longer hint: another sentence there is noticed.
+  expect(heights['Download Error Retries'] - Math.max(...peers)).toBeLessThanOrEqual(60);
 });
 
 /* The Automatic Extraction header as drawn. */

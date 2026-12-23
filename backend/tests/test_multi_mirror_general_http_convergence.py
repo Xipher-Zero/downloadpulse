@@ -3293,8 +3293,8 @@ async def _table_snapshot(db) -> dict:
 async def test_schema_additions_upgrade_a_pre_change_database_idempotently_without_data_loss(tmp_path, monkeypatch):
     """A faithful pre-change ``1.0.12`` database -- populated through the real
     engine with requests, artifacts, executions and a held ``exhausted``
-    request, then stripped of exactly the two new columns -- is initialized by
-    the corrected code TWICE. Both fields appear; nothing is lost, rebuilt,
+    request, then stripped of exactly the new columns and what 1.0.19 builds on
+    them -- is initialized by the corrected code TWICE. Every field appears; nothing is lost, rebuilt,
     backfilled or migrated twice; startup validation passes each time."""
     runtime = await _nominal_success_runtime(tmp_path, monkeypatch, db_name="schema-upgrade")
     runtime.target.write_bytes(b"done")
@@ -3304,13 +3304,17 @@ async def test_schema_additions_upgrade_a_pre_change_database_idempotently_witho
             """UPDATE transfer_requests SET equivalence_disposition='exhausted',equivalence_reason='dns_failure',
                 equivalence_retry_count=2""")
         await db.commit()
-        # Reproduce the deployed schema: the two additions are the ONLY schema difference.
+        before = await _table_snapshot(db)
+        # Reproduce the deployed schema: without the two additions, nor what 1.0.19 builds on one of them
+        # (its lookup indexes and trigger).
+        for name in database.LOOKUP_INDEXES:
+            await db.execute(f'DROP INDEX "{name}"')
+        await db.execute(f'DROP TRIGGER "{database.ASSOCIATION_ENDED_TRIGGER_NAME}"')
         for table, column in _NEW_COLUMNS:
             await db.execute(f'ALTER TABLE "{table}" DROP COLUMN "{column}"')
         await db.commit()
         for table, column in _NEW_COLUMNS:
             assert column not in {row["name"] for row in await db.fetchall(f'PRAGMA table_info("{table}")')}
-        before = await _table_snapshot(db)
     assert before["execution_attempts"] and before["transfer_requests"] and before["download_files"]
     with pytest.raises(RuntimeError):  # the corrected runtime refuses the pre-change schema until bootstrap runs.
         await database.validate_transfer_repository_schema()
@@ -3319,7 +3323,7 @@ async def test_schema_additions_upgrade_a_pre_change_database_idempotently_witho
         await database.init_db()
         await database.validate_transfer_repository_schema()
         async with database.get_db() as db:
-            assert await _table_snapshot(db) == before  # no data loss, no destructive rebuild, no new/lost objects.
+            assert await _table_snapshot(db) == before  # no data loss, no destructive rebuild, every object back.
             for table, column in _NEW_COLUMNS:
                 info = [row for row in await db.fetchall(f'PRAGMA table_info("{table}")') if row["name"] == column]
                 assert len(info) == 1  # present exactly once: a repeated migration neither fails nor duplicates.

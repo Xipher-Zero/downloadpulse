@@ -561,7 +561,7 @@ async def require_destruction(request: Request, repository, transfer_id: int, *,
                            if principal is not None else (False, None))
     if not permitted:
         if files and principal is not None and await destruction_permitted(principal, repository, transfer_id):
-            raise DisplayError(403, "The downloaded files cannot be deleted because another account may also have "
-                                    "requested them. Nothing was removed.", code="transfer.files_requested_by_other")
+            raise DisplayError(403, "The downloaded files cannot be deleted because another account may also have requested them. Nothing was removed.",
+                               code="transfer.files_requested_by_other")
         raise DisplayError(403, "Another account still needs this transfer; withdraw your own request instead", code="transfer.needed_by_other",)
     return expected

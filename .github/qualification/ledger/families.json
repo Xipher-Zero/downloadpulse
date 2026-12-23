@@ -5879,7 +5879,7 @@
     {
       "id": "br-1019-statistics-period-arrow-before-focus",
       "title": "Statistics period menu: no option had focus after ArrowDown, seen once",
-      "status": "established-test-defect",
+      "status": "corrected",
       "kind": "unknown",
       "domain": "browser",
       "members": [
@@ -5902,11 +5902,17 @@
         "release-1.0.19/logs/toggle-probe-2.log (release record)"
       ],
       "correction": {
-        "commit": null,
+        "commit": "ae6bbcad44ec194c59970505854533e78671fe74",
         "description": "localization-shell.spec.js waits for the chosen period to have focus, which it now also asserts, before ArrowDown"
       },
-      "closure": null,
-      "residual": "Close as corrected after the 1.0.19 candidate's Browser Runtime run.",
+      "closure": {
+        "qualification_runs": [
+          "Browser Runtime 51279306747 (ae6bbcad): the corrected cases passed; its failures are two other families"
+        ],
+        "rationale": "The corrected cases passed in the first full execution on the corrected commit.",
+        "closed_at": "2026-12-23T08:17:59Z"
+      },
+      "residual": null,
       "related": [],
       "history": [
         {
@@ -5918,13 +5924,18 @@
           "date": "2026-12-23",
           "status": "established-test-defect",
           "note": "reproduced with the toggle event held back; corrected at the wait"
+        },
+        {
+          "date": "2026-12-23",
+          "status": "corrected",
+          "note": "1.0.19 release candidate: correction ae6bbcad, passed in its first full run"
         }
       ]
     },
     {
       "id": "br-1019-settings-section-sweep-45s",
       "title": "Settings and Help navigator sweeps: one test's work reached the 45 s limit",
-      "status": "established-test-defect",
+      "status": "corrected",
       "kind": "intermittent",
       "domain": "browser",
       "members": [
@@ -5956,11 +5967,17 @@
         "durations: browser-executed results.json of runs 50342411253, 50410008037, 50425452922, 50429857819, 50429845184, 50737352866, 51180728350, 51207870366"
       ],
       "correction": {
-        "commit": null,
+        "commit": "ae6bbcad44ec194c59970505854533e78671fe74",
         "description": "settings-contextual-navigation.spec.js: the section sweep is three tests (1000 px, 390 px, 390 px with reduced motion), the repeated edge click one width a test, the reclaimed place two widths a test; help-contextual-navigation.spec.js: the repeated edge click one width a test. Local: 3.8-17.2 s each"
       },
-      "closure": null,
-      "residual": "Close as corrected after the 1.0.19 candidate's Browser Runtime run.",
+      "closure": {
+        "qualification_runs": [
+          "Browser Runtime 51279306747 (ae6bbcad): the corrected cases passed; its failures are two other families"
+        ],
+        "rationale": "The corrected cases passed in the first full execution on the corrected commit.",
+        "closed_at": "2026-12-23T08:17:59Z"
+      },
+      "residual": null,
       "related": [
         "br-1018-settings-780-floor-sweep-budget",
         "br-1018-settings-window-slide-motion-unsettled"
@@ -5975,13 +5992,18 @@
           "date": "2026-12-23",
           "status": "established-test-defect",
           "note": "also failed on unmodified 1.0.18 source; durations compared across eight runs; split"
+        },
+        {
+          "date": "2026-12-23",
+          "status": "corrected",
+          "note": "1.0.19 release candidate: correction ae6bbcad, passed in its first full run"
         }
       ]
     },
     {
       "id": "py-1019-event-loop-delay-single-slow-line",
       "title": "Event-loop delay case: a second slow-request line",
-      "status": "established-test-defect",
+      "status": "corrected",
       "kind": "intermittent",
       "domain": "pytest",
       "members": [
@@ -6001,17 +6023,28 @@
         "ledger: 50429857821/1"
       ],
       "correction": {
-        "commit": null,
+        "commit": "ae6bbcad44ec194c59970505854533e78671fe74",
         "description": "test_qualification_request_timing.py: exactly one line for GET /api/block, and the longest recorded delay is at least 300 ms"
       },
-      "closure": null,
-      "residual": "Close as corrected after the 1.0.19 candidate's Tests run.",
+      "closure": {
+        "qualification_runs": [
+          "Tests 51279306525 (ae6bbcad): the corrected case passed; its two failures are other families"
+        ],
+        "rationale": "The corrected cases passed in the first full execution on the corrected commit.",
+        "closed_at": "2026-12-23T08:08:02Z"
+      },
+      "residual": null,
       "related": [],
       "history": [
         {
           "date": "2026-12-23",
           "status": "established-test-defect",
           "note": "found in dependency-branch runs by the 1.0.19 release reconciliation"
+        },
+        {
+          "date": "2026-12-23",
+          "status": "corrected",
+          "note": "1.0.19 release candidate: correction ae6bbcad, passed in its first full run"
         }
       ]
     },
@@ -6120,6 +6153,199 @@
           "date": "2026-12-23",
           "status": "deferred-nonblocking",
           "note": "found in dependency-branch runs by the 1.0.19 release reconciliation"
+        }
+      ]
+    },
+    {
+      "id": "br-1019-drop-owner-global-replaced",
+      "title": "Dropping files or links on the window did nothing",
+      "status": "established-product-defect",
+      "kind": "deterministic",
+      "domain": "browser",
+      "members": [
+        {
+          "case_id": "drop-submit.spec.js › a Metalink 3 .metalink is refused before upload; a Metalink 4 one goes to Multimeta, never as a link list",
+          "signature_id": "sha256:ad7f510b497ccea6a91b7fb831a85a390f35f85549233df63d7b399662f0eecc"
+        },
+        {
+          "case_id": "drop-submit.spec.js › a drag that starts in the page, plain text, or a drag while a dialog is open shows nothing",
+          "signature_id": "sha256:669f30d30d35052595e5ef2181f0793e7ef80421318a9a63a51b079cd3eb3b60"
+        },
+        {
+          "case_id": "drop-submit.spec.js › a drop with nothing to add says so: an empty link drag, plain text",
+          "signature_id": "sha256:669f30d30d35052595e5ef2181f0793e7ef80421318a9a63a51b079cd3eb3b60"
+        },
+        {
+          "case_id": "drop-submit.spec.js › a mixed drop: structured files submitted one after another, a link list into Quick Add, one summary toast",
+          "signature_id": "sha256:37b016e3091a7831a20032b8c093047c6f310a399d4b8e289b4f1a2724fa7ff0"
+        },
+        {
+          "case_id": "drop-submit.spec.js › a picked file takes its turn in the same queue: it waits behind a batch waiting on a choice",
+          "signature_id": "sha256:bff26801503a08f9b42f7e0c0021b937672ee4d71430f7c734057679b27e69e0"
+        },
+        {
+          "case_id": "drop-submit.spec.js › a second drop while a batch is waiting on a choice runs after it, never alongside",
+          "signature_id": "sha256:2119fae2b7b76ca21003115cd43b4231f830d4d3446f6c2074a41616fcd4d91d"
+        },
+        {
+          "case_id": "drop-submit.spec.js › an account that cannot add downloads sees the denied overlay, and its drop submits nothing",
+          "signature_id": "sha256:949bfa8853880f8dba73773931d3e46190149cff982aaf9c60c568244ccc711b"
+        },
+        {
+          "case_id": "drop-submit.spec.js › each dropped torrent gets its own dialog and its own 120 s: the next file is submitted only once the last choice is settled",
+          "signature_id": "sha256:4e23e14849e310e68b591a1408d86da23a7f5b3a2afdc0511d60f59f23879dca"
+        },
+        {
+          "case_id": "drop-submit.spec.js › folders are refused; one private-network question for every file of one submission",
+          "signature_id": "sha256:ad7f510b497ccea6a91b7fb831a85a390f35f85549233df63d7b399662f0eecc"
+        },
+        {
+          "case_id": "drop-submit.spec.js › links dropped on Downloads land in Quick Add on the Dashboard, focused, and nothing is submitted",
+          "signature_id": "sha256:7312438bec588180a38b70b88611c11aa617a099e162d4369df63f0369cf1f8a"
+        },
+        {
+          "case_id": "drop-submit.spec.js › more than 50 files: the first 50 are taken, the rest said as skipped",
+          "signature_id": "sha256:d523b33784895bc73e3a920bb98e0ea868b425c9b015ea84f1267e59352671e9"
+        }
+      ],
+      "design": "Every case and its invariant is valid and unchanged",
+      "cause": {
+        "classification": "product defect in 30ecec14: ui-transfer-files.js assigned window.DPTransferFiles, the name app.js already gave the drop's submission owner, so submitDropped and nothingAdded no longer existed",
+        "confidence": "established"
+      },
+      "materiality": "A whole feature did nothing in the candidate; never released. 11 cases, run 51279306747/1",
+      "rationale": "Source-established; on v1.0.18 no global has two assigning files. The classifier ended INCONCLUSIVE only because 11 cases exceed its budget of 3",
+      "evidence": [
+        "ledger: 51279306747/1",
+        "release-1.0.19/logs/drop-and-lists.log (Q-24, 30 passed)"
+      ],
+      "correction": {
+        "commit": null,
+        "description": "the file lists' global is window.DPFileLists; a new contract test holds every window global to one assigning file"
+      },
+      "closure": null,
+      "residual": "Close as corrected after the next 1.0.19 candidate's run.",
+      "related": [],
+      "history": [
+        {
+          "date": "2026-12-23",
+          "status": "established-product-defect",
+          "note": "1.0.19 release candidate ae6bbcad: new family; corrected in the next candidate"
+        }
+      ]
+    },
+    {
+      "id": "br-1019-retry-delay-row-measured-its-neighbour",
+      "title": "Retry Delay height case measured the longer Download Error Retries hint",
+      "status": "established-test-defect",
+      "kind": "deterministic",
+      "domain": "browser",
+      "members": [
+        {
+          "case_id": "settings-responsive-batch.spec.js › Retry Delay states every fact in about a third fewer words, and its row is shorter",
+          "signature_id": "sha256:c7bb30b65d445ca8fffd28b34654860ac8c74ae10b5dae5c832670744c5924e2"
+        }
+      ],
+      "design": "The claim about Retry Delay's own words and height is valid; the oracle compared every cell, and cells in one row share the tallest one's height",
+      "cause": {
+        "classification": "the 1.0.19 text of Download Error Retries (audit A-D3) is four lines longer at 900 px and now sets the row height; Retry Delay is unchanged. Restoring the old text on the drawn page restores the old height",
+        "confidence": "established"
+      },
+      "materiality": "No product effect: the row is about 30 px taller at 900 px; CANDIDATE_REGRESSION 8/8 to 0/8, run 51279306747/1",
+      "rationale": "The longer sentence is an approved accuracy correction",
+      "evidence": [
+        "ledger: 51279306747/1",
+        "release-1.0.19/logs/hint-heights.log (Q-20)",
+        "release-1.0.19/logs/retry-delay-height.log (Q-21, negative control)"
+      ],
+      "correction": {
+        "commit": null,
+        "description": "Retry Delay is measured at its own height, same 30 px limit; the longer hint has its own limit. The case's title is changed with it"
+      },
+      "closure": null,
+      "residual": "Close as corrected after the next 1.0.19 candidate's run.",
+      "related": [],
+      "history": [
+        {
+          "date": "2026-12-23",
+          "status": "established-test-defect",
+          "note": "1.0.19 release candidate ae6bbcad: new family; corrected in the next candidate"
+        }
+      ]
+    },
+    {
+      "id": "py-1019-pre-change-database-kept-new-indexes",
+      "title": "Upgrade case: the emulated 1.0.12 database still had 1.0.19 indexes",
+      "status": "established-test-defect",
+      "kind": "deterministic",
+      "domain": "pytest",
+      "members": [
+        {
+          "case_id": "tests/test_multi_mirror_general_http_convergence.py::test_schema_additions_upgrade_a_pre_change_database_idempotently_without_data_loss",
+          "signature_id": "sha256:2ded4d10edc006ead0800d4a398e664fbb5b73adcfe1d96587b17d22e168c0c4"
+        }
+      ],
+      "design": "The upgrade invariant is valid; the fixture was not a faithful older database",
+      "cause": {
+        "classification": "the case drops a column that a 1.0.19 lookup index and trigger use (090f911f), which SQLite refuses",
+        "confidence": "established"
+      },
+      "materiality": "No product effect: a real older database gets its columns before the indexes and the trigger; run 51279306525/1",
+      "rationale": "Source-established from db/database.py _init_db_sqlite",
+      "evidence": [
+        "ledger: 51279306525/1",
+        "release-1.0.19/logs/schema-upgrade-case-2.log (Q-23)"
+      ],
+      "correction": {
+        "commit": null,
+        "description": "the fixture also removes the 1.0.19 indexes and trigger; the snapshot, now taken before, proves the upgrade restores them"
+      },
+      "closure": null,
+      "residual": "Close as corrected after the next 1.0.19 candidate's run.",
+      "related": [],
+      "history": [
+        {
+          "date": "2026-12-23",
+          "status": "established-test-defect",
+          "note": "1.0.19 release candidate ae6bbcad: new family; corrected in the next candidate"
+        }
+      ]
+    },
+    {
+      "id": "py-1019-refusal-split-over-two-literals",
+      "title": "A refusal sentence split over two source literals",
+      "status": "established-test-defect",
+      "kind": "deterministic",
+      "domain": "pytest",
+      "members": [
+        {
+          "case_id": "tests/test_error_codes.py::test_every_code_the_source_names_has_its_words_and_they_are_the_english_it_sends",
+          "signature_id": "sha256:ccde360374336e5a0ed7a219d6a3cfa09a7bacc13effe3b23bbb0368033b414a"
+        }
+      ],
+      "design": "The census reads one literal per refusal, the convention of every other one",
+      "cause": {
+        "classification": "source layout: the sentence of transfer.files_requested_by_other was written as two adjacent literals, of which the census reads the first",
+        "confidence": "established"
+      },
+      "materiality": "No product effect: the sent sentence and the catalog agree; run 51279306525/1",
+      "rationale": "Classifier INCONCLUSIVE only because the isolated signatures differ in form",
+      "evidence": [
+        "ledger: 51279306525/1",
+        "release-1.0.19/logs/owner-codes.log (Q-26)"
+      ],
+      "correction": {
+        "commit": null,
+        "description": "the sentence is one literal in auth/permissions.py, same words"
+      },
+      "closure": null,
+      "residual": "Close as corrected after the next 1.0.19 candidate's run.",
+      "related": [],
+      "history": [
+        {
+          "date": "2026-12-23",
+          "status": "established-test-defect",
+          "note": "1.0.19 release candidate ae6bbcad: new family; corrected in the next candidate"
         }
       ]
     }

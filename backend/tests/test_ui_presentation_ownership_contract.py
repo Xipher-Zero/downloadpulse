@@ -1,3 +1,4 @@
+import re
 from pathlib import Path
 from i18n_node import says
 
@@ -19,6 +20,18 @@ def test_retired_correction_assets_and_globals_are_absent() -> None:
     joined = "\n".join(path.read_text(encoding="utf-8") for path in STATIC.glob("*.js"))
     for token in ("DPUICorrectionBatch1", "DPUICorrectionBatch1Final", "DPUICorrectionP4Repair", "DPPresentationLoader"):
         assert token not in joined
+
+
+def test_every_global_is_assigned_by_one_owner() -> None:
+    """The scripts share one page: a second file assigning a name silently
+    replaces the first owner (the 1.0.19 candidate's file lists took the
+    window drop's name, and a drop did nothing)."""
+    owners: dict[str, set[str]] = {}
+    for path in STATIC.glob("*.js"):
+        for name in re.findall(r"\bwindow\.(\w+)\s*(?:\|\||\?\?)?=(?![=>])", path.read_text(encoding="utf-8")):
+            owners.setdefault(name, set()).add(path.name)
+    assert {"DPTransferFiles", "DPFileLists"} <= owners.keys()
+    assert {name: files for name, files in owners.items() if len(files) > 1} == {}
 
 
 def test_bounded_presentation_boot_is_ordered_and_loader_free() -> None:
@@ -331,7 +344,6 @@ def test_transfer_files_have_one_submission_owner_for_the_picker_and_the_drop() 
     # DND-01: the picker and a drop on the window submit a transfer file
     # through the one owner, app.js uploadTransferFile(file, ctx): one
     # extension-to-endpoint map, one POST of a transfer file, no second copy.
-    import re
     app = read("app.js")
     assert app.count("async function uploadTransferFile(file, ctx = {})") == 1
     assert app.count("api('POST', kind.endpoint, form, timeout)") == 2   # the request and its consented retry
