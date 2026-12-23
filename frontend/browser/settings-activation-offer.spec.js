@@ -182,20 +182,22 @@ test('a device account and Usenet offer it the same way', async ({page}) => {
   await expect.poll(() => seen.writes).toEqual([{id: 'realdebrid', body: {enabled: true, verified_configuration: 'saved-1'}}, {id: 'usenet', body: {enabled: true, verified_configuration: 'saved-1'}}]);
 });
 
-test('connecting a device account offers it when the account answers', async ({page}) => {
+test('connecting a device account offers nothing: the server switches on what it proved', async ({page}) => {
   test.slow();
   const seen = await prepare(page, {torbox: {configured: false}});
   await page.route(url => url.pathname === '/api/integrations/torbox/authorization', route => route.fulfill({json: {
     state: 'pending', user_code: 'SYNTH', verification_url: 'https://device.example/', interval: 5, expires_in: 600}}));
   await page.route(url => url.pathname === '/api/integrations/torbox/authorization/poll', route => {
-    seen.held.integrations.torbox = {...seen.held.integrations.torbox, configured: true, verified: true};
+    const {options, ...rest} = seen.held.integrations.torbox;
+    seen.held.integrations.torbox = {...rest, options: {...options, api_token_configured: true}, configured: true, verified: true, enabled: true};
     return route.fulfill({json: {state: 'connected', integration_id: 'torbox', integration: seen.held.integrations.torbox}});
   });
   await card(page, 'torbox').locator('.dp-settings-disclosure').click();
   await card(page, 'torbox').locator('[data-action="connect-torbox"]').click();
-  await expect(offer(page)).toBeVisible({timeout: 15_000});
-  await offer(page).getByRole('button', {name: 'Activate'}).click();
+  await expect(card(page, 'torbox').locator('[data-action="disconnect-torbox"]')).toBeVisible({timeout: 15_000});
   await expect(toggle(page, 'torbox')).toBeChecked();
+  await expect(page.locator('.dp-modal-overlay')).toHaveCount(0);
+  expect(seen.writes).toEqual([]);
 });
 
 test('in the setup wizard the offer opens over the service\'s view, once, and the wizard stays', async ({page}) => {

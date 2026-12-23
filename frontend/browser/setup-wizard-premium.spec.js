@@ -336,7 +336,8 @@ async function emulateAuthorization(page, id, {connect = false} = {}) {
       seen.push('poll');
       if (!connect) return route.fulfill(json({state: 'pending', user_code: 'SYNTH-CODE', verification_url: 'https://synthetic.invalid/device', interval: 5}));
       const settings = await page.evaluate(() => window.downloadPulseAuth.fetch('/api/settings').then(response => response.json()));
-      const integration = {...settings.integrations[id], configured: true, verified: true};
+      // As the server answers a proven connection: saved, verified and switched on.
+      const integration = {...settings.integrations[id], configured: true, verified: true, enabled: true, verified_configuration: 'synthetic-connection'};
       integration.options = {...integration.options, api_token_configured: true, client_id_configured: true};
       return route.fulfill(json({state: 'connected', integration_id: id, integration, email: 'synthetic@example.invalid', username: 'synthetic'}));
     }
@@ -407,11 +408,8 @@ test('P12: Connect, the code, its Copy and Cancel, then a connection and Disconn
   // Connect again; the emulated provider authorizes at its first poll.
   await card.locator('[data-action="connect-torbox"]').click();
   await expect(card.locator('[data-action="disconnect-torbox"]')).toBeVisible({timeout: 15000});
-  // The connected service is still switched off: the offer to activate it is answered first.
-  const offer = page.locator('.dp-modal-dialog[role="alertdialog"]');
-  await expect(offer.locator('.dp-modal-title')).toHaveText(await t(page, 'settings.activate.title'));
-  await offer.locator('[data-modal-cancel]').click();
-  await expect(offer).toHaveCount(0);
+  // The connection switched it on: there is nothing to offer.
+  await expect(page.locator('.dp-modal-dialog[role="alertdialog"]')).toHaveCount(0);
   // Disconnect: Services' confirmation, then at once.
   await card.locator('[data-action="disconnect-torbox"]').click();
   await page.locator('.dp-modal-dialog[role="alertdialog"] [data-modal-accept]').click();

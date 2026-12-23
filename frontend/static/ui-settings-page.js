@@ -2394,7 +2394,6 @@
       notify(t('settings.account.code_expired', {provider: name}), 'warn');
     }
     renderDeviceConnection(id);
-    if (result?.state === 'connected') void offerActivation(id);
   }
 
   async function cancelDeviceAuthorization(id, button) {
@@ -7894,15 +7893,16 @@
 
   /* A premium service the operator has just saved and proven, but that is
    * switched off, is offered its activation: once for each explicit action
-   * that got it there -- a Test or an account connection that succeeded
-   * (offerActivation), a save the server accepted as verified
-   * (offerAfterSave) -- and never for a refresh, a render or a language
-   * change, which call neither. The offer is for ONE configuration: the
-   * verified one that action left accepted, by the server's own name for it
-   * (``awaitsActivation``). Another one, verified or not, is never switched on
-   * by its answer: the state is read again once the operator answers, and the
-   * server compares the name again as it writes. What it becomes is
-   * providerEnableChanged's to write, on the card's own Enable control. */
+   * that got it there -- a Test that succeeded (offerActivation), a save the
+   * server accepted as verified (offerAfterSave); connecting an account needs
+   * none, as the server switches on what it proves there -- and never for a
+   * refresh, a render or a language change, which call neither. The offer is
+   * for ONE configuration: the verified one that action left accepted, by the
+   * server's own name for it (``awaitsActivation``). Another one, verified or
+   * not, is never switched on by its answer: the state is read again once the
+   * operator answers, and the server compares the name again as it writes. What
+   * it becomes is providerEnableChanged's to write, on the card's own Enable
+   * control. */
   function awaitsActivation(identity) {
     const accepted = state.settings?.integrations?.[identity];
     return PREMIUM_SERVICES.includes(identity) && !!accepted

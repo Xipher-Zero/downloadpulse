@@ -87,12 +87,13 @@ async def test_actual_api_drives_fake_provider_and_executor_without_native_id(ru
 async def test_delete_names_provider_removal_remove_remote_and_keeps_from_alldebrid(runtime, monkeypatch):
     """``remove_remote`` and its old name ``from_alldebrid`` both decide
     whether the provider-side copy is removed; neither given keeps the
-    default (removed); both given and disagreeing is refused untouched."""
+    default (removed); both given and disagreeing is refused untouched.
+    None of them asks for the downloaded files: those are kept."""
     application, _provider, _executor, client = runtime
     calls = []
 
-    async def delete(transfer_id, *, remote=True, expected_demand=None):
-        calls.append(remote)
+    async def delete(transfer_id, *, remote=True, expected_demand=None, files=False):
+        calls.append((remote, files))
         return {"ok": True}
 
     response = await client.post("/api/links/add", json={"links": ["https://fake.example/remote-copy"]})
@@ -104,7 +105,7 @@ async def test_delete_names_provider_removal_remove_remote_and_keeps_from_alldeb
                           ("?remove_remote=false&from_alldebrid=false", False)):
         response = await client.delete(f"/api/torrents/{transfer_id}{query}")
         assert response.status_code == 200, (query, response.text)
-        assert calls[-1] is remote, query
+        assert calls[-1] == (remote, False), query
     before = len(calls)
     response = await client.delete(f"/api/torrents/{transfer_id}?remove_remote=false&from_alldebrid=true")
     assert response.status_code == 422

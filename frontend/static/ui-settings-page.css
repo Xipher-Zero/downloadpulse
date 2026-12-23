@@ -1324,6 +1324,7 @@
    siblings rather than one overlapping the other -- and wider still where a
    language's longer unit needs it, up to its cell. */
 #view-settings .dp-settings-tuning-grid .dp-settings-field > .dp-action-field {
+  --dp-value-room: 0;
   width: fit-content;
   min-width: min(100%, 150px);
   max-width: 100%;

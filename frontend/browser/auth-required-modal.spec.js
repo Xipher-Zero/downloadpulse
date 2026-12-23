@@ -124,11 +124,14 @@ async function installFixture(page, initialItems, onSubmit) {
   return state;
 }
 
-async function openModal(page) {
+async function openModal(page, {fields = true} = {}) {
   await page.goto('/');
   const modal = page.locator('[data-dp-input-required-modal]');
   await expect(modal).toBeVisible();
   await expect(modal.locator('#dp-auth-required-title')).toHaveText('Authentication Required');
+  // The dialog takes focus with its first frame; a person types only after it.
+  // One that offers no fields has nothing to type into.
+  if (fields) await expect(modal.locator('[data-dp-auth-username]')).toBeFocused();
   return modal;
 }
 
@@ -189,7 +192,7 @@ test('a sign-in whose recipient core cannot name offers no fields and sends noth
   const item = authItem(1102, 'challenge-unknown', 1, [passwordMethod(), keyMethod()]);
   delete item.input_required.recipient;
   const fixture = await installFixture(page, [item]);
-  const modal = await openModal(page);
+  const modal = await openModal(page, {fields: false});
   await expect(modal.locator('[data-dp-auth-recipient-unknown]')).toHaveText(
     'DownloadPulse cannot tell which server would receive a sign-in for this download, so none can be entered here. Cancel the download if you did not expect this.');
   await expect(modal.locator('[data-dp-auth-username]')).toHaveCount(0);

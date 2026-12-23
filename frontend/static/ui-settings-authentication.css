@@ -463,6 +463,7 @@ body.light #view-settings .dp-settings-auth-kpi.dash-hero-stat {
 /* The hours are the field's unit inside its own border: the compound field
    and its unit, as every Settings number with a unit. */
 #view-settings .dp-settings-auth-duration-control > .dp-action-field {
+  --dp-value-room: 0;
   width: fit-content;
   min-width: min(100%, 150px);
   max-width: 100%;

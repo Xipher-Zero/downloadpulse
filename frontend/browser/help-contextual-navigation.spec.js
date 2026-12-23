@@ -313,7 +313,12 @@ async function choose(page, id) {
   } else {
     await selected(page).focus();
     const key = k > at.index ? 'ArrowRight' : 'ArrowLeft';
-    for (let step = 0; step < Math.abs(k - at.index); step += 1) await page.keyboard.press(key);
+    // One step at a time, each on screen before the next: a press made before
+    // the last one's frame is painted is judged from the window still shown.
+    for (let step = 0; step < Math.abs(k - at.index); step += 1) {
+      await page.keyboard.press(key);
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    }
   }
   await expect(selected(page)).toHaveAttribute('data-tab', id);
   await expect(page.locator(`#dp-help-panel-${id}`)).toBeVisible();

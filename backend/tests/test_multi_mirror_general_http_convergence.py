@@ -40,7 +40,7 @@ from transfers.mirrors import EvidenceContext
 from transfers.convergence_engine import TransferEngine
 from transfers.errors import Category, Domain, NormalizedError, Stage, TransferError
 from transfers.models import (
-    ArtifactFingerprint, ExecutionState, FingerprintKind, SourceIdentity, TransferProgress, TransferRequest,
+    Artifact, ArtifactFingerprint, ExecutionState, FingerprintKind, SourceIdentity, TransferProgress, TransferRequest,
     TransferState,
 )
 from transfers.policy import TransferPolicy
@@ -2512,6 +2512,13 @@ async def test_writer_barrier_is_independent_of_canonical_iteration_order(tmp_pa
     assert next(iter(observed))[1] == "range_ignored"
 
 
+def _live_owner(identity: int, name: str, *candidates) -> Artifact:
+    """A canonical owner as ``CanonicalOwnership`` hands it to ``_mapping``: the
+    production type, live (``queued``: neither completed nor exhausted)."""
+    return Artifact(id=identity, transfer_id=identity, request_id=f"request-{identity}", name=name,
+                    target=f"/download/{name}", expected_bytes=0, state="queued", candidates=tuple(candidates))
+
+
 _MAPPING_TABLE = [
     # (per-canonical behaviours, expected outcome, matched label, held, single plausible label)
     (("unresolved", "mismatch", "mismatch"), "plausible_unresolved", None, True, "unresolved-0"),
@@ -2559,11 +2566,8 @@ async def test_mapping_decision_table_is_order_independent(
 
     monkeypatch.setattr(executor, "fingerprint", fingerprint)
     canonicals = tuple(
-        SimpleNamespace(
-            id=index + 1, expected_bytes=0, label=label,
-            candidates=(providers[label].candidate(
-                "unrelated.bin" if label.startswith("mismatch") else MIRROR_FILENAME),),
-        )
+        _live_owner(index + 1, label, providers[label].candidate(
+            "unrelated.bin" if label.startswith("mismatch") else MIRROR_FILENAME))
         for index, label in enumerate(labels)
     )
     incoming = (incoming_provider.candidate(MIRROR_FILENAME),)
@@ -2573,10 +2577,10 @@ async def test_mapping_decision_table_is_order_independent(
         result = await cohorts._mapping(ordering, incoming, engine.registry)
         readings.add((
             result.outcome,
-            result.primary.label if result.matched else None,
+            result.primary.name if result.matched else None,
             cohorts._must_hold(result),
             cohorts._released_disposition(result) if not result.matched and not cohorts._must_hold(result) else None,
-            tuple(item.label for item in result.plausible),
+            tuple(item.name for item in result.plausible),
             result.evidence.reason,
         ))
     assert len(readings) == 1  # identical for every canonical iteration order.
@@ -2613,11 +2617,11 @@ async def test_candidate_order_within_a_canonical_never_masks_unresolved_proof(t
     same_source = incoming_provider.candidate(MIRROR_FILENAME)  # same source scope as the incoming route.
     unresolved = member.candidate(MIRROR_FILENAME)
     incoming = (incoming_provider.candidate(MIRROR_FILENAME),)
-    other = SimpleNamespace(id=2, expected_bytes=0, candidates=(unrelated.candidate("unrelated.bin"),))
+    other = _live_owner(2, "other", unrelated.candidate("unrelated.bin"))
 
     readings = set()
     for members in itertools.permutations((same_source, unresolved)):
-        plausible = SimpleNamespace(id=1, expected_bytes=0, candidates=tuple(members))
+        plausible = _live_owner(1, "plausible", *members)
         for ordering in itertools.permutations((plausible, other)):
             result = await cohorts._mapping(ordering, incoming, engine.registry)
             readings.add((result.outcome, cohorts._must_hold(result), result.evidence.reason,
@@ -2905,15 +2909,15 @@ async def test_evidence_context_never_changes_mapping_semantics(
 
     monkeypatch.setattr(executor, "fingerprint", fingerprint)
     canonicals = tuple(
-        SimpleNamespace(id=index + 1, expected_bytes=0, label=label, candidates=(providers[label].candidate(
-            "unrelated.bin" if label.startswith("mismatch") else MIRROR_FILENAME),))
+        _live_owner(index + 1, label, providers[label].candidate(
+            "unrelated.bin" if label.startswith("mismatch") else MIRROR_FILENAME))
         for index, label in enumerate(labels)
     )
     incoming = (incoming_provider.candidate(MIRROR_FILENAME),)
 
     def reading(result):
-        return (result.outcome, result.primary.label if result.matched else None, cohorts._must_hold(result),
-                tuple(item.label for item in result.plausible), result.evidence.kind, result.evidence.reason,
+        return (result.outcome, result.primary.name if result.matched else None, cohorts._must_hold(result),
+                tuple(item.name for item in result.plausible), result.evidence.kind, result.evidence.reason,
                 result.cardinality)
 
     uncached = reading(await cohorts._mapping(canonicals, incoming, engine.registry))

@@ -74,7 +74,7 @@ def test_how_it_works_explains_routing_failure_scope_and_controls_without_guaran
         "never assumes two files match because of their names or positions",
         "Prepare Backup Torrents", "on by default for AllDebrid, Debrid-Link, Premiumize and Real-Debrid",
         "off by default for TorBox", "A choice you already saved is kept.",
-        "Files that finished downloading stay in your folder.",
+        "<b>Files that finished downloading stay in your folder</b> unless you tick <b>Also delete downloaded files</b>",
         "Already in queue", "Consolidated",
         "What survives a restart",
         "are removed from the link before it is saved",

@@ -5306,6 +5306,436 @@
       ],
       "related": [],
       "residual": "Reopen on recurrence."
+    },
+    {
+      "id": "py-1019-mapping-owner-standins-lack-state",
+      "title": "cohorts._mapping cases built owners without a state",
+      "status": "established-test-defect",
+      "kind": "deterministic",
+      "domain": "pytest",
+      "members": [
+        {
+          "case_id": "tests/test_multi_mirror_general_http_convergence.py::test_candidate_order_within_a_canonical_never_masks_unresolved_proof",
+          "signature_id": "sha256:5e781422d488d4fd80942b1407af25953aee830011f6b68d4daab643a16c990b"
+        },
+        {
+          "case_id": "tests/test_multi_mirror_general_http_convergence.py::test_evidence_context_never_changes_mapping_semantics[behaviours0-plausible_unresolved-None-True-unresolved-0]",
+          "signature_id": "sha256:5e781422d488d4fd80942b1407af25953aee830011f6b68d4daab643a16c990b"
+        },
+        {
+          "case_id": "tests/test_multi_mirror_general_http_convergence.py::test_evidence_context_never_changes_mapping_semantics[behaviours1-plausible_unresolved-None-True-unresolved_transient-0]",
+          "signature_id": "sha256:5e781422d488d4fd80942b1407af25953aee830011f6b68d4daab643a16c990b"
+        },
+        {
+          "case_id": "tests/test_multi_mirror_general_http_convergence.py::test_evidence_context_never_changes_mapping_semantics[behaviours10-plausible_unresolved-None-True-unresolved-1]",
+          "signature_id": "sha256:5e781422d488d4fd80942b1407af25953aee830011f6b68d4daab643a16c990b"
+        },
+        {
+          "case_id": "tests/test_multi_mirror_general_http_convergence.py::test_evidence_context_never_changes_mapping_semantics[behaviours11-nonpairing-None-False-None]",
+          "signature_id": "sha256:5e781422d488d4fd80942b1407af25953aee830011f6b68d4daab643a16c990b"
+        },
+        {
+          "case_id": "tests/test_multi_mirror_general_http_convergence.py::test_evidence_context_never_changes_mapping_semantics[behaviours12-plausible_unresolved-None-True-None]",
+          "signature_id": "sha256:5e781422d488d4fd80942b1407af25953aee830011f6b68d4daab643a16c990b"
+        },
+        {
+          "case_id": "tests/test_multi_mirror_general_http_convergence.py::test_evidence_context_never_changes_mapping_semantics[behaviours2-match-match-0-False-None]",
+          "signature_id": "sha256:5e781422d488d4fd80942b1407af25953aee830011f6b68d4daab643a16c990b"
+        },
+        {
+          "case_id": "tests/test_multi_mirror_general_http_convergence.py::test_evidence_context_never_changes_mapping_semantics[behaviours3-plausible_unresolved-None-True-unresolved-1]",
+          "signature_id": "sha256:5e781422d488d4fd80942b1407af25953aee830011f6b68d4daab643a16c990b"
+        },
+        {
+          "case_id": "tests/test_multi_mirror_general_http_convergence.py::test_evidence_context_never_changes_mapping_semantics[behaviours4-ambiguous-None-False-None]",
+          "signature_id": "sha256:5e781422d488d4fd80942b1407af25953aee830011f6b68d4daab643a16c990b"
+        },
+        {
+          "case_id": "tests/test_multi_mirror_general_http_convergence.py::test_evidence_context_never_changes_mapping_semantics[behaviours5-contradictory-None-False-None]",
+          "signature_id": "sha256:5e781422d488d4fd80942b1407af25953aee830011f6b68d4daab643a16c990b"
+        },
+        {
+          "case_id": "tests/test_multi_mirror_general_http_convergence.py::test_evidence_context_never_changes_mapping_semantics[behaviours6-plausible_unresolved-None-True-unresolved-1]",
+          "signature_id": "sha256:5e781422d488d4fd80942b1407af25953aee830011f6b68d4daab643a16c990b"
+        },
+        {
+          "case_id": "tests/test_multi_mirror_general_http_convergence.py::test_evidence_context_never_changes_mapping_semantics[behaviours7-contradictory-None-False-None]",
+          "signature_id": "sha256:5e781422d488d4fd80942b1407af25953aee830011f6b68d4daab643a16c990b"
+        },
+        {
+          "case_id": "tests/test_multi_mirror_general_http_convergence.py::test_evidence_context_never_changes_mapping_semantics[behaviours8-structurally_unprovable-None-False-None]",
+          "signature_id": "sha256:5e781422d488d4fd80942b1407af25953aee830011f6b68d4daab643a16c990b"
+        },
+        {
+          "case_id": "tests/test_multi_mirror_general_http_convergence.py::test_evidence_context_never_changes_mapping_semantics[behaviours9-structurally_unprovable-None-False-None]",
+          "signature_id": "sha256:5e781422d488d4fd80942b1407af25953aee830011f6b68d4daab643a16c990b"
+        },
+        {
+          "case_id": "tests/test_multi_mirror_general_http_convergence.py::test_mapping_decision_table_is_order_independent[behaviours0-plausible_unresolved-None-True-unresolved-0]",
+          "signature_id": "sha256:5e781422d488d4fd80942b1407af25953aee830011f6b68d4daab643a16c990b"
+        },
+        {
+          "case_id": "tests/test_multi_mirror_general_http_convergence.py::test_mapping_decision_table_is_order_independent[behaviours1-plausible_unresolved-None-True-unresolved_transient-0]",
+          "signature_id": "sha256:5e781422d488d4fd80942b1407af25953aee830011f6b68d4daab643a16c990b"
+        },
+        {
+          "case_id": "tests/test_multi_mirror_general_http_convergence.py::test_mapping_decision_table_is_order_independent[behaviours10-plausible_unresolved-None-True-unresolved-1]",
+          "signature_id": "sha256:5e781422d488d4fd80942b1407af25953aee830011f6b68d4daab643a16c990b"
+        },
+        {
+          "case_id": "tests/test_multi_mirror_general_http_convergence.py::test_mapping_decision_table_is_order_independent[behaviours11-nonpairing-None-False-None]",
+          "signature_id": "sha256:5e781422d488d4fd80942b1407af25953aee830011f6b68d4daab643a16c990b"
+        },
+        {
+          "case_id": "tests/test_multi_mirror_general_http_convergence.py::test_mapping_decision_table_is_order_independent[behaviours12-plausible_unresolved-None-True-None]",
+          "signature_id": "sha256:5e781422d488d4fd80942b1407af25953aee830011f6b68d4daab643a16c990b"
+        },
+        {
+          "case_id": "tests/test_multi_mirror_general_http_convergence.py::test_mapping_decision_table_is_order_independent[behaviours2-match-match-0-False-None]",
+          "signature_id": "sha256:5e781422d488d4fd80942b1407af25953aee830011f6b68d4daab643a16c990b"
+        },
+        {
+          "case_id": "tests/test_multi_mirror_general_http_convergence.py::test_mapping_decision_table_is_order_independent[behaviours3-plausible_unresolved-None-True-unresolved-1]",
+          "signature_id": "sha256:5e781422d488d4fd80942b1407af25953aee830011f6b68d4daab643a16c990b"
+        },
+        {
+          "case_id": "tests/test_multi_mirror_general_http_convergence.py::test_mapping_decision_table_is_order_independent[behaviours4-ambiguous-None-False-None]",
+          "signature_id": "sha256:5e781422d488d4fd80942b1407af25953aee830011f6b68d4daab643a16c990b"
+        },
+        {
+          "case_id": "tests/test_multi_mirror_general_http_convergence.py::test_mapping_decision_table_is_order_independent[behaviours5-contradictory-None-False-None]",
+          "signature_id": "sha256:5e781422d488d4fd80942b1407af25953aee830011f6b68d4daab643a16c990b"
+        },
+        {
+          "case_id": "tests/test_multi_mirror_general_http_convergence.py::test_mapping_decision_table_is_order_independent[behaviours6-plausible_unresolved-None-True-unresolved-1]",
+          "signature_id": "sha256:5e781422d488d4fd80942b1407af25953aee830011f6b68d4daab643a16c990b"
+        },
+        {
+          "case_id": "tests/test_multi_mirror_general_http_convergence.py::test_mapping_decision_table_is_order_independent[behaviours7-contradictory-None-False-None]",
+          "signature_id": "sha256:5e781422d488d4fd80942b1407af25953aee830011f6b68d4daab643a16c990b"
+        },
+        {
+          "case_id": "tests/test_multi_mirror_general_http_convergence.py::test_mapping_decision_table_is_order_independent[behaviours8-structurally_unprovable-None-False-None]",
+          "signature_id": "sha256:5e781422d488d4fd80942b1407af25953aee830011f6b68d4daab643a16c990b"
+        },
+        {
+          "case_id": "tests/test_multi_mirror_general_http_convergence.py::test_mapping_decision_table_is_order_independent[behaviours9-structurally_unprovable-None-False-None]",
+          "signature_id": "sha256:5e781422d488d4fd80942b1407af25953aee830011f6b68d4daab643a16c990b"
+        }
+      ],
+      "design": "The invariants (order independence, the decision table, memoization equivalence, non-masking) are valid; the hand-made owners were not the production type",
+      "cause": {
+        "classification": "stand-in owners lacked Artifact.state, which _mapping reads since Item 1; every real owner has it",
+        "confidence": "established"
+      },
+      "materiality": "no product effect; 27 case(s), first observation, run 51180728419/1",
+      "rationale": "Source-established: CanonicalOwnership returns transfers.models.Artifact",
+      "evidence": [
+        "ledger: 51180728419/1",
+        "gate9-packets/1.0.19-ws1-ci/CLASSIFICATION.md",
+        "gate9-packets/1.0.19-ws1-ci/ci-logs/"
+      ],
+      "correction": {
+        "commit": null,
+        "description": "owners built as the production Artifact, state queued; expected outcomes unchanged"
+      },
+      "closure": null,
+      "residual": "Close as corrected after the correction's own Tests run.",
+      "related": [],
+      "history": [
+        {
+          "date": "2026-12-22",
+          "status": "established-test-defect",
+          "note": "1.0.19 WS1 09fde2e5: new family; correction in the uncommitted Gate 9 candidate"
+        }
+      ]
+    },
+    {
+      "id": "py-1019-delete-standin-without-files",
+      "title": "Delete route case: the stand-in callee lacked the files keyword",
+      "status": "established-test-defect",
+      "kind": "deterministic",
+      "domain": "pytest",
+      "members": [
+        {
+          "case_id": "tests/test_application_runtime.py::test_delete_names_provider_removal_remove_remote_and_keeps_from_alldebrid",
+          "signature_id": "sha256:e6f1c3f8e7d03879857dee9c625a80a5c0e5b7100a68a0004e38e9580f06f6fc"
+        }
+      ],
+      "design": "The remove_remote invariant is valid; the stand-in encoded the signature before Item 2",
+      "cause": {
+        "classification": "the route passes files on every call; the stand-in refused the keyword, every real callee accepts it",
+        "confidence": "established"
+      },
+      "materiality": "no product effect; 1 case(s), first observation, run 51180728419/1",
+      "rationale": "Source-established from routes.py, service.py, _engine_base.py, _repository_base.py",
+      "evidence": [
+        "ledger: 51180728419/1",
+        "gate9-packets/1.0.19-ws1-ci/CLASSIFICATION.md",
+        "gate9-packets/1.0.19-ws1-ci/ci-logs/"
+      ],
+      "correction": {
+        "commit": null,
+        "description": "the stand-in accepts files and the case also asserts that omitted intent arrives as False"
+      },
+      "closure": null,
+      "residual": "Close as corrected after the correction's own Tests run.",
+      "related": [],
+      "history": [
+        {
+          "date": "2026-12-22",
+          "status": "established-test-defect",
+          "note": "1.0.19 WS1 09fde2e5: new family; correction in the uncommitted Gate 9 candidate"
+        }
+      ]
+    },
+    {
+      "id": "py-1019-settings-page-export-literal",
+      "title": "Two source-contract cases quote the DPSettingsPage export literally",
+      "status": "established-test-defect",
+      "kind": "deterministic",
+      "domain": "pytest",
+      "members": [
+        {
+          "case_id": "tests/test_auth_local_deployment_regressions.py::test_authentication_session_assets_are_packaged_without_settings_or_help_augmentation",
+          "signature_id": "sha256:89b54bcb9401467db2836ce546d58e7e85ba0e16e102a288890e77e7e4ab9dc8"
+        },
+        {
+          "case_id": "tests/test_auth_settings_ui.py::test_authentication_settings_are_owned_by_clean_settings_runtime",
+          "signature_id": "sha256:89b54bcb9401467db2836ce546d58e7e85ba0e16e102a288890e77e7e4ab9dc8"
+        }
+      ],
+      "design": "Source contracts by design; the literal is superseded",
+      "cause": {
+        "classification": "Item 4 added three offer functions to the export",
+        "confidence": "established"
+      },
+      "materiality": "no product effect; 2 case(s), first observation, run 51180728419/1",
+      "rationale": "The export grew; ownership is unchanged",
+      "evidence": [
+        "ledger: 51180728419/1",
+        "gate9-packets/1.0.19-ws1-ci/CLASSIFICATION.md",
+        "gate9-packets/1.0.19-ws1-ci/ci-logs/"
+      ],
+      "correction": {
+        "commit": null,
+        "description": "both literals name the three functions"
+      },
+      "closure": null,
+      "residual": "Close as corrected after the correction's own Tests run.",
+      "related": [],
+      "history": [
+        {
+          "date": "2026-12-22",
+          "status": "established-test-defect",
+          "note": "1.0.19 WS1 09fde2e5: new family; correction in the uncommitted Gate 9 candidate"
+        }
+      ]
+    },
+    {
+      "id": "py-1019-help-remove-copy-and-label-count",
+      "title": "Help copy and label count superseded by Also delete downloaded files",
+      "status": "established-test-defect",
+      "kind": "deterministic",
+      "domain": "pytest",
+      "members": [
+        {
+          "case_id": "tests/test_localization_catalogs.py::test_ws5_a_well_formed_planned_catalog_passes_and_its_gaps_are_debt_not_errors",
+          "signature_id": "sha256:f8323783fce2296a78443832bea0b2f0391c06b225e67b23742d2782eb240a17"
+        },
+        {
+          "case_id": "tests/test_ui_help_full_content_overhaul_contract.py::test_how_it_works_explains_routing_failure_scope_and_controls_without_guarantees",
+          "signature_id": "sha256:4a1a203db0779dcfaa06dac0500001b775db74698f6a7309cd726d049482e226"
+        }
+      ],
+      "design": "Source contracts by design; both expected values are superseded",
+      "cause": {
+        "classification": "Item 2 qualified the kept-files sentence and named one more control in bold",
+        "confidence": "established"
+      },
+      "materiality": "no product effect; 2 case(s), first observation, run 51180728419/1",
+      "rationale": "Item 2 requires the text",
+      "evidence": [
+        "ledger: 51180728419/1",
+        "gate9-packets/1.0.19-ws1-ci/CLASSIFICATION.md",
+        "gate9-packets/1.0.19-ws1-ci/ci-logs/"
+      ],
+      "correction": {
+        "commit": null,
+        "description": "the sentence with its qualification; 818 spans, 548 controls"
+      },
+      "closure": null,
+      "residual": "Close as corrected after the correction's own Tests run.",
+      "related": [],
+      "history": [
+        {
+          "date": "2026-12-22",
+          "status": "established-test-defect",
+          "note": "1.0.19 WS1 09fde2e5: new family; correction in the uncommitted Gate 9 candidate"
+        }
+      ]
+    },
+    {
+      "id": "br-1019-unit-stepper-lost-its-room",
+      "title": "A number field with a unit became as narrow as its value, moving the row around it",
+      "status": "established-product-defect",
+      "kind": "deterministic",
+      "domain": "browser",
+      "members": [
+        {
+          "case_id": "settings-notifications-maintenance-mobile.spec.js › Report Window and the interval take their titles above their controls together at the hint-suppressed step",
+          "signature_id": "sha256:6e17efc9d03bb05b1d2ac2a251ff7f30f9558e29a61bd2c693a7c3f663b47081"
+        },
+        {
+          "case_id": "settings-notifications-persistence.spec.js › narrow: two bordered Discord islands with one control width, a cadence island that hugs its stack; wide again restores both",
+          "signature_id": "sha256:983183c13b5c683e05a1abffac9871bc3923b77cfb3bfbbfa6a68bea37245c9a"
+        }
+      ],
+      "design": "Both layout invariants are valid and unchanged",
+      "cause": {
+        "classification": "product defect in 09fde2e5 (Item 5): the centred value and unit no longer reserved the five digits every number field has",
+        "confidence": "established"
+      },
+      "materiality": "visible layout change in Settings, Notifications at 900 px and 340 px; 2 case(s), first observation, run 51180728350/1",
+      "rationale": "Not a stale expectation: Item 5 asks for centring, not a narrower field",
+      "evidence": [
+        "ledger: 51180728350/1",
+        "gate9-packets/1.0.19-ws1-ci/CLASSIFICATION.md",
+        "gate9-packets/1.0.19-ws1-ci/ci-logs/"
+      ],
+      "correction": {
+        "commit": null,
+        "description": "ui-dropdown-contract.css: the unused room stands in equal parts beside the centred group"
+      },
+      "closure": null,
+      "residual": "Close as corrected after the correction's own Browser Runtime run.",
+      "related": [],
+      "history": [
+        {
+          "date": "2026-12-22",
+          "status": "established-product-defect",
+          "note": "1.0.19 WS1 09fde2e5: new family; correction in the uncommitted Gate 9 candidate"
+        }
+      ]
+    },
+    {
+      "id": "br-1019-wizard-device-connect-mock",
+      "title": "P12 mocked a device connection the server never answers",
+      "status": "established-test-defect",
+      "kind": "deterministic",
+      "domain": "browser",
+      "members": [
+        {
+          "case_id": "setup-wizard-premium.spec.js › P12: Connect, the code, its Copy and Cancel, then a connection and Disconnect act at once through Services' own owner (emulated provider)",
+          "signature_id": "sha256:41e254289c654f31a5eb78d41966f91e97066ff40f70f9b710bd6ce2071e567a"
+        }
+      ],
+      "design": "The connect, copy, cancel, disconnect invariant is valid; the mocked answer was not a real one",
+      "cause": {
+        "classification": "the mock depended on the open runtime's stored switch; the server answers a proven connection as verified and switched on",
+        "confidence": "established"
+      },
+      "materiality": "no product effect; it also exposed an unreachable offer call, now removed; 1 case(s), first observation, run 51180728350/1",
+      "rationale": "Source-established: settings_validation_routes.py poll routes",
+      "evidence": [
+        "ledger: 51180728350/1",
+        "gate9-packets/1.0.19-ws1-ci/CLASSIFICATION.md",
+        "gate9-packets/1.0.19-ws1-ci/ci-logs/"
+      ],
+      "correction": {
+        "commit": null,
+        "description": "the mock answers enabled and verified; the case expects no offer"
+      },
+      "closure": null,
+      "residual": "Close as corrected after the correction's own Browser Runtime run.",
+      "related": [],
+      "history": [
+        {
+          "date": "2026-12-22",
+          "status": "established-test-defect",
+          "note": "1.0.19 WS1 09fde2e5: new family; correction in the uncommitted Gate 9 candidate"
+        }
+      ]
+    },
+    {
+      "id": "br-1019-auth-modal-reissued-question-authority",
+      "title": "A question reissued for another server: the authority assertion failed once",
+      "status": "unresolved",
+      "kind": "unknown",
+      "domain": "browser",
+      "members": [
+        {
+          "case_id": "auth-required-modal.spec.js › a question reissued for another server does not carry what was typed to it",
+          "signature_id": "sha256:f10ded5cbacd3fd3226ae164377fc1eb9a0828759f31d3332d49631039b56239"
+        }
+      ],
+      "design": "The invariant (nothing typed is carried to another server) is valid. Whether the test caused the failure is inferred, not proven",
+      "cause": {
+        "classification": "Inferred, not reproduced: the dialog focuses Username in its first animation frame, which can land between two fills; the trace shows the password typed into Username",
+        "confidence": "medium"
+      },
+      "materiality": "One observation, run 51180728350/1; passed 8 of 8 isolated runs. By source reading no effect on a person is expected; not proven",
+      "rationale": "Unresolved: one observation, cause inferred, recurrence unknown. The spec and the product files it reads are unchanged by 1.0.19 WS1, and the parent 9ce434d6 passed (Browser Runtime 50425452922)",
+      "evidence": [
+        "ledger: 51180728350/1",
+        "gate9-packets/1.0.19-ws1-ci/CLASSIFICATION.md",
+        "gate9-packets/1.0.19-ws1-ci/ci-logs/"
+      ],
+      "correction": {
+        "commit": null,
+        "description": "Test step matching the inferred cause, assertions unchanged: openModal waits for Username to take focus where the dialog offers fields"
+      },
+      "closure": null,
+      "residual": "A passing run does not establish the cause. Keep unresolved until it is reproduced or enough later runs pass; reopen the inference on any recurrence.",
+      "related": [],
+      "history": [
+        {
+          "date": "2026-12-22",
+          "status": "unresolved",
+          "note": "1.0.19 WS1 09fde2e5: one observation; cause inferred, not reproduced"
+        }
+      ]
+    },
+    {
+      "id": "br-1019-help-compact-window-fewer-positions-at-800",
+      "title": "Help compact window: 4 positions at 780 px after 3 at 800 px, seen once",
+      "status": "unresolved",
+      "kind": "unknown",
+      "domain": "browser",
+      "members": [
+        {
+          "case_id": "help-contextual-navigation.spec.js › the compact window holds as many Help sections as fit, fewer as the header narrows, three wherever three can fit, and every one it shows opens its section",
+          "signature_id": "sha256:975e7e1647805c0471857149864696ad7adbdc3a1e5c40876ef8ac02b6c83410"
+        }
+      ],
+      "design": "The invariant (never more positions as the header narrows) is valid. Whether the test caused the failure is inferred, not proven",
+      "cause": {
+        "classification": "Inferred, not reproduced: a second key press before the first is painted is judged from the window still on screen (ui-section-nav.js onScreen); hand arithmetic matches the traced positions",
+        "confidence": "medium"
+      },
+      "materiality": "One observation, run 51180728350/1; no isolated runs. By source reading no effect on a person is expected; not proven",
+      "rationale": "Unresolved: one observation, cause inferred, recurrence unknown. The spec and the product files it reads are unchanged by 1.0.19 WS1, and the parent 9ce434d6 passed (Browser Runtime 50425452922)",
+      "evidence": [
+        "ledger: 51180728350/1",
+        "gate9-packets/1.0.19-ws1-ci/CLASSIFICATION.md",
+        "gate9-packets/1.0.19-ws1-ci/ci-logs/"
+      ],
+      "correction": {
+        "commit": null,
+        "description": "Test step matching the inferred cause, assertions unchanged: choose() waits one painted frame after each key press"
+      },
+      "closure": null,
+      "residual": "A passing run does not establish the cause. Keep unresolved until it is reproduced or enough later runs pass; reopen the inference on any recurrence. The same key-press shape in settings-contextual-navigation and section-navigator-endpoints is unchanged.",
+      "related": [
+        "br-help-compact-hit-unclipped"
+      ],
+      "history": [
+        {
+          "date": "2026-12-22",
+          "status": "unresolved",
+          "note": "1.0.19 WS1 09fde2e5: one observation; cause inferred, not reproduced"
+        }
+      ]
     }
   ]
 }
