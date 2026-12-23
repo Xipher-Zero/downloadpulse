@@ -622,8 +622,8 @@ async def test_a_bulk_delete_target_whose_demand_changed_meanwhile_is_denied_unt
     transfer_id, _alice = await _submit(repository, "alice")
     authorize = permissions.destruction_precondition
 
-    async def authorize_then_bob_submits(principal, repo, tid):
-        decision = await authorize(principal, repo, tid)
+    async def authorize_then_bob_submits(principal, repo, tid, **facts):
+        decision = await authorize(principal, repo, tid, **facts)
         await _submit(repository, "bob")          # lands between authorization and commit
         return decision
 
@@ -785,18 +785,19 @@ async def test_access_names_destroy_and_own_withdrawable_demand_per_caller(core)
 
     alice = await transfer_access(alice_p, repository, [shared])
     bob = await transfer_access(bob_p, repository, [shared, exclusive])
-    assert alice[shared] == {"destroy": False, "own_requests": [alice_shared]}   # bob still needs it
-    assert bob[shared] == {"destroy": False, "own_requests": [bob_repeat]}       # a repeat's own demand
+    assert alice[shared] == {"destroy": False, "delete_files": False, "own_requests": [alice_shared]}   # bob still needs it
+    assert bob[shared] == {"destroy": False, "delete_files": False, "own_requests": [bob_repeat]}       # a repeat's own demand
     # alice's transfer now also serves bob's consolidated demand.
-    assert bob[exclusive] == {"destroy": False, "own_requests": [bob_contrib]}
+    assert bob[exclusive] == {"destroy": False, "delete_files": False, "own_requests": [bob_contrib]}
     assert (await transfer_access(alice_p, repository, [exclusive]))[exclusive]["destroy"] is False
 
     await _engine.withdraw_demand((bob_contrib,), by="account:bob")
     assert (await transfer_access(alice_p, repository, [exclusive]))[exclusive] == {
-        "destroy": True, "own_requests": [alice_only]}
+        "destroy": True, "delete_files": False, "own_requests": [alice_only]}   # bob once asked for the files too
     readonly = await transfer_access(Principal(account_id="alice", role=Role.READONLY.value), repository,
                                      [exclusive, shared])
-    assert set(map(json.dumps, readonly.values())) == {json.dumps({"destroy": False, "own_requests": []})}
+    assert set(map(json.dumps, readonly.values())) == {
+        json.dumps({"destroy": False, "delete_files": False, "own_requests": []})}
 
 
 async def test_stale_access_cannot_bypass_the_server(core):

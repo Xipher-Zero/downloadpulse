@@ -294,7 +294,7 @@ DownloadPulse uses a single authoritative SQLite/WAL database. Configure its per
 
 The **Data & Maintenance** tab configures scheduled backups (backup folder, interval, retention and the number kept), lists and restores backups in the application, holds the statistics snapshot settings and Event Logging, and the guarded **Reset Database** action. Reset stays locked until **Allow Database Reset** is enabled; it always creates a safety backup first and is aborted if that backup fails.
 
-**Going back to an earlier version.** Starting an earlier version on data a newer version has already used is not supported. Before upgrading, make a backup with the version you are running and save it (**Save Backup**) outside DownloadPulse's data folder. To go back, set aside the data folder the newer version used, start the earlier version with a new, empty data folder, then add the saved backup (**Add Backup**) and restore it.
+**Going back to an earlier version.** Starting an earlier version on data a newer version has already used is not supported. Before upgrading, make a backup with the version you are running and save it (**Save Backup**) outside DownloadPulse's data folder. Keep it private: it contains your accounts and settings. To go back, set aside the data folder the newer version used, start the earlier version with a new, empty data folder, then add the saved backup (**Add Backup**) and restore it.
 
 ---
 

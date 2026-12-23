@@ -5736,6 +5736,84 @@
           "note": "1.0.19 WS1 09fde2e5: one observation; cause inferred, not reproduced"
         }
       ]
+    },
+    {
+      "id": "br-1019-statistics-period-arrow-before-focus",
+      "title": "Statistics period menu: no option had focus after ArrowDown, seen once",
+      "status": "unresolved",
+      "kind": "unknown",
+      "domain": "browser",
+      "members": [
+        {
+          "case_id": "localization-shell.spec.js › L12-WS3a: an open Statistics period menu and an open Full List are re-worded in place",
+          "signature_id": "sha256:0bc21a10ccd46cd2b167ce80fc2e9f196a1c3934713fc65bad723cc47ca5b8ee"
+        }
+      ],
+      "design": "Observed: after the menu was visible and ArrowDown was pressed, no period option had focus (undefined at line 250). The language change under test was never reached. Whether the test or the product caused it is not proven",
+      "cause": {
+        "classification": "Inferred, not reproduced: ui-statistics.js focuses the first option in the popover's toggle event, which can arrive after the menu is visible, and the test waits only for visibility",
+        "confidence": "medium"
+      },
+      "materiality": "One observation, run 51207870366/1, shard 3/11 (202 of 203 passed). It did not reproduce in the classifier's bounded isolated runs, so the anchor was not run",
+      "rationale": "Unresolved: neither a proven test defect nor a proven regression. The spec and ui-statistics.js are unchanged from 9ce434d6. The case did not fail at 09fde2e5, and no anchor run exists, so it is not shown to be inherited",
+      "evidence": [
+        "ledger: 51207870366/1",
+        "release-1.0.19/audit/R3.md §11.3",
+        "release-1.0.19/audit/phase0/browser-runtime-51207870366.failed.log"
+      ],
+      "correction": {
+        "commit": null,
+        "description": "None made"
+      },
+      "closure": null,
+      "residual": "Discriminating evidence still needed: hold the toggle event back and see whether the same signature appears. A passing run settles nothing.",
+      "related": [],
+      "history": [
+        {
+          "date": "2026-12-22",
+          "status": "unresolved",
+          "note": "1.0.19 53c30067: one observation, classifier INCONCLUSIVE; cause inferred, not reproduced (AUDIT-1.0.19 A-D4)"
+        }
+      ]
+    },
+    {
+      "id": "br-1019-settings-section-sweep-45s",
+      "title": "Settings section sweep reached its 45 s limit before the reduced-motion step, seen once",
+      "status": "unresolved",
+      "kind": "unknown",
+      "domain": "browser",
+      "members": [
+        {
+          "case_id": "settings-contextual-navigation.spec.js › a new section opens at its top while the one leaving keeps its place, and an edit keeps the section where it is",
+          "signature_id": "sha256:7ee5b6c32b6d7a6dc23b366b12696c5be0454f94b7a5ce591dff89237d7f8887"
+        }
+      ],
+      "design": "Observed: the whole test reached its 45 s limit while waiting for motion to end (line 1127). Its checks at 1000 px and 390 px had passed; the reduced-motion check was not reached. No product statement was found false",
+      "cause": {
+        "classification": "Inferred: too little time for a long sweep. The limit that fired was the test's, not the wait's own 8 s. A slowdown caused by the candidate is not excluded",
+        "confidence": "low"
+      },
+      "materiality": "One observation, run 51207870366/1, shard 5/11 (167 of 168 passed). No isolated and no anchor run was started (about 922 s needed, 146 s left): there is no reproduction evidence either way",
+      "rationale": "Unresolved: neither a proven test defect nor a proven regression. The case did not fail at 09fde2e5, but Settings scripts and styles changed in 1.0.19, also between the two commits. The shard took 19.0 minutes here and 14.5 at 09fde2e5",
+      "evidence": [
+        "ledger: 51207870366/1",
+        "release-1.0.19/audit/R3.md §11.3",
+        "release-1.0.19/audit/phase0/browser-runtime-51207870366.failed.log"
+      ],
+      "correction": {
+        "commit": null,
+        "description": "None made"
+      },
+      "closure": null,
+      "residual": "Discriminating evidence still needed: this case's duration on 9ce434d6 and on the candidate, on one machine. Giving it more time without that would hide a slowdown.",
+      "related": [],
+      "history": [
+        {
+          "date": "2026-12-22",
+          "status": "unresolved",
+          "note": "1.0.19 53c30067: one observation, classifier INCONCLUSIVE; cause inferred, not reproduced (AUDIT-1.0.19 A-D4)"
+        }
+      ]
     }
   ]
 }

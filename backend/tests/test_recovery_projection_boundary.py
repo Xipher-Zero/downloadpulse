@@ -79,7 +79,7 @@ def _decisions(error):
     out = [recovery_action(error), failure_signature(error)]
     for attempts, can_refresh, has_alternate in itertools.product((0, 1, 3, 4), (False, True), (False, True)):
         out.append(policy.retry(error, attempts, 100.0, can_refresh=can_refresh, has_alternate=has_alternate))
-    for context in (RecoveryContext(), RecoveryContext(can_refresh=True), RecoveryContext(has_alternate=True, execution_attempts=4),
+    for context in (RecoveryContext(), RecoveryContext(can_refresh=True), RecoveryContext(has_alternate=True, candidate_switches=4),
                     RecoveryContext(storage_ready=False, consecutive_no_progress_failures=5)):
         out.append(policy.recover(error, context, 100.0))
     return out

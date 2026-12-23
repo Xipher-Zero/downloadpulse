@@ -475,7 +475,7 @@ async def demand_owner(principal: Principal, account_id: str | None) -> bool:
     return await canonical_account_id(account_id) == principal.account_id
 
 
-async def destruction_precondition(principal: Principal, repository, transfer_id: int):
+async def destruction_precondition(principal: Principal, repository, transfer_id: int, *, files: bool = False):
     """Whether ``principal`` may destroy or redirect one transfer's work, and
     the outstanding demand it is authorized against.
 
@@ -484,7 +484,15 @@ async def destruction_precondition(principal: Principal, repository, transfer_id
     consolidated into its artifacts (nobody's demand outstanding means nobody
     is deprived). Returns ``(permitted, expected_demand)``: ``None`` for an
     Admin's unconditional act, otherwise the demand IDs the act must still
-    find, and no more, when it commits."""
+    find, and no more, when it commits.
+
+    ``files``: the act also deletes the completed downloaded files. Those may be
+    all that a finished, withdrawn request has left, so a non-Admin must then own
+    every request ever recorded for them (``TransferRepository.file_claims_many``):
+    withdrawn ones, and those of accounts since disabled, deleted or merged and of
+    transfers whose work went into the files. A claim with no known account is
+    nobody's, and no claim at all permits nothing. The IDs returned are then
+    those claims, which hold every outstanding demand."""
     if not permits(principal, Capability.TRANSFERS_DESTROY):
         return False, None
     if principal.role == Role.ADMIN.value:
@@ -493,6 +501,13 @@ async def destruction_precondition(principal: Principal, repository, transfer_id
     for row in rows:
         if not await demand_owner(principal, row.get("account_id")):
             return False, None
+    if files:
+        rows = (await repository.file_claims_many((transfer_id,)))[int(transfer_id)]
+        if not rows:
+            return False, None
+        for account_id in {row["account_id"] for row in rows}:
+            if not await demand_owner(principal, account_id):
+                return False, None
     return True, frozenset(str(row["id"]) for row in rows)
 
 
@@ -507,6 +522,8 @@ async def transfer_access(principal: Principal | None, repository, transfer_ids)
     * ``destroy`` -- whether every destructive whole-transfer act (delete,
       cancel, block, candidate or route switch; one rule governs them all)
       is permitted to the caller now;
+    * ``delete_files`` -- whether a delete may also delete the completed
+      downloaded files (``destruction_precondition(files=True)``);
     * ``own_requests`` -- the caller's outstanding demand IDs the transfer's
       work serves (its own and transfers consolidated into it), each
       accepted by ``POST /api/requests/{id}/withdraw``.
@@ -519,7 +536,7 @@ async def transfer_access(principal: Principal | None, repository, transfer_ids)
     may_destroy = permits(principal, Capability.TRANSFERS_DESTROY)
     may_withdraw = permits(principal, Capability.DEMAND_OWN)
     if not ids or not (may_destroy or may_withdraw) or not principal.account_id:
-        return {item: {"destroy": False, "own_requests": []} for item in ids}
+        return {item: {"destroy": False, "delete_files": False, "own_requests": []} for item in ids}
     owned = set(await owned_account_ids(principal.account_id))
     admin = principal.role == Role.ADMIN.value
     access = {}
@@ -529,14 +546,22 @@ async def transfer_access(principal: Principal | None, repository, transfer_ids)
             "own_requests": sorted(str(row["id"]) for row in rows
                                    if may_withdraw and row.get("account_id") in owned),
         }
+        access[transfer_id]["delete_files"] = access[transfer_id]["destroy"]
+    if not admin:
+        asked = [item for item, entry in access.items() if entry["destroy"]]
+        for transfer_id, claims in (await repository.file_claims_many(asked)).items():
+            access[transfer_id]["delete_files"] = bool(claims) and all(row["account_id"] in owned for row in claims)
     return access
 
 
-async def require_destruction(request: Request, repository, transfer_id: int):
+async def require_destruction(request: Request, repository, transfer_id: int, *, files: bool = False):
     """The demand a destructive route is authorized against, or ``403``."""
     principal = getattr(request.state, "principal", None)
-    permitted, expected = (await destruction_precondition(principal, repository, transfer_id)
+    permitted, expected = (await destruction_precondition(principal, repository, transfer_id, files=files)
                            if principal is not None else (False, None))
     if not permitted:
+        if files and principal is not None and await destruction_permitted(principal, repository, transfer_id):
+            raise DisplayError(403, "The downloaded files cannot be deleted because another account may also have "
+                                    "requested them. Nothing was removed.", code="transfer.files_requested_by_other")
         raise DisplayError(403, "Another account still needs this transfer; withdraw your own request instead", code="transfer.needed_by_other",)
     return expected

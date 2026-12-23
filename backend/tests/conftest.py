@@ -56,6 +56,10 @@ RUNTIME_MARKER = "real_runtime"
 # layer -- and the installers' build (desktop-artifacts.yml) runs it on the
 # system it needs.
 PLATFORM_MARKER = "only_on"
+# Deletes downloaded files on the running system's own filesystem: beside its
+# ordinary place in the suite, desktop-artifacts.yml runs these on every system
+# the installers are for (``-m native_deletion``).
+NATIVE_DELETION_MARKER = "native_deletion"
 
 
 def pytest_addoption(parser):
@@ -66,6 +70,8 @@ def pytest_addoption(parser):
 def pytest_configure(config):
     config.addinivalue_line(
         "markers", f"{RUNTIME_MARKER}: drives a real external executable; runs in the runtime layer")
+    config.addinivalue_line(
+        "markers", f"{NATIVE_DELETION_MARKER}: deletes real files; the installers' build runs it on macOS and Windows")
     config.addinivalue_line(
         "markers", f"{PLATFORM_MARKER}(condition, reason): needs one operating system; elsewhere it is deselected")
     if config.getoption("stall_dump") > 0:

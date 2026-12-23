@@ -24,6 +24,7 @@ from auth.accounts import Role
 from auth.permissions import Principal
 from executor_fakes import artifact_of, ledger_core, submit_ledger
 from transfers import filesystem
+from transfers.cohorts import reopen_unverified_associations
 from transfers.models import (
     MaterializationKind, MaterializationResult, MaterializedEntry, SubmissionDemand, TransferRequest, TransferState,
 )
@@ -100,6 +101,7 @@ async def test_only_an_explicit_choice_deletes_completed_files(tmp_path, monkeyp
         assert (await db.fetchone("SELECT delete_remote FROM torrents WHERE id=?", (gone,)))["delete_remote"] == 0
 
 
+@pytest.mark.native_deletion
 async def test_a_collection_loses_its_recorded_files_and_nothing_beside_them(tmp_path, monkeypatch):
     core, first, _artifact, folder = await world(tmp_path, monkeypatch, "bundle:collection")
     second, _artifact, clean = await completed(core, "clean:collection")
@@ -108,7 +110,7 @@ async def test_a_collection_loses_its_recorded_files_and_nothing_beside_them(tmp
     (folder / "nested" / "subtitle.srt").write_text("added by the operator")
     # Counted in files, as the person is told, not in downloads.
     assert (await core.application.delete(first, files=True))["files"] == {**NOTHING, "deleted": count}
-    assert [str(item.relative_to(folder)) for item in folder.rglob("*") if item.is_file()] == ["nested/subtitle.srt"]
+    assert [item.relative_to(folder).as_posix() for item in folder.rglob("*") if item.is_file()] == ["nested/subtitle.srt"]
     assert (await core.application.delete(second, files=True))["files"] == {**NOTHING, "deleted": count}
     assert not clean.exists() and core.root.is_dir()
 
@@ -169,6 +171,7 @@ async def again(core):
     await core.engine._delete_payload_pending()
 
 
+@pytest.mark.native_deletion
 async def test_each_file_of_a_collection_keeps_its_own_outcome_across_retries_and_reused_paths(tmp_path, monkeypatch):
     """A deleted file's path is used again while ANOTHER file disappears by
     itself: totals cannot tell that from a deleted file that stayed away."""
@@ -195,6 +198,7 @@ async def test_each_file_of_a_collection_keeps_its_own_outcome_across_retries_an
 
 if os.name != "nt":
     # The quarantine is POSIX's alone: Windows deletes through a handle of the file.
+    @pytest.mark.native_deletion
     @pytest.mark.parametrize("call, after", [
         ("mkdir", True), ("rename", False), ("rename", True), ("unlink", False), ("unlink", True),
         ("rmdir", False), ("rmdir", True)])
@@ -363,6 +367,7 @@ async def test_a_file_already_moved_away_is_reported_missing_never_deleted(tmp_p
     assert library.read_bytes() == b"done" and await journal(transfer) == [("transfer.files_missing", "info")]
 
 
+@pytest.mark.native_deletion
 async def test_an_active_writer_or_failing_storage_is_waited_for_and_the_retries_end(tmp_path, monkeypatch):
     core, transfer, artifact, path = await world(tmp_path, monkeypatch)
     await execute("INSERT INTO execution_attempts(id,transfer_id,artifact_id,executor_id,handle,state,authorized) "
@@ -386,6 +391,7 @@ async def test_an_active_writer_or_failing_storage_is_waited_for_and_the_retries
     assert path.exists()
 
 
+@pytest.mark.native_deletion
 @pytest.mark.parametrize("consented", [True, False])
 async def test_after_a_restart_only_recorded_consent_is_honored(tmp_path, monkeypatch, consented):
     """The process stops between the tombstone and the files."""
@@ -416,6 +422,129 @@ async def test_a_refused_delete_changes_nothing_and_leaves_no_consent(tmp_path, 
         assert refused.value.status_code == 403
     core.now[0] += 1000
     await core.engine.tick()
+    assert path.read_bytes() == b"done" and await core.repository.payload_deletion_counts(transfer) == NOTHING
+    assert (await core.repository.get(transfer)).state == TransferState.COMPLETED
+
+
+@pytest.mark.parametrize("history", [
+    "withdrawn", "disabled_account", "deleted_account", "legacy", "unrecorded", "consolidated", "consolidated_in_turn",
+    "contributed", "unverified", "unverified_retried_by_bob",
+    "own", "own_merged"])
+async def test_a_users_file_deletion_needs_every_request_ever_recorded_for_the_files(tmp_path, monkeypatch, history):
+    """AUDIT-1.0.19 A-1. Bob may remove a finished download nobody still asks
+    for, but its files go only where nobody else ever asked for them, as far as
+    the records can tell; a refusal leaves the download and the files."""
+    from auth.permissions import transfer_access
+
+    submitter = "alice" if history in {"withdrawn", "disabled_account", "deleted_account"} else "bob"
+    core, transfer, artifact, path = await world(tmp_path, monkeypatch, account=submitter)
+    await execute("UPDATE transfer_demands SET withdrawn_at=1.0 WHERE transfer_id=?", transfer)
+
+    async def consolidate(source, onto):
+        await execute("INSERT INTO artifact_consolidations(contributing_artifact_id,source_transfer_id,"
+                      "source_request_id,canonical_artifact_id) SELECT f.id,f.torrent_id,f.request_id,? "
+                      "FROM download_files f WHERE f.torrent_id=?", onto, source)
+
+    if history == "disabled_account":
+        await execute("INSERT INTO accounts(id,role,origin,enabled,created_at,updated_at) "
+                      "VALUES('alice','user','local',0,'2026-12-01','2026-12-01')")
+    elif history == "deleted_account":                                          # its row is gone, its request is not
+        await execute("UPDATE transfer_demands SET account_id='gone' WHERE transfer_id=?", transfer)
+    elif history == "legacy":
+        await execute("UPDATE transfer_demands SET account_id=NULL,origin='legacy' WHERE transfer_id=?", transfer)
+    elif history == "unrecorded":
+        await execute("DELETE FROM transfer_demands WHERE transfer_id=?", transfer)
+    elif history.startswith("unverified"):                                      # settled onto it, never proven the same
+        theirs, _artifact, _path = await completed(core, "second.bin", account="alice")
+        await execute("UPDATE transfer_requests SET equivalence_disposition='unverified',"
+                      "equivalence_target_artifact_id=?,state='materializing' WHERE transfer_id=?", artifact.id, theirs)
+        if history == "unverified_retried_by_bob":                              # what an ordinary Retry does first
+            assert await reopen_unverified_associations(theirs) == 1
+            async with database.get_db() as db:
+                assert await db.fetchone("SELECT 1 FROM transfer_requests WHERE equivalence_target_artifact_id IS NOT NULL") is None
+            assert "file_association_ended" not in {event["kind"] for event in await core.repository.pending_events()}
+    elif history in {"consolidated", "consolidated_in_turn", "contributed"}:
+        middle, middle_artifact, _path = await completed(core, "second.bin", account="bob")
+        source = middle
+        if history != "consolidated":
+            source, _artifact, _path = await completed(core, "third.bin", account="alice")
+        await execute("UPDATE transfer_demands SET account_id='alice',withdrawn_at=1.0 WHERE transfer_id=?", source)
+        if history == "contributed":
+            async with database.get_db() as db:
+                bound = await db.execute_returning_id(
+                    "INSERT INTO canonical_candidate_bindings(canonical_artifact_id,candidate_id,provider_id,role,"
+                    "candidate_order) VALUES(?,'their-source','ledger','alternate',99)", (artifact.id,))
+                await db.execute(
+                    "INSERT INTO canonical_candidate_origins(binding_id,contributing_artifact_id,"
+                    "contributing_transfer_id,request_id,resolution_attempt_id,discovered_candidate_id) "
+                    "SELECT ?,f.id,f.torrent_id,f.request_id,a.id,'theirs' FROM download_files f "
+                    "JOIN resolution_attempts a ON a.request_id=f.request_id WHERE f.torrent_id=? LIMIT 1",
+                    (bound, source))
+                await db.commit()
+        else:
+            await consolidate(middle, artifact.id)
+            if history == "consolidated_in_turn":
+                await consolidate(source, middle_artifact.id)
+    elif history == "own_merged":                                               # bob's earlier account, merged into his
+        for account, into in (("bob", None), ("bobs-old", "bob")):
+            await execute("INSERT INTO accounts(id,role,origin,created_at,updated_at,merged_into) "
+                          "VALUES(?,'user','local','2026-12-01','2026-12-01',?)", account, into)
+        await execute("UPDATE transfer_demands SET account_id='bobs-old' WHERE transfer_id=?", transfer)
+    allowed = history.startswith("own")
+    bob = acting(Role.USER, "bob")
+
+    offered = (await transfer_access(bob.state.principal, core.repository, [transfer]))[transfer]
+    assert (offered["destroy"], offered["delete_files"]) == (True, allowed)
+    for role in (Role.READONLY, Role.INTEGRATION):
+        assert (await transfer_access(acting(role, "bob").state.principal, core.repository, [transfer]))[
+            transfer]["delete_files"] is False
+    if allowed:
+        answer = await routes.delete_torrent(transfer, bob, delete_files=True, application=core.application)
+        assert answer["files"] == {**NOTHING, "deleted": 1} and not path.exists()
+        return
+    with pytest.raises(Exception) as refused:
+        await routes.delete_torrent(transfer, bob, delete_files=True, application=core.application)
+    assert (refused.value.status_code, refused.value.code) == (403, "transfer.files_requested_by_other")
+    bulk = await routes.bulk_action(routes.BulkAction(action="delete", ids=[transfer], delete_files=True), bob,
+                                    core.application)
+    assert bulk["results"] == [{"id": transfer, "outcome": "denied"}]
+    core.now[0] += 1000
+    await core.engine.tick()
+    assert path.read_bytes() == b"done" and await core.repository.payload_deletion_counts(transfer) == NOTHING
+    assert (await core.repository.get(transfer)).state == TransferState.COMPLETED
+    # The download itself Bob may still remove, as ever; an Admin may remove the files.
+    if history == "withdrawn":
+        await routes.delete_torrent(transfer, bob, application=core.application)
+        assert (await core.repository.get(transfer)).state == TransferState.DELETED and path.read_bytes() == b"done"
+    elif not history.startswith("unverified"):
+        answer = await routes.delete_torrent(transfer, acting(Role.ADMIN, "boss"), delete_files=True,
+                                             application=core.application)
+        shared = history.startswith("consolidated")                             # another download's too: kept, as ever
+        assert answer["files"] == {**NOTHING, "kept" if shared else "deleted": 1} and path.exists() is shared
+
+
+@pytest.mark.parametrize("bulk", [False, True])
+async def test_a_request_recorded_after_authorization_keeps_the_files_even_if_withdrawn_again(
+        tmp_path, monkeypatch, bulk):
+    """The deleting transaction reads the claims again: outstanding demand alone
+    would not show a request that came and went in between."""
+    core, transfer, _artifact, path = await world(tmp_path, monkeypatch, account="bob")
+    real = core.application.delete
+
+    async def meanwhile(transfer_id, **options):
+        await execute("INSERT INTO transfer_demands(id,transfer_id,account_id,origin,created_at,withdrawn_at) "
+                      "VALUES('theirs',?,'alice','submission',1.0,2.0)", transfer_id)
+        return await real(transfer_id, **options)
+
+    monkeypatch.setattr(core.application, "delete", meanwhile)
+    bob = acting(Role.USER, "bob")
+    if bulk:
+        answer = await routes.bulk_action(routes.BulkAction(action="delete", ids=[transfer], delete_files=True), bob,
+                                          core.application)
+        assert answer["results"] == [{"id": transfer, "outcome": "denied"}]
+    else:
+        with pytest.raises(DemandChanged):
+            await routes.delete_torrent(transfer, bob, delete_files=True, application=core.application)
     assert path.read_bytes() == b"done" and await core.repository.payload_deletion_counts(transfer) == NOTHING
     assert (await core.repository.get(transfer)).state == TransferState.COMPLETED
 

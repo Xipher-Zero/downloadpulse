@@ -1962,12 +1962,14 @@ async def delete_torrent(torrent_id: int, request: Request, remove_remote: bool 
     the provider. ``from_alldebrid`` is its old name, still accepted; both
     given with different values is refused before anything is deleted.
     ``delete_files`` (default false), independent of it: also delete the
-    completed downloaded files from this server's storage."""
+    completed downloaded files from this server's storage. Refused, and nothing
+    at all deleted, unless the caller is an Admin or owns every request ever
+    recorded for those files."""
     if remove_remote is not None and from_alldebrid is not None and remove_remote != from_alldebrid:
         raise RequestValidationError([{"type": "value_conflict", "loc": ("query", "remove_remote"),
                                        "msg": "remove_remote and from_alldebrid disagree", "input": None}])
     remote = next((value for value in (remove_remote, from_alldebrid) if value is not None), True)
-    expected = await require_destruction(request, application.repository, torrent_id)
+    expected = await require_destruction(request, application.repository, torrent_id, files=delete_files)
     try:
         return await application.delete(torrent_id, remote=remote, expected_demand=expected, files=delete_files)
     except KeyError:
@@ -2118,7 +2120,8 @@ async def bulk_action(body: BulkAction, request: Request, application: Applicati
             tid = int(value)
             files = {}
             if body.action == "delete":
-                permitted, expected = await destruction_precondition(principal, application.repository, tid)
+                permitted, expected = await destruction_precondition(principal, application.repository, tid,
+                                                                     files=body.delete_files)
                 if permitted:
                     try:
                         done = await application.delete(tid, remote=True, expected_demand=expected,

@@ -143,7 +143,7 @@ async def test_details_show_requested_by_to_readonly_without_mutation_and_never_
     assert readonly.status_code == 200
     body = readonly.json()
     assert [entry["name"] for entry in body["requested_by"]["requests"]] == ["Someone"]
-    assert body["access"] == {"destroy": False, "own_requests": []}
+    assert body["access"] == {"destroy": False, "delete_files": False, "own_requests": []}
     assert (await client.get(f"/api/torrents/{transfer_id}", headers=as_(Role.INTEGRATION))).status_code == 403
 
 
@@ -228,7 +228,7 @@ async def test_every_reader_sees_every_request_and_withdrawal_stays_the_owners(s
     assert seen[Role.ADMIN]["requested_by"] == seen[Role.USER]["requested_by"] == seen[Role.READONLY]["requested_by"]
     # Withdrawal authorization is unchanged: only the User's own request is theirs to withdraw.
     assert seen[Role.USER]["access"]["own_requests"] == [own]
-    assert seen[Role.READONLY]["access"] == {"destroy": False, "own_requests": []}
+    assert seen[Role.READONLY]["access"] == {"destroy": False, "delete_files": False, "own_requests": []}
     assert seen[Role.ADMIN]["access"]["own_requests"] == []
     assert (await client.get(f"/api/torrents/{transfer_id}", headers=as_(Role.INTEGRATION))).status_code == 403
     # Reading Details changed no ownership, demand or state.

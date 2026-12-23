@@ -199,7 +199,7 @@ class TransferEngine(_QualifiedTransferEngine):
         """
         attempted = frozenset(
             str(item) for item in
-            (await self.repository.recovery_context(artifact.id)).get("candidate_attempt_history") or ()
+            (await self.repository.recovery_state(artifact.id)).get("candidate_attempt_history") or ()
         )
         for index, candidate in enumerate(artifact.candidates):
             if index == artifact.selected or str(candidate.id) in attempted:
@@ -219,12 +219,11 @@ class TransferEngine(_QualifiedTransferEngine):
 
     async def _recovery_context(self, artifact: Artifact, *, can_refresh: bool,
                                 has_alternate: bool) -> RecoveryContext:
-        stored = await self.repository.recovery_context(artifact.id)
+        stored = await self.repository.recovery_state(artifact.id)
         candidate = artifact.candidates[artifact.selected] if artifact.candidates else None
         provider_ready = self._candidate_provider_enabled(candidate)
         executor_ready = bool(candidate is None or self.registry.claimants(ExecutionSubject.of(candidate)))
         return RecoveryContext(
-            execution_attempts=int(stored.get("execution_attempts") or 0),
             consecutive_no_progress_failures=int(stored.get("consecutive_no_progress_failures") or 0),
             failures_since_meaningful_progress=int(stored.get("failures_since_meaningful_progress") or 0),
             same_signature_failures=int(stored.get("same_signature_failures") or 0),

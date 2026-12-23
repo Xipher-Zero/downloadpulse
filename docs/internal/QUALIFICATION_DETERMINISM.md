@@ -429,6 +429,9 @@ application's Windows, macOS or Linux paths) carries `only_on(condition, reason=
 condition is false it is deselected at collection, never skipped, and the installers' build
 (`desktop-artifacts.yml`) runs the desktop modules on each system. A contract test names every
 `only_on` module that build does not run, and refuses a platform `skipif`.
+A test that deletes downloaded files for real carries `native_deletion`: it runs in its ordinary
+layer on Linux, and once more in that build, on each system's own filesystem. That build's green
+run on Windows and on macOS is the evidence for native deletion; a run on a development machine is not.
 
 Browser specs measure text set in the system's default fonts (the web fonts are blocked), so
 `Browser Runtime` pins them: `.github/qualification/install_browser_fonts.sh` installs the exact

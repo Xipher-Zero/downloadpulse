@@ -8225,6 +8225,14 @@
     "ai-review"
    ]
   },
+  "downloads.removed.denied_files": {
+   "source": "ba16553256f00390",
+   "translation": "6caade43c7dadfe5",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
   "downloads.removed.files_deleted": {
    "source": "b897df3fe55d4f24",
    "translation": "1a3a7a3637ca80de",
@@ -12444,8 +12452,8 @@
    ]
   },
   "settings.downloads.error_retries_hint": {
-   "source": "357b854563d58a7b",
-   "translation": "70ec76f9ff91f6a2",
+   "source": "c0fdaa71d50fa4cc",
+   "translation": "2a42150d8a68f7b4",
    "provenance": [
     "ai-generated",
     "ai-review"
@@ -23337,6 +23345,14 @@
     }
    ]
   },
+  "error.transfer.files_requested_by_other": {
+   "source": "47be5c5cf6e7d856",
+   "translation": "b94cc1387ee08b5f",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
   "error.transfer.no_provider_choice": {
    "source": "2731d0ae66d60915",
    "translation": "b209dbd7cd02668d",
@@ -29711,9 +29727,27 @@
    ],
    "backTranslation": "Delete, cancel or redirect transfers"
   },
+  "help.roles.delete_downloaded_files": {
+   "source": "c0e2b0998234bfec",
+   "translation": "067493a1c3e673b3",
+   "provenance": [
+    "ai-generated",
+    "ai-review",
+    "ai-back-translation"
+   ],
+   "backTranslation": "Delete a transfer's downloaded files"
+  },
   "help.roles.only_when_no_other": {
    "source": "c0ea1bdee7ed0dbc",
    "translation": "6b71778e3e025d21",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "help.roles.only_when_never_requested": {
+   "source": "90bb5d9f4f670a5e",
+   "translation": "82c9abe784f0a76d",
    "provenance": [
     "ai-generated",
     "ai-review"
@@ -30948,8 +30982,8 @@
    ]
   },
   "help.topic.disk_recovery.recovery.download_error_retries": {
-   "source": "9ff71886d2fd7812",
-   "translation": "da4bf5cf109cd591",
+   "source": "0d7f8fa582a20a4b",
+   "translation": "a1cf105118c8773f",
    "provenance": [
     "ai-generated",
     "ai-review"

@@ -58,7 +58,7 @@ The server enforces every role on every request, including direct API calls, fil
 | Role | May |
 |---|---|
 | **Admin** | Everything: settings, services, engines, authentication, accounts and tokens, the Activity Log, global controls (Pause All, Recover All, speed cap), executor-level actions, diagnostics, backup, restore and wipe. |
-| **User** | See every transfer, its Details and Statistics; submit with Quick Add; pause, resume, retry, reprioritize and reorder any transfer; withdraw their own requests. Delete, cancel, block files or switch a source or route only when every outstanding request that work serves is their own. |
+| **User** | See every transfer, its Details and Statistics; submit with Quick Add; pause, resume, retry, reprioritize and reorder any transfer; withdraw their own requests. Delete, cancel, block files or switch a source or route only when every outstanding request that work serves is their own. Delete the downloaded files with a transfer only when every request ever recorded for those files is their own. |
 | **ReadOnly User** | See the Dashboard, Downloads, every transfer's Details and Statistics. Nothing else. |
 | **Integration** | Bearer-token only: submit, see and withdraw its own requests, scrape `/api/metrics`. |
 
@@ -66,7 +66,7 @@ An OIDC identity admitted by the authorization policy that is not yet linked to 
 
 ### Requests and withdrawal
 
-Every accepted submission records a **request** owned by the submitting account (and, for an Integration, the token that carried it), even when it lands on a transfer someone else already submitted. Withdrawing a request (`POST /api/requests/{id}/withdraw`) is idempotent; the transfer stops only when no outstanding request — its own or one consolidated into its downloads — still needs it, and then through the ordinary cancel. Completed downloads and history are never touched. Disabling or deleting an account withdraws its outstanding requests in the same step; re-enabling it never restores them. Transfers from before this release carry one ownerless *legacy* request that only an Admin can withdraw.
+Every accepted submission records a **request** owned by the submitting account (and, for an Integration, the token that carried it), even when it lands on a transfer someone else already submitted. Withdrawing a request (`POST /api/requests/{id}/withdraw`) is idempotent; the transfer stops only when no outstanding request — its own or one consolidated into its downloads — still needs it, and then through the ordinary cancel. Completed downloads and history are never touched: a withdrawn request no longer keeps a transfer in the list, but it still keeps the downloaded files from being deleted by another User. For that, every request ever recorded for the files counts: withdrawn ones, those of accounts since disabled, deleted or merged, and those of transfers combined into this one. Where nobody's or no request is recorded, only an Admin may delete the files. Disabling or deleting an account withdraws its outstanding requests in the same step; re-enabling it never restores them. Transfers from before this release carry one ownerless *legacy* request that only an Admin can withdraw.
 
 ## Username & Password
 

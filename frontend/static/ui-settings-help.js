@@ -69,6 +69,7 @@
         'help.roles.asks_pause_resume_own'],
       ['help.roles.delete_cancel_redirect_transfers', YES,
         'help.roles.only_when_no_other', NO, NO],
+      ['help.roles.delete_downloaded_files', YES, 'help.roles.only_when_never_requested', NO, NO],
       ['help.roles.withdraw_download_requests', 'help.roles.any_account', 'help.roles.own', NO, 'help.roles.own_jobs'],
       ['help.roles.webhook_notifications_statistics_reports', 'help.roles.global_ones_settings',
         'help.roles.own_under_notifications', NO, NO],

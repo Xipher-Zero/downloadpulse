@@ -298,7 +298,7 @@ async def _quiescence(engine, artifact) -> str | None:
     answer ``switch_eligible`` (a ``recovery_wait``); else ``None``."""
     if str(artifact.state or "").strip().lower() != SWITCH_ELIGIBLE_WAIT[0]:
         return None
-    return (await engine.repository.recovery_context(artifact.id)).get("quiescence_reason")
+    return (await engine.repository.recovery_state(artifact.id)).get("quiescence_reason")
 
 
 def _switch_index(artifact, wanted: str, quiescence_reason: str | None = None) -> int:

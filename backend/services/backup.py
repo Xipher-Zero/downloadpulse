@@ -173,7 +173,12 @@ _COPY_CHUNK = 1024 * 1024
 #   ``transfer_requests.producer`` column -- NULL for every request it holds:
 #   no provenance is inferred, so a member it holds is an ordinary link to any
 #   integration's own member claim (AUDIT-1.0.18 R1-1) -- likewise both as a
-#   fresh installation and as one holding those four retained tables.
+#   fresh installation and as one holding those four retained tables;
+# * the released v1.0.18 schema (9ce434d6, unchanged on 1.0.19 until the
+#   lookup indexes), which it extends with the recorded index step
+#   ``db.database.LOOKUP_INDEX_STEP`` -- no row is added, changed or
+#   removed -- likewise both as a fresh installation and as one holding those
+#   four retained tables.
 _UPGRADABLE_SCHEMAS = frozenset({
     "sha256:a4d2f83098507bdf25863ca99a69111511929143094b395d67e94da0cf94767d",
     "sha256:4877a1c666288a4fbef8d6b8fdf9c92165cf7c153a246ce3cfbf3dd2727c7078",
@@ -204,6 +209,8 @@ _UPGRADABLE_SCHEMAS = frozenset({
     "sha256:2eb24136eb42903d6e640d81c2ef10904e5259d94ddb536b4b79c6199833b45b",
     "sha256:042d743e15793a71991bf1905ee2b9793d28482744f00dbf797bdcf92f26cbcf",
     "sha256:23914bfedbe1fc6c3df46c10c78c7156a9137661d1e423c2558aa6708e4a298a",
+    "sha256:9bbaf0dab6b6bb7280a252c6804facd2b3bd8c2b6aeeb8d3fad2cc44b15ecdbc",
+    "sha256:4e1f2fb479e7eccaa0d2d8f0ddd7aafd83b2f1e73ddad62818211b2ac5c91eeb",
 })
 _MAX_MANIFEST_BYTES = 64 * 1024
 CONTENTS_LABEL = "DP State"

@@ -1413,6 +1413,60 @@ async def validate_runtime_state_schema() -> None:
 TRANSFER_AUDIT_INDEX_NAME = "idx_application_events_transfer_kind"
 TRANSFER_AUDIT_INDEX = f"CREATE INDEX IF NOT EXISTS {TRANSFER_AUDIT_INDEX_NAME} ON application_events (transfer_id, kind)"
 TRANSFER_AUDIT_INDEX_STEP = "1.0.14-transfer-audit-index"
+# What one recovery decision asks its transfer's ``recovery_audit`` trail --
+# whether an occurrence's outcome was recorded, and the bytes at an artifact's
+# last failure (``TransferRepository.audited_outcome``,
+# ``audited_bytes_at_failure``) -- as seeks: a file waiting on a source's
+# temporary refusals lengthens that trail without limit (AUDIT-1.0.19 A-2).
+# A query is served only while it uses these very expressions. ``json_valid``:
+# a malformed stored detail is indexed as nothing instead of failing startup.
+def _audited(field: str) -> str:
+    return f"CASE WHEN json_valid(detail) THEN json_extract(detail,'$.{field}') END"
+
+
+AUDIT_OUTCOME_OF, AUDIT_ARTIFACT, AUDIT_BYTES = map(_audited, ("outcome_of", "artifact_id", "bytes_at_failure"))
+LOOKUP_INDEXES = {
+    "idx_application_events_outcome_of":
+        f"""CREATE INDEX IF NOT EXISTS idx_application_events_outcome_of
+            ON application_events (transfer_id, {AUDIT_OUTCOME_OF})
+            WHERE kind='recovery_audit' AND {AUDIT_OUTCOME_OF} IS NOT NULL""",
+    "idx_application_events_failure_bytes":
+        f"""CREATE INDEX IF NOT EXISTS idx_application_events_failure_bytes
+            ON application_events (transfer_id, {AUDIT_ARTIFACT}, id)
+            WHERE kind='recovery_audit' AND {AUDIT_BYTES} IS NOT NULL""",
+    # An artifact's latest attempt (``ORDER BY rowid DESC LIMIT 1``): one seek,
+    # however many attempts a waiting file has made.
+    "idx_attempts_latest": "CREATE INDEX IF NOT EXISTS idx_attempts_latest ON execution_attempts (artifact_id)",
+    # Which requests were settled onto an artifact without a proof (no
+    # consolidation row): whose files they are (``file_claims_many``) asks it
+    # for every row of the Downloads list.
+    "idx_requests_equivalence_target":
+        """CREATE INDEX IF NOT EXISTS idx_requests_equivalence_target
+            ON transfer_requests (equivalence_target_artifact_id)
+            WHERE equivalence_target_artifact_id IS NOT NULL""",
+    # The same, for associations that have since ended (the trigger below).
+    "idx_application_events_association_ended":
+        """CREATE INDEX IF NOT EXISTS idx_application_events_association_ended
+            ON application_events (detail) WHERE kind='file_association_ended'""",
+}
+# ``equivalence_target_artifact_id`` is current state: a retry, a new proof or a
+# busy source clears it. That the request was once settled onto that file stays
+# recorded, whichever statement clears it, because it stays a claim on the file
+# (``file_claims_many``, AUDIT-1.0.19 A-1). ``claimed``: a fact, not an event to
+# publish.
+ASSOCIATION_ENDED_TRIGGER_NAME = "trg_request_file_association_ended"
+ASSOCIATION_ENDED_TRIGGER = f"""CREATE TRIGGER IF NOT EXISTS {ASSOCIATION_ENDED_TRIGGER_NAME}
+    AFTER UPDATE OF equivalence_target_artifact_id ON transfer_requests
+    WHEN OLD.equivalence_target_artifact_id IS NOT NULL
+        AND NEW.equivalence_target_artifact_id IS NOT OLD.equivalence_target_artifact_id
+    BEGIN
+        INSERT INTO application_events(transfer_id,kind,detail,claimed)
+            VALUES(OLD.transfer_id,'file_association_ended',CAST(OLD.equivalence_target_artifact_id AS TEXT),1);
+    END"""
+LOOKUP_INDEX_STEP = "1.0.19-lookup-indexes"
+# Each recorded schema step, in order, and the indexes and triggers that must exist for it.
+SCHEMA_STEPS = {TRANSFER_AUDIT_INDEX_STEP: (TRANSFER_AUDIT_INDEX_NAME,),
+                LOOKUP_INDEX_STEP: (*LOOKUP_INDEXES, ASSOCIATION_ENDED_TRIGGER_NAME)}
 # The version the 1.0.12 migration (``db.migrations.v112``) records once it has
 # declared a database current; only such a database has a version ledger.
 MIGRATION_MARKER = "1.0.12"
@@ -1422,19 +1476,21 @@ async def record_schema_steps(db) -> None:
     """Record each schema step this bootstrap has completed, in a database the
     1.0.12 migration has declared current, idempotently. Nothing is recorded in
     a database without that declaration -- its migration records the steps when
-    it makes it -- and a step is recorded only once its object exists, so a
+    it makes it -- and a step is recorded only once its objects exist, so a
     failed index creation never leaves a version claiming it. The caller
     commits."""
     ledger = await (await db.execute(
         "SELECT 1 FROM sqlite_master WHERE type='table' AND name='schema_migrations'")).fetchone()
     if not ledger:
         return
-    await db.execute(
-        """INSERT OR IGNORE INTO schema_migrations(version) SELECT ?
-            WHERE EXISTS (SELECT 1 FROM schema_migrations WHERE version=?)
-            AND EXISTS (SELECT 1 FROM sqlite_master WHERE type='index' AND name=?)""",
-        (TRANSFER_AUDIT_INDEX_STEP, MIGRATION_MARKER, TRANSFER_AUDIT_INDEX_NAME),
-    )
+    for step, objects in SCHEMA_STEPS.items():
+        await db.execute(
+            f"""INSERT OR IGNORE INTO schema_migrations(version) SELECT ?
+                WHERE EXISTS (SELECT 1 FROM schema_migrations WHERE version=?)
+                AND (SELECT COUNT(*) FROM sqlite_master WHERE type IN ('index','trigger')
+                     AND name IN ({",".join("?" * len(objects))}))=?""",
+            (step, MIGRATION_MARKER, *objects, len(objects)),
+        )
 
 
 async def init_db(path: Path | None = None):
@@ -1643,11 +1699,12 @@ async def _init_db_sqlite(path: Path):
             # migration reader (``_migrate_recovery_state_from_events``).
             "CREATE INDEX IF NOT EXISTS idx_application_events_kind_id ON application_events (kind, id DESC)",
             # One transfer's recovery-audit trail (``TransferRepository.
-            # _historical_audit_facts``, read for active artifacts during
-            # reconciliation) is a seek on this index, in id order through the
+            # _historical_audit_facts``, explainability only) is a seek on this index, in id order through the
             # rowid, instead of a walk over every transfer's ``recovery_audit``
             # rows. A schema step: recorded as ``TRANSFER_AUDIT_INDEX_STEP``.
             TRANSFER_AUDIT_INDEX,
+            *LOOKUP_INDEXES.values(),
+            ASSOCIATION_ENDED_TRIGGER,
             RUNTIME_STATE_SCHEMA[1],
             INPUT_CHALLENGE_SCHEMA[1],
             INPUT_CHALLENGE_SCHEMA[2],

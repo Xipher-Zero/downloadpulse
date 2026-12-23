@@ -8,10 +8,10 @@ const { motionSettled } = require('./motion-settled');
  * no file and no transfer is touched. */
 
 const transfer = id => ({id, name: `Synthetic ${id}`, hash: '', status: 'completed', progress: 100, size_bytes: 1024,
-  created_at: '2026-09-04T12:00:00Z', source: 'direct_link', source_failure_count: 0, access: {destroy: true}});
+  created_at: '2026-09-04T12:00:00Z', source: 'direct_link', source_failure_count: 0, access: {destroy: true, delete_files: true}});
 
-async function open(page, ids, answers = {}) {
-  let rows = ids.map(transfer);
+async function open(page, ids, answers = {}, access = {}) {
+  let rows = ids.map(id => ({...transfer(id), access: access[id] || transfer(id).access}));
   const sent = {single: [], bulk: []};
   await page.route('https://fonts.googleapis.com/**', route => route.fulfill({status: 200, contentType: 'text/css', body: ''}));
   await page.route(url => url.pathname.startsWith('/api/torrents'), route => {
@@ -84,8 +84,40 @@ test('a bulk removal carries the choice once and adds up every outcome', async (
   await dialog(page).locator('[data-modal-accept]').click();
   await expect.poll(() => sent.bulk).toEqual([{ids: [71, 72, 73, 74], action: 'delete', delete_files: true}]);
   await expect(notice(page)).toContainText('2 downloads removed. 1 download could not be removed. '
-    + '1 download was not removed because another account still needs it. 1 downloaded file deleted. '
+    + '1 download was not removed because another account still needs it or may also have requested its files. 1 downloaded file deleted. '
     + '1 downloaded file was already gone. 1 downloaded file is still waiting to be deleted.');
+});
+
+/* A User is offered the files only where the server says every selected
+ * transfer's files may go (``access.delete_files``); the removal itself stays. */
+test('a User is not offered files another account may have requested, alone or in a selection', async ({page}) => {
+  // The server's own authority for this browser, without administration, in the bundle and the session.
+  const user = authority => ({...authority, role: 'user', capabilities: authority.capabilities.filter(capability => capability !== 'administer')});
+  await page.route(url => url.pathname === '/app.js', async route => {
+    const marker = 'window.downloadPulseAuthority=Object.freeze(';
+    const [head, rest] = (await (await route.fetch()).text()).split(marker), end = rest.indexOf(');');
+    return route.fulfill({status: 200, contentType: 'application/javascript',
+      body: head + marker + JSON.stringify(user(JSON.parse(rest.slice(0, end)))) + rest.slice(end)});
+  });
+  await page.route('**/api/auth/session', async route => route.fulfill({json: user(await (await route.fetch()).json())}));
+  const sent = await open(page, [71, 72], {bulk: {ok: 1, failed: 0, denied: 1, results: [{id: 71, outcome: 'applied'}, {id: 72, outcome: 'denied'}]}},
+    {72: {destroy: true, delete_files: false}});
+  await remove(page, 71);
+  await expect(choice(page)).toBeVisible();
+  await dialog(page).locator('[data-modal-cancel]').click();
+  await expect(dialog(page)).toHaveCount(0);
+  await remove(page, 72);
+  await expect(dialog(page)).toContainText('Remove download?');
+  await expect(choice(page)).toHaveCount(0);
+  await dialog(page).locator('[data-modal-cancel]').click();
+  await expect(dialog(page)).toHaveCount(0);
+  for (const id of [71, 72]) await page.locator(`#view-torrents .t-chk[data-id="${id}"]`).check();
+  await page.locator('#view-torrents .dp-downloads-bulk-action--delete').click();
+  await expect(dialog(page)).toContainText('Remove 2 downloads?');
+  await expect(choice(page)).toHaveCount(0);
+  await dialog(page).locator('[data-modal-accept]').click();
+  await expect.poll(() => sent.bulk).toEqual([{ids: [71, 72], action: 'delete'}]);
+  await expect(notice(page)).toContainText('1 download was not removed because another account still needs it.');
 });
 
 test('at 320 px the choice wraps inside the dialog, and another confirmation has none', async ({page}) => {

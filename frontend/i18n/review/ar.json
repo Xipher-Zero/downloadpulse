@@ -8045,6 +8045,14 @@
     "ai-review"
    ]
   },
+  "downloads.removed.denied_files": {
+   "source": "ba16553256f00390",
+   "translation": "0bc07c4b3fe85ddb",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
   "downloads.removed.files_deleted": {
    "source": "b897df3fe55d4f24",
    "translation": "45cf8b1848c85a6c",
@@ -12309,8 +12317,8 @@
    ]
   },
   "settings.downloads.error_retries_hint": {
-   "source": "357b854563d58a7b",
-   "translation": "b9f123037847b561",
+   "source": "c0fdaa71d50fa4cc",
+   "translation": "b1a2676ba53e4469",
    "provenance": [
     "ai-generated",
     "ai-review"
@@ -23030,6 +23038,14 @@
     "ai-review"
    ]
   },
+  "error.transfer.files_requested_by_other": {
+   "source": "47be5c5cf6e7d856",
+   "translation": "72a5e5ddfecbbd47",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
   "error.transfer.no_provider_choice": {
    "source": "2731d0ae66d60915",
    "translation": "7b82cc3feb4ffef5",
@@ -29636,9 +29652,27 @@
    ],
    "backTranslation": "Delete, cancel or redirect transfers"
   },
+  "help.roles.delete_downloaded_files": {
+   "source": "c0e2b0998234bfec",
+   "translation": "a9c534fdae5b769b",
+   "provenance": [
+    "ai-generated",
+    "ai-review",
+    "ai-back-translation"
+   ],
+   "backTranslation": "Deleting the downloaded files of a transfer operation"
+  },
   "help.roles.only_when_no_other": {
    "source": "c0ea1bdee7ed0dbc",
    "translation": "3c0d3d0f3bfdb026",
+   "provenance": [
+    "ai-generated",
+    "ai-review"
+   ]
+  },
+  "help.roles.only_when_never_requested": {
+   "source": "90bb5d9f4f670a5e",
+   "translation": "e4773e1ae0ae01c1",
    "provenance": [
     "ai-generated",
     "ai-review"
@@ -31129,8 +31163,8 @@
    ]
   },
   "help.topic.disk_recovery.recovery.download_error_retries": {
-   "source": "9ff71886d2fd7812",
-   "translation": "74025619967d614e",
+   "source": "0d7f8fa582a20a4b",
+   "translation": "7888d1eadf414497",
    "provenance": [
     "ai-generated",
     "ai-review"

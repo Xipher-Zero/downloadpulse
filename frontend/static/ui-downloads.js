@@ -133,7 +133,7 @@ function releaseListPress() {
   });
 }
 let _selectedIds = new Set();
-// Each shown row's server-given access (``access.destroy``, ``access.own_requests``), by id.
+// Each shown row's server-given access (``access.destroy``, ``access.delete_files``, ``access.own_requests``), by id.
 const _rowAccess = new Map();
 // Every authoritative state mutation that changes the requested list
 // projection (page, filter, order, page size -- including a capacity-derived
@@ -776,7 +776,10 @@ function rowMarkup(t) {
   const operable = dpCan('transfers.operate');
   const destroyable = window.downloadPulseAuth?.mayDestroy(t) === true;
   const rowKey = stableDownloadId(t.id);
-  if (rowKey !== null) _rowAccess.set(rowKey, {...(t.access || {}), destroy: destroyable});
+  if (rowKey !== null) {
+    _rowAccess.set(rowKey, {...(t.access || {}), destroy: destroyable,
+      delete_files: window.downloadPulseAuth?.mayDeleteFiles(t) === true});
+  }
   const presentation = window.DPProcessingPresentation
     ? window.DPProcessingPresentation.presentationStatus(t, t.status)
     : (t.status || '');
@@ -1591,13 +1594,13 @@ async function deleteT(id, eventObj, button) {
 /* What a removal did, in one notice: how many downloads were removed, how many
  * were not and why, and -- where deleting the files was asked for -- what
  * became of them (``files``: the server's counts). Green only when all of it
- * was done. */
-function announceRemoval({removed, failed = 0, denied = 0, files = null}) {
+ * was done. ``filesAsked``: the files were asked for, so a refusal may be theirs. */
+function announceRemoval({removed, failed = 0, denied = 0, files = null, filesAsked = false}) {
   const said = [];
   const say = (key, count) => said.push(window.DPI18n.t(key, {count}));
   if (removed) say('downloads.removed.removed', removed);
   if (failed) say('downloads.removed.failed', failed);
-  if (denied) say('downloads.removed.denied', denied);
+  if (denied) say(filesAsked ? 'downloads.removed.denied_files' : 'downloads.removed.denied', denied);
   const count = name => Number(files?.[name]) || 0;
   const outcomes = ['deleted', 'missing', 'kept', 'failed', 'pending'].filter(count);
   outcomes.forEach(name => say(`downloads.removed.files_${name}`, count(name)));
@@ -1618,7 +1621,8 @@ async function confirmDownloadRemoval(ids) {
     title: window.DPI18n.t('downloads.remove.title', {count}),
     message: window.DPI18n.t('downloads.remove.message', {count}),
     confirmLabel: window.DPI18n.t('transfer.action.remove'), cancelLabel: window.DPI18n.t('common.cancel'), tone: 'danger', withExit: true,
-    option: 'downloads.remove.delete_files',
+    // Offered only where the server would do it for every one of them.
+    option: stableIds.every(id => _rowAccess.get(id)?.delete_files === true) ? 'downloads.remove.delete_files' : '',
     keys: {title: 'downloads.remove.title', titleValues: {count}, message: 'downloads.remove.message', messageValues: {count},
            accept: 'transfer.action.remove', cancel: 'common.cancel'},
   });
@@ -1661,7 +1665,7 @@ async function bulkAction(action, button) {
       for (const {files: outcome} of r.results || []) {
         for (const [name, count] of Object.entries(outcome || {})) counts[name] = (counts[name] || 0) + count;
       }
-      announceRemoval({removed: r.ok, failed: r.failed, denied: r.denied, files: files && r.ok ? counts : null});
+      announceRemoval({removed: r.ok, failed: r.failed, denied: r.denied, files: files && r.ok ? counts : null, filesAsked: files});
     } else toast(window.DPI18n.t('downloads.bulk.done', {ok: r.ok, failed: r.failed}), r.failed ? 'warn' : 'success');
     // A completed action ends the selection it acted on, and the list shows
     // what happened. When nothing completed the selection stays to retry.

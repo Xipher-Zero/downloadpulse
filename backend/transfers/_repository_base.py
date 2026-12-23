@@ -2055,7 +2055,6 @@ class TransferRepository:
                 if not (row["state"] == "failed"
                         and str(row["equivalence_disposition"] or "") == _FAILED_CONTRIBUTION_DISPOSITION)
             )
-            execution_rows = await db.fetchall("SELECT * FROM execution_attempts WHERE transfer_id=?", (transfer_id,))
             # DP 1.0.12 Root Cause B (Section 5): a failed artifact whose own
             # logical delivery obligation a different, already-completed
             # canonical artifact durably satisfies must not vote toward
@@ -2313,7 +2312,10 @@ class TransferRepository:
                             "INSERT INTO transfer_outcomes(transfer_id,attempt_id,kind,payload) VALUES(?,?,?,?)",
                             (transfer_id, None, skip_outcome.kind, codec.dump(skip_outcome)),
                         )
-            elif not any(str(item.get("state")) in _UNSETTLED_EXECUTION_STATES for item in execution_rows):
+            elif not await db.fetchone(
+                    f"""SELECT 1 FROM execution_attempts WHERE transfer_id=?
+                        AND state IN ({",".join("?" * len(_UNSETTLED_EXECUTION_STATES))}) LIMIT 1""",
+                    (transfer_id, *_UNSETTLED_EXECUTION_STATES)):
                 # DP 1.0.12 canonical lifecycle/recovery/completion rework,
                 # Section 7.2: durable paused truth folded into this SAME
                 # atomic decision (previously a separate post-aggregate
@@ -2727,6 +2729,51 @@ class TransferRepository:
             JOIN download_files f ON f.id=ac.canonical_artifact_id
             JOIN transfer_demands d ON d.transfer_id=ac.source_transfer_id AND d.withdrawn_at IS NULL
         WHERE f.torrent_id=:t"""
+
+    # Whose downloaded FILES they are is a wider question than who still needs
+    # the transfer: every demand EVER recorded -- withdrawn ones too -- for the
+    # transfer and for each transfer whose work went into its files, followed
+    # to any depth through consolidations, candidate origins and requests
+    # settled onto a file without a proof (``cohorts``: "unverified", which
+    # writes no consolidation), now or before (``ASSOCIATION_ENDED_TRIGGER``;
+    # CROSS JOIN: from the file to its events, never from every event). A
+    # transfer among them with no recorded demand is itself a claim, nobody's.
+    _FILE_CLAIMS_SQL = """
+        WITH RECURSIVE served(root, id) AS (
+            SELECT id, id FROM torrents WHERE id IN ({marks})
+            UNION
+            SELECT s.root, ac.source_transfer_id FROM served s
+                JOIN download_files f ON f.torrent_id=s.id
+                JOIN artifact_consolidations ac ON ac.canonical_artifact_id=f.id
+            UNION
+            SELECT s.root, o.contributing_transfer_id FROM served s
+                JOIN download_files f ON f.torrent_id=s.id
+                JOIN canonical_candidate_bindings b ON b.canonical_artifact_id=f.id
+                JOIN canonical_candidate_origins o ON o.binding_id=b.id
+            UNION
+            SELECT s.root, r.transfer_id FROM served s
+                JOIN download_files f ON f.torrent_id=s.id
+                JOIN transfer_requests r ON r.equivalence_target_artifact_id=f.id
+            UNION
+            SELECT s.root, e.transfer_id FROM served s
+                JOIN download_files f ON f.torrent_id=s.id
+                CROSS JOIN application_events e ON e.kind='file_association_ended' AND e.detail=CAST(f.id AS TEXT))
+        SELECT s.root, COALESCE(d.id, 'unrecorded:' || s.id) AS id, d.account_id
+            FROM served s LEFT JOIN transfer_demands d ON d.transfer_id=s.id"""
+
+    async def _file_claims_in(self, db, transfer_ids) -> dict[int, list[dict]]:
+        ids = sorted({int(item) for item in transfer_ids})
+        claims: dict[int, list[dict]] = {item: [] for item in ids}
+        if ids:
+            for row in await db.fetchall(self._FILE_CLAIMS_SQL.format(marks=",".join("?" * len(ids))), ids):
+                claims[int(row["root"])].append({"id": str(row["id"]), "account_id": row["account_id"]})
+        return claims
+
+    async def file_claims_many(self, transfer_ids) -> dict[int, list[dict]]:
+        """Each transfer's claims on its downloaded files (``id``, ``account_id``;
+        ``None``: nobody known), for ``auth.permissions``. Empty: no such transfer."""
+        async with get_db() as db:
+            return await self._file_claims_in(db, transfer_ids)
 
     @classmethod
     async def affected_demand_in(cls, db, transfer_id: int) -> list[dict]:
@@ -6494,7 +6541,9 @@ class TransferRepository:
         file (``PAYLOAD_DELETE``), only by the Delete that tombstones the
         transfer; ``discharge_payload_deletion`` honors it. Any other Delete
         leaves completed material alone, and ends a consent an earlier life of
-        the transfer left open.
+        the transfer left open. With ``expected_demand``, that set must also
+        still hold every claim on the files (``_FILE_CLAIMS_SQL``), at least
+        one: nothing recorded since the act was authorized loses its files.
         """
         mode = (DELETE_REMOTE_USER_REQUEST if remote else
                 DELETE_REMOTE_OWNED if owned_cleanup else DELETE_REMOTE_KEEP)
@@ -6503,6 +6552,11 @@ class TransferRepository:
             if not await self.hold_demand(db, transfer_id, expected_demand):
                 await db.rollback()
                 raise DemandChanged(transfer_id)
+            if payload and expected_demand is not None:
+                claims = {item["id"] for item in (await self._file_claims_in(db, (transfer_id,)))[int(transfer_id)]}
+                if not claims or not claims <= {str(item) for item in expected_demand}:
+                    await db.rollback()
+                    raise DemandChanged(transfer_id)
             row = await db.fetchone("SELECT id,hash,source_fingerprint,status FROM torrents WHERE id=?", (transfer_id,))
             if row and row["status"] != "deleted":
                 # The cancelled work's retirement by its final external demand

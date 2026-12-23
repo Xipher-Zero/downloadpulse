@@ -2056,6 +2056,9 @@ def _versions(path) -> list[str]:
         return sorted(row[0] for row in conn.execute("SELECT version FROM schema_migrations"))
 
 
+CURRENT_VERSIONS = ["1.0.12", *database.SCHEMA_STEPS]
+
+
 def _has_audit_index(path) -> bool:
     with closing(sqlite3.connect(path)) as conn:
         return conn.execute("SELECT 1 FROM sqlite_master WHERE type='index' AND name=?",
@@ -2069,9 +2072,9 @@ def _audit_rows(conn) -> list[tuple]:
 
 async def test_a_fresh_installation_holds_the_index_and_its_version(installation):
     assert _has_audit_index(database.DB_PATH)
-    assert _versions(database.DB_PATH) == ["1.0.12", database.TRANSFER_AUDIT_INDEX_STEP]
+    assert _versions(database.DB_PATH) == CURRENT_VERSIONS
     await database.init_db()                                  # every later start: idempotent
-    assert _versions(database.DB_PATH) == ["1.0.12", database.TRANSFER_AUDIT_INDEX_STEP]
+    assert _versions(database.DB_PATH) == CURRENT_VERSIONS
     with closing(sqlite3.connect(database.DB_PATH)) as conn:
         plan = [row[3] for row in conn.execute(
             "EXPLAIN QUERY PLAN SELECT detail FROM application_events WHERE transfer_id=? "
@@ -2089,13 +2092,13 @@ async def test_a_failed_index_creation_records_no_version(installation):
         conn.commit()
     with pytest.raises(sqlite3.OperationalError):
         await database.init_db()
-    assert _versions(database.DB_PATH) == ["1.0.12"]
+    assert _versions(database.DB_PATH) == ["1.0.12", database.LOOKUP_INDEX_STEP]
     with closing(sqlite3.connect(database.DB_PATH)) as conn:
         conn.execute(f"DROP TABLE {TRANSFER_AUDIT_INDEX}")
         conn.commit()
     await database.init_db()
     assert _has_audit_index(database.DB_PATH)
-    assert _versions(database.DB_PATH) == ["1.0.12", database.TRANSFER_AUDIT_INDEX_STEP]
+    assert _versions(database.DB_PATH) == CURRENT_VERSIONS
 
 
 async def _restore_pre_index(client, fixture) -> tuple[Path, str, str]:
@@ -2135,7 +2138,7 @@ async def test_a_backup_from_before_the_audit_index_restores_through_the_staged_
     assert _digest(managed) == before                       # the restore point itself is never upgraded
     assert backup.schema_version(database.DB_PATH) == live
     assert _has_audit_index(database.DB_PATH)
-    assert _versions(database.DB_PATH) == ["1.0.12", database.TRANSFER_AUDIT_INDEX_STEP]
+    assert _versions(database.DB_PATH) == CURRENT_VERSIONS
     with closing(sqlite3.connect(database.DB_PATH)) as conn:
         assert _audit_rows(conn) == recorded_rows
     async with database.get_db() as db:
@@ -2192,7 +2195,7 @@ async def test_a_backup_taken_with_the_index_restores_without_an_upgrade(served)
     assert restored.status_code == 200, restored.text
     assert await _ids(app) == [kept]
     assert _has_audit_index(database.DB_PATH)
-    assert _versions(database.DB_PATH) == ["1.0.12", database.TRANSFER_AUDIT_INDEX_STEP]
+    assert _versions(database.DB_PATH) == CURRENT_VERSIONS
 
 
 async def test_a_wipe_keeps_the_index_and_its_version(served):
@@ -2204,7 +2207,7 @@ async def test_a_wipe_keeps_the_index_and_its_version(served):
     await db_maintenance.wipe_database(verified_quiesced=True)
     assert backup.schema_version(database.DB_PATH) == live
     assert _has_audit_index(database.DB_PATH)
-    assert _versions(database.DB_PATH) == ["1.0.12", database.TRANSFER_AUDIT_INDEX_STEP]
+    assert _versions(database.DB_PATH) == CURRENT_VERSIONS
     with closing(sqlite3.connect(database.DB_PATH)) as conn:
         assert conn.execute("SELECT count(*) FROM application_events").fetchone() == (0,)
         assert conn.execute("SELECT count(*) FROM torrents").fetchone() == (0,)
@@ -2896,3 +2899,59 @@ async def test_a_released_1017_backup_restores_with_no_provenance_inferred(serve
     (transfer_id,) = {value[2] for value in rows.values()}
     loaded = await TransferRepository().requests(transfer_id)
     assert {record.id for record in loaded} == set(payloads) and all(record.request.producer == "" for record in loaded)
+
+
+# ── the recovery decision's own lookups: absent from 1.0.18 backups ──
+
+# Written by the released v1.0.18 build (9ce434d6) with its own migration and
+# backup service (generator: the 1.0.19 audit-correctives packet): one transfer
+# whose recovery-audit rows include one that is not JSON, and the same with the
+# four tables a pre-1.0.12 migration keeps.
+PRE_LOOKUP_BACKUP = Path(__file__).parent / "fixtures" / "backup-1.0.18-9ce434d6.zip"
+PRE_LOOKUP_RETAINED_BACKUP = Path(__file__).parent / "fixtures" / "backup-1.0.18-9ce434d6-retained-legacy-tables.zip"
+
+
+@pytest.mark.parametrize("fixture", [PRE_LOOKUP_BACKUP, PRE_LOOKUP_RETAINED_BACKUP],
+                         ids=["fresh", "retained_legacy_tables"])
+async def test_a_released_1018_backup_restores_and_gains_the_recovery_lookups(served, fixture):
+    """Upgraded on the private staged copy only; every audit row comes back byte
+    for byte, the malformed one included, and the lookups answer from them."""
+    from transfers.repository import TransferRepository
+
+    _app, client, _composed, _calls = served
+    if fixture is PRE_LOOKUP_RETAINED_BACKUP:
+        with zipfile.ZipFile(fixture) as package, closing(sqlite3.connect(":memory:")) as scratch:
+            scratch.deserialize(package.read("downloadpulse.db"))
+            kept = [row[0] for row in scratch.execute(
+                "SELECT sql FROM sqlite_master WHERE type='table' AND name IN (?,?,?,?) ORDER BY name",
+                RETAINED_LEGACY_TABLES)]
+        assert len(kept) == 4
+        with closing(sqlite3.connect(database.DB_PATH)) as conn:
+            for ddl in kept:
+                conn.execute(ddl)
+            conn.commit()
+    live = backup.schema_version(database.DB_PATH)
+    added = await client.post("/api/admin/backups", content=fixture.read_bytes(), headers={"Content-Type": "application/zip"})
+    assert added.status_code == 200, added.text
+    managed = _managed_database(backup.restore_point(added.json()["backup"]["id"]))
+    before = _digest(managed)
+    with backup._open_frozen(managed) as conn:
+        recorded = backup._fingerprint(conn)
+        assert recorded in backup._UPGRADABLE_SCHEMAS and recorded != live
+        rows = _audit_rows(conn)
+    assert len(rows) == 5 and rows[-1][2] == "{malformed"
+    assert _versions(managed) == ["1.0.12", database.TRANSFER_AUDIT_INDEX_STEP]
+
+    restored = await client.post("/api/admin/backups/restore", json={"id": added.json()["backup"]["id"]})
+
+    assert restored.status_code == 200, restored.text
+    assert _digest(managed) == before and backup.schema_version(database.DB_PATH) == live
+    assert _versions(database.DB_PATH) == CURRENT_VERSIONS
+    with closing(sqlite3.connect(database.DB_PATH)) as conn:
+        assert _audit_rows(conn) == rows
+        present = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='index'")}
+    assert set(database.LOOKUP_INDEXES) <= present
+    async with database.get_db() as db:
+        assert await TransferRepository.audited_bytes_at_failure(db, 1, 1001) == 25
+        assert await TransferRepository.audited_bytes_at_failure(db, 1, 7) is None
+        assert await TransferRepository.audited_outcome(db, 1, "any") is False

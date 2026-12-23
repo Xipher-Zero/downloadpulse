@@ -43,6 +43,12 @@
     return can('administer') || item?.access?.destroy === true;
   }
 
+  // May its downloaded files go with it? A narrower question (every request ever
+  // recorded for them, not only those outstanding), answered the same way.
+  function mayDeleteFiles(item) {
+    return can('administer') || item?.access?.delete_files === true;
+  }
+
   // Mount each declared shell part the caller may have; discard the rest.
   // A mounted part may itself declare parts, found on the next pass.
   function composeAuthorized(root = document) {
@@ -1232,6 +1238,7 @@
     logout: logoutSession,
     can,
     mayDestroy,
+    mayDeleteFiles,
     authority,
     presentation: Object.freeze({
       mode: () => presentation.mode,

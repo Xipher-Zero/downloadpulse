@@ -56,7 +56,7 @@ from enum import StrEnum
 from types import SimpleNamespace
 
 from core.presentation_safety import safe_public_host
-from db.database import get_db
+from db.database import AUDIT_ARTIFACT, AUDIT_BYTES, AUDIT_OUTCOME_OF, get_db
 from db.event_journal import record as journal
 from transfers import codec
 from transfers import handoff_admission as handoffs
@@ -597,12 +597,12 @@ class TransferRepository(_QualifiedTransferRepository):
         from the sparse ``recovery_audit`` trail (Section 15): these facts
         live SOLELY in the append-only audit log -- never persisted back as
         a mutable "current" copy of any shape, current-state-adjacent or
-        otherwise. Cheap to scan because the trail is genuinely sparse
-        (bounded by real transitions, never by poll frequency, per Section
-        18/20; the one bounded exception is a provider refresh preparation,
-        whose poll turns each take the ordinary recovery claim -- at most
-        one claim cycle per poll until the preparation's deadline -- while
-        the preparation itself is audited only on entering and leaving). Newest-row-wins per field, except ``candidate_generation``,
+        otherwise. For explainability only: it reads the transfer's WHOLE trail,
+        which grows by a few rows with every recovery attempt and so, for a
+        file that waits on a source's temporary refusals, without limit. No
+        engine decision may read it: current state is ``recovery_state``, and
+        the two questions a decision asks the trail are index seeks
+        (``audited_outcome``, ``audited_bytes_at_failure``). Newest-row-wins per field, except ``candidate_generation``,
         which is a count of ``finish_claim`` transitions that actually
         changed the candidate -- reconstructed fresh each call rather than
         maintained as a persisted running counter.
@@ -632,9 +632,40 @@ class TransferRepository(_QualifiedTransferRepository):
         result["candidate_generation"] = candidate_generation
         return result
 
+    async def recovery_state(self, artifact_id: int) -> dict:
+        """The artifact's durable CURRENT recovery state (``_recovery_snapshot``):
+        what every engine decision reads, at a cost no history changes."""
+        async with get_db() as db:
+            row = await db.fetchone(
+                "SELECT torrent_id,recovery_failures,recovery_refreshes FROM download_files WHERE id=?",
+                (artifact_id,),
+            )
+            if not row:
+                raise KeyError(artifact_id)
+            return await self._recovery_snapshot(db, artifact_id, row=row)
+
+    @staticmethod
+    async def audited_outcome(db, transfer_id: int, occurrence: str) -> bool:
+        """Whether a decision of this transfer already recorded the outcome of
+        ``occurrence``: one seek, however long the trail (``LOOKUP_INDEXES``)."""
+        return await db.fetchone(
+            f"""SELECT 1 FROM application_events WHERE transfer_id=? AND kind='recovery_audit'
+                AND {AUDIT_OUTCOME_OF} IS NOT NULL AND {AUDIT_OUTCOME_OF}=? LIMIT 1""",
+            (int(transfer_id), str(occurrence))) is not None
+
+    @staticmethod
+    async def audited_bytes_at_failure(db, transfer_id: int, artifact_id: int) -> int | None:
+        """The bytes the artifact had at its last audited failure: one seek as well."""
+        row = await db.fetchone(
+            f"""SELECT {AUDIT_BYTES} AS bytes FROM application_events WHERE transfer_id=? AND kind='recovery_audit'
+                AND {AUDIT_ARTIFACT}=? AND {AUDIT_BYTES} IS NOT NULL ORDER BY id DESC LIMIT 1""",
+            (int(transfer_id), int(artifact_id)))
+        return None if row is None else int(row["bytes"])
+
     async def recovery_context(self, artifact_id: int) -> dict:
         """Return durable recovery/accounting facts without inventing legacy
-        history. Historical/explainability facts (Section 15) are merged in
+        history, for explainability; an engine decision reads ``recovery_state``.
+        Historical/explainability facts (Section 15) are merged in
         here, live, from the sparse audit trail -- this is the one place
         that reconstruction happens; ``_recovery_snapshot()`` itself (read
         directly by every fencing/traversal/reset policy decision elsewhere

@@ -59,9 +59,10 @@
 
 - **Going back to an earlier version needs a backup made before the upgrade.** Starting 1.0.17 or
   earlier on data that 1.0.18 has used is not supported. Before you upgrade, make a backup and save
-  it (**Save Backup**) to a place outside DownloadPulse's data folder. To go back, set aside the data
-  folder 1.0.18 used, start the earlier version with a new, empty data folder, then add the saved
-  backup (**Add Backup**) and restore it. Backups made with 1.0.17 restore in 1.0.18.
+  it (**Save Backup**) to a place outside DownloadPulse's data folder. Keep it private: it contains your
+  accounts and settings. To go back, set aside the data folder 1.0.18 used, start the earlier version
+  with a new, empty data folder, then add the saved backup (**Add Backup**) and restore it. Backups made
+  with 1.0.17 restore in 1.0.18.
 
 ## [1.0.17] — Downloads named after the file they deliver
 

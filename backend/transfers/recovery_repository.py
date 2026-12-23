@@ -582,19 +582,12 @@ class TransferRepository(_QualifiedRepository):
                 # The only prior value of bytes_at_failure now reachable is
                 # whatever the sparse audit trail itself last recorded --
                 # there is no current-state copy to diff against anymore.
-                previous_facts = await self._historical_audit_facts(
-                    db, claim.artifact_id, int(row["torrent_id"]),
-                )
-                previous = previous_facts.get("bytes_at_failure")
+                previous = await self.audited_bytes_at_failure(db, int(row["torrent_id"]), claim.artifact_id)
                 audit_fields["bytes_since_prior_failure"] = (
-                    None if previous is None else max(0, value - int(previous))
+                    None if previous is None else max(0, value - previous)
                 )
                 audit_fields["bytes_at_failure"] = value
-            if outcome is not None and await db.fetchone(
-                """SELECT 1 FROM application_events WHERE transfer_id=? AND kind='recovery_audit'
-                   AND json_extract(detail,'$.outcome_of')=? LIMIT 1""",
-                (int(row["torrent_id"]), str(occurrence)),
-            ) is None:
+            if outcome is not None and not await self.audited_outcome(db, int(row["torrent_id"]), str(occurrence)):
                 await db.execute(
                     "INSERT INTO transfer_outcomes(transfer_id,attempt_id,kind,payload) VALUES(?,?,?,?)",
                     (int(row["torrent_id"]), attempt_id, outcome.kind, codec.dump(outcome)),

@@ -359,6 +359,7 @@ def _remove_recorded(root, target, *, size, identity):
     return {"d": filesystem.FILE_REMOVED, "m": filesystem.FILE_ABSENT}.get(work.letters[0], work.reason)
 
 
+@pytest.mark.native_deletion
 def test_a_recorded_file_is_removed_only_while_it_is_that_file(tmp_path):
     root = tmp_path / "downloads"
     (root / "Show").mkdir(parents=True)
@@ -435,6 +436,7 @@ if not WINDOWS:
             raise OSError(errno.EINVAL, "unsupported")
         monkeypatch.setattr(filesystem, "_rename_no_replace", unsupported)
 
+    @pytest.mark.native_deletion
     @pytest.mark.parametrize("storage", ["native", "mounted"])
     @pytest.mark.parametrize("case", ["replaced", "replaced_twice", "new_file_later", "folder"])
     def test_a_file_put_in_place_during_the_removal_is_never_deleted(tmp_path, monkeypatch, case, storage):
@@ -480,6 +482,7 @@ if not WINDOWS:
         left = [item for item in path.parent.iterdir() if item.name.startswith(".")]
         assert bool(left) is (case == "folder" and storage == "mounted")
 
+    @pytest.mark.native_deletion
     def test_a_file_put_back_by_a_link_and_interrupted_is_not_reported_deleted_while_it_is_there(tmp_path):
         path, _remove = _recorded(tmp_path)
         work = filesystem.PayloadDeletion(
@@ -491,6 +494,7 @@ if not WINDOWS:
             stage()
         assert work.letters == ["d"] and list(path.parent.iterdir()) == []
 
+    @pytest.mark.native_deletion
     @pytest.mark.parametrize("case", ["not_private", "name_taken"])
     def test_without_a_private_directory_of_its_own_nothing_is_moved(tmp_path, monkeypatch, case):
         path, remove = _recorded(tmp_path)

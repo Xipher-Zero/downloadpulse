@@ -210,7 +210,7 @@ test('at a narrow width the chip stays inside its header and the role matrix rea
       sideways: body.scrollWidth > body.clientWidth, same: JSON.stringify(listed) === JSON.stringify(rows), named,
       count: items.length};
   });
-  expect(fit).toEqual({fits: true, tableShown: false, listShown: true, sideways: false, same: true, named: true, count: 10});
+  expect(fit).toEqual({fits: true, tableShown: false, listShown: true, sideways: false, same: true, named: true, count: 11});
   await page.keyboard.press('Escape');
 });
 

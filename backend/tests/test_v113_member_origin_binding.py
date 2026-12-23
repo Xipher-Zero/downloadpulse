@@ -167,11 +167,11 @@ async def test_r5_activation_refresh_and_failover_recognize_the_returned_candida
     async def no_history(artifact_id):
         return {"candidate_attempt_history": []}
 
-    recorded = lab_.repository.recovery_context
-    monkeypatch.setattr(lab_.repository, "recovery_context", no_history)
+    recorded = lab_.repository.recovery_state
+    monkeypatch.setattr(lab_.repository, "recovery_state", no_history)
     assert await lab_.engine._next_alternate_index(now) == next(
         index for index, item in enumerate(now.candidates) if str(item.id) == second)
-    monkeypatch.setattr(lab_.repository, "recovery_context", recorded)
+    monkeypatch.setattr(lab_.repository, "recovery_state", recorded)
 
     index = next(i for i, item in enumerate(now.candidates) if str(item.id) == second)
     refreshed, index = await _refresh_exact(lab_.engine, now, index)

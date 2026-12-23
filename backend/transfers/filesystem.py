@@ -1367,9 +1367,9 @@ def remove_empty_directory(root: str, target: str) -> str:
                 final = index == len(parts) - 1
                 access = _FILE_READ_ATTRIBUTES | (
                     _DELETE | _READ_CONTROL if final else _FILE_LIST_DIRECTORY | _FILE_TRAVERSE)
-                child, missing = _open_relative(current, part, access)
+                child, status = _open_relative(current, part, access)
                 if child is None:
-                    return DIRECTORY_ABSENT if missing else DIRECTORY_REFUSED
+                    return DIRECTORY_ABSENT if status in _STATUS_MISSING else DIRECTORY_REFUSED
                 handles.append(child)
                 facts = _handle_facts(child)
                 # A reparse point (symlink, junction, mount point), a
@@ -1440,6 +1440,7 @@ if _WINDOWS:
     _NT_NON_DIRECTORY_FILE = 0x40
     _OBJ_CASE_INSENSITIVE = 0x40
     _STATUS_MISSING = {0xC0000034, 0xC000003A}            # object name / path not found
+    _STATUS_IS_A_DIRECTORY, _STATUS_NOT_A_DIRECTORY = 0xC00000BA, 0xC0000103
     _FILE_DISPOSITION_INFO = 4
     _ERROR_FILE_NOT_FOUND, _ERROR_PATH_NOT_FOUND, _ERROR_DIR_NOT_EMPTY = 2, 3, 145
     _INVALID_HANDLE = ctypes.c_void_p(-1).value
@@ -1505,8 +1506,10 @@ if _WINDOWS:
     def _open_relative(parent, name: str, access: int, *, kind: int = _NT_DIRECTORY_FILE):
         """``NtCreateFile`` of directory ``name`` (or of a file: ``kind``
         ``_NT_NON_DIRECTORY_FILE``) relative to the open ``parent`` handle, as
-        the entry itself: ``(handle, missing)``, the handle None on failure."""
-        size = len(name) * 2
+        the entry itself: ``(handle, NTSTATUS)``, the handle None on failure."""
+        # Counted in bytes of UTF-16, as Windows stores names: a character
+        # outside the Basic Multilingual Plane is two units, not one.
+        size = len(name.encode("utf-16-le", "surrogatepass"))
         object_name = _UnicodeString(size, size, name)
         attributes = _ObjectAttributes(ctypes.sizeof(_ObjectAttributes), parent, ctypes.pointer(object_name),
                                        _OBJ_CASE_INSENSITIVE, None, None)
@@ -1516,8 +1519,8 @@ if _WINDOWS:
                                      kind | _NT_SYNCHRONOUS_IO_NONALERT | _NT_OPEN_REPARSE_POINT,
                                      None, 0)
         if status < 0:
-            return None, (status & 0xFFFFFFFF) in _STATUS_MISSING
-        return handle.value, False
+            return None, status & 0xFFFFFFFF
+        return handle.value, 0
 
     def _remove_recorded_file_windows(base: str, parts: list[str], *, size: int, identity: str) -> str:
         """``take_recorded_file`` by handles: the root and each component
@@ -1537,11 +1540,12 @@ if _WINDOWS:
             volume, current = facts[1], root_handle
             for index, part in enumerate(parts):
                 final = index == len(parts) - 1
-                child, missing = _open_relative(
+                child, status = _open_relative(
                     current, part, _FILE_READ_ATTRIBUTES | (_DELETE if final else _FILE_LIST_DIRECTORY | _FILE_TRAVERSE),
                     kind=_NT_NON_DIRECTORY_FILE if final else _NT_DIRECTORY_FILE)
-                if child is None:
-                    return FILE_ABSENT if missing else FILE_FAILED
+                if child is None:                         # a folder has the file's name, a file a folder's: for good
+                    return (FILE_ABSENT if status in _STATUS_MISSING else FILE_CHANGED if status == _STATUS_IS_A_DIRECTORY
+                            else FILE_REFUSED if status == _STATUS_NOT_A_DIRECTORY else FILE_FAILED)
                 handles.append(child)
                 current = child
                 facts = _handle_facts(child)

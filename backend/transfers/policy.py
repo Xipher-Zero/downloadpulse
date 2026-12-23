@@ -323,7 +323,6 @@ class RecoveryAction(StrEnum):
 
 @dataclass(frozen=True)
 class RecoveryContext:
-    execution_attempts: int = 0
     consecutive_no_progress_failures: int = 0
     failures_since_meaningful_progress: int = 0
     same_signature_failures: int = 0

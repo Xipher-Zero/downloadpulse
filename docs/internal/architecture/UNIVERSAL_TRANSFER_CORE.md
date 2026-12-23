@@ -124,6 +124,15 @@ expiry, integrity and timeouts are never it and keep their own rules.
   attempts (`TransferRepository.source_refusals`: consecutive, same candidate, without progress), so a restart keeps
   the cadence and there is no counter to migrate. The attempt's outcome is written with the
   decision about it, in the one claim-fenced transaction of `record_phase3_decision`, once for the attempt.
+- The wait lengthens the transfer's `recovery_audit` trail without limit, so no engine decision reads the trail
+  (AUDIT-1.0.19 A-2). Decisions read `TransferRepository.recovery_state` (the current-state row).
+  `record_phase3_decision` asks the trail two things, whether an occurrence's outcome is recorded and the bytes at the
+  last failure, each one seek on a partial index (`db.database.LOOKUP_INDEXES`, the recorded schema step
+  `1.0.19-lookup-indexes`). `recovery_context` reads the whole trail and is for explanations only.
+- Nor does a wake or a retry read the transfer's past attempts: the latest one is a seek (`previous_writer`), the
+  refusals in a row are bounded (`source_refusals`). Three housekeeping reads of every pass still walk
+  `execution_attempts` (`executors_with_live_work`, `pending_execution_cleanup`, `pending_payload_deletion`), as before, and
+  `aggregate_lifecycle` asks one such question while a transfer is paused, when it makes no attempts.
 - `TransferPolicy._pressure_delay`: doubling from the retry delay to the ordinary ceiling, never under
   `REMOTE_PRESSURE_MIN_INTERVAL` (a retry delay of 0 must not become a loop) and never earlier than a reported
   Retry-After, even past the ceiling. The durable `retry_at`, the ordinary claims and the admission limit pace the

@@ -663,7 +663,7 @@ async def _with_access(request: Request | None, application, items: list) -> lis
         return items
     access = await transfer_access(principal, application.repository, [item["id"] for item in items])
     for item in items:
-        item["access"] = access.get(int(item["id"]), {"destroy": False, "own_requests": []})
+        item["access"] = access.get(int(item["id"]), {"destroy": False, "delete_files": False, "own_requests": []})
     return items
 
 

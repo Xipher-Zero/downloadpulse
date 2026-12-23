@@ -378,6 +378,152 @@ async def test_an_attempts_outcome_is_recorded_once_and_only_under_the_current_c
     assert await lab.outcomes() == [attempt, None]
 
 
+# ── the cost of a long wait (AUDIT-1.0.19 A-2) ──────────────────────────────
+
+@pytest.mark.asyncio
+async def test_no_engine_decision_reads_the_whole_audit_trail(bench, monkeypatch):
+    """Refusals, idle passes, wakes, a genuine failure and the completion are all
+    decided from current state; the trail's reader is for explanations alone."""
+    async def history(*_args, **_facts):
+        raise AssertionError("the whole trail was read to decide something")
+
+    monkeypatch.setattr(TransferRepository, "_historical_audit_facts", history)
+    lab = await bench("a.bin", "b.bin", refusing={"a.bin": limited(), "b.bin": limited()})
+    for _ in range(3):
+        await lab.wake("a.bin")
+    waiting = (await lab.file("a.bin")).retry_at
+    await lab.engine._wake_quiescent_recoveries()                       # a pass with nothing due changes nothing
+    assert (await lab.file("a.bin")).retry_at == waiting
+    lab.executor.refusing.clear()
+    lab.executor.fail_next("b.bin", execution_failure())
+    await lab.wake("b.bin")
+    for name in ("a.bin", "b.bin"):
+        if (await lab.file(name)).state != "completed":
+            await lab.wake(name)
+        await lab.finish(name)
+    assert await lab.state() == TransferState.COMPLETED
+
+
+@pytest.mark.asyncio
+async def test_a_decisions_questions_to_the_trail_cost_the_same_however_long_it_is(bench):
+    """Counted in SQLite's own steps, not in time: the same answers for the same
+    work with a few audit rows and with thousands, this file's and others'."""
+    lab = await bench("a.bin", "b.bin", refusing={"a.bin": limited(), "b.bin": limited()})
+    await lab.wake("a.bin")
+    transfer, artifact = lab.transfer.id, (await lab.file("a.bin")).id
+    (recorded, *_rest) = [item for item in await lab.outcomes() if item]
+
+    async def cost(question, *asked):
+        steps = [0]
+
+        def step():
+            steps[0] += 1
+            return 0
+
+        async with database.get_db() as db:
+            await db._raw.set_progress_handler(step, 1)
+            answer = await question(db, *asked)
+            await db._raw.set_progress_handler(None, 0)
+        return answer, steps[0]
+
+    async def questions():
+        repository = lab.repository
+        return [await cost(repository.audited_outcome, transfer, recorded),
+                await cost(repository.audited_outcome, transfer, "never-seen"),
+                await cost(repository.audited_bytes_at_failure, transfer, artifact),
+                await cost(repository.audited_bytes_at_failure, transfer, 10 ** 9)]
+
+    short = await questions()
+    assert [answer for answer, _steps in short] == [True, False, 0, None]
+    async with database.get_db() as db:                      # the genuine trail again and again, every kind of row
+        (last,) = (await db.fetchone("SELECT MAX(id) FROM application_events")).values()
+        for _ in range(200):
+            await db.execute("INSERT INTO application_events(transfer_id,kind,detail,claimed) SELECT transfer_id,kind,"
+                             "detail,claimed FROM application_events WHERE kind='recovery_audit' AND id<=?", (last,))
+        await db.commit()
+    assert await lab.scalar("SELECT COUNT(*) FROM application_events WHERE kind='recovery_audit'") > 2000
+    long = await questions()
+    assert [answer for answer, _steps in long] == [answer for answer, _steps in short]
+    assert all(after <= before + 5 for (_a, before), (_b, after) in zip(short, long)), (short, long)
+
+
+@pytest.mark.asyncio
+async def test_a_retry_and_an_idle_pass_never_read_the_attempts_before_the_last(bench, monkeypatch):
+    """A file waiting on a source makes attempts without limit. What a pass
+    asks about them costs the same with a few and with hundreds, and no pass
+    asks for them all."""
+    lab = await bench("a.bin", "b.bin", refusing={"a.bin": limited(), "b.bin": limited()})
+    await lab.wake("a.bin")
+    transfer, artifact = lab.transfer.id, (await lab.file("a.bin")).id
+    steps = [0]
+    connected = database._DbConnection.fetchone, database._DbConnection.fetchall
+
+    def step():
+        steps[0] += 1
+        return 0
+
+    def counted(read):
+        async def reading(self, *asked):
+            await self._raw.set_progress_handler(step, 1)
+            answer = await read(self, *asked)
+            await self._raw.set_progress_handler(None, 0)
+            return answer
+        return reading
+
+    async def cost(question, *asked):
+        steps[0] = 0
+        with monkeypatch.context() as counting:
+            for name, read in zip(("fetchone", "fetchall"), connected):
+                counting.setattr(database._DbConnection, name, counted(read))
+            await question(*asked)
+        return steps[0]
+
+    async def aggregate():
+        await lab.repository.aggregate_lifecycle(transfer, input_required=False)
+
+    async def costs():
+        return [await cost(lab.repository.previous_writer, artifact), await cost(aggregate),
+                await cost(lab.repository.source_refusals, artifact, "any")]
+
+    short, latest = await costs(), (await lab.repository.previous_writer(artifact)).handle
+    async with database.get_db() as db:                      # the genuine attempts again and again, as earlier ones
+        columns = ",".join(row["name"] for row in await db.fetchall("PRAGMA table_info(execution_attempts)") if row["name"] != "id")
+        copied = await db.fetchall("SELECT rowid AS n,id FROM execution_attempts")
+        for number in range(1, 301):
+            for row in copied:
+                await db.execute(f"INSERT INTO execution_attempts(rowid,id,{columns}) SELECT ?,?,{columns} "
+                                 "FROM execution_attempts WHERE id=?", (row["n"] - number * 1000, f"{row['id']}-{number}", row["id"]))
+        await db.commit()
+    long = await costs()
+    assert all(after <= before + 5 for before, after in zip(short, long)), (short, long)
+    assert (await lab.repository.previous_writer(artifact)).handle == latest
+
+    async def all_of_them(*_asked):
+        raise AssertionError("a pass read every attempt")
+    monkeypatch.setattr(lab.repository, "executions", all_of_them)
+    before = await lab.scalar("SELECT COUNT(*) FROM execution_attempts")
+    await lab.wake("a.bin")
+    assert await lab.scalar("SELECT COUNT(*) FROM execution_attempts") > before
+    assert (await lab.repository.previous_writer(artifact)).handle != latest
+
+
+@pytest.mark.asyncio
+async def test_the_questions_answer_as_the_whole_trail_does(bench):
+    lab = await bench("a.bin", "b.bin", refusing={"a.bin": limited()})
+    transfer, artifact, other = lab.transfer.id, (await lab.file("a.bin")).id, (await lab.file("b.bin")).id
+    claim = await lab.repository.claim_recovery(artifact, RecoveryTrigger.AUTO_RETRY, lab.now[0])
+    for number, completed in enumerate((7, None, 3)):
+        assert await lab.repository.record_phase3_decision(claim, decision_id=str(number), action="backoff",
+                                                           reason="test", error=limited(), completed_bytes=completed)
+    async with database.get_db() as db:
+        await db.execute("INSERT INTO application_events(transfer_id,kind,detail,claimed) "
+                         "VALUES(?,'recovery_audit','{malformed',1)", (transfer,))
+        facts = await lab.repository._historical_audit_facts(db, artifact, transfer)
+        assert await lab.repository.audited_bytes_at_failure(db, transfer, artifact) == facts["bytes_at_failure"] == 3
+        assert await lab.repository.audited_bytes_at_failure(db, transfer, other) is None
+        assert facts["bytes_since_prior_failure"] == 0       # 7, then fewer: no progress
+
+
 # ── the policy alone ─────────────────────────────────────────────────────────
 
 def test_the_sources_retry_after_is_a_minimum_even_past_the_local_ceiling():

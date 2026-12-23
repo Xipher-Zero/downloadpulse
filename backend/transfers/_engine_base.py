@@ -4035,7 +4035,7 @@ class TransferEngine:
         (``refresh_pending`` at core's cadence, deadline fixed now), so the
         refresh owner continues it -- the preparation is never started again
         and no failure is counted. Nothing is held while it lasts."""
-        context = await self.repository.recovery_context(artifact.id)
+        context = await self.repository.recovery_state(artifact.id)
         decision_key = (str(context.get("recovery_decision_id") or "")
                         or f"legacy:{artifact.id}:{int(context.get('recovery_epoch') or 0)}:refresh")
         now = self.clock()
@@ -4091,7 +4091,7 @@ class TransferEngine:
                     else None)
         if (selected is not None and selected.provider_id == provider.descriptor.id
                 and not await self.repository.route_replacement_pending(str(record.id))):
-            context = await self.repository.recovery_context(artifact.id)
+            context = await self.repository.recovery_state(artifact.id)
             decision_key = (str(context.get("recovery_decision_id") or "")
                             or f"legacy:{artifact.id}:{int(context.get('recovery_epoch') or 0)}:refresh")
             held = await self.repository.hold_root_preparation(

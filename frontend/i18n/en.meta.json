@@ -6286,6 +6286,15 @@
     "count": "plural: downloads"
    }
   },
+  "downloads.removed.denied_files": {
+   "category": "toast",
+   "context": "Notice after a removal that also asked for the downloaded files: one full sentence, shown after others of its kind in the same notice. Removals the server refused: another account still needs the download, or may once have asked for its files.",
+   "owner": "frontend/static/ui-downloads.js",
+   "criticality": "normal",
+   "args": {
+    "count": "plural: downloads"
+   }
+  },
   "downloads.removed.files_deleted": {
    "category": "toast",
    "context": "Notice after a removal: one full sentence, shown after others of its kind in the same notice. Finished files deleted from the disk, as asked.",
@@ -17486,6 +17495,12 @@
    "owner": "backend/auth/permissions.py",
    "criticality": "normal"
   },
+  "error.transfer.files_requested_by_other": {
+   "category": "error",
+   "context": "Downloads: a removal that also asked for the downloaded files is refused, and nothing is removed, because the records show, or cannot rule out, that another account once asked for those files too. Shown in the reader's language; API clients receive the English `detail`.",
+   "owner": "backend/auth/permissions.py",
+   "criticality": "normal"
+  },
   "error.transfer.no_provider_choice": {
    "category": "error",
    "context": "Downloads and Details: a transfer refusal. Shown in the reader's language; API clients receive the English `detail`.",
@@ -21850,9 +21865,21 @@
    "owner": "frontend/static/ui-settings-help.js",
    "criticality": "critical-warning"
   },
+  "help.roles.delete_downloaded_files": {
+   "category": "table-header",
+   "context": "Settings Help: the role comparison table (User Accounts help, and the Role selectors): a capability, a column heading or one role's answer for it; kept short. The capability: deleting, along with a transfer, the files it downloaded.",
+   "owner": "frontend/static/ui-settings-help.js",
+   "criticality": "critical-warning"
+  },
   "help.roles.only_when_no_other": {
    "category": "table-header",
    "context": "Settings Help: the role comparison table (User Accounts help, and the Role selectors): a capability, a column heading or one role's answer for it; kept short.",
+   "owner": "frontend/static/ui-settings-help.js",
+   "criticality": "normal"
+  },
+  "help.roles.only_when_never_requested": {
+   "category": "table-header",
+   "context": "Settings Help: the role comparison table (User Accounts help, and the Role selectors): a capability, a column heading or one role's answer for it; kept short. The User's answer to deleting a transfer's downloaded files: \"them\" is those files.",
    "owner": "frontend/static/ui-settings-help.js",
    "criticality": "normal"
   },

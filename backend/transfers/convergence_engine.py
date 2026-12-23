@@ -434,7 +434,7 @@ class TransferEngine(_QualifiedTransferEngine):
         if attempt is None:
             return None
         identity = f"waited-out:{attempt}"
-        stored = await self.repository.recovery_context(artifact.id)
+        stored = await self.repository.recovery_state(artifact.id)
         return None if identity in str(stored.get("last_refresh_decision_id") or "") else identity
 
     async def _decide_and_apply(
@@ -738,10 +738,7 @@ class TransferEngine(_QualifiedTransferEngine):
         claimants = self.registry.claimants(ExecutionSubject.of(candidate))
         if not claimants or not claimants[0].capabilities.native_assisted_retry:
             return None
-        latest = None
-        for attempt in await self.repository.executions(artifact.transfer_id):
-            if attempt.artifact_id == artifact.id:
-                latest = attempt
+        latest = await self.repository.previous_writer(artifact.id)
         if (latest is None or latest.state not in {"failed", "cancelled", "absent"} or latest.candidate is None
                 or str(latest.candidate.id) != str(candidate.id)
                 or await self.repository.authorize_execution(latest.handle, "observe")):
@@ -827,7 +824,7 @@ class TransferEngine(_QualifiedTransferEngine):
         if origin is None:
             return False, "candidate_origin_missing", None
         record = origin.request
-        context = await self.repository.recovery_context(current.id)
+        context = await self.repository.recovery_state(current.id)
         decision_id = str(context.get("recovery_decision_id") or "")
         decision_key = decision_id or f"legacy:{current.id}:{int(context.get('recovery_epoch') or 0)}:refresh"
         # A refresh this artifact already asked for and the provider is still
@@ -1059,7 +1056,7 @@ class TransferEngine(_QualifiedTransferEngine):
         if current is None:
             return _Step(True, False, RecoveryAction.RECONCILE.value,
                          "artifact_disappeared", "terminal_or_missing")
-        stored = await self.repository.recovery_context(current.id)
+        stored = await self.repository.recovery_state(current.id)
         if stored.get("quiescence_reason") == "recovery_exhausted" and trigger != RecoveryTrigger.USER_RETRY:
             return _Step(True, True, RecoveryAction.WAIT_FOR_OPERATOR.value,
                          "recovery_exhausted", "operator_wait",
@@ -1236,8 +1233,7 @@ class TransferEngine(_QualifiedTransferEngine):
                 retirement_reason=retirement_reason,
             )
 
-        history = await self.repository.executions(current.transfer_id)
-        reconstructed = any(item.artifact_id == current.id for item in history)
+        reconstructed = await self.repository.previous_writer(current.id) is not None
         await self.repository.artifact_state(current.id, "queued", error=None, retry_at=0)
         current = await self._current_artifact(current.transfer_id, current.id)
         if current is None:
@@ -1401,7 +1397,7 @@ class TransferEngine(_QualifiedTransferEngine):
                         wake_condition=wake,
                         blocked_retry_at=max(
                             float(retry_at or 0),
-                            float((await self.repository.recovery_context(current.id)).get("blocked_retry_at") or 0),
+                            float((await self.repository.recovery_state(current.id)).get("blocked_retry_at") or 0),
                         ),
                     )
                     return True
@@ -1422,7 +1418,7 @@ class TransferEngine(_QualifiedTransferEngine):
                     wake_condition=wake,
                     blocked_retry_at=max(
                         float(retry_at or 0),
-                        float((await self.repository.recovery_context(current.id)).get("blocked_retry_at") or 0),
+                        float((await self.repository.recovery_state(current.id)).get("blocked_retry_at") or 0),
                     ),
                 )
                 return True
@@ -1867,7 +1863,7 @@ class TransferEngine(_QualifiedTransferEngine):
         for artifact in artifacts:
             if artifact.state == "completed":
                 continue
-            context = await self.repository.recovery_context(artifact.id)
+            context = await self.repository.recovery_state(artifact.id)
             if artifact.state in {
                 "error", "recovery_wait", "lost", "unresolved", "refresh_pending",
             }:
@@ -2623,7 +2619,7 @@ class TransferEngine(_QualifiedTransferEngine):
     async def _wake_quiescent_artifacts(self, wake):
         for transfer in await self.repository.active():
             for artifact in await self.repository.artifacts(transfer.id):
-                context = await self.repository.recovery_context(artifact.id)
+                context = await self.repository.recovery_state(artifact.id)
                 reason = context.get("quiescence_reason")
                 if not reason:
                     continue

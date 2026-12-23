@@ -195,7 +195,7 @@ test('L24-WS4b: at 320 px the role answers read capability by capability, in en-
   expect(fit.fits).toBe(true);
   expect(fit.overflow).toBeLessThanOrEqual(0);
   expect(fit.listShown).toBe(true);
-  expect(fit.items).toBe(10);
+  expect(fit.items).toBe(11);
   expect(fit.region).toContain('⟦');
   expect(fit.said).toBe(true);
   expect(fit.answers.split(',').every(answer => answer === 'yes' || answer === 'no')).toBe(true);

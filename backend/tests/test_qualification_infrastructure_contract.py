@@ -2064,7 +2064,7 @@ def test_a_test_for_one_operating_system_runs_on_it_and_is_never_a_skip_elsewher
     conftest = (ROOT / "backend" / "tests" / "conftest.py").read_text(encoding="utf-8")
     assert "config.hook.pytest_deselected(items=elsewhere)" in conftest
     desktop = (ROOT / ".github" / "workflows" / "desktop-artifacts.yml").read_text(encoding="utf-8")
-    run = desktop[desktop.index('"$PY" -B -m pytest '):].split("\n", 1)[0]
+    run = " ".join(line for line in desktop.splitlines() if '"$PY" -B -m pytest ' in line)
     elsewhere = {"test_v114_media_native_confinement.py", "test_v113_media_downloads_runtime.py",
                  "test_v114_process_ownership_portability.py"}
     for path in sorted((ROOT / "backend" / "tests").glob("test_*.py")):
@@ -2074,3 +2074,17 @@ def test_a_test_for_one_operating_system_runs_on_it_and_is_never_a_skip_elsewher
         assert "pytest.mark.skipif(os.name" not in source and "pytest.mark.skipif(sys.platform" not in source, path.name
         if "pytest.mark.only_on(" in source and path.name not in elsewhere:
             assert f"tests/{path.name}" in run, path.name
+
+
+def test_the_deletion_of_downloaded_files_runs_on_every_system_the_installers_are_for() -> None:
+    """Tests runs on Linux only. Every module with a ``native_deletion`` test is
+    named by the installers' build, which runs it once on each system: not
+    conditional, not allowed to fail, and never green over a skip."""
+    steps = yaml.safe_load((ROOT / ".github" / "workflows" / "desktop-artifacts.yml").read_text(encoding="utf-8"))["jobs"]
+    found = [step for job in steps.values() for step in job["steps"] if "-m native_deletion" in step.get("run", "")]
+    assert len(found) == 1 and not {"if", "continue-on-error"} & set(found[0]), found
+    run = found[0]["run"]
+    assert run.count("-m pytest") == 1 and "get('skipped')" in run and "||" not in run
+    marked = {path.name for path in (ROOT / "backend" / "tests").glob("test_*.py")
+              if "pytest.mark.native_deletion" in path.read_text(encoding="utf-8") and path.name != Path(__file__).name}
+    assert marked and marked == set(re.findall(r"tests/(test_\w+\.py)", run))

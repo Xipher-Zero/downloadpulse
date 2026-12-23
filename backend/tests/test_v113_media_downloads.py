@@ -1784,7 +1784,7 @@ def test_a_remote_403_is_the_origins_refusal_only_while_fetching_planned_media()
     # Core's existing bounded recovery: a timed retry (a fresh extraction and
     # acquisition), never a terminal verdict on the first refusal.
     assert recovery_action(error) == Recovery.BACKOFF
-    decision = TransferPolicy().recover(error, RecoveryContext(execution_attempts=1), 1000.0)
+    decision = TransferPolicy().recover(error, RecoveryContext(), 1000.0)
     assert decision.action == RecoveryAction.BACKOFF and decision.retry_at > 1000.0
     # The guard's own refusals keep their meaning: a plain-HTTP answer says
     # so (Proxy-Status), an HTTPS refusal is the CONNECT tunnel's.

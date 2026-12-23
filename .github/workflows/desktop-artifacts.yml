@@ -387,6 +387,16 @@ jobs:
             -r ../packaging/desktop/test-runner-requirements.txt
           PYTHONPATH="$RUNNER_TEMP/testdeps" "$PY" -B -m pytest tests/test_ac01_desktop_window.py tests/test_ac01_wrapping_key_windows.py tests/test_v108_desktop_privilege_and_install_folder.py tests/test_v114_desktop_control.py tests/test_v114_desktop_supervisor.py tests/test_v114_desktop_frame.py tests/test_v103_desktop_lifecycle.py tests/test_v105_desktop_window_release.py tests/test_v1012_desktop_drop.py \
             -p no:cacheprovider -rs --junitxml "$RUNNER_TEMP/desktop-junit.xml"
+      # The one place the deletion of downloaded files runs on macOS's and Windows' own filesystems
+      # (Tests runs it on Linux): real files, the shipped interpreter, no retry; one failure or skip fails the build.
+      - name: Downloaded-file deletion on this system's own filesystem
+        shell: bash
+        working-directory: backend
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then PY="$RUNNER_TEMP/layout/runtime/python/python.exe"; else PY="$RUNNER_TEMP/layout/runtime/python/bin/python3"; fi
+          PYTHONPATH="$RUNNER_TEMP/testdeps" "$PY" -B -m pytest -m native_deletion tests/test_native_file_deletion.py tests/test_v114_portable_filesystem.py tests/test_delete_downloaded_files.py \
+            -p no:cacheprovider -rs --junitxml "$RUNNER_TEMP/deletion-junit.xml"
+          "$PY" -c "import sys, xml.etree.ElementTree as t; s = t.parse(sys.argv[1]).getroot().find('testsuite'); sys.exit(0 if int(s.get('tests')) and not int(s.get('skipped')) else 'no deletion test ran, or one was skipped')" "$RUNNER_TEMP/deletion-junit.xml"
       - name: The Usenet check (the existing executor starts the bundled service; health; exit 0 on stop)
         shell: bash
         run: |

@@ -557,19 +557,59 @@ That is not a proof that it is unreachable.
   with negative rowids and a prefix MATCH), FTS5 secure-delete on a
   corrupted index (119374; needs a crafted database file) and the session
   extension's changeset apply (119379).
-- **Reach:** DownloadPulse's FTS5 indexes are default-detail tables keyed by
-  positive ids. A restored backup must carry a known schema fingerprint, so a
-  `detail=none` table is refused. **119373 is unreachable.** Python's
+- **Reach:** DownloadPulse's own FTS5 indexes are default-detail tables keyed by
+  positive ids, and no query uses the prefix form that 119373 needs: every
+  `MATCH` text is one quoted phrase (`event_journal._phrase`). **119373's trigger
+  is not met.** Python's
   `sqlite3` has no changeset API, and aria2 links SQLite only for
   `--load-cookies`, which DownloadPulse never passes. **119379 is
   unreachable.** The only foreign database DownloadPulse opens is a backup
   that an Admin restores (`ADMINISTER`, after `PRAGMA integrity_check`), so
   **119374 needs an Admin**, who already holds the installation.
+- **Corrected (AUDIT-1.0.19 R3-D5, 2026-12-22):** this entry said that a restored
+  backup's schema fingerprint refuses a `detail=none` table. That was **false**.
+  Backup validation compares table and column names, and the definitions of
+  indexes, triggers and views. It does not compare a table's options: FTS5
+  tables altered to `detail=none`, a prefix index, `pgsz=65536` or secure-delete
+  each passed it and `PRAGMA integrity_check` (a probe of copies of those
+  checks, not a full restore). So a crafted backup that an Admin restores can
+  bring such an index into the live database: 119374's condition is real, not
+  theoretical, and 119373 rests on the absence of prefix queries alone. The
+  dispositions below are unchanged. Rebuilding the search indexes during a
+  restore is separate hardening, not part of this record.
 - **Exit:** Debian publishes a fixed `sqlite3`, or DownloadPulse starts
-  opening another foreign database or uses `detail=none` FTS5 or changesets.
+  opening another foreign database, or uses `detail=none` FTS5, a prefix query
+  or changesets.
   Disposition: **Accepted** by the operator on 2026-12-12 (AUDIT-1.0.15 correctives), conditional on 119374 needing an
   Admin's restore of a crafted backup (with its FTS5 secure-delete
-  preconditions), and on 119373 and 119379 staying unreachable as stated.
+  preconditions), on 119379 staying unreachable as stated, and on 119373's
+  trigger (a prefix query) staying absent, the corrected reason above.
+
+### sqlite3: CVE-2026-154739, CVE-2026-154740 (HIGH; Debian `affected`)
+
+- **What:** two heap buffer overflows in FTS5, SQLite through 3.55.0 (advisory texts read 2026-12-23,
+  `release-1.0.19/audit/phase0/advisories/`). 154740 (`fts5MergePrefixLists()`): a crafted or malformed FTS5 index,
+  from a malicious database file or attacker-supplied SQL, **and then** a prefix `MATCH` query. 154739
+  (`fts5ExprNearIsMatch()`): an FTS5 table with `pgsz=65536` **and then** a `NEAR` query.
+- **Reach:** the first half of each is possible: backup validation does not compare FTS5 options (the entry above), so
+  an Admin (`ADMINISTER`) who restores a crafted backup can bring in either table. The second half is not: every
+  `MATCH` text DownloadPulse binds is one quoted phrase (`event_journal.py`, `resource_search.py`), in which `alpha*`
+  and `NEAR(…)` are literal text. Ordinary names, links and searches need neither a malformed index nor a special
+  page size. **The stated triggers are not met, by code reading and one probe. No applicable path was identified.
+  Unreachability is not proven.**
+- **Limits:** the texts name the prefix and `NEAR` queries as triggers but do not say that no other operation reaches
+  the same code. DownloadPulse also runs FTS5's `integrity-check` and SQLite's `integrity_check`, the latter on a
+  supplied backup. SQLite's source was not read, and the probe used SQLite 3.53.1, not the image's 3.46.1.
+- **Applicable configurations:** the server image's `libsqlite3-0` 3.46.1-7+deb13u2, which the scan covers, **and the
+  desktop applications' own SQLite copy**, which no container scan covers; the affected range includes every released
+  version it could hold.
+- **Fix status:** fixed in SQLite's source after 3.55.0 (check-ins `bbbd431a20` and `89c3edfb3a`); no fixed Debian
+  package in any suite ("minor issue" for trixie).
+- **Exit:** Debian publishes a fixed `sqlite3`, a SQLite release with the fixes can be bundled on the desktop, search
+  gains prefix, `NEAR` or free FTS5 syntax, someone without `ADMINISTER` can supply SQL or a database, or the advisory
+  names another trigger. Disposition: **Accepted conditionally** by the operator on 2026-12-22 (AUDIT-1.0.19 A-D5),
+  because no applicable vulnerable path was identified. **Open:** reconciliation against the exact 1.0.19 candidate's
+  scan. The scan that reported it was of the predecessor image `53c30067` and qualifies nothing.
 
 ### sqlite3: CVE-2026-119586 (HIGH; Debian `affected`)
 
@@ -588,7 +628,7 @@ That is not a proof that it is unreachable.
   listing of the exact children `ec628b80…` / `65e53802…`, both architectures; AUDIT-1.0.18 R3-D2 packet).
 - **Exit:** Debian publishes a fixed `sqlite3` (the gate then blocks until the image is rebuilt), or the image gains a
   `sqlite3` shell or any other recover implementation, or DownloadPulse starts running a SQLite shell or a recover
-  API. Disposition: **Accepted** by the operator on 2026-12-18 (AUDIT-1.0.18 R3-D2), subject to reconciliation against the final image identities of the next required CI.
+  API. Disposition: **Accepted** by the operator on 2026-12-18 (AUDIT-1.0.18 R3-D2), reconciled on 2026-12-18 against both children (`78701bb3…` / `9c825013…`) of the qualified 1.0.18 image `sha256:208e47d4…` (AUDIT-1.0.18 correctives closeout §5). To be reconciled again against the exact 1.0.19 candidate's scan.
 
 ### curl: CVE-2026-12064, CVE-2026-8458 (HIGH; Debian `affected`)
 
@@ -609,7 +649,7 @@ That is not a proof that it is unreachable.
   `libkrb5support0` 1.21.3-5+deb13u2, built from source package `krb5`.
 - **Reach:** the published advisory limits the flaw to hosts operating as a Kerberos KDC server. Client-only
   installations are not exposed (Red Hat). The image carries only the Kerberos client libraries, as dependencies
-  of libcurl and libldap. It has no KDC: there is no `krb5-kdc` package, no `krb5kdc` executable and no `libkdb5`.
+  of libcurl. It has no KDC: there is no `krb5-kdc` package, no `krb5kdc` executable and no `libkdb5`.
   DownloadPulse uses no Kerberos, GSSAPI or Negotiate authentication.
 - **Limits:** none beyond the advisory's own scope statement. The image was read from its file and package listing
   and never run.
@@ -621,6 +661,25 @@ That is not a proof that it is unreachable.
 - **Exit:** Debian publishes a fixed `krb5` for trixie (the gate then blocks until the image is rebuilt), or the
   image gains a KDC, or DownloadPulse starts using Kerberos, GSSAPI or Negotiate authentication. Disposition:
   **Accepted** by the operator on 2026-12-18 (AUDIT-1.0.18 correctives closeout).
+
+### krb5: CVE-2026-144713 (HIGH; Debian `affected`)
+
+- **What:** an attacker who controls a Kerberos realm connected to the local realm can issue tickets whose clients
+  wrongly match rule-based `auth_to_local` settings meant for other realms (MIT krb5 1.8 through 1.22.x before 1.22.4;
+  advisory text read 2026-12-23). The scan flags the same four library packages as the entry above.
+- **Reach:** the trigger needs a service that accepts Kerberos logins, a second connected realm and such a rule.
+  DownloadPulse accepts no Kerberos login, configures no realm, gives its SSH client no GSSAPI host, and locks no
+  GSSAPI package. **The stated trigger is not met, by code reading. No applicable path was identified. Unreachability
+  is not proven.**
+- **Limits:** the text does not say that client-only installations are unaffected. An operator who adds a Kerberos
+  configuration of their own to the container is outside this record.
+- **Applicable configurations:** the server image. Nothing here covers a desktop host's own Kerberos libraries.
+- **Fix status:** fixed upstream in 1.22.4; no fixed Debian package in any suite.
+- **Exit:** Debian publishes a fixed `krb5`, or DownloadPulse starts accepting Kerberos, GSSAPI or Negotiate logins, or
+  the image gains a realm or `auth_to_local` configuration, or the advisory names client use. Disposition: **Accepted
+  conditionally** by the operator on 2026-12-22 (AUDIT-1.0.19 A-D5), because no applicable vulnerable path was
+  identified. **Open:** reconciliation against the exact 1.0.19 candidate's scan. The scan that reported it was of
+  the predecessor image `53c30067` and qualifies nothing.
 
 ### dpkg: CVE-2026-91094 (HIGH; Debian `affected`)
 
@@ -637,12 +696,14 @@ That is not a proof that it is unreachable.
   with no runtime invocation identified (SBOM, dpkg status, merged layer listing of both exact children; source read
   of `entrypoint.sh` and `backend/`).
 - **Exit:** Debian publishes a fixed `dpkg`, or the image gains `dpkg-dev` / `libdpkg-perl` / `dpkg-source`, or
-  DownloadPulse or its entrypoint starts invoking `dpkg` tools at runtime. Disposition: **Accepted** by the operator on 2026-12-18 (AUDIT-1.0.18 R3-D2), subject to reconciliation against the final image identities of the next required CI.
+  DownloadPulse or its entrypoint starts invoking `dpkg` tools at runtime. Disposition: **Accepted** by the operator on 2026-12-18 (AUDIT-1.0.18 R3-D2), reconciled on 2026-12-18 against both children (`78701bb3…` / `9c825013…`) of the qualified 1.0.18 image `sha256:208e47d4…` (AUDIT-1.0.18 correctives closeout §5). To be reconciled again against the exact 1.0.19 candidate's scan.
 
 ### glibc: CVE-2026-146838 (HIGH; Debian `affected`)
 
-- **What:** `MB_CUR_MAX` is reported as 1 for the CP1255 character set (scan title; `libc6` and `libc-bin`
-  2.41-12+deb13u6). A program running in a CP1255 locale can size multibyte buffers too small.
+- **What:** `MB_CUR_MAX` is wrongly 1 for the CP1255 character set, so a program that calls `wcrtomb` or `wcsrtombs` in
+  it with an output buffer sized from `MB_CUR_MAX` can overflow that buffer (glibc 2.0 to 2.44; advisory text read
+  2026-12-23; `libc6` and `libc-bin` 2.41-12+deb13u6). Only the `yi_US` locale uses CP1255. CP1258 has the same fault,
+  but no locale uses it.
 - **Reach:** a CP1255 locale must be active. The image's only compiled locale is `C.utf8`. It has no
   `locale-archive`, no `locales` package and no `/usr/share/i18n` charmaps, so no CP1255 locale exists or can be built
   from the image's contents. The image sets `LANG=C.UTF-8`. Native tools that DownloadPulse spawns through its
@@ -650,21 +711,22 @@ That is not a proof that it is unreachable.
   CP1255 with its own codec, not glibc's. glibc's iconv `CP1255` converter *is* present: libxml2 could load it for an
   XML document declaring that encoding, and aria2 is the only native libxml2 consumer, with DownloadPulse disabling
   `follow-metalink`. **No reachable path was identified. Unreachability is not proven.**
-- **Limits:** the reach is inferred from the advisory title. Whether the flaw also affects iconv conversion through
-  the present `CP1255` converter, rather than only a CP1255 locale's `MB_CUR_MAX`, is not established. An operator
+- **Limits:** the trigger is not met by code reading. The advisory does not name iconv, and does not expressly say that
+  conversion through the present `CP1255` converter is safe. A Linux desktop session that itself uses `yi_US` was not
+  examined. An operator
   who supplies `LOCPATH` and a compiled CP1255 locale, and sets `LANG` / `LC_*` to it, is outside this record.
 - **Evidence:** affected library and the CP1255 iconv converter **present, but no reachable path identified**; no
   CP1255 locale is present (SBOM, dpkg status, merged layer listing and image configuration of both exact children;
   source read of the process environments).
 - **Exit:** Debian publishes a fixed `glibc`, or the image gains a CP1255 locale (`locales`, `locales-all`, a
   `locale-archive` or a compiled `*.CP1255` locale), or DownloadPulse starts selecting a non-UTF-8 locale or feeding
-  CP1255 data to a native iconv consumer, or the advisory proves to affect iconv conversion. Disposition: **Accepted** by the operator on 2026-12-18 (AUDIT-1.0.18 R3-D2), subject to reconciliation against the final image identities of the next required CI.
+  CP1255 data to a native iconv consumer, or the advisory proves to affect iconv conversion. Disposition: **Accepted** by the operator on 2026-12-18 (AUDIT-1.0.18 R3-D2), reconciled on 2026-12-18 against both children (`78701bb3…` / `9c825013…`) of the qualified 1.0.18 image `sha256:208e47d4…` (AUDIT-1.0.18 correctives closeout §5). To be reconciled again against the exact 1.0.19 candidate's scan.
 
 ### util-linux: CVE-2026-76642, -78408, -78409, -78410; systemd: CVE-2026-16742; acl: CVE-2026-54369; ncurses: CVE-2025-69720; perl: CVE-2026-9538 (HIGH)
 
 - **Reach:** no path from DownloadPulse's runtime to any of them was
-  identified. The util-linux set-id condition below is pending the next CI image's
-  evidence.
+  identified. The util-linux set-id condition below is proven on the qualified
+  1.0.18 image.
   - The util-linux flaws need setuid `mount`, a privileged `nsenter` or an
     fstab user entry. DownloadPulse runs as uid 99 (the `PUID` account).
     **Corrected premise (AUDIT-1.0.18 R3-D2, 2026-12-18):** this entry said
@@ -688,14 +750,13 @@ That is not a proof that it is unreachable.
     rsync, zstd, the `curl` healthcheck) invokes `su`, `mount`, `umount`,
     `newgrp`, `passwd`, `chage`, `chfn`, `chsh`, `gpasswd`, `expiry` or
     `unix_chkpwd`.
-    **Required evidence, pending:** the merged-layer set-id listing of both
-    architectures of the next required CI image is empty. The listing covers
-    regular-file entries **and hard-link entries** (tar type `h`) whose mode has
-    `0o6000` set. It should also show the formerly set-id paths still present at
-    `0o755`, so the empty listing is shown to come from the strip, not from a
-    package change. Until that image proves it, this premise is **pending
-    verification, not restored**, and this acceptance stands on the corrective's
-    evidence only.
+    **Premise restored and proven (AUDIT-1.0.18 correctives closeout §4,
+    2026-12-18):** the merged-layer listing of both children of the qualified
+    image `sha256:208e47d4…` (18 362 entries on amd64, 18 357 on arm64) holds no
+    regular-file entry **and no hard-link entry** (tar type `h`) whose mode has
+    `0o6000` set. The formerly set-id paths are still present, at `0o755`, so
+    the empty listing comes from the strip, not from a package change. The
+    build's own check fails any later image that would hold one.
     *Not examined this cycle:* file capabilities (`security.capability`
     extended attributes), a separate privilege route that this corrective and its
     evidence do not cover.
@@ -722,8 +783,8 @@ That is not a proof that it is unreachable.
   Disposition: **Accepted** by the operator on 2026-12-12 (AUDIT-1.0.15
   correctives), conditional on those absences. Its set-id premise was found
   false and corrected under operator disposition (a) on 2026-12-18
-  (AUDIT-1.0.18 R3-D2); the acceptance's set-id condition is pending the
-  required image evidence above.
+  (AUDIT-1.0.18 R3-D2); the acceptance's set-id condition is met by the image
+  evidence above.
 
 ## 4d. Python dependencies with an advisory and no fixed release
 
