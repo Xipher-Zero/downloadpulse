@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.0.20] — Development
+
+### Changed
+
+- **The desktop app no longer accepts website cookies from old browser extensions.** Extensions 1.0.17 and earlier
+  send them to DownloadPulse unencrypted, so a download they send with website cookies is refused. Update the browser
+  extension: 1.0.18 and later send cookies encrypted. Server installations are not affected.
+- **Some files are now kept when you delete a download with its files.** Before 1.0.19, DownloadPulse could lose the
+  link between a download and a file it shared with another one. An old download that may have lost such a link now
+  keeps files of the same name.
+  - A User cannot delete such a file when the old download is another account's, even after the old download is
+    removed. An Admin can delete it once the old download is removed.
+  - Only the name is compared, so an unrelated file can be kept too, including one you download from now on.
+  - You can still remove the download without deleting its files.
+
 ## [1.0.19] — See each file in a download, and delete its files when you remove it
 
 ### Added

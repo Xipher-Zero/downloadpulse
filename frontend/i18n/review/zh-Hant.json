@@ -25794,19 +25794,35 @@
    ]
   },
   "help.howitworks.when_something_fails.temporary_problem.download_behavior_advanced_shown": {
-   "source": "3ec89c4bd968c858",
-   "translation": "0bb56e814c13b1de",
+   "source": "7ec4d2403c2216cf",
+   "translation": "6ca74c3a3ffd5dbd",
    "provenance": [
     "ai-generated",
     "ai-review"
+   ],
+   "findings": [
+    {
+     "kind": "meaning",
+     "note": "1.0.20 (AUDIT-1.0.20 R1-D2): the English changed; the text was back-translated without the English by one reviewer and compared with it by another.",
+     "status": "resolved",
+     "resolution": "Corrected where the reviewers found an error; the comparison passed."
+    }
    ]
   },
   "help.howitworks.when_something_fails.temporary_problem.download_behavior_advanced_hidden": {
-   "source": "edad1bec42215b48",
-   "translation": "d78a134f4b9cf01e",
+   "source": "ec8a6c86224776a0",
+   "translation": "8a38d8586e140770",
    "provenance": [
     "ai-generated",
     "ai-review"
+   ],
+   "findings": [
+    {
+     "kind": "meaning",
+     "note": "1.0.20 (AUDIT-1.0.20 R1-D2): the English changed; the text was back-translated without the English by one reviewer and compared with it by another.",
+     "status": "resolved",
+     "resolution": "Corrected where the reviewers found an error; the comparison passed."
+    }
    ]
   },
   "help.howitworks.when_something_fails.server_refuses_now": {
@@ -33880,14 +33896,22 @@
    ]
   },
   "browser.pairing.legacy_unsecured": {
-   "source": "5a7f2a8fda86a375",
-   "translation": "cee76c21d06635d8",
+   "source": "5aa610ae4571ffc5",
+   "translation": "535676865e9df327",
    "provenance": [
     "ai-generated",
     "ai-review",
     "ai-back-translation"
    ],
-   "backTranslation": "This browser's extension is an old version, so this connection is not protected: the content it sends here (including sign-in information and cookies) is not encrypted. Please update the extension, then protect the connection from the extension."
+   "backTranslation": "This browser's extension is an old version, so this connection is not protected: what the extension sends here (including the sign-in information you enter) is not encrypted, and website cookies are not accepted. Please update the extension, then protect the connection in the extension.",
+   "findings": [
+    {
+     "kind": "meaning",
+     "note": "1.0.20 (AUDIT-1.0.20 R1-D1): the English changed; the text was back-translated without the English by one reviewer and compared with it by another.",
+     "status": "resolved",
+     "resolution": "Corrected where the reviewers found an error; the comparison passed."
+    }
+   ]
   },
   "error.browser.pairing.not_found": {
    "source": "0c4068abe1265279",

@@ -24761,8 +24761,8 @@
    ]
   },
   "help.howitworks.when_something_fails.temporary_problem.download_behavior_advanced_shown": {
-   "source": "3ec89c4bd968c858",
-   "translation": "fce011889311def4",
+   "source": "7ec4d2403c2216cf",
+   "translation": "228f24b7301c4089",
    "provenance": [
     "ai-generated",
     "ai-review"
@@ -24773,12 +24773,18 @@
      "note": "Reviewer: \"Resolve\" is rendered \"разреши\" (which reads as \"permit\"); the settled term is \"разпознаване\" and the interface hint says \"да разпознае изтегляне като нещо, което може да се изтегли\".",
      "status": "resolved",
      "resolution": "Corrected as the reviewer proposed."
+    },
+    {
+     "kind": "meaning",
+     "note": "1.0.20 (AUDIT-1.0.20 R1-D2): the English changed; the text was back-translated without the English by one reviewer and compared with it by another.",
+     "status": "resolved",
+     "resolution": "Corrected where the reviewers found an error; the comparison passed."
     }
    ]
   },
   "help.howitworks.when_something_fails.temporary_problem.download_behavior_advanced_hidden": {
-   "source": "edad1bec42215b48",
-   "translation": "72b59c98415ab97e",
+   "source": "ec8a6c86224776a0",
+   "translation": "914b1e807f1542ae",
    "provenance": [
     "ai-generated",
     "ai-review"
@@ -24789,6 +24795,12 @@
      "note": "Reviewer: \"Resolve\" is rendered \"разреши\" (which reads as \"permit\"); the settled term is \"разпознаване\" and the interface hint says \"да разпознае изтегляне като нещо, което може да се изтегли\".",
      "status": "resolved",
      "resolution": "Corrected as the reviewer proposed."
+    },
+    {
+     "kind": "meaning",
+     "note": "1.0.20 (AUDIT-1.0.20 R1-D2): the English changed; the text was back-translated without the English by one reviewer and compared with it by another.",
+     "status": "resolved",
+     "resolution": "Corrected where the reviewers found an error; the comparison passed."
     }
    ]
   },
@@ -32992,20 +33004,26 @@
    ]
   },
   "browser.pairing.legacy_unsecured": {
-   "source": "5a7f2a8fda86a375",
-   "translation": "ab87699800d0e4b8",
+   "source": "5aa610ae4571ffc5",
+   "translation": "7f185db1ddd3c31b",
    "provenance": [
     "ai-generated",
     "ai-review",
     "ai-back-translation"
    ],
-   "backTranslation": "This browser's extension is an older version, so this connection is not protected: what it sends here, including sign-in data and cookies, is not encrypted. Update the extension, then secure the connection from the extension itself.",
+   "backTranslation": "This browser's extension is an older version, therefore this connection is not protected: what it sends here, including the sign-in details you enter, is not encrypted, and website cookies are not accepted. Update the extension, then protect the connection from the extension itself.",
    "findings": [
     {
      "kind": "meaning",
      "note": "Back-translation comparison: \"secure the connection from it\" could be read as \"protect it against the extension's browser\".",
      "status": "resolved",
      "resolution": "The sentence now names the extension as the place to do it."
+    },
+    {
+     "kind": "meaning",
+     "note": "1.0.20 (AUDIT-1.0.20 R1-D1): the English changed; the text was back-translated without the English by one reviewer and compared with it by another.",
+     "status": "resolved",
+     "resolution": "Corrected where the reviewers found an error; the comparison passed."
     }
    ]
   },

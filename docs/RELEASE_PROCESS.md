@@ -32,6 +32,18 @@ the tree, the tag and the published image all name the same artifact.
    branch. A new release line adds its branch to every workflow's triggers (and moves the
    testing alias to it) when the branch is initialized, before development relies on its CI.
    That is separate from, and earlier than, the release-identity commit, which never retargets CI.
+   Two workflows are not among them, on purpose: **aria2 Package** and **FFmpeg Package**. They
+   qualify no commit. Each publishes a package of its own, once per package version, and runs only when
+   its inputs (`packaging/aria2/`, `packaging/ffmpeg/`) or its own file change. Their push lists end at
+   `1.0.19`, so a push of such a change to `1.0.20` starts neither. Should a release line change those
+   inputs, then before the application image that needs the package is built:
+   1. raise the package version (`+dpN`) with the change, and get the operator's authorization to publish it;
+   2. start that workflow by hand on the exact approved commit's branch (**Run workflow**, or
+      `gh workflow run aria2-package.yml --ref <branch>` / `ffmpeg-package.yml`), and check that the run's commit is
+      the approved one. A manual run publishes as a push does; it publishes nothing for a version that already
+      exists, and refuses to overwrite one;
+   3. pin the published manifest digest in the application `Dockerfile`, a new candidate
+      (`docs/SUPPLY_CHAIN_POLICY.md` 4a, 4b).
 6. Prefer the immutable candidate image (`sha-<full-git-sha>`) for local runtime validation,
    and verify the OCI label `org.opencontainers.image.revision` exactly equals the expected
    full candidate SHA before replacing a deployed image.

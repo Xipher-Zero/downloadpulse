@@ -25206,16 +25206,24 @@
    ]
   },
   "help.howitworks.when_something_fails.temporary_problem.download_behavior_advanced_shown": {
-   "source": "3ec89c4bd968c858",
-   "translation": "8bdb2d7137a708f1",
+   "source": "7ec4d2403c2216cf",
+   "translation": "668f4619877ebcba",
    "provenance": [
     "ai-generated",
     "ai-review"
+   ],
+   "findings": [
+    {
+     "kind": "meaning",
+     "note": "1.0.20 (AUDIT-1.0.20 R1-D2): the English changed; the text was back-translated without the English by one reviewer and compared with it by another.",
+     "status": "resolved",
+     "resolution": "Corrected where the reviewers found an error; the comparison passed."
+    }
    ]
   },
   "help.howitworks.when_something_fails.temporary_problem.download_behavior_advanced_hidden": {
-   "source": "edad1bec42215b48",
-   "translation": "e39a7073c9755a6a",
+   "source": "ec8a6c86224776a0",
+   "translation": "c71208e2908b5ece",
    "provenance": [
     "ai-generated",
     "ai-review"
@@ -25226,6 +25234,12 @@
      "note": "Reviewer: “重试次数固定” suggests an unchangeable fixed count; English “a set number of times” is a configured number (the settings are merely hidden in this presentation).",
      "status": "resolved",
      "resolution": "Rendered “按设定的次数”."
+    },
+    {
+     "kind": "meaning",
+     "note": "1.0.20 (AUDIT-1.0.20 R1-D2): the English changed; the text was back-translated without the English by one reviewer and compared with it by another.",
+     "status": "resolved",
+     "resolution": "Corrected where the reviewers found an error; the comparison passed."
     }
    ]
   },
@@ -33392,14 +33406,22 @@
    ]
   },
   "browser.pairing.legacy_unsecured": {
-   "source": "5a7f2a8fda86a375",
-   "translation": "00a289356d11d240",
+   "source": "5aa610ae4571ffc5",
+   "translation": "eff69a4696224b09",
    "provenance": [
     "ai-generated",
     "ai-review",
     "ai-back-translation"
    ],
-   "backTranslation": "This browser's extension is an old version, so this connection is not protected: the content it sends here (including sign-in information and cookies) is not encrypted. Please update the extension, then protect the connection from the extension."
+   "backTranslation": "This browser's extension is an old version, so this connection is not protected: what the extension sends here (including the sign-in information you enter) is not encrypted, and website cookies are not accepted. Please update the extension, then protect the connection in the extension.",
+   "findings": [
+    {
+     "kind": "meaning",
+     "note": "1.0.20 (AUDIT-1.0.20 R1-D1): the English changed; the text was back-translated without the English by one reviewer and compared with it by another.",
+     "status": "resolved",
+     "resolution": "Corrected where the reviewers found an error; the comparison passed."
+    }
+   ]
   },
   "error.browser.pairing.not_found": {
    "source": "0c4068abe1265279",

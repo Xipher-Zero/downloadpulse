@@ -25426,19 +25426,35 @@
    ]
   },
   "help.howitworks.when_something_fails.temporary_problem.download_behavior_advanced_shown": {
-   "source": "3ec89c4bd968c858",
-   "translation": "731cac529b6f694b",
+   "source": "7ec4d2403c2216cf",
+   "translation": "109c9ece66d17d59",
    "provenance": [
     "ai-generated",
     "ai-review"
+   ],
+   "findings": [
+    {
+     "kind": "meaning",
+     "note": "1.0.20 (AUDIT-1.0.20 R1-D2): the English changed; the text was back-translated without the English by one reviewer and compared with it by another.",
+     "status": "resolved",
+     "resolution": "Corrected where the reviewers found an error; the comparison passed."
+    }
    ]
   },
   "help.howitworks.when_something_fails.temporary_problem.download_behavior_advanced_hidden": {
-   "source": "edad1bec42215b48",
-   "translation": "de3559300c772053",
+   "source": "ec8a6c86224776a0",
+   "translation": "7a69bd49d698a7f2",
    "provenance": [
     "ai-generated",
     "ai-review"
+   ],
+   "findings": [
+    {
+     "kind": "meaning",
+     "note": "1.0.20 (AUDIT-1.0.20 R1-D2): the English changed; the text was back-translated without the English by one reviewer and compared with it by another.",
+     "status": "resolved",
+     "resolution": "Corrected where the reviewers found an error; the comparison passed."
+    }
    ]
   },
   "help.howitworks.when_something_fails.server_refuses_now": {
@@ -33909,14 +33925,22 @@
    ]
   },
   "browser.pairing.legacy_unsecured": {
-   "source": "5a7f2a8fda86a375",
-   "translation": "7a9dbc584dc531a5",
+   "source": "5aa610ae4571ffc5",
+   "translation": "45bca5e3e093f65e",
    "provenance": [
     "ai-generated",
     "ai-review",
     "ai-back-translation"
    ],
-   "backTranslation": "This browser's extension is an old version, so this connection is not secured: what it sends here, including sign-in info and cookies, is not encrypted. Update the extension, then secure the connection from that extension."
+   "backTranslation": "This browser extension is an old version, so this connection is not secured: what the extension sends here, including sign-in info you type, is not encrypted, and website cookies are not accepted. Update the extension, then secure the connection from that extension.",
+   "findings": [
+    {
+     "kind": "meaning",
+     "note": "1.0.20 (AUDIT-1.0.20 R1-D1): the English changed; the text was back-translated without the English by one reviewer and compared with it by another.",
+     "status": "resolved",
+     "resolution": "Corrected where the reviewers found an error; the comparison passed."
+    }
+   ]
   },
   "error.browser.pairing.not_found": {
    "source": "0c4068abe1265279",

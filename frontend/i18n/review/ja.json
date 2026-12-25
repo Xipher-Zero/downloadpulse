@@ -25676,8 +25676,8 @@
    ]
   },
   "help.howitworks.when_something_fails.temporary_problem.download_behavior_advanced_shown": {
-   "source": "3ec89c4bd968c858",
-   "translation": "db1d32910bb888d5",
+   "source": "7ec4d2403c2216cf",
+   "translation": "5e936b36d8c5fd89",
    "provenance": [
     "ai-generated",
     "ai-review"
@@ -25688,15 +25688,29 @@
      "note": "Translator: unit-less 'Retry Delay' rendered 再試行の待機時間 (UI retry_delay_* stem)",
      "status": "resolved",
      "resolution": "The translator chose the wording recorded in the note."
+    },
+    {
+     "kind": "meaning",
+     "note": "1.0.20 (AUDIT-1.0.20 R1-D2): the English changed; the text was back-translated without the English by one reviewer and compared with it by another.",
+     "status": "resolved",
+     "resolution": "Corrected where the reviewers found an error; the comparison passed."
     }
    ]
   },
   "help.howitworks.when_something_fails.temporary_problem.download_behavior_advanced_hidden": {
-   "source": "edad1bec42215b48",
-   "translation": "3da7e4e1d23cda20",
+   "source": "ec8a6c86224776a0",
+   "translation": "97e1232d10f3e4da",
    "provenance": [
     "ai-generated",
     "ai-review"
+   ],
+   "findings": [
+    {
+     "kind": "meaning",
+     "note": "1.0.20 (AUDIT-1.0.20 R1-D2): the English changed; the text was back-translated without the English by one reviewer and compared with it by another.",
+     "status": "resolved",
+     "resolution": "Corrected where the reviewers found an error; the comparison passed."
+    }
    ]
   },
   "help.howitworks.when_something_fails.server_refuses_now": {
@@ -33758,14 +33772,22 @@
    ]
   },
   "browser.pairing.legacy_unsecured": {
-   "source": "5a7f2a8fda86a375",
-   "translation": "9d81900c7a584a7c",
+   "source": "5aa610ae4571ffc5",
+   "translation": "576b31fe5b197bb4",
    "provenance": [
     "ai-generated",
     "ai-review",
     "ai-back-translation"
    ],
-   "backTranslation": "Because this browser's extension is an old version, this connection is not protected. What the extension sends here, including sign-in information and cookies, is not encrypted. Update the extension, then protect the connection in the extension."
+   "backTranslation": "This browser's extension is an old version, so this connection is not protected. What the extension sends here, including sign-in information you entered, is not encrypted. Also, website cookies are not accepted. Update the extension, then protect the connection in the extension.",
+   "findings": [
+    {
+     "kind": "meaning",
+     "note": "1.0.20 (AUDIT-1.0.20 R1-D1): the English changed; the text was back-translated without the English by one reviewer and compared with it by another.",
+     "status": "resolved",
+     "resolution": "Corrected where the reviewers found an error; the comparison passed."
+    }
+   ]
   },
   "error.browser.pairing.not_found": {
    "source": "0c4068abe1265279",

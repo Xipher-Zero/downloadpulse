@@ -214,6 +214,10 @@ async def _secured(request: Request) -> Secured | None:
     return Secured(request, principal.credential_id, epoch, root, origin)
 
 
+def _not_secured() -> DisplayError:
+    return DisplayError(409, "This connection is not secured.", code="browser.trust.not_secured")
+
+
 def _trust_lost() -> DisplayError:
     """A secured connection whose trust DownloadPulse cannot use here (B2): refused until secured again."""
     return DisplayError(409, "DownloadPulse no longer holds this browser's secure connection. Secure it again in the extension.",
@@ -313,7 +317,7 @@ async def browser_trust_nonce(request: Request):
     only, so a restart refuses every envelope sealed before it."""
     secured = await _secured(request)
     if secured is None:
-        raise DisplayError(409, "This connection is not secured.", code="browser.trust.not_secured")
+        raise _not_secured()
     return {"nonce": trust.nonces.issue(secured.token_id, secured.epoch), "expires_in": trust.NONCE_SECONDS}
 
 
@@ -509,6 +513,15 @@ async def list_all_browser_tokens():
                           "last_seen_at": row.get("last_seen_at")} for row in await accounts.list_browser_tokens()]}
 
 
+def _cookies_travel_sealed_only() -> bool:
+    """D-T4 (core 1.0.20): DownloadPulse on this computer can secure every
+    connection to it, so a website's sign-in (``cookies``) is taken there only
+    over a secured one. A server installation cannot secure one, and is reached
+    over HTTPS that it does not see itself."""
+    from core.config import desktop_installation
+    return desktop_installation()
+
+
 def _request_context_capabilities() -> dict:
     """What a link submission may bring with it (``transfers.request_context``):
     its sign-in on the links' own site and the page it came from. Core hands
@@ -568,6 +581,9 @@ async def browser_session(request: Request, application: ApplicationService = De
             capabilities["secured"] = False
         except trust.TrustBusy:
             capabilities["secured"] = True     # still secured: only this moment's read failed (F-3)
+    if _cookies_travel_sealed_only() and not capabilities.get("secured"):
+        # Not offered where it would be refused: an older extension then sends the link without it, and says so.
+        del capabilities["cookies"]
     return {"protocol": BROWSER_PROTOCOL, "token": {"id": principal.credential_id, "label": label},
             # ``correspondence``: this token's own account's opaque value (``auth.accounts
             # .account_correspondence``). Only ever this account's; the only browser route naming
@@ -628,6 +644,9 @@ async def submit_browser_job(request: Request, body: Annotated[dict, Body()],
     secured = await _secured(request)
     if secured is not None:
         body = secured.open(body, "jobs.submit")
+    elif body.get("cookies") and _cookies_travel_sealed_only():
+        # Before anything is admitted: the same key answers the job sent again without them.
+        raise _not_secured()
     job, created = await _call(ExternalClients(application).submit(request.state.principal, body))
     if secured is not None:
         return secured.answer("jobs.submit-receipt", job, 201 if created else 200)

@@ -58,7 +58,7 @@ The server enforces every role on every request, including direct API calls, fil
 | Role | May |
 |---|---|
 | **Admin** | Everything: settings, services, engines, authentication, accounts and tokens, the Activity Log, global controls (Pause All, Recover All, speed cap), executor-level actions, diagnostics, backup, restore and wipe. |
-| **User** | See every transfer, its Details and Statistics; submit with Quick Add; pause, resume, retry, reprioritize and reorder any transfer; withdraw their own requests. Delete, cancel, block files or switch a source or route only when every outstanding request that work serves is their own. Delete the downloaded files with a transfer only when every request ever recorded for those files is their own. |
+| **User** | See every transfer, its Details and Statistics; submit with Quick Add; pause, resume, retry, reprioritize and reorder any transfer; withdraw their own requests. Delete, cancel, block files or switch a source or route only when every outstanding request that work serves is their own. Delete the downloaded files with a transfer only when every request ever recorded for those files is their own, and no older record leaves that open (below). |
 | **ReadOnly User** | See the Dashboard, Downloads, every transfer's Details and Statistics. Nothing else. |
 | **Integration** | Bearer-token only: submit, see and withdraw its own requests, scrape `/api/metrics`. |
 
@@ -66,7 +66,16 @@ An OIDC identity admitted by the authorization policy that is not yet linked to 
 
 ### Requests and withdrawal
 
-Every accepted submission records a **request** owned by the submitting account (and, for an Integration, the token that carried it), even when it lands on a transfer someone else already submitted. Withdrawing a request (`POST /api/requests/{id}/withdraw`) is idempotent; the transfer stops only when no outstanding request — its own or one consolidated into its downloads — still needs it, and then through the ordinary cancel. Completed downloads and history are never touched: a withdrawn request no longer keeps a transfer in the list, but it still keeps the downloaded files from being deleted by another User. For that, every request ever recorded for the files counts: withdrawn ones, those of accounts since disabled, deleted or merged, and those of transfers combined into this one. Where nobody's or no request is recorded, only an Admin may delete the files. Disabling or deleting an account withdraws its outstanding requests in the same step; re-enabling it never restores them. Transfers from before this release carry one ownerless *legacy* request that only an Admin can withdraw.
+Every accepted submission records a **request** owned by the submitting account (and, for an Integration, the token that carried it), even when it lands on a transfer someone else already submitted. Withdrawing a request (`POST /api/requests/{id}/withdraw`) is idempotent; the transfer stops only when no outstanding request — its own or one consolidated into its downloads — still needs it, and then through the ordinary cancel. Completed downloads and history are never touched: a withdrawn request no longer keeps a transfer in the list, but it still keeps the downloaded files from being deleted by another User. For that, every request ever recorded for the files counts: withdrawn ones, those of accounts since disabled, deleted or merged, and those of transfers combined into this one. Where nobody's or no request is recorded, only an Admin may delete the files.
+
+Before 1.0.19, DownloadPulse did not record which file a download had been combined with once that link ended without proof that the files were the same. A download added before the update to 1.0.19 or later that has neither a file of its own nor a proof may have lost such a link, whether it was combined, still in progress or has failed since; only one whose own link never worked cannot have. As a precaution it keeps files of its name:
+
+- **From a User:** a User cannot delete a file of that name if the old download is another account's. This does not end when the old download is removed.
+- **From an Admin:** the file is kept as long as the old download is still in DownloadPulse. Once it is removed or cancelled, an Admin can delete the file.
+
+This is a precaution, not a record: only the name (with its folder, where it has one) is compared. An unrelated file of the same name is therefore kept as well, also one downloaded long after the update. It ends for both when the old download gets a file of its own, or a proof of which file it belongs with or that it is a different one. A download added after the update never keeps a file in this way. A file that was linked under another name is not recognized. Whoever may remove a download can still remove it without its files. DownloadPulse does not restore the lost link, and Retry on the old download cannot find its former file again.
+
+Disabling or deleting an account withdraws its outstanding requests in the same step; re-enabling it never restores them. Transfers from before this release carry one ownerless *legacy* request that only an Admin can withdraw.
 
 ## Username & Password
 

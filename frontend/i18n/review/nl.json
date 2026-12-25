@@ -25470,8 +25470,8 @@
    ]
   },
   "help.howitworks.when_something_fails.temporary_problem.download_behavior_advanced_shown": {
-   "source": "3ec89c4bd968c858",
-   "translation": "93b8e0987bcb9155",
+   "source": "7ec4d2403c2216cf",
+   "translation": "bb06fc4ef0a248ab",
    "provenance": [
     "ai-generated",
     "ai-review"
@@ -25482,15 +25482,29 @@
      "note": "Translator: Unlabelled bold \"Retry Delay\" rendered as the setting name \"Wachttijd voor nieuwe poging\"; rate limit = limiet op het aantal verzoeken (request = verzoek).",
      "status": "resolved",
      "resolution": "The translator chose the wording recorded in the note."
+    },
+    {
+     "kind": "meaning",
+     "note": "1.0.20 (AUDIT-1.0.20 R1-D2): the English changed; the text was back-translated without the English by one reviewer and compared with it by another.",
+     "status": "resolved",
+     "resolution": "Corrected where the reviewers found an error; the comparison passed."
     }
    ]
   },
   "help.howitworks.when_something_fails.temporary_problem.download_behavior_advanced_hidden": {
-   "source": "edad1bec42215b48",
-   "translation": "972fe997917ee110",
+   "source": "ec8a6c86224776a0",
+   "translation": "909e3cf0ecc25f2a",
    "provenance": [
     "ai-generated",
     "ai-review"
+   ],
+   "findings": [
+    {
+     "kind": "meaning",
+     "note": "1.0.20 (AUDIT-1.0.20 R1-D2): the English changed; the text was back-translated without the English by one reviewer and compared with it by another.",
+     "status": "resolved",
+     "resolution": "Corrected where the reviewers found an error; the comparison passed."
+    }
    ]
   },
   "help.howitworks.when_something_fails.server_refuses_now": {
@@ -33918,14 +33932,22 @@
    ]
   },
   "browser.pairing.legacy_unsecured": {
-   "source": "5a7f2a8fda86a375",
-   "translation": "a72af4850891a65b",
+   "source": "5aa610ae4571ffc5",
+   "translation": "9893781f364c7ad9",
    "provenance": [
     "ai-generated",
     "ai-review",
     "ai-back-translation"
    ],
-   "backTranslation": "This browser's extension is an older version, so this connection is not secured: what it sends here, sign-ins and cookies included, is not encrypted. Update the extension and then secure the connection from the extension."
+   "backTranslation": "This browser's extension is an older version, so this connection is not secured: what the extension sends here, including sign-in details you type, is not encrypted, and cookies from websites are not accepted. Update the extension and then secure the connection from the extension.",
+   "findings": [
+    {
+     "kind": "meaning",
+     "note": "1.0.20 (AUDIT-1.0.20 R1-D1): the English changed; the text was back-translated without the English by one reviewer and compared with it by another.",
+     "status": "resolved",
+     "resolution": "Corrected where the reviewers found an error; the comparison passed."
+    }
+   ]
   },
   "error.browser.pairing.not_found": {
    "source": "0c4068abe1265279",

@@ -608,8 +608,9 @@ That is not a proof that it is unreachable.
 - **Exit:** Debian publishes a fixed `sqlite3`, a SQLite release with the fixes can be bundled on the desktop, search
   gains prefix, `NEAR` or free FTS5 syntax, someone without `ADMINISTER` can supply SQL or a database, or the advisory
   names another trigger. Disposition: **Accepted conditionally** by the operator on 2026-12-22 (AUDIT-1.0.19 A-D5),
-  because no applicable vulnerable path was identified. **Open:** reconciliation against the exact 1.0.19 candidate's
-  scan. The scan that reported it was of the predecessor image `53c30067` and qualifies nothing.
+  because no applicable vulnerable path was identified. Reconciled on 2026-12-23 against the exact released 1.0.19 image, index `sha256:c2083507…` of `96180bb0` (Container Security run 51291947197, 2026-12-23: PASS): its
+  conditions held. The acceptance is for 1.0.19 only. **Open for 1.0.20:** that candidate's own scan, its comparison
+  with this record, and the operator's decision for it.
 
 ### sqlite3: CVE-2026-119586 (HIGH; Debian `affected`)
 
@@ -628,7 +629,7 @@ That is not a proof that it is unreachable.
   listing of the exact children `ec628b80…` / `65e53802…`, both architectures; AUDIT-1.0.18 R3-D2 packet).
 - **Exit:** Debian publishes a fixed `sqlite3` (the gate then blocks until the image is rebuilt), or the image gains a
   `sqlite3` shell or any other recover implementation, or DownloadPulse starts running a SQLite shell or a recover
-  API. Disposition: **Accepted** by the operator on 2026-12-18 (AUDIT-1.0.18 R3-D2), reconciled on 2026-12-18 against both children (`78701bb3…` / `9c825013…`) of the qualified 1.0.18 image `sha256:208e47d4…` (AUDIT-1.0.18 correctives closeout §5). To be reconciled again against the exact 1.0.19 candidate's scan.
+  API. Disposition: **Accepted** by the operator on 2026-12-18 (AUDIT-1.0.18 R3-D2), reconciled on 2026-12-18 against both children (`78701bb3…` / `9c825013…`) of the qualified 1.0.18 image `sha256:208e47d4…` (AUDIT-1.0.18 correctives closeout §5). Reconciled again on 2026-12-23 against the exact released 1.0.19 image, index `sha256:c2083507…` of `96180bb0` (Container Security run 51291947197, 2026-12-23: PASS): unchanged. To be reconciled against the exact 1.0.20 candidate's scan.
 
 ### curl: CVE-2026-12064, CVE-2026-8458 (HIGH; Debian `affected`)
 
@@ -678,8 +679,9 @@ That is not a proof that it is unreachable.
 - **Exit:** Debian publishes a fixed `krb5`, or DownloadPulse starts accepting Kerberos, GSSAPI or Negotiate logins, or
   the image gains a realm or `auth_to_local` configuration, or the advisory names client use. Disposition: **Accepted
   conditionally** by the operator on 2026-12-22 (AUDIT-1.0.19 A-D5), because no applicable vulnerable path was
-  identified. **Open:** reconciliation against the exact 1.0.19 candidate's scan. The scan that reported it was of
-  the predecessor image `53c30067` and qualifies nothing.
+  identified. Reconciled on 2026-12-23 against the exact released 1.0.19 image, index `sha256:c2083507…` of `96180bb0` (Container Security run 51291947197, 2026-12-23: PASS): its
+  conditions held. The acceptance is for 1.0.19 only. **Open for 1.0.20:** that candidate's own scan, its comparison
+  with this record, and the operator's decision for it.
 
 ### dpkg: CVE-2026-91094 (HIGH; Debian `affected`)
 
@@ -696,7 +698,7 @@ That is not a proof that it is unreachable.
   with no runtime invocation identified (SBOM, dpkg status, merged layer listing of both exact children; source read
   of `entrypoint.sh` and `backend/`).
 - **Exit:** Debian publishes a fixed `dpkg`, or the image gains `dpkg-dev` / `libdpkg-perl` / `dpkg-source`, or
-  DownloadPulse or its entrypoint starts invoking `dpkg` tools at runtime. Disposition: **Accepted** by the operator on 2026-12-18 (AUDIT-1.0.18 R3-D2), reconciled on 2026-12-18 against both children (`78701bb3…` / `9c825013…`) of the qualified 1.0.18 image `sha256:208e47d4…` (AUDIT-1.0.18 correctives closeout §5). To be reconciled again against the exact 1.0.19 candidate's scan.
+  DownloadPulse or its entrypoint starts invoking `dpkg` tools at runtime. Disposition: **Accepted** by the operator on 2026-12-18 (AUDIT-1.0.18 R3-D2), reconciled on 2026-12-18 against both children (`78701bb3…` / `9c825013…`) of the qualified 1.0.18 image `sha256:208e47d4…` (AUDIT-1.0.18 correctives closeout §5). Reconciled again on 2026-12-23 against the exact released 1.0.19 image, index `sha256:c2083507…` of `96180bb0` (Container Security run 51291947197, 2026-12-23: PASS): unchanged. To be reconciled against the exact 1.0.20 candidate's scan.
 
 ### glibc: CVE-2026-146838 (HIGH; Debian `affected`)
 
@@ -720,7 +722,7 @@ That is not a proof that it is unreachable.
   source read of the process environments).
 - **Exit:** Debian publishes a fixed `glibc`, or the image gains a CP1255 locale (`locales`, `locales-all`, a
   `locale-archive` or a compiled `*.CP1255` locale), or DownloadPulse starts selecting a non-UTF-8 locale or feeding
-  CP1255 data to a native iconv consumer, or the advisory proves to affect iconv conversion. Disposition: **Accepted** by the operator on 2026-12-18 (AUDIT-1.0.18 R3-D2), reconciled on 2026-12-18 against both children (`78701bb3…` / `9c825013…`) of the qualified 1.0.18 image `sha256:208e47d4…` (AUDIT-1.0.18 correctives closeout §5). To be reconciled again against the exact 1.0.19 candidate's scan.
+  CP1255 data to a native iconv consumer, or the advisory proves to affect iconv conversion. Disposition: **Accepted** by the operator on 2026-12-18 (AUDIT-1.0.18 R3-D2), reconciled on 2026-12-18 against both children (`78701bb3…` / `9c825013…`) of the qualified 1.0.18 image `sha256:208e47d4…` (AUDIT-1.0.18 correctives closeout §5). Reconciled again on 2026-12-23 against the exact released 1.0.19 image, index `sha256:c2083507…` of `96180bb0` (Container Security run 51291947197, 2026-12-23: PASS): unchanged. To be reconciled against the exact 1.0.20 candidate's scan.
 
 ### util-linux: CVE-2026-76642, -78408, -78409, -78410; systemd: CVE-2026-16742; acl: CVE-2026-54369; ncurses: CVE-2025-69720; perl: CVE-2026-9538 (HIGH)
 

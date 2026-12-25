@@ -567,10 +567,32 @@ sign-in goes; it cannot downgrade one already secured.
   sends them a sign-in -- cookies (`signInMayTravel`) or typed answers
   (`signInMaySend`) -- but links, captured files and the token cross the
   network unencrypted, unprotected by the sealed channel.
-- **D-T1 / D-T4 (time-bounded).** The desktop application still accepts
-  plaintext `cookies` in a submission from an **unsecured** token (an older
-  extension) -- a legacy acceptance, not a guarantee. Release obligation D-T4
-  ends it. **Store condition met** (AUDIT-1.0.18 R2-D1, recorded 2026-12-18):
+- **D-T1 / D-T4 (ended in core 1.0.20).** Up to 1.0.19 the desktop application
+  accepted plaintext `cookies` in a submission from an **unsecured** token (an
+  older extension). From 1.0.20 it takes cookies only over a secured
+  connection. A submission that brings any in the clear is refused before
+  anything is admitted (409 `browser.trust.not_secured`), and an unsecured
+  connection's session no longer names the `cookies` capability.
+  - **What changes for whom.** Extensions 1.0.17 and earlier, connected to
+    the desktop application. Those from 1.0.18 on already send no cookies to
+    this computer over an unsecured connection.
+  - **What an older extension does.** It reads the capability before it sends,
+    so it sends the link without the sign-in and says so. One that still
+    remembers the capability has its first send refused, forgets it, and
+    works on the next. Links, files, controls and the listing are unchanged.
+  - **What its person is told.** The older extension says that the download
+    went without the sign-in; DownloadPulse's window says, when such an
+    extension connects, that website cookies are not accepted and to update it.
+  - **Order of updates.** Either side may be updated first. Extension 1.0.18
+    or later with **Secure connection** brings sign-ins back.
+  - **What remains.** A server installation cannot secure a connection and
+    cannot see whether HTTPS ends in front of it, so it takes cookies as
+    before; an extension older than 1.0.18 can therefore still send them in
+    the clear to a loopback server installation (D-T8). An unsecured older
+    extension's *typed* sign-in answers are still taken by the desktop
+    application, in the clear: D-T4 covered cookies only.
+
+  How it was scheduled: **Store condition met** (AUDIT-1.0.18 R2-D1, recorded 2026-12-18):
   the secure-pairing extension (1.0.18) is in both stores -- AMO approved it on
   2026-12-16 (`release-archive/release-1.0.16/STATE.md:204`) and it went live on
   the Chrome Web Store on 2026-12-16 (`release-archive/release-1.0.17/STATE.md:126-128`);
@@ -581,12 +603,7 @@ sign-in goes; it cannot downgrade one already secured.
   for 1.0.19 on 2026-12-18). The current extension releases (1.0.20 onward) send
   cookies over the encrypted transport, which 1.0.18 introduced, on a secured
   connection; older clients are given more time to leave use
-  naturally. Its implementation must include an
-  explicit compatibility transition for the affected older extensions (1.0.17
-  and earlier, and any connection still unsecured): what they are told and what
-  they keep working, decided and tested with the sunset, never a silent refusal.
-  Until then core keeps legacy-cookie compatibility unchanged, 1.0.19
-  included: such a client is neither refused nor given more authority.
+  naturally. Core 1.0.19 and earlier keep the legacy acceptance.
 - **B2 (closed: operator option A).** A rollback of the desktop application
   to 1.0.15 keeps the `trust_*` columns, and 1.0.15's backup copies the database
   without scrubbing them -- but the trust key there is wrapped, and the wrapping
@@ -785,7 +802,7 @@ anything listening on this computer could serve or open.
 | Extension / DownloadPulse | Existing connections | New connections |
 |---|---|---|
 | new / new desktop | work; sign-ins and cookies withheld until **Secure connection** (once, in place, same token, new epoch) | secure pairing (§1) |
-| older (1.0.17 and earlier) / new desktop | work as before: identity v1 answered (unsecured tokens only); plaintext cookies still accepted from them (D-T1) until the D-T4 sunset (scheduled for core 1.0.20, with its compatibility transition; §2c) | the older extension opens a tab, which refuses approval ("Approve this browser in the DownloadPulse window."); the window shows a legacy dialog with the `XXXX-XXXX` code; the token is collected in the clear; the connection stays **unsecured**. An older extension cannot pair securely or secure a connection |
+| older (1.0.17 and earlier) / new desktop | work as before: identity v1 answered (unsecured tokens only); from core 1.0.20 no cookies are taken from them (D-T4, §2c): the link goes without the sign-in, and the extension says so | the older extension opens a tab, which refuses approval ("Approve this browser in the DownloadPulse window."); the window shows a legacy dialog with the `XXXX-XXXX` code; the token is collected in the clear; the connection stays **unsecured**. An older extension cannot pair securely or secure a connection |
 | new / older desktop (1.0.15 and earlier) | work; on loopback no cookies or typed sign-ins (D-T2); the popup says to update DownloadPulse | `enroll` is ignored: a legacy pairing, unsecured; "Secure connection" is offered once DownloadPulse is updated |
 | extension rolled back (new → older) | the older extension still finds its `identity@` record and asks for a proof; for a secured token DownloadPulse answers only v2, which the older extension cannot check, so it counts the server as unreachable and sends nothing; remove and pair again (legacy) | legacy pairing |
 | new / desktop rolled back to 1.0.15 | 1.0.15 answers only v1: the extension treats each secured connection as *trust lost*: ordinary operations continue, no submission, links intent, cookie or sign-in is sent; remove and pair again to send. See also B2 (§2c), open | legacy pairing, unsecured |

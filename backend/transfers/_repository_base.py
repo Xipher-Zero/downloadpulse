@@ -28,7 +28,7 @@ from transfers import journal_events as je
 from transfers import material as mat
 from transfers.cohorts import (
     _FAILED_CONTRIBUTION_DISPOSITION, _HELD_DISPOSITIONS, _PROVEN_DISTINCT_DISPOSITIONS, _UNVERIFIED_DISPOSITION,
-    artifact_withdrawn, target_gone_sql, unverified_association_sql,
+    artifact_withdrawn, lost_contributors, target_gone_sql, unverified_association_sql,
 )
 from transfers.errors import Category, Domain, NormalizedError, Stage, TransferError
 from transfers.filesystem import safe_name
@@ -2738,6 +2738,8 @@ class TransferRepository:
     # writes no consolidation), now or before (``ASSOCIATION_ENDED_TRIGGER``;
     # CROSS JOIN: from the file to its events, never from every event). A
     # transfer among them with no recorded demand is itself a claim, nobody's.
+    # An association cleared before 1.0.19 recorded it may have been with these
+    # files (``cohorts.lost_contributors``): its transfer's claims count too.
     _FILE_CLAIMS_SQL = """
         WITH RECURSIVE served(root, id) AS (
             SELECT id, id FROM torrents WHERE id IN ({marks})
@@ -2765,8 +2767,15 @@ class TransferRepository:
         ids = sorted({int(item) for item in transfer_ids})
         claims: dict[int, list[dict]] = {item: [] for item in ids}
         if ids:
-            for row in await db.fetchall(self._FILE_CLAIMS_SQL.format(marks=",".join("?" * len(ids))), ids):
-                claims[int(row["root"])].append({"id": str(row["id"]), "account_id": row["account_id"]})
+            serving = {item: {item} for item in ids}
+            for item, files in (await lost_contributors(db, ids)).items():
+                serving[item].update(*files.values())
+            roots = sorted(set().union(*serving.values()))
+            served: dict[int, dict[str, dict]] = {item: {} for item in roots}
+            for row in await db.fetchall(self._FILE_CLAIMS_SQL.format(marks=",".join("?" * len(roots))), roots):
+                served[int(row["root"])][str(row["id"])] = {"id": str(row["id"]), "account_id": row["account_id"]}
+            for item, sources in serving.items():
+                claims[item] = list({key: claim for source in sorted(sources) for key, claim in served[source].items()}.values())
         return claims
 
     async def file_claims_many(self, transfer_ids) -> dict[int, list[dict]]:
@@ -3356,7 +3365,9 @@ class TransferRepository:
                   or not row["material_owner_attempt_id"] or not target or row["destination"] != target
                   or row["checkpoint_attempt_id"] != row["id"]):
                 authority = "ownership_unproven"
-            elif row["shared"]:
+            elif row["shared"] or any(
+                    status not in ("deleted", "cancelled") for status in
+                    (await lost_contributors(db, (transfer_id,))).get(transfer_id, {}).get(int(row["artifact_id"]), {}).values()):
                 authority = "shared"
             material = codec.materialization(row["materialization"])
             if material is not None and material.kind == MaterializationKind.COLLECTION:

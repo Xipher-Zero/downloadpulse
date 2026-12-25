@@ -25,6 +25,7 @@ from auth.permissions import Principal
 from executor_fakes import artifact_of, ledger_core, submit_ledger
 from transfers import filesystem
 from transfers.cohorts import reopen_unverified_associations
+from transfers.errors import Category, Domain, NormalizedError, Stage, TransferError
 from transfers.models import (
     MaterializationKind, MaterializationResult, MaterializedEntry, SubmissionDemand, TransferRequest, TransferState,
 )
@@ -629,3 +630,168 @@ async def test_an_incomplete_download_is_reclaimed_as_before(tmp_path, monkeypat
     core.executor.cancel_mode = "confirm"
     answer = await ApplicationService(core.engine).delete(transfer.id, files=True)
     assert answer["files"] == NOTHING and not path.exists()
+
+
+async def lost_association(tmp_path, monkeypatch, *, lost_by="busy", name="movie.bin", account="alice",
+                           consolidated="2026-12-01 10:00:00", live=False):
+    """AUDIT-1.0.20 R1-D3. Bob's finished file; Alice's request settled onto it without a proof under 1.0.18,
+    which let go of the association without a trace, as each of its ways did; then the upgrade. ``live``: her
+    transfer had another file to fetch, so it was never settled as consolidated and no event says so."""
+    core, mine, artifact, path = await world(tmp_path, monkeypatch, account="bob")
+    extra = (TransferRequest("ledger", "extra.bin", name="extra.bin"),) if live else ()
+    theirs = (await core.engine.submit((TransferRequest("ledger", "elsewhere", name=name), *extra),
+                                       demand=SubmissionDemand(account))).id
+    await execute(f"DROP TRIGGER {database.ASSOCIATION_ENDED_TRIGGER_NAME}")
+    await execute("UPDATE transfer_requests SET equivalence_disposition='unverified',equivalence_reason='timeout',"
+                  "equivalence_target_artifact_id=?,equivalence_retry_count=2,retry_at=1,state='materializing' "
+                  "WHERE transfer_id=? AND ordinal=0", artifact.id, theirs)
+    if not live:
+        await execute("UPDATE torrents SET status='consolidated' WHERE id=?", theirs)
+        await execute("INSERT INTO application_events(transfer_id,kind,created_at) VALUES(?,'consolidated',?)",
+                      theirs, consolidated)
+    if lost_by.startswith("busy"):                                                       # 1.0.18 ``_schedule_proof_retry``, verbatim
+        await execute("UPDATE transfer_requests SET equivalence_reason=?,equivalence_disposition='pending',"
+                      "equivalence_target_artifact_id=NULL,retry_at=? WHERE transfer_id=? AND state='materializing'",
+                      "remote_capacity", 5.0, theirs)
+        if lost_by.startswith("busy_then_failed") or lost_by == "busy_then_rerouted":   # its route had resolved
+            await execute("INSERT INTO resolution_attempts(id,request_id,provider_id,state,result) "
+                          "SELECT 'theirs',id,'ledger-lab','succeeded',? FROM transfer_requests "
+                          "WHERE transfer_id=? AND ordinal=0", '{"candidates":[{"name":"movie.bin"}]}', theirs)
+            await execute("INSERT INTO route_attempt_provenance(resolution_attempt_id,transfer_id,request_id,ordinal,operation,"
+                          "candidate_summary,outcome) SELECT 'theirs',transfer_id,id,1,'resolve',?,'resolved' "
+                          "FROM transfer_requests WHERE transfer_id=? AND ordinal=0", '[{"candidate_id":"theirs"}]', theirs)
+            await execute("UPDATE transfer_requests SET state='failed' WHERE transfer_id=? AND ordinal=0", theirs)
+        if lost_by == "busy_then_rerouted":                                     # what a change of provider writes
+            await execute("UPDATE resolution_attempts SET state='released' WHERE id='theirs'")
+            await execute("UPDATE route_attempt_provenance SET outcome='superseded' WHERE resolution_attempt_id='theirs'")
+            await execute("UPDATE transfer_requests SET state='pending' WHERE transfer_id=? AND ordinal=0", theirs)
+    else:                                                                       # an ordinary Retry's first step
+        assert await reopen_unverified_associations(theirs) == 1
+    if lost_by.endswith("then_removed"):
+        await core.application.delete(theirs)
+    async with database.get_db() as db:                                         # a database the 1.0.12 migration declared current
+        await db.execute("CREATE TABLE IF NOT EXISTS schema_migrations(version TEXT PRIMARY KEY,"
+                         "applied_at DATETIME DEFAULT CURRENT_TIMESTAMP)")
+        await db.execute("DELETE FROM schema_migrations WHERE version=?", (database.LOOKUP_INDEX_STEP,))
+        await db.execute("INSERT OR IGNORE INTO schema_migrations(version) VALUES(?)", (database.MIGRATION_MARKER,))
+        await db.commit()
+    await database.init_db()
+    async with database.get_db() as db:
+        assert await db.fetchone("SELECT 1 FROM schema_migrations WHERE version=?", (database.LOOKUP_INDEX_STEP,))
+        assert not await db.fetchone("SELECT 1 FROM transfer_requests WHERE equivalence_target_artifact_id IS NOT NULL")
+    if lost_by == "busy_then_failed_then_retried":                              # her own Retry, and her link is dead
+        resolve = core.provider.resolve
+
+        async def dead(request):
+            if str(request.payload) == "elsewhere":
+                raise TransferError(NormalizedError(Domain.RESOLUTION, Category.SOURCE_NOT_FOUND, Stage.RESOLUTION))
+            return await resolve(request)
+
+        monkeypatch.setattr(core.provider, "resolve", dead)
+        assert await core.engine.retry(theirs)
+        for _ in range(4):
+            core.now[0] += 100
+            await core.engine.tick()
+        async with database.get_db() as db:
+            outcomes = [row["outcome"] for row in await db.fetchall(
+                "SELECT p.outcome FROM route_attempt_provenance p JOIN transfer_requests r ON r.id=p.request_id "
+                "WHERE r.transfer_id=? AND r.ordinal=0 AND r.state='failed'", (theirs,))]
+        assert len(outcomes) > 1 and "resolved" not in outcomes
+    return core, mine, theirs, artifact, path
+
+
+async def recorded():
+    async with database.get_db() as db:
+        return [await db.fetchall(f"SELECT * FROM {table} ORDER BY rowid") for table in (
+            "transfer_requests", "artifact_consolidations", "transfer_demands", "application_events")]
+
+
+async def users_deletion(core, transfer, account="bob"):
+    """What a User is offered, and what the deletion answers: its refusal's code, or its files."""
+    from auth.permissions import transfer_access
+
+    person = acting(Role.USER, account)
+    offered = (await transfer_access(person.state.principal, core.repository, [transfer]))[transfer]["delete_files"]
+    try:
+        return offered, (await routes.delete_torrent(transfer, person, delete_files=True, application=core.application))["files"]
+    except Exception as refused:                                                # noqa: BLE001 -- any refusal, by its code
+        return offered, refused.code
+
+
+@pytest.mark.parametrize("lost_by, live", [
+    ("busy", False), ("retried", False), ("retried_then_removed", False),
+    ("busy", True), ("busy_then_removed", True), ("busy_then_failed", True),
+    ("busy_then_failed_then_retried", True), ("busy_then_rerouted", True)])
+async def test_a_file_an_association_lost_before_1_0_19_may_have_been_with_is_not_a_users_to_delete(
+        tmp_path, monkeypatch, lost_by, live):
+    core, mine, _theirs, _artifact, path = await lost_association(
+        tmp_path, monkeypatch, lost_by=lost_by, live=live,
+        name="other.bin" if lost_by == "busy_then_rerouted" else "movie.bin")    # there only its route's answer has the name
+    before = await recorded()
+    offered, answer = await users_deletion(core, mine)
+    assert offered is False and isinstance(answer, str) and path.read_bytes() == b"done"
+    assert await recorded() == before                                           # kept for what it may be; nothing is made up
+    await routes.delete_torrent(mine, acting(Role.USER, "bob"), application=core.application)
+    assert (await core.repository.get(mine)).state == TransferState.DELETED and path.read_bytes() == b"done"
+
+
+@pytest.mark.native_deletion
+@pytest.mark.parametrize("lost_by, live, kept", [
+    ("busy", False, True), ("retried", False, True), ("retried_then_removed", False, False),
+    ("busy", True, True), ("busy_then_removed", True, False)])
+async def test_an_admin_keeps_such_a_file_only_while_the_other_download_is_there(
+        tmp_path, monkeypatch, lost_by, live, kept):
+    """As for an association that is recorded (above): ended, it holds an Admin back no longer."""
+    core, mine, _theirs, artifact, path = await lost_association(tmp_path, monkeypatch, lost_by=lost_by, live=live)
+    files = (await routes.delete_torrent(mine, acting(Role.ADMIN, "boss"), delete_files=True,
+                                         application=core.application))["files"]
+    assert files == {**NOTHING, "kept" if kept else "deleted": 1} and path.exists() is kept
+    assert ("shared" in await reason(artifact)) is kept
+
+
+@pytest.mark.native_deletion
+@pytest.mark.parametrize("why", ["another_name", "own_account", "added_since", "live_added_since",
+                                 "live_never_resolved", "proven_distinct", "consolidated_elsewhere"])
+async def test_a_lost_association_that_cannot_be_with_the_file_holds_nobody_back(tmp_path, monkeypatch, why):
+    core, mine, theirs, _artifact, path = await lost_association(
+        tmp_path, monkeypatch, name="other.bin" if why == "another_name" else "Movie.bin",
+        account="bob" if why == "own_account" else "alice",
+        consolidated="2099-01-01 00:00:00" if why == "added_since" else "2026-12-01 10:00:00", live=why.startswith("live"))
+    if why.endswith("added_since"):                                             # after the recording began: nothing of it is lost
+        await execute("UPDATE torrents SET created_at='2099-01-01 00:00:00' WHERE id=?", theirs)
+    elif why == "live_never_resolved":                                          # a dead link was never with any file
+        await execute("INSERT INTO resolution_attempts(id,request_id,provider_id,state) "
+                      "SELECT 'theirs',id,'ledger-lab','failed' FROM transfer_requests WHERE transfer_id=? AND ordinal=0", theirs)
+        await execute("INSERT INTO route_attempt_provenance(resolution_attempt_id,transfer_id,request_id,ordinal,operation,outcome) "
+                      "SELECT 'theirs',transfer_id,id,1,'resolve','failed' FROM transfer_requests "
+                      "WHERE transfer_id=? AND ordinal=0", theirs)
+        await execute("UPDATE transfer_requests SET state='failed' WHERE transfer_id=?", theirs)
+    if why == "proven_distinct":
+        await execute("UPDATE transfer_requests SET equivalence_disposition='independent' WHERE transfer_id=?", theirs)
+    elif why == "consolidated_elsewhere":                                       # onto another file, which is recorded
+        other, other_artifact, _path = await completed(core, "third.bin")
+        await execute("INSERT INTO artifact_consolidations(contributing_artifact_id,source_transfer_id,source_request_id,"
+                      "canonical_artifact_id) SELECT ?,transfer_id,id,? FROM transfer_requests WHERE transfer_id=?",
+                      other_artifact.id, other_artifact.id, theirs)
+    if why == "own_account":                                                    # still there: kept as any other download's
+        await core.application.delete(theirs)
+    assert await users_deletion(core, mine) == (True, {**NOTHING, "deleted": 1})
+    assert not path.exists()
+
+
+@pytest.mark.native_deletion
+async def test_only_the_file_of_that_name_is_kept_and_its_neighbours_go(tmp_path, monkeypatch):
+    core, _mine, theirs, _artifact, _path = await lost_association(tmp_path, monkeypatch, name="b.bin")
+    pair = await core.engine.submit((TransferRequest("ledger", "a.bin", name="a.bin"),
+                                     TransferRequest("ledger", "b.bin", name="b.bin")))
+    await core.engine.tick()
+    for item in await core.repository.artifacts(pair.id):
+        core.executor.finish_file(item.execution, item.target)
+        core.executor.job_for(item.execution).materialization = MaterializationResult(MaterializationKind.FILE, (
+            MaterializedEntry(Path(item.target).relative_to(core.root).as_posix(), 4),))
+    for _ in range(3):
+        await core.engine.tick()
+    files = {Path(item.target).name: Path(item.target) for item in await core.repository.artifacts(pair.id)}
+    assert (await core.application.delete(pair.id, files=True))["files"] == {**NOTHING, "deleted": 1, "kept": 1}
+    assert files["b.bin"].exists() and not files["a.bin"].exists()
+    assert (await core.repository.get(theirs)).state == TransferState.CONSOLIDATED

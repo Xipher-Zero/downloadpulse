@@ -8,12 +8,13 @@ evidence is always gathered before canonical ownership mutation.
 from __future__ import annotations
 
 import hashlib
+import json
 
 from dataclasses import dataclass, replace
 import logging
 from types import SimpleNamespace
 
-from db.database import get_db
+from db.database import LOOKUP_INDEX_STEP, get_db
 from transfers.errors import TransferError
 from transfers.models import ExecutionSubject
 from transfers.mirrors import (
@@ -568,6 +569,107 @@ def scheduled_proof_sql(alias: str = "") -> str:
     equivalence owner will still do, not a terminal outcome."""
     column = f"{alias}." if alias else ""
     return f"{unverified_association_sql(alias)} AND COALESCE({column}retry_at,0)>0"
+
+
+# Requests whose association may have been cleared before clearings were
+# recorded (``db.database.ASSOCIATION_ENDED_TRIGGER``, 1.0.19), where nothing
+# says onto which file of another it was: no target, no consolidation, no file
+# of its own, no proof that its source is distinct. Either their transfer was
+# settled as consolidated by then, or it was there by then and, live, never was:
+# there it is a request that got as far as having its identity decided, whatever
+# became of it since: a route of its once answered with candidates. The route
+# keeps those (``candidate_summary``, written with that answer and never after
+# it); its ``outcome`` and its attempt's ``state`` are what a Retry or another
+# route makes of them, and are not asked. ``:began``: the moment the recording began.
+_LOST_ASSOCIATIONS_SQL = f"""
+    SELECT r.id, r.transfer_id, r.payload, r.metadata, t.status FROM transfer_requests r
+        JOIN torrents t ON t.id=r.transfer_id
+        WHERE r.id IN (
+            SELECT s.id FROM transfer_requests s WHERE s.transfer_id IN (SELECT e.transfer_id FROM application_events e
+                WHERE e.kind='consolidated' AND COALESCE(e.created_at,'')<=:began)
+            UNION
+            SELECT l.id FROM transfer_requests l JOIN torrents lt ON lt.id=l.transfer_id
+                WHERE l.state IN ('materializing','failed','pending','resolving','waiting','waiting_parent','input_required')
+                AND COALESCE(lt.created_at,'')<=:began
+                AND (l.state='materializing' OR EXISTS (SELECT 1 FROM route_attempt_provenance p
+                    WHERE p.request_id=l.id AND p.candidate_summary NOT IN ('','[]'))))
+        AND r.equivalence_target_artifact_id IS NULL AND r.state!='skipped'
+        AND COALESCE(r.equivalence_disposition,'') NOT IN
+            ({",".join(f"'{item}'" for item in sorted(_PROVEN_DISTINCT_DISPOSITIONS))})
+        AND NOT EXISTS (SELECT 1 FROM transfer_requests c WHERE c.parent_id=r.id)
+        AND NOT EXISTS (SELECT 1 FROM artifact_consolidations ac WHERE ac.source_request_id=r.id)
+        AND NOT EXISTS (SELECT 1 FROM download_files f WHERE f.request_id=r.id)"""
+
+
+def _stored_names(value, *path) -> set[str]:
+    """The logical keys of what a stored request, entry or candidate list
+    names; unreadable, none."""
+    try:
+        data = json.loads(value) if value else None
+        for step in path:
+            data = data.get(step) if isinstance(data, dict) else None
+    except (TypeError, ValueError):
+        return set()
+    return {key for item in (data if isinstance(data, list) else [data]) if isinstance(item, dict)
+            for key in [logical_key(SimpleNamespace(relative_path=item.get("relative_path"), name=item.get("name")))]
+            if key}
+
+
+async def _request_names(db, requests: dict[str, tuple]) -> dict[str, set[str]]:
+    """Each request's logical keys (``payload``, ``metadata``): its manifest
+    entry's, which name it wherever it is one; else its own and those of every
+    candidate it ever resolved to, whatever became of that attempt."""
+    names = {request: _stored_names(entry) or _stored_names(payload) for request, (payload, entry) in requests.items()}
+    resolved = [request for request, (_payload, entry) in requests.items() if not _stored_names(entry)]
+    for at in range(0, len(resolved), 500):
+        part = resolved[at:at + 500]
+        for row in await db.fetchall(
+                f"""SELECT request_id,result FROM resolution_attempts WHERE result IS NOT NULL
+                    AND request_id IN ({",".join("?" * len(part))})""", part):
+            names[row["request_id"]] |= _stored_names(row["result"], "candidates")
+    return names
+
+
+async def lost_contributors(db, transfer_ids) -> dict[int, dict[int, dict[int, str]]]:
+    """Which other transfers may have been settled onto each file of
+    ``transfer_ids`` without a record of it that survived (AUDIT-1.0.20 R1-D3):
+    ``{transfer: {file: {other transfer: its status}}}``.
+
+    Before 1.0.19 a cleared association left no trace of its file. What is left
+    is a request that may have been settled onto SOME file, and a file it can
+    have been settled onto carries its logical name: that was asked of every association
+    but those past a name, which are one account's own (``transfers.canonical
+    ._principal_scope_sql``). So a file is matched by name and by nothing less. It is a reason
+    not to destroy the file, never an association: nothing is written, nobody
+    is shown it, and no proof, settlement or Retry reads it."""
+    found: dict[int, dict[int, dict[int, str]]] = {}
+    ledger = await db.fetchone("SELECT 1 FROM sqlite_master WHERE type='table' AND name='schema_migrations'")
+    began = await db.fetchone("SELECT applied_at FROM schema_migrations WHERE version=?",
+                              (LOOKUP_INDEX_STEP,)) if ledger else None
+    # Not known when it began: all of it may be older ('~' sorts after any date).
+    lost = await db.fetchall(_LOST_ASSOCIATIONS_SQL, {"began": str(began["applied_at"]) if began else "~"})
+    ids = [int(item) for item in transfer_ids]
+    if not lost or not ids:
+        return found
+    by_name: dict[str, dict[int, str]] = {}
+    names = await _request_names(db, {row["id"]: (row["payload"], row["metadata"]) for row in lost})
+    for row in lost:
+        for name in names[row["id"]]:
+            by_name.setdefault(name, {})[int(row["transfer_id"])] = str(row["status"])
+    files = await db.fetchall(
+        f"""SELECT f.id,f.torrent_id,f.request_id,f.candidates,r.payload,r.metadata,
+                CASE WHEN f.mirror_state='standby' THEN f.mirror_group_id END AS merged_into
+            FROM download_files f LEFT JOIN transfer_requests r ON r.id=f.request_id
+            WHERE f.torrent_id IN ({",".join("?" * len(ids))})""", ids)
+    own = await _request_names(db, {row["request_id"]: (row["payload"], row["metadata"])
+                                    for row in files if row["request_id"]})
+    for row in files:
+        transfer = int(row["torrent_id"])
+        for name in _stored_names(row["candidates"]) | own.get(row["request_id"], set()):
+            others = {other: status for other, status in by_name.get(name, {}).items() if other != transfer}
+            for file in {int(row["id"]), int(row["merged_into"] or row["id"])} if others else ():
+                found.setdefault(transfer, {}).setdefault(file, {}).update(others)
+    return found
 
 
 async def unverified_association_count(transfer_id: int) -> int:

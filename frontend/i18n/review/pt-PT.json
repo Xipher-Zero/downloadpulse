@@ -25071,8 +25071,8 @@
    ]
   },
   "help.howitworks.when_something_fails.temporary_problem.download_behavior_advanced_shown": {
-   "source": "3ec89c4bd968c858",
-   "translation": "c4d65c4b1ee41a70",
+   "source": "7ec4d2403c2216cf",
+   "translation": "fa1bacb8ac54d69b",
    "provenance": [
     "ai-generated",
     "ai-review"
@@ -25089,12 +25089,18 @@
      "note": "Reviewer: 'Um problema temporário … é repetido automaticamente' says the problem itself recurs, not that the operation is retried.",
      "status": "resolved",
      "resolution": "'dá origem a novas tentativas automáticas'."
+    },
+    {
+     "kind": "meaning",
+     "note": "1.0.20 (AUDIT-1.0.20 R1-D2): the English changed; the text was back-translated without the English by one reviewer and compared with it by another.",
+     "status": "resolved",
+     "resolution": "Corrected where the reviewers found an error; the comparison passed."
     }
    ]
   },
   "help.howitworks.when_something_fails.temporary_problem.download_behavior_advanced_hidden": {
-   "source": "edad1bec42215b48",
-   "translation": "341b7d670f64c596",
+   "source": "ec8a6c86224776a0",
+   "translation": "5afbe246ec54fdfa",
    "provenance": [
     "ai-generated",
     "ai-review"
@@ -25105,6 +25111,12 @@
      "note": "Reviewer: Same 'o problema é repetido' mistranslation of 'is retried'.",
      "status": "resolved",
      "resolution": "'dá origem a um número definido de novas tentativas automáticas: as de um download … e as de um serviço …'."
+    },
+    {
+     "kind": "meaning",
+     "note": "1.0.20 (AUDIT-1.0.20 R1-D2): the English changed; the text was back-translated without the English by one reviewer and compared with it by another.",
+     "status": "resolved",
+     "resolution": "Corrected where the reviewers found an error; the comparison passed."
     }
    ]
   },
@@ -33212,14 +33224,22 @@
    ]
   },
   "browser.pairing.legacy_unsecured": {
-   "source": "5a7f2a8fda86a375",
-   "translation": "b9548e0b08fa22de",
+   "source": "5aa610ae4571ffc5",
+   "translation": "f24761607c148176",
    "provenance": [
     "ai-generated",
     "ai-review",
     "ai-back-translation"
    ],
-   "backTranslation": "This browser's extension is an older version, so this connection is not protected: what it sends here, including signed-in sessions and cookies, is not encrypted. Update the extension and then protect the connection from it."
+   "backTranslation": "This browser's extension is an older version, so this connection is not protected: what the extension sends here, including any sign-in details you enter, is not encrypted, and website cookies are not accepted. Update the extension and then protect the connection from it.",
+   "findings": [
+    {
+     "kind": "meaning",
+     "note": "1.0.20 (AUDIT-1.0.20 R1-D1): the English changed; the text was back-translated without the English by one reviewer and compared with it by another.",
+     "status": "resolved",
+     "resolution": "Corrected where the reviewers found an error; the comparison passed."
+    }
+   ]
   },
   "error.browser.pairing.not_found": {
    "source": "0c4068abe1265279",

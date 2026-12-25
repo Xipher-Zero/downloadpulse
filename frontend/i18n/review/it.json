@@ -26046,8 +26046,8 @@
    ]
   },
   "help.howitworks.when_something_fails.temporary_problem.download_behavior_advanced_shown": {
-   "source": "3ec89c4bd968c858",
-   "translation": "947d05f64995c7f7",
+   "source": "7ec4d2403c2216cf",
+   "translation": "8bfc9ed7fb0a9875",
    "provenance": [
     "ai-generated",
     "ai-review"
@@ -26058,15 +26058,29 @@
      "note": "WS7-A r2 (text-only fit): the page name «Impostazioni» became the page name «Opzioni» so the phone dock label and page title fit at 320px without any UI change; nav label, page title and every Help path naming the page follow it.",
      "status": "resolved",
      "resolution": "Independently AI-reviewed in context (grammar, case, agreement; the Settings › Downloads tab segment left unchanged)."
+    },
+    {
+     "kind": "meaning",
+     "note": "1.0.20 (AUDIT-1.0.20 R1-D2): the English changed; the text was back-translated without the English by one reviewer and compared with it by another.",
+     "status": "resolved",
+     "resolution": "Corrected where the reviewers found an error; the comparison passed."
     }
    ]
   },
   "help.howitworks.when_something_fails.temporary_problem.download_behavior_advanced_hidden": {
-   "source": "edad1bec42215b48",
-   "translation": "d84aeb7bb992e327",
+   "source": "ec8a6c86224776a0",
+   "translation": "561b83928cf00db7",
    "provenance": [
     "ai-generated",
     "ai-review"
+   ],
+   "findings": [
+    {
+     "kind": "meaning",
+     "note": "1.0.20 (AUDIT-1.0.20 R1-D2): the English changed; the text was back-translated without the English by one reviewer and compared with it by another.",
+     "status": "resolved",
+     "resolution": "Corrected where the reviewers found an error; the comparison passed."
+    }
    ]
   },
   "help.howitworks.when_something_fails.server_refuses_now": {
@@ -35323,14 +35337,22 @@
    ]
   },
   "browser.pairing.legacy_unsecured": {
-   "source": "5a7f2a8fda86a375",
-   "translation": "9caf097f23c41440",
+   "source": "5aa610ae4571ffc5",
+   "translation": "2bb365aba4d7b6d4",
    "provenance": [
     "ai-generated",
     "ai-review",
     "ai-back-translation"
    ],
-   "backTranslation": "This browser's extension is a less recent version, so this connection is not protected: what it sends here, sign-ins and cookies included, is not encrypted. Update the extension, then protect the connection from there."
+   "backTranslation": "This browser's extension is a less recent version, so this connection is not protected: what the extension sends here, including typed sign-in credentials, is not encrypted, and website cookies are not accepted. Update the extension, then protect the connection from there.",
+   "findings": [
+    {
+     "kind": "meaning",
+     "note": "1.0.20 (AUDIT-1.0.20 R1-D1): the English changed; the text was back-translated without the English by one reviewer and compared with it by another.",
+     "status": "resolved",
+     "resolution": "Corrected where the reviewers found an error; the comparison passed."
+    }
+   ]
   },
   "error.browser.pairing.not_found": {
    "source": "0c4068abe1265279",

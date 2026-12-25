@@ -25350,8 +25350,8 @@
    ]
   },
   "help.howitworks.when_something_fails.temporary_problem.download_behavior_advanced_shown": {
-   "source": "3ec89c4bd968c858",
-   "translation": "849a214158c52336",
+   "source": "7ec4d2403c2216cf",
+   "translation": "773b933e9af0dbfd",
    "provenance": [
     "ai-generated",
     "ai-review"
@@ -25368,12 +25368,18 @@
      "note": "WS7-A (text-only fit): the page name «Configurações» became «Ajustes» so the phone dock label fits 62px at 320px without any UI change; nav label, page title and every Help path naming the page follow it.",
      "status": "resolved",
      "resolution": "Independently AI-reviewed in context (grammar, agreement, case, elision)."
+    },
+    {
+     "kind": "meaning",
+     "note": "1.0.20 (AUDIT-1.0.20 R1-D2): the English changed; the text was back-translated without the English by one reviewer and compared with it by another.",
+     "status": "resolved",
+     "resolution": "Corrected where the reviewers found an error; the comparison passed."
     }
    ]
   },
   "help.howitworks.when_something_fails.temporary_problem.download_behavior_advanced_hidden": {
-   "source": "edad1bec42215b48",
-   "translation": "d73bcadcbb18e019",
+   "source": "ec8a6c86224776a0",
+   "translation": "1e4692b4bc8c5232",
    "provenance": [
     "ai-generated",
     "ai-review"
@@ -25384,6 +25390,12 @@
      "note": "Translator: harmonized: “rate limit” follows reviewed UI wording (error_category.rate_limited “Limite de requisições atingido”)",
      "status": "resolved",
      "resolution": "The translator chose the wording recorded in the note."
+    },
+    {
+     "kind": "meaning",
+     "note": "1.0.20 (AUDIT-1.0.20 R1-D2): the English changed; the text was back-translated without the English by one reviewer and compared with it by another.",
+     "status": "resolved",
+     "resolution": "Corrected where the reviewers found an error; the comparison passed."
     }
    ]
   },
@@ -34286,14 +34298,22 @@
    ]
   },
   "browser.pairing.legacy_unsecured": {
-   "source": "5a7f2a8fda86a375",
-   "translation": "8f70e22c35e5d9f0",
+   "source": "5aa610ae4571ffc5",
+   "translation": "1bef93f653e58dec",
    "provenance": [
     "ai-generated",
     "ai-review",
     "ai-back-translation"
    ],
-   "backTranslation": "This browser's extension is an older version, so this connection is not protected: what it sends here, including logins and cookies, is not encrypted. Update the extension and then protect the connection through it."
+   "backTranslation": "This browser's extension is an older version, so this connection is not protected: what the extension sends here, including the login details you type, is not encrypted, and website cookies are not accepted. Update the extension and then protect the connection through it.",
+   "findings": [
+    {
+     "kind": "meaning",
+     "note": "1.0.20 (AUDIT-1.0.20 R1-D1): the English changed; the text was back-translated without the English by one reviewer and compared with it by another.",
+     "status": "resolved",
+     "resolution": "Corrected where the reviewers found an error; the comparison passed."
+    }
+   ]
   },
   "error.browser.pairing.not_found": {
    "source": "0c4068abe1265279",

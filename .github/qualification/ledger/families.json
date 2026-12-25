@@ -6402,7 +6402,7 @@
     {
       "id": "br-1019-help-compact-sweep-90s",
       "title": "Help compact window sweep: nine widths in one test reached its 90 s limit",
-      "status": "established-test-defect",
+      "status": "corrected",
       "kind": "intermittent",
       "domain": "browser",
       "members": [
@@ -6425,11 +6425,17 @@
         "release-1.0.19/logs/settings-slides-split.log (Q-31)"
       ],
       "correction": {
-        "commit": null,
+        "commit": "96180bb0c89562daef8f503137a0fba38e22f0f0",
         "description": "help-contextual-navigation.spec.js: the sweep is three tests under the unchanged 90 s, every assertion kept, neighbouring parts sharing a width. settings-contextual-navigation.spec.js: the slides case nearest its limit (up to 41 of 45 s) is two tests"
       },
-      "closure": null,
-      "residual": "Close as corrected after the next 1.0.19 candidate's run.",
+      "closure": {
+        "qualification_runs": [
+          "Browser Runtime 51291947173 (96180bb0, success)"
+        ],
+        "rationale": "The corrected cases passed in the first full execution on the corrected commit.",
+        "closed_at": "2026-12-23T09:19:01Z"
+      },
+      "residual": null,
       "related": [
         "br-1019-settings-section-sweep-45s",
         "br-1019-help-compact-window-fewer-positions-at-800"
@@ -6439,6 +6445,11 @@
           "date": "2026-12-23",
           "status": "established-test-defect",
           "note": "1.0.19 release candidate 86829fc7: new family; corrected in the next candidate"
+        },
+        {
+          "date": "2026-12-23",
+          "status": "corrected",
+          "note": "correction 96180bb0, passed in its first full run; recorded on 1.0.20 (AUDIT-1.0.20 R3-D3), as 1.0.19 was already released"
         }
       ]
     }

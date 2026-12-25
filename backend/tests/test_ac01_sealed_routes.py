@@ -289,3 +289,85 @@ def test_an_unsecured_connection_with_no_local_port_origin_is_unchanged(monkeypa
     asyncio.run(routes.submit_browser_job(_Request("/api/browser/v1/jobs", trust.identifier()),
                                           {"links": ["https://files.example/a.zip"]}, None))
     assert len(_Spy.calls) == 1
+
+
+# ── D-T4 (core 1.0.20): DownloadPulse on this computer takes cookies only over a secured connection ──
+
+WITH_COOKIES = {"links": ["https://files.example/a.zip"], "cookies": [{"name": "s", "value": "v"}]}
+
+
+@pytest.fixture
+def unsecured(monkeypatch):
+    from auth import accounts
+
+    async def none(_token_id):
+        return None
+
+    monkeypatch.setattr(accounts, "browser_trust", none)
+    monkeypatch.setattr(routes, "ExternalClients", _Spy)
+    _Spy.calls = []
+
+
+@pytest.mark.parametrize("local_port", [ORIGIN, None])
+def test_the_desktop_app_admits_nothing_that_brings_cookies_in_the_clear(monkeypatch, unsecured, local_port):
+    from core import config
+
+    monkeypatch.setattr(config, "desktop_installation", lambda: True)
+    monkeypatch.setattr(routes, "trust_origin", lambda: local_port)
+    submit = lambda body: asyncio.run(routes.submit_browser_job(                 # noqa: E731
+        _Request("/api/browser/v1/jobs", trust.identifier()), dict(body), None))
+    for cookies in (WITH_COOKIES["cookies"], "s=v", {"s": "v"}):
+        with pytest.raises(DisplayError) as refused:
+            submit({**WITH_COOKIES, "cookies": cookies})
+        assert (refused.value.status_code, refused.value.code) == (409, "browser.trust.not_secured")
+        assert "v" not in str(refused.value.params or "") and _Spy.calls == []
+    # The same extension's ordinary use goes on: the link alone, or with an empty list.
+    submit({"links": WITH_COOKIES["links"], "referrer": "https://files.example/"})
+    submit({"links": WITH_COOKIES["links"], "cookies": []})
+    assert [call[0] for call in _Spy.calls] == ["submit", "submit"]
+
+
+def test_a_server_installation_takes_them_as_before(monkeypatch, unsecured):
+    """Reached over HTTPS it does not see itself, it can secure no connection: not the one D-T4 ends."""
+    from core import config
+
+    monkeypatch.setattr(config, "desktop_installation", lambda: False)
+    monkeypatch.setattr(routes, "trust_origin", lambda: None)
+    asyncio.run(routes.submit_browser_job(_Request("/api/browser/v1/jobs", trust.identifier()), dict(WITH_COOKIES), None))
+    assert _Spy.calls == [("submit", ["cookies", "links"])]
+
+
+def test_the_desktop_app_takes_a_secured_connections_sealed_cookies(monkeypatch, held):
+    from core import config
+
+    monkeypatch.setattr(config, "desktop_installation", lambda: True)
+    path, nonce = "/api/browser/v1/jobs", trust.nonces.issue(TOKEN, held["epoch"])
+    sealed = _sealed(held["root"], held["epoch"], nonce, "jobs.submit", path, dict(WITH_COOKIES))
+    asyncio.run(routes.submit_browser_job(_Request(path, nonce), sealed, None))
+    assert _Spy.calls == [("submit", ["cookies", "links"])]
+
+
+@pytest.mark.parametrize("desktop, trusted, offered", [
+    (True, None, False), (True, trust.TrustUnavailable, False), (True, ("epoch-1", bytes(32)), True),
+    (True, trust.TrustBusy, True), (False, None, True)])
+def test_cookies_are_offered_only_where_they_are_taken(monkeypatch, desktop, trusted, offered):
+    """An extension is told before it sends: an older one then sends the link without them, and says so."""
+    from auth import accounts
+    from core import config
+    from services import account_appearance
+
+    async def answers(value):
+        if isinstance(value, type):
+            raise value()
+        return value
+
+    monkeypatch.setattr(config, "desktop_installation", lambda: desktop)
+    monkeypatch.setattr(routes, "trust_origin", lambda: ORIGIN if desktop else None)
+    monkeypatch.setattr(accounts, "browser_trust", lambda _token: answers(trusted))
+    monkeypatch.setattr(accounts, "list_tokens", lambda _account: answers([]))
+    monkeypatch.setattr(accounts, "account_correspondence", lambda _account: answers("c" * 22))
+    monkeypatch.setattr(account_appearance, "load", lambda _account: answers({}))
+    request = _Request("/api/browser/v1/session", None)
+    request.state.principal = SimpleNamespace(account_id="una", credential_id=TOKEN, display_name="Una")
+    capabilities = asyncio.run(routes.browser_session(request, None))["capabilities"]
+    assert ("cookies" in capabilities) is offered and "referrer" in capabilities
