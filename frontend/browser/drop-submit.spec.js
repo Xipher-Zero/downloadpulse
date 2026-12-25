@@ -101,6 +101,10 @@ function fireAt(page, selector, type, data, x, y) {
   }, {selector, type, data, x, y});
 }
 
+// A session read the page started may still be in flight when a test ends:
+// the routes are lifted without failing on it.
+test.afterEach(async ({page}) => { await page.unrouteAll({behavior: 'ignoreErrors'}); });
+
 test('files dragged in from outside show the overlay; it never takes the pointer', async ({page}) => {
   await isolate(page);
   await boot(page);

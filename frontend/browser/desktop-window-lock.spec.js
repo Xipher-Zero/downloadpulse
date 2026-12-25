@@ -54,6 +54,10 @@ async function endSession(page, state) {
   await expect(page.locator('#sign-in')).toBeVisible();
 }
 
+// A session read the page started may still be in flight when a test ends:
+// the routes are lifted without failing on it.
+test.afterEach(async ({page}) => { await page.unrouteAll({behavior: 'ignoreErrors'}); });
+
 test('L01: in the desktop window an ended session leaves concealed, in place of the page in its history', async ({page}) => {
   const state = await open(page, {desktopWindow: true});
   const before = await page.evaluate(() => history.length);

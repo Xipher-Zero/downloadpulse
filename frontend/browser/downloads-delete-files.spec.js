@@ -39,6 +39,10 @@ const choice = page => dialog(page).getByRole('checkbox', {name: 'Also delete do
 const remove = (page, id) => page.locator(`#view-torrents [data-torrent-id="${id}"] .dp-downloads-remove`).click();
 const notice = page => page.locator('.toast').last();
 
+// A session read the page started may still be in flight when a test ends:
+// the routes are lifted without failing on it.
+test.afterEach(async ({page}) => { await page.unrouteAll({behavior: 'ignoreErrors'}); });
+
 test('unchecked, a removal asks for what it always did; the choice is never remembered', async ({page}) => {
   const sent = await open(page, [71, 72]);
   await remove(page, 71);

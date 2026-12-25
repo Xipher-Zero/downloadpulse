@@ -6827,6 +6827,78 @@
           "note": "correction 63d48871, passed in its first full run"
         }
       ]
+    },
+    {
+      "id": "br-10201-files-panel-read-before-frame",
+      "title": "The file list's panel was judged before the browser had made a frame at the new size",
+      "status": "established-test-defect",
+      "kind": "intermittent",
+      "domain": "browser",
+      "members": [
+        {
+          "case_id": "transfer-files-disclosure.spec.js › Download Activity: it is as wide as its columns, whatever files are drawn, in the page's language",
+          "signature_id": "sha256:2ad4779f726f3cd60b498f2548e09a871f5003e5f8f2e45ab4644fa196aceed0"
+        }
+      ],
+      "design": "The claim is valid. A one-shot read right after the resize assumed the page had been told of it",
+      "cause": {
+        "classification": "The browser reports a resize as it makes the next frame, and the page then measures and places the panel. Traces of 51849161001 (5/11): the panel of the old width at the new window size, corrected in the next snapshot",
+        "confidence": "established"
+      },
+      "materiality": "No product effect: none of 489 drawn frames over 120 resizes was wrong; 337 of 470 with the page's resize handler removed",
+      "rationale": "Every read of the panel after a resize is made inside the next frame (requestAnimationFrame). No tolerance, wait or retry added",
+      "evidence": [
+        "ledger: 51849161001/1",
+        "release-1.0.20.1/logs/rel-ci-r1-probe.log (REL-009)"
+      ],
+      "correction": null,
+      "closure": null,
+      "residual": "Frames drawn while a font still loads are not tested.",
+      "related": [
+        "br-1020-shell-crossing-read-before-frame"
+      ],
+      "history": [
+        {
+          "date": "2026-12-25",
+          "status": "established-test-defect",
+          "note": "1.0.20.1 release candidate 8c0230a8: new family; corrected in the next candidate. transfer-files-disclosure.spec.js reads inside the next frame"
+        }
+      ]
+    },
+    {
+      "id": "br-10201-session-route-outlives-test",
+      "title": "A test ended while its own session route still read the server's answer",
+      "status": "established-test-defect",
+      "kind": "intermittent",
+      "domain": "browser",
+      "members": [
+        {
+          "case_id": "activity-log-filter-overlay.spec.js › a User without administration has no Activity Log, filter control or panel",
+          "signature_id": "sha256:7f36ee1eefa94114c6c36d5d11d7173e53da1ee461aa572a244d3e18d34b318d"
+        }
+      ],
+      "design": "The claim is valid and had been proved when it failed",
+      "cause": {
+        "classification": "The page reads its session again after it has loaded; the test ended during that read and closing the page disposed the answer. Trace of 51849161001 (11/11); reproduced 3 of 12 locally with the same message",
+        "confidence": "established"
+      },
+      "materiality": "No product effect: the test's one assertion had passed",
+      "rationale": "The routes are lifted after each test (unrouteAll, ignoreErrors), as sidebar-rail-alignment.spec.js does. An error during a test is still reported. The nine files that answer the session through route.fetch without lifting it are corrected together",
+      "evidence": [
+        "ledger: 51849161001/1",
+        "release-1.0.20.1/logs/rel-ci-r1-session2.log (REL-011: old 3 of 12 failed, new 0 of 12)"
+      ],
+      "correction": null,
+      "closure": null,
+      "residual": "About 30 files fetch other addresses in a route without lifting it; none has failed this way.",
+      "related": [],
+      "history": [
+        {
+          "date": "2026-12-25",
+          "status": "established-test-defect",
+          "note": "1.0.20.1 release candidate 8c0230a8: new family; corrected in the next candidate. nine files lift their routes after each test"
+        }
+      ]
     }
   ]
 }

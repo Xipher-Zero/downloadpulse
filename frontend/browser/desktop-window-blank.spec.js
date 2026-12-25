@@ -84,6 +84,10 @@ async function blankNow(page) {
   }, NONCE);
 }
 
+// A session read the page started may still be in flight when a test ends:
+// the routes are lifted without failing on it.
+test.afterEach(async ({page}) => { await page.unrouteAll({behavior: 'ignoreErrors'}); });
+
 for (const [name, theme] of [['dark', null], ['light', {light: true}], ['an accent (Catppuccin Mocha)', {palette: 'catppuccin-mocha'}]]) {
   test(`B01: in ${name}, the blank is the theme's own background, opaque over everything, then acknowledged`, async ({page}) => {
     const state = await open(page, {desktopWindow: true});

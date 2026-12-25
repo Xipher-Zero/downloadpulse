@@ -142,6 +142,10 @@ const copy = n => n === 1
   : {full: ['On the Books', `${n} downloads tracked. Most of them behaved.`], tracked: ['On the Books', `${n} downloads tracked`],
     downloads: ['On the Books', `${n} downloads`], count: [String(n)]};
 
+// A session read the page started may still be in flight when a test ends:
+// the routes are lifted without failing on it.
+test.afterEach(async ({page}) => { await page.unrouteAll({behavior: 'ignoreErrors'}); });
+
 test('the header keeps one row and its seven filters while its identity steps through four presentations, each switch at its own width', async ({page}) => {
   await open(page);
   const rest = (await header(page)).height;

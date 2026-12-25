@@ -9,6 +9,10 @@ async function waitForSessionBootstrap(page) {
   await expect.poll(() => page.evaluate(() => window.downloadPulseAuth?.session() !== null)).toBeTruthy();
 }
 
+// A session read the page started may still be in flight when a test ends:
+// the routes are lifted without failing on it.
+test.afterEach(async ({page}) => { await page.unrouteAll({behavior: 'ignoreErrors'}); });
+
 test('unrelated application 401 does not redirect an open-mode browser to login', async ({ page }) => {
   let loginRequests = 0;
   let sessionRequests = 0;

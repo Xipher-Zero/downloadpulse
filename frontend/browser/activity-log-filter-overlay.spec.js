@@ -80,6 +80,10 @@ async function apply(page, picks) {
   await expect.poll(() => shown(page)).toBe(false);
 }
 
+// A session read the page started may still be in flight when a test ends:
+// the routes are lifted without failing on it.
+test.afterEach(async ({page}) => { await page.unrouteAll({behavior: 'ignoreErrors'}); });
+
 test('Filter Results sits right of a full-width Search, the view switch at the far right; its panel shows every choice in order, the applied defaults selected', async ({page}) => {
   await open(page);
   // The three dropdowns, their projected shells and Reset are gone; one filter control remains beside Search,

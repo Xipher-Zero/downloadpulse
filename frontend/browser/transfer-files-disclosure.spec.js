@@ -87,12 +87,15 @@ for (const surface of SURFACES) {
       selected: [...body.querySelectorAll('input:checked')].map(box => box.dataset.id)};
   }, surface.body);
   // The panel is whole inside the window and touches neither its transfer's chevron nor leaves its side.
-  const placed = (page, id) => page.evaluate(([body, id]) => {
-    const box = document.querySelector('.dp-files-menu').getBoundingClientRect();
+  // In the browser's next frame, which tells the page of a resize before it is painted. Null once the list has closed.
+  const placed = (page, id) => page.evaluate(([body, id]) => new Promise(resolve => requestAnimationFrame(resolve)).then(() => {
+    const menu = document.querySelector('.dp-files-menu');
+    if (!menu) return null;
+    const box = menu.getBoundingClientRect();
     const at = document.querySelector(`#${body} tr[data-torrent-id="${id}"] .dp-files-toggle`).getBoundingClientRect();
     return {inside: box.left >= 0 && box.top >= 0 && box.right <= innerWidth && box.bottom <= innerHeight,
       side: Math.abs(box.top - at.bottom) <= 5 ? 'below' : Math.abs(at.top - box.bottom) <= 5 ? 'above' : 'apart'};
-  }, [surface.body, id]);
+  }), [surface.body, id]);
   const shot = async (page, name) => {
     if (process.env.DP_EVIDENCE_DIR) await page.screenshot({path: `${process.env.DP_EVIDENCE_DIR}/${surface.body}-${name}.png`});
   };
@@ -399,7 +402,9 @@ for (const surface of SURFACES) {
       await region(page).evaluate((node, at) => { node.scrollTop = at * node.querySelector('li').offsetHeight; }, index);
       await expect(items(page).filter({hasText: `file-1-${index + 2}.bin`})).toBeInViewport();
     };
-    const facts = () => page.evaluate(() => {
+    // Read inside the browser's next frame: a resize is told to the page as that frame is made, before any
+    // requestAnimationFrame callback and before it is painted. So nothing is judged before the page knows its size.
+    const facts = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)).then(() => {
       const at = node => node.getBoundingClientRect(), item = document.querySelector('.dp-files-list li[aria-posinset="1501"]');
       const menu = at(document.querySelector('.dp-files-menu'));
       if (!item) return {width: menu.width};
@@ -408,7 +413,7 @@ for (const surface of SURFACES) {
       return {width: menu.width, name: name.width, progress: progress.width, inside: menu.left >= 0 && menu.right <= innerWidth,
         whole: mark.left >= status.left - 1 && mark.right <= status.right + 1,
         before: rtl ? line.right - name.right : name.left - line.left, after: rtl ? mark.left - line.left : line.right - mark.right};
-    });
+    }));
     const checked = async () => {
       const seen = await facts();
       expect(seen).toMatchObject({inside: true, whole: true});
@@ -517,7 +522,8 @@ for (const surface of SURFACES) {
     await shot(page, 'above');
     // The window resized: still beside its name, whole in the window.
     await page.setViewportSize({width: 1000, height: 780});
-    if (await panel(page).count()) expect((await placed(page, lowest)).inside).toBe(true);
+    const after = await placed(page, lowest);
+    if (after) expect(after.inside).toBe(true);
     await page.keyboard.press('Escape');
     // The table scrolled: the list follows its name, and ends once that is out of sight.
     await page.setViewportSize({width: 1280, height: 420});

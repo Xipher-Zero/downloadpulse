@@ -200,6 +200,10 @@ const read = page => page.evaluate(() => {
 
 const byId = (state, id) => state.rows.find(entry => entry.id === id);
 
+// A session read the page started may still be in flight when a test ends:
+// the routes are lifted without failing on it.
+test.afterEach(async ({page}) => { await page.unrouteAll({behavior: 'ignoreErrors'}); });
+
 test('the full table: one Name column with its controls beneath, centred Status and Actions, every button, selection last', async ({page}) => {
   await open(page, () => ITEMS);
   for (const theme of ['dark', 'light']) {

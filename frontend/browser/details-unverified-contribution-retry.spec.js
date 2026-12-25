@@ -68,6 +68,10 @@ async function open(page, payload, {retryStatus = 200} = {}) {
 
 const row = (page, contributor) => page.locator('.dp-detail-route-row', {hasText: `From #${contributor}`});
 
+// A session read the page started may still be in flight when a test ends:
+// the routes are lifted without failing on it.
+test.afterEach(async ({page}) => { await page.unrouteAll({behavior: 'ignoreErrors'}); });
+
 test('only the reconsiderable unverified contribution offers Retry, reachable by keyboard', async ({page}) => {
   const calls = await open(page, detail(980, attempts));
   await expect(page.locator('.dp-detail-route-retry')).toHaveCount(1);
