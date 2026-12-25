@@ -299,21 +299,25 @@ test('L12-WS3a: the Activity Log says why Last is unavailable in the language no
   await expect(last).toHaveAttribute('aria-label', /The last page cannot be found/);
 });
 
-test('L12-WS3a: a focused Download Activity row action keeps focus across a language change', async ({page}) => {
+test('L12-WS3a: a focused Download Activity row action keeps focus across a refresh and a language change', async ({page}) => {
   const row = {id: 77, name: 'synthetic.bin', display_name: 'synthetic.bin', status: 'downloading', presentation_status: 'downloading',
     presentation_badge_status: 'downloading', progress: 10, size_bytes: 1048576, created_at: '2026-11-09T10:00:00Z',
     current_source_identity: {kind: 'link'}};
   await page.route('**/api/torrents?*', route => route.fulfill({status: 200, contentType: 'application/json',
     body: JSON.stringify({items: [row], total: 1})}));
-  // The list is focused only once it is painted from its answer: a slower page
-  // paints it again when that answer lands, and a repaint is not a language change.
-  const listed = page.waitForResponse(response => response.url().includes('/api/torrents?'));
+  // The list's own answer (order=activity), not another reader's of the same route. The list may
+  // still be drawn again after it (it fits its rows, the page reads it again): focus stays through that too.
+  const listed = page.waitForResponse(response => /\/api\/torrents\?.*order=activity/.test(response.url()));
   await boot(page);
   await listed;
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   const pause = page.locator('#dash-tbody tr[data-torrent-id="77"] button[data-dp-click="pauseT"]');
   await pause.focus();
   await expect(pause).toBeFocused();
+  // A refresh draws the rows again: other elements, the same control focused.
+  await pause.evaluate(node => { window.__pauseBefore = node; });
+  await page.evaluate(() => window.loadRecent());
+  expect(await pause.evaluate(node => [node !== window.__pauseBefore, document.activeElement === node])).toEqual([true, true]);
   expect(await page.evaluate(() => window.DPI18n.setLocale('en-XA'))).toBe('en-XA');
   expect(await page.evaluate(() => [document.activeElement.getAttribute('data-dp-click'),
     document.activeElement.closest('tr[data-torrent-id]')?.dataset.torrentId])).toEqual(['pauseT', '77']);

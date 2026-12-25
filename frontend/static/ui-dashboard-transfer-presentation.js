@@ -49,6 +49,26 @@ window.addEventListener('blur',releaseRecentPress);
 function paintRecent(response,recentLimit){
   if(recentPressed){heldRecent={response,recentLimit};return response;}
   heldRecent=null;
+  const keepFocus=holdRecentFocus();
+  try{return drawRecent(response,recentLimit);}finally{keepFocus();}
+}
+/* Rows drawn again -- a refresh or a language change -- keep the keyboard where it was: focus on a
+   row's control goes back to the same control, found by its row's transfer and its action
+   (data-dp-click; the files chevron has none), never by its words -- or, gone, to its row, else the
+   list. An owner that placed focus in the new rows itself keeps it there. */
+function holdRecentFocus(){
+  const body=document.getElementById('dash-tbody'),active=document.activeElement;
+  if(!body||!active||!body.contains(active))return()=>{};
+  const row=active.closest('tr[data-torrent-id]'),action=active.getAttribute('data-dp-click'),chevron=active.matches('.dp-files-toggle');
+  return()=>{
+    if(document.activeElement&&document.activeElement!==document.body)return;
+    const again=row?body.querySelector(`tr[data-torrent-id="${CSS.escape(row.dataset.torrentId)}"]`):null;
+    const same=again&&(chevron?again.querySelector('.dp-files-toggle'):action&&Array.from(again.querySelectorAll('[data-dp-click]')).find(node=>node.getAttribute('data-dp-click')===action));
+    const target=same||again||document.getElementById('dash-activity-card');
+    if(target){if(!target.matches('button,a,[tabindex]'))target.tabIndex=-1;target.focus({preventScroll:true});}
+  };
+}
+function drawRecent(response,recentLimit){
   const items=recentLimit===0?[]:Array.isArray(response?.items)?response.items:[],body=document.getElementById('dash-tbody'); if(!body)return response;
   lastRecent={response,recentLimit};
   const T=(key,values)=>DPI18n.t(key,values);
@@ -70,17 +90,8 @@ function paintRecent(response,recentLimit){
   requestAnimationFrame(()=>{if(!document.getElementById('view-dashboard')?.classList.contains('active'))return; const fitted=typeof dashboardRecentLimit==='function'?dashboardRecentLimit():recentLimit; if(typeof _dashboardRecentFitLimit!=='undefined'&&fitted!==_dashboardRecentFitLimit){_dashboardRecentFitLimit=fitted; if(typeof loadRecent==='function')loadRecent().catch(()=>{});}});
   document.dispatchEvent(new CustomEvent('downloadpulse:dashboard-recent-rendered')); return response;
 }
-// A language change draws the same rows in the new words. Focus on a row's
-// control goes back to the same control -- found by its row's transfer and its
-// action (data-dp-click), never by its words -- or, gone, to its row, else the list.
-document.addEventListener('downloadpulse:locale-changed',()=>{if(!lastRecent)return;
-  const body=document.getElementById('dash-tbody'),active=document.activeElement,inside=body&&active&&body.contains(active);
-  const row=inside?active.closest('tr[data-torrent-id]'):null,action=inside?active.getAttribute('data-dp-click'):null;
-  paintRecent(lastRecent.response,lastRecent.recentLimit);
-  if(!inside)return;
-  const again=row?body.querySelector(`tr[data-torrent-id="${CSS.escape(row.dataset.torrentId)}"]`):null;
-  const target=(again&&action&&Array.from(again.querySelectorAll('[data-dp-click]')).find(node=>node.getAttribute('data-dp-click')===action))||again||document.getElementById('dash-activity-card');
-  if(target){if(!target.matches('button,a,[tabindex]'))target.tabIndex=-1;target.focus({preventScroll:true});}});
+// A language change draws the same rows in the new words.
+document.addEventListener('downloadpulse:locale-changed',()=>{if(lastRecent)paintRecent(lastRecent.response,lastRecent.recentLimit);});
 /* A row opens its Details unless the press is on one of its own controls
    (dpIsInteractiveRowTarget) or is a tap the tooltip owner took to show a
    status's explanation (data-tooltip-touch, its click cancelled); Pause,

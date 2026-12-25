@@ -6462,7 +6462,7 @@
     {
       "id": "br-1020-shard-plan-stale-weights",
       "title": "Browser Runtime: two shards reached the 25-minute job limit on a stale duration table",
-      "status": "established-test-defect",
+      "status": "corrected",
       "kind": "deterministic",
       "domain": "job",
       "members": [
@@ -6486,8 +6486,17 @@
         "ledger: 51740934752/1",
         "Browser Runtime 51291947173 (96180bb0, per-file times)"
       ],
-      "correction": null,
-      "closure": null,
+      "correction": {
+        "commit": "4a964404680dd4e5c1824adbfe8c0252bc37bf73",
+        "description": "browser_spec_seconds.json measured again (the larger of the old value and two complete runs); no limit changed"
+      },
+      "closure": {
+        "qualification_runs": [
+          "Browser Runtime 51745866553 (4a964404): shard 3 success in 1104 s, shard 5 in 771 s; the run itself failed in shard 4 on another family"
+        ],
+        "rationale": "Both shards finished inside the unchanged job limit; the longest of the eleven took 1284 s.",
+        "closed_at": "2026-12-25T07:37:40Z"
+      },
       "residual": null,
       "related": [
         "br-1019-help-compact-sweep-90s"
@@ -6497,13 +6506,18 @@
           "date": "2026-12-25",
           "status": "established-test-defect",
           "note": "1.0.20 release candidate 2d3ae6c4: new family; corrected in the next candidate: spec table re-measured on both runs"
+        },
+        {
+          "date": "2026-12-25",
+          "status": "corrected",
+          "note": "correction 4a964404, passed in its first full run"
         }
       ]
     },
     {
       "id": "py-1020-aria2-eta-provisional-figure",
       "title": "aria2 ETA: a figure made before every writer was measured was held to the exact figure's limit",
-      "status": "established-test-defect",
+      "status": "corrected",
       "kind": "intermittent",
       "domain": "pytest",
       "members": [
@@ -6523,8 +6537,17 @@
         "ledger: 51740934649/1",
         "release-1.0.20/logs/batch-focused.log (RELEASE-013): corrected case passes; negative control, one writer's rate as the total, fails at 76 s against 24 s"
       ],
-      "correction": null,
-      "closure": null,
+      "correction": {
+        "commit": "4a964404680dd4e5c1824adbfe8c0252bc37bf73",
+        "description": "test_v114_transfer_eta.py: figures the product marks estimated have their own limit; the exact ones keep theirs"
+      },
+      "closure": {
+        "qualification_runs": [
+          "Tests 51745866584 (4a964404, success)"
+        ],
+        "rationale": "The corrected case passed in the first full execution on the corrected commit. The negative control still fails.",
+        "closed_at": "2026-12-25T07:46:57Z"
+      },
       "residual": "The residual named in py-aria2-eta-absolute-bound, by another mechanism.",
       "related": [
         "py-aria2-eta-absolute-bound"
@@ -6534,13 +6557,18 @@
           "date": "2026-12-25",
           "status": "established-test-defect",
           "note": "1.0.20 release candidate 2d3ae6c4: new family; corrected in the next candidate"
+        },
+        {
+          "date": "2026-12-25",
+          "status": "corrected",
+          "note": "correction 4a964404, passed in its first full run"
         }
       ]
     },
     {
       "id": "py-1020-english-catalog-asset-version",
       "title": "The page asked for the English catalog under its 1.0.19 version",
-      "status": "established-product-defect",
+      "status": "corrected",
       "kind": "deterministic",
       "domain": "pytest",
       "members": [
@@ -6559,8 +6587,17 @@
       "evidence": [
         "ledger: 51740934649/1"
       ],
-      "correction": null,
-      "closure": null,
+      "correction": {
+        "commit": "4a964404680dd4e5c1824adbfe8c0252bc37bf73",
+        "description": "index.html asks for the English catalog under its current version"
+      },
+      "closure": {
+        "qualification_runs": [
+          "Tests 51745866584 (4a964404, success)"
+        ],
+        "rationale": "The corrected case passed in the first full execution on the corrected commit.",
+        "closed_at": "2026-12-25T07:46:57Z"
+      },
       "residual": null,
       "related": [],
       "history": [
@@ -6568,13 +6605,18 @@
           "date": "2026-12-25",
           "status": "established-product-defect",
           "note": "1.0.20 release candidate 2d3ae6c4: new family; index.html corrected in the next candidate"
+        },
+        {
+          "date": "2026-12-25",
+          "status": "corrected",
+          "note": "correction 4a964404, passed in its first full run"
         }
       ]
     },
     {
       "id": "py-1020-details-row-owner-new-export",
       "title": "The Details row owner's export line was compared word for word",
-      "status": "established-test-defect",
+      "status": "corrected",
       "kind": "deterministic",
       "domain": "pytest",
       "members": [
@@ -6593,8 +6635,17 @@
       "evidence": [
         "ledger: 51740934649/1"
       ],
-      "correction": null,
-      "closure": null,
+      "correction": {
+        "commit": "4a964404680dd4e5c1824adbfe8c0252bc37bf73",
+        "description": "test_pattern_recurrence_contract.py compares the current export line"
+      },
+      "closure": {
+        "qualification_runs": [
+          "Tests 51745866584 (4a964404, success)"
+        ],
+        "rationale": "The corrected case passed in the first full execution on the corrected commit.",
+        "closed_at": "2026-12-25T07:46:57Z"
+      },
       "residual": null,
       "related": [],
       "history": [
@@ -6602,6 +6653,47 @@
           "date": "2026-12-25",
           "status": "established-test-defect",
           "note": "1.0.20 release candidate 2d3ae6c4: new family; corrected in the next candidate"
+        },
+        {
+          "date": "2026-12-25",
+          "status": "corrected",
+          "note": "correction 4a964404, passed in its first full run"
+        }
+      ]
+    },
+    {
+      "id": "br-1020-dashboard-refresh-loses-row-focus",
+      "title": "Download Activity lost the focus of a row's control when it drew its rows again",
+      "status": "established-product-defect",
+      "kind": "intermittent",
+      "domain": "browser",
+      "members": [
+        {
+          "case_id": "localization-shell.spec.js › L12-WS3a: a focused Download Activity row action keeps focus across a language change",
+          "signature_id": "sha256:7f4033fad18ce7c0ab1a10bd375ddbe42e1ebd6e5d7fc6fb03bef56fd419e572"
+        }
+      ],
+      "design": "The claim is valid. Its wait took the first /api/torrents answer, which was another reader's (status=input_required), so the list could still be drawn after the focus",
+      "cause": {
+        "classification": "paintRecent replaces the rows on every refresh and put focus back only on a language change. Trace: the control was focused at 355793 ms, the list's answers came at 355860 and 355890, and focus stayed on the page's body for the full 8 s",
+        "confidence": "established"
+      },
+      "materiality": "A keyboard user loses their place whenever Download Activity refreshes. In v1.0.19 too; Downloads already restores focus. Run 51745866553/1; the classifier's INCONCLUSIVE means only that its isolated runs did not meet the timing",
+      "rationale": "Corrected at the owner: every drawing keeps focus by transfer and action. The test waits for the list's own answer and refreshes on purpose, so the claim no longer depends on timing",
+      "evidence": [
+        "ledger: 51745866553/1",
+        "release-1.0.20/logs/c3-focus.log (RELEASE-016: the new assertion fails on 4a964404, passes corrected)",
+        "release-1.0.20/logs/c3-focus-repeat.log (RELEASE-017: 8 of 8)"
+      ],
+      "correction": null,
+      "closure": null,
+      "residual": null,
+      "related": [],
+      "history": [
+        {
+          "date": "2026-12-25",
+          "status": "established-product-defect",
+          "note": "1.0.20 release candidate 4a964404: new family; corrected in the next candidate"
         }
       ]
     }

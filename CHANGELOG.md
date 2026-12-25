@@ -28,6 +28,11 @@
   - Only the name is compared, so an unrelated file can be kept too, including one you download from now on.
   - You can still remove the download without deleting its files.
 
+### Fixed
+
+- **The keyboard keeps its place on the Dashboard.** When Download Activity refreshed, a selected button in its list
+  lost keyboard focus. It now stays selected.
+
 ### Known limitations
 
 - **A file shared before 1.0.19 can still be deleted in some cases.** The protection ends when the old download gets a
