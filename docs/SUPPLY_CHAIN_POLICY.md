@@ -1013,8 +1013,19 @@ artifacts with their own supply chain beside the image's (§1–§6).
   for one job at a time, only after the runner account was cleaned and verified, and keeps it offline otherwise; and
   an admission check that ends the runner before a job's first step unless GitHub's own record names this repository,
   `desktop-artifacts.yml`, a push or a manual run, and a release branch. It is in effect only once an administrator has installed it there
-  (its README, Activation); the release record says whether that was done. Its limits are listed there: above all,
-  a job can read the runner's registration.
+  (its README, Activation); the release record says whether that was done. Its limits are listed there.
+- **Residual risk: a copied runner registration.**
+  - *Known, from the runner's source (2.338.2), the Mac's file modes and this workflow:* the registration is three files; they
+    are the runner's whole identity, and the runner ties them to no machine; the account that runs the jobs can read
+    them; the handover checks a macOS build only against values the build itself supplies, and the published artifact
+    is then attested as this workflow's.
+  - *Inferred, not tried:* that GitHub would accept a copy from another machine while the Mac is offline and give it a
+    release's job. GitHub's side of this is not published. No copy is known to have been taken.
+  - *Held against it:* only release branches' jobs reach the Mac; installers are published only for the commit named
+    below; the registration is renewed when the protection is installed and after any suspicion; before a macOS
+    installer is published, the Mac's own record of the job is compared with GitHub's (its README). This finds a false
+    build, it does not prevent one. Registrations for a single job would; the project does not use them, for what they
+    would need for every build.
 - **Publication is per commit and explicit.** Only the commit the repository variable
   `DESKTOP_INSTALLERS_UPLOAD_SHA` names in full hands its installers and their corresponding source to
   the handover; every other run publishes nothing.

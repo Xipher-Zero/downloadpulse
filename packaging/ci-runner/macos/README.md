@@ -34,11 +34,12 @@ files are what the Mac itself enforces. **They are in effect only once installed
 ## What it does not hold
 
 - **Whoever may push to a release branch may run code on the Mac.** Admission cannot judge the commit.
-- **A job can read the runner's registration,** because the runner itself reads it as the same account. A copy taken
-  away could answer for this runner elsewhere while this one is offline, take the job of a release and hand over a
-  false application; cleaning this Mac does not end it. Registering the runner again does: do so before a release's
-  build and after any suspicion. Only a registration for a single job (`config.sh --ephemeral`) removes this. An
-  administrator must then register the runner for every build, or a GitHub credential that can must be kept somewhere.
+- **A job can read the runner's registration,** because the runner itself reads it as the same account. It should be
+  assumed that a copy could answer for this runner elsewhere while this one is offline, take the job of a release and
+  hand over a false application (what is known and what is inferred: `docs/SUPPLY_CHAIN_POLICY.md` §8). Cleaning this
+  Mac does not end that; registering the runner again does, and is done after any suspicion. Only a registration for a
+  single job (`config.sh --ephemeral`) would remove it. It is not used: an administrator would have to register the
+  runner for every build, or a GitHub credential that can would have to be kept somewhere.
 - **GitHub's job debugger** pauses a job before its first step, this hook included, and takes commands. Who can turn it
   on for a job here is GitHub's to decide.
 - **Within one job** the build trusts its dependencies, as everywhere (they are pinned: `docs/SUPPLY_CHAIN_POLICY.md`).
@@ -83,7 +84,7 @@ decision of its own, never made while the quarantine marker exists.
 
 ## Registering again
 
-Before a release's build and after any suspicion, with no job running: stop the service, `clear`, then
+After any suspicion, with no job running: stop the service, `clear`, then
 `config.sh remove` and `config.sh` as in Activation, step 4. Set the owner and mode of the three registration files,
 delete the logs root's `config.sh` left in `_diag`, put the new id in `admission.json`, see that `.env` still names only
 `admit.sh`, `check`, and load the service.
