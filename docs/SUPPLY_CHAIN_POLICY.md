@@ -773,8 +773,19 @@ That is not a proof that it is unreachable.
     (`:117,120`) and finally `gosu` (`:129`), which drops to the runtime
     account (`exec "$@"` instead, as root, only for an explicit `PUID=0`,
     `:127`). The ownership and mode targets are DownloadPulse's own state and
-    the download mount. Whether a libacl consumer among them is reachable on an
-    attacker-controlled path is not re-established by this correction.
+    the download mount.
+    **Reachability established (1.0.20 release, 2026-12-24):** of these programs
+    only `useradd` and `usermod` link libacl (`ldd` over every program of the
+    1.0.16 image, `libacl1 2.3.2-2+b1`; `chown`, `chmod`, `groupadd`, `getent`,
+    `id`, `cut` and `gosu` do not). shadow calls it only while copying a home
+    directory, which `useradd -M` and `usermod -g` do not do. After the
+    entrypoint, rsync alone uses it: DownloadPulse never passes `--acls`, so
+    rsync only reads a target directory's default ACL (`default_perms_for_dir`)
+    to compute the new file's mode, as the runtime account. With an explicit
+    `PUID=0` that read is made as root; it can influence that mode only, and
+    writes no ACL. Debian 13 has no fixed package (`no-dsa`, fixed in
+    2.4.0-1; a point release is planned). To be repeated on the exact 1.0.20
+    image, with the operator's decision for it.
   - The ncurses flaw is in the `infocmp` CLI, which nothing runs.
   - The perl flaw is in `Archive::Tar`, which the image does not install.
     `perl-base` serves dpkg, and DownloadPulse reads TAR with Python.

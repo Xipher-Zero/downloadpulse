@@ -1,19 +1,43 @@
 # Changelog
 
-## [1.0.20] — Development
+## [1.0.20] — Clearer file lists, and website cookies only over an encrypted connection
+
+**Two things to know before you update:**
+
+- **Desktop app: update the browser extension to 1.0.18 or later.** Extensions 1.0.17 and earlier send website
+  cookies to DownloadPulse unencrypted, and the desktop app no longer accepts them. A download from such an extension
+  arrives without your sign-in on the website, or is refused if it brings cookies anyway, so one that needs the
+  sign-in can fail. Extensions from 1.0.18 on send cookies encrypted, over a secured connection. Server
+  installations are not affected.
+- **Some files are now kept when you delete a download with its files.** This protects files an old download may
+  share with another one. It can keep a file you did want to delete, and it does not cover every case: see below.
 
 ### Changed
 
-- **The desktop app no longer accepts website cookies from old browser extensions.** Extensions 1.0.17 and earlier
-  send them to DownloadPulse unencrypted, so a download they send with website cookies is refused. Update the browser
-  extension: 1.0.18 and later send cookies encrypted. Server installations are not affected.
-- **Some files are now kept when you delete a download with its files.** Before 1.0.19, DownloadPulse could lose the
-  link between a download and a file it shared with another one. An old download that may have lost such a link now
-  keeps files of the same name.
+- **A download's files open beside its name.** The list of files now opens as a small panel at the download's name,
+  in Downloads and on the Dashboard, and no longer moves the rows below it. One list is open at a time.
+- **A file's status explains itself.** Point at a file's status in that list to see the same explanation Details gives.
+- **Languages are listed in one order:** English first, then by their English names.
+- **Files an old download may share are kept.** Before 1.0.19, DownloadPulse could lose the link between a download
+  and a file it shared with another one. An old download that may have lost such a link now keeps files of the same
+  name.
   - A User cannot delete such a file when the old download is another account's, even after the old download is
     removed. An Admin can delete it once the old download is removed.
   - Only the name is compared, so an unrelated file can be kept too, including one you download from now on.
   - You can still remove the download without deleting its files.
+
+### Known limitations
+
+- **A file shared before 1.0.19 can still be deleted in some cases.** The protection ends when the old download gets a
+  file of its own. It can also end when the old download is linked to another file of the same name, when another of
+  its sources is chosen instead, or when it is found to differ from one file and then fails. A file that was shared
+  under another name is not recognized. If several people use your DownloadPulse, check before you delete files of
+  downloads from before 1.0.19.
+
+### Upgrading
+
+- **Make a backup before you upgrade,** and save it (**Save Backup**) to a place outside DownloadPulse's data folder.
+  Keep it private: it contains your accounts and settings.
 
 ## [1.0.19] — See each file in a download, and delete its files when you remove it
 
