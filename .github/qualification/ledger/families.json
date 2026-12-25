@@ -6104,10 +6104,6 @@
         {
           "case_id": "localization-foundation.spec.js › L24b: 320px: Japanese and Arabic keep the whole Dashboard name in the header and dock; Japanese and Korean break lines as their scripts do",
           "signature_id": "sha256:5dda85a3b931ee9002499a2824504d5c1d07a88b4b053a711a63c11d50e6a435"
-        },
-        {
-          "case_id": "mobile-shell-framework.spec.js › handheld shell, open runtime (every capability) › crossing 779/780px: one navigation at a time, and an open sheet closes rather than outliving its shell",
-          "signature_id": "sha256:99d99d15fa4568c16c8c2a1679413a3986b5ddf74c2525c5d63427fa32246c04"
         }
       ],
       "design": "Not assessed: valid under the pinned Playwright 1.65.2",
@@ -6129,6 +6125,11 @@
           "date": "2026-12-23",
           "status": "unresolved",
           "note": "found in dependency-branch runs by the 1.0.19 release reconciliation"
+        },
+        {
+          "date": "2026-12-25",
+          "status": "unresolved",
+          "note": "The 779/780px crossing case moved to br-1020-shell-crossing-read-before-frame: seen without Playwright 1.66 too, cause established"
         }
       ]
     },
@@ -6462,7 +6463,7 @@
     {
       "id": "br-1020-shard-plan-stale-weights",
       "title": "Browser Runtime: two shards reached the 25-minute job limit on a stale duration table",
-      "status": "established-test-defect",
+      "status": "corrected",
       "kind": "deterministic",
       "domain": "job",
       "members": [
@@ -6488,8 +6489,17 @@
         "ledger: 51755482301/1 (its inventory job failed only for the missing shard)",
         "release-1.0.20/evidence/shard-weights-fit.txt (55 shard runs over two plans; the new plan keeps every one of them inside the limit)"
       ],
-      "correction": null,
-      "closure": null,
+      "correction": {
+        "commit": "48e70a67cd055e38ceb1f0d574bb9ee7ef0434ea",
+        "description": "browser_spec_seconds.json holds each file's time at median runner speed, fitted over five full runs and two plans; limit and runner count unchanged"
+      },
+      "closure": {
+        "qualification_runs": [
+          "Browser Runtime 51760610758 (48e70a67): all eleven shards ended inside the limit, 718 to 1150 s; the run itself failed on one case of another family"
+        ],
+        "rationale": "The new plan kept every shard inside the unchanged job limit in its first full execution, and does so by calculation on the runners of the five fitted runs.",
+        "closed_at": "2026-12-25T09:35:16Z"
+      },
       "residual": "A runner more than about 1.6 times slower than the median can still reach the limit; one of the 55 measured was slower (1.66)",
       "related": [
         "br-1019-help-compact-sweep-90s"
@@ -6509,6 +6519,11 @@
           "date": "2026-12-25",
           "status": "established-test-defect",
           "note": "Reopened: 51755482301 (6f2dd87f) reached the limit on shard 3 again. First correction (4a964404) withdrawn: it kept the largest time over runs, which weighs a file by the runner it met. Prior closure: 51745866553. Second correction in the next candidate"
+        },
+        {
+          "date": "2026-12-25",
+          "status": "corrected",
+          "note": "second correction 48e70a67, held in its first full run"
         }
       ]
     },
@@ -6755,6 +6770,47 @@
           "date": "2026-12-25",
           "status": "corrected",
           "note": "correction 6f2dd87f, passed in its first full run"
+        }
+      ]
+    },
+    {
+      "id": "br-1020-shell-crossing-read-before-frame",
+      "title": "The 779/780px crossing was judged before the browser had made a frame at the new width",
+      "status": "established-test-defect",
+      "kind": "intermittent",
+      "domain": "browser",
+      "members": [
+        {
+          "case_id": "mobile-shell-framework.spec.js › handheld shell, open runtime (every capability) › crossing 779/780px: one navigation at a time, and an open sheet closes rather than outliving its shell",
+          "signature_id": "sha256:99d99d15fa4568c16c8c2a1679413a3986b5ddf74c2525c5d63427fa32246c04"
+        },
+        {
+          "case_id": "mobile-shell-framework.spec.js › handheld shell, open runtime (every capability) › crossing 779/780px: one navigation at a time, and an open sheet closes rather than outliving its shell",
+          "signature_id": "sha256:d76e858efc53b80f51889ceb59bb1b0e714e80d4266abdcb8098adff0be8f5d2"
+        }
+      ],
+      "design": "The claim is valid. A one-shot read right after the resize assumed the crossing had been reported",
+      "cause": {
+        "classification": "matchMedia reports a change while the browser makes a frame, and that closes the open sheet. Trace of 51760610758: resize 533634 to 533658 ms, read at 533682 (layout already new, theme sheet open), first frame after it at 533741",
+        "confidence": "established"
+      },
+      "materiality": "No product effect: the sheet closes in the same frame that first shows the new width, before it is painted",
+      "rationale": "Both cases with this shape read inside the first frame (requestAnimationFrame), which is stricter: a sheet still open there would be painted over the new shell. No wait and no retry",
+      "evidence": [
+        "ledger: 51760610758/1, 50429857819/1",
+        "release-1.0.20/logs/c6-crossing.log (RELEASE-024: 12 of 12; fails with the picker's close listener removed)"
+      ],
+      "correction": null,
+      "closure": null,
+      "residual": null,
+      "related": [
+        "br-dependency-branch-playwright-166"
+      ],
+      "history": [
+        {
+          "date": "2026-12-25",
+          "status": "established-test-defect",
+          "note": "1.0.20 release candidate 48e70a67: new family; corrected in the next candidate"
         }
       ]
     }

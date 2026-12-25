@@ -907,8 +907,12 @@ test.describe('handheld shell, open runtime (every capability)', () => {
       await opener();
       await page.setViewportSize({width: 780, height: 800});
       expect(await shown()).toEqual({dock: false, sidebar: true});
-      expect(await page.evaluate(() => ({more: document.getElementById('shell-more').matches(':popover-open'),
-        theme: document.getElementById('theme-picker').matches(':popover-open'), cap: !document.getElementById('runtime-cap-menu').hidden})))
+      // Read inside the first frame: the browser reports the crossing as it makes that frame, before
+      // any requestAnimationFrame callback and before it is painted, so no sheet is ever drawn over
+      // the new shell. A read before that frame would find a crossing nobody has been told of.
+      expect(await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => resolve({
+        more: document.getElementById('shell-more').matches(':popover-open'),
+        theme: document.getElementById('theme-picker').matches(':popover-open'), cap: !document.getElementById('runtime-cap-menu').hidden})))))
         .toEqual({more: false, theme: false, cap: false});
     }
     // The desktop shell at 780px: rail, topbar controls and Pause All, no handheld control.

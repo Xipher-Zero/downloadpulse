@@ -482,8 +482,10 @@ test.describe('handheld sheets present their whole exit', () => {
     await openSheet(page, 'theme');
     await page.keyboard.press('Escape');
     await page.setViewportSize({width: 780, height: 844});
-    expect(await page.evaluate(() => ({open: document.getElementById('theme-picker').matches(':popover-open'),
-      closing: 'dpSheetExit' in document.getElementById('theme-picker').dataset}))).toEqual({open: false, closing: false});
+    // In the first frame at the new width: the crossing is reported as that frame is made, before it is painted.
+    expect(await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => resolve({
+      open: document.getElementById('theme-picker').matches(':popover-open'),
+      closing: 'dpSheetExit' in document.getElementById('theme-picker').dataset}))))).toEqual({open: false, closing: false});
   });
 });
 
