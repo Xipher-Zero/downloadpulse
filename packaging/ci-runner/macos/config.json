@@ -3,7 +3,7 @@
   "uid": 502,
   "gid": 20,
   "home": "/usr/local/dp-runner-job/home",
-  "record_home": "/Users/dprunner",
+  "record_home": "/Users/dprunner/none",
   "home_volume": "/usr/local/dp-runner-job",
   "home_image": "/private/var/db/dp-runner-home.sparseimage",
   "home_gigabytes": 60,

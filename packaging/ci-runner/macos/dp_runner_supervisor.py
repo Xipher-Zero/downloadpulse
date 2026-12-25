@@ -341,7 +341,8 @@ def closed(folder: str) -> bool:
 
 def make_home(config: dict) -> None:
     """The job learns of this home from HOME alone. macOS lets no service mount anything on the home an account's
-    record names, and once refused a mount above it, so the record names an empty folder that only root can enter."""
+    record names, and once refused a mount above it, so the record names another. That one does not exist, in a folder
+    only root can enter: macOS gives a home that exists back to its account, at the account's first process after a boot."""
     volume, image = config["home_volume"], config["home_image"]
     disk("create", "-size", f"{config['home_gigabytes']}g", "-type", "SPARSE", "-fs", "APFS", "-volname", config["account"], image)
     os.chmod(image, 0o600)
@@ -387,7 +388,10 @@ def verify(config: dict) -> None:
     left += scheduled(config)
     if attached(config) or os.path.ismount(config["home_volume"]) or os.path.lexists(config["home_image"]):
         left.append("the last job's home")
-    left += [f"{folder} (open to others than root)" for folder in (config["home_volume"], config["record_home"]) if not closed(folder)]
+    left += [f"{folder} (open to others than root)" for folder in (config["home_volume"], os.path.dirname(config["record_home"]))
+             if not closed(folder)]
+    if os.path.lexists(config["record_home"]):
+        left.append(f"{config['record_home']} (the home on record must not exist)")
     hidden: list[str] = []
     for place in config["places"]:
         left += [path for path, _folder in owned(place, uid, hidden, config["sealed"])]

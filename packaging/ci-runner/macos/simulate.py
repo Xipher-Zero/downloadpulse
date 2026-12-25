@@ -95,7 +95,7 @@ def fact(name: str, holds: bool, more="") -> None:
 
 
 def config(kind: str) -> dict:
-    return {"account": "dprunner", "uid": UID, "gid": UID, "home": "/sim/job/home", "home_volume": "/sim/job", "record_home": "/sim/record", "home_image": "/sim/home.img", "home_gigabytes": 1, "work": "/sim/job/work", "path": "/usr/local/bin:/usr/bin:/bin",
+    return {"account": "dprunner", "uid": UID, "gid": UID, "home": "/sim/job/home", "home_volume": "/sim/job", "record_home": "/sim/record/none", "home_image": "/sim/home.img", "home_gigabytes": 1, "work": "/sim/job/work", "path": "/usr/local/bin:/usr/bin:/bin",
             "runner_folder": "/sim", "runner": [sys.executable, "/sim/runner.py", kind], "runner_log": "/sim/runner.log",
             "job_minutes": 0.02, "sealed": [], "admit": "/sim/admit.sh", "lock": "/sim/lock", "quarantine": "/sim/quarantine", "cron_tabs": "/sim/tabs", "at_folders": ["/sim/jobs"],
             "places": [{"path": "/sim/tmp"}, {"path": "/sim/shared"}, {"path": "/sim/caches"},
@@ -154,7 +154,7 @@ Path("/info-one").write_bytes(plistlib.dumps({"images": [{"image-path": "/anothe
 for name in ("/mounts", "/detached"):
     Path(name).write_text("")
     Path(name).chmod(0o666)
-subprocess.run(["useradd", "-u", str(UID), "-d", "/sim/record", "-s", "/bin/false", "dprunner"], check=True, capture_output=True)
+subprocess.run(["useradd", "-u", str(UID), "-d", "/sim/record/none", "-s", "/bin/false", "dprunner"], check=True, capture_output=True)
 
 if len(sys.argv) > 1:
     fresh()
@@ -239,7 +239,16 @@ fresh()
 (ROOT / "record").mkdir()
 os.chown(ROOT / "record", UID, UID)
 supervisor.run(config("hostile"), rounds=1)
-fact("a home on record that is the account's to use quarantines", started() == [] and "/sim/record (open" in Path("/sim/quarantine").read_text())
+fact("a home on record that the account could reach quarantines", started() == [] and "/sim/record (open" in Path("/sim/quarantine").read_text())
+fresh()
+(ROOT / "record/none").mkdir(parents=True)
+(ROOT / "record").chmod(0o700)
+supervisor.run(config("hostile"), rounds=1)
+fact("a home on record that exists quarantines", started() == [] and "must not exist" in Path("/sim/quarantine").read_text())
+(ROOT / "record/none").rmdir()
+Path("/sim/quarantine").unlink()
+supervisor.run(config("hostile"), rounds=1)
+fact("its closed folder alone does not", len(started()) == 1)
 for name, owner, mode, inside, starts in (("closed to the account", 0, 0o700, True, True), ("the account can fill, empty", 0, 0o777, False, True),
                                           ("the account can fill, not empty", 0, 0o777, True, False), ("of the account, not empty", UID, 0, True, False),
                                           ("of the account, empty", UID, 0o700, False, True)):

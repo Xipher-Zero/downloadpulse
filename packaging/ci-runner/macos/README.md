@@ -24,8 +24,9 @@ files are what the Mac itself enforces. **They are in effect only once installed
 - **A home for one job.** The account's home, with its work folder, is a disk image that root makes before the job and
   destroys after it. macOS protects some folders of a home even from root, so a home cannot be emptied reliably.
   The image is mounted at `/usr/local/dp-runner-job`, and a job learns of its home there from `HOME` alone. The
-  account's record goes on naming `/Users/dprunner`, an empty folder only root can enter, because macOS lets no service
-  mount anything on the home a record names, and once refused a mount above it. A program that asks the record finds no home. Without the image
+  account's record names another, `/Users/dprunner/none`, because macOS lets no service mount anything on the home a
+  record names, and once refused a mount above it. That one must not exist, and `/Users/dprunner` is root's alone:
+  after a boot macOS gives a home that exists back to its account. A program that asks the record finds no home. Without the image
   `/usr/local/dp-runner-job` too is an empty folder only root can enter.
 - **What macOS hides from root is not skipped.** An ordinary process of the account is asked whether it can
   list such a folder or make anything in it. If it can do neither, the folder is passed over. One it can use, or that is
@@ -78,7 +79,8 @@ in `/Library/LaunchDaemons` at the next boot. Until then the runner is offline, 
 2. Install the two programs, `admit.sh`, `config.json` and `admission.json` in `/usr/local/dp-runner-supervisor/`.
    Search the whole data volume for what the account owns and can write, and add what `config.json` lacks.
 3. Look before anything is removed: `dp_runner_supervisor.py check` changes nothing and names what is left. Empty the
-   old home by hand, once, and make the folder root's (0700); from here on each job has its own. Then `clear`, also once from launchd, because macOS hides
+   old home by hand, once, make the folder root's (0700), and name `/Users/dprunner/none` in
+   the record (`dscl . -create /Users/dprunner NFSHomeDirectory /Users/dprunner/none`); each job has its own home. Then `clear`, also once from launchd, because macOS hides
    more from a service than from an administrator's terminal.
 4. Register the runner again, so that no registration an earlier job could have read still counts. Its new id goes in
    `admission.json`. The three registration files are root's, readable by the account's own group and nobody else.
