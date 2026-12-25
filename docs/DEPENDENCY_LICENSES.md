@@ -81,7 +81,7 @@ the lock file and `licenses/python-runtime.json`.
 | truststore | 0.10.4 | MIT |
 | typing-extensions | 4.16.0 | PSF-2.0 |
 | typing-inspection | 0.4.5 | MIT |
-| ujson | 5.13.0 | BSD-3-Clause AND TCL |
+| ujson | 6.0.0 | BSD-3-Clause AND TCL |
 | urllib3 | 2.8.0 | MIT |
 | uvicorn | 0.54.0 | BSD-3-Clause |
 | uvloop | 0.23.0 | MIT OR Apache-2.0 |

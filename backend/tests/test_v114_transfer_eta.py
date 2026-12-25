@@ -1183,7 +1183,7 @@ async def test_three_real_aria2_downloads_of_one_transfer_have_one_estimate(tmp_
         # The origin's own count of what it has sent: the independent truth an estimate is judged
         # against (it paces itself on the shared event loop, so a loaded runner slows it, and with it
         # the true time remaining -- never a fixed number of seconds).
-        seen, served, started, cycled = [], [], time.monotonic(), 0.0
+        seen, early, served, started, cycled = [], [], [], time.monotonic(), 0.0
         while time.monotonic() - started < 15 and len(seen) < 6:
             if time.monotonic() - cycled >= 1.0:
                 await ctx.engine.tick()
@@ -1196,19 +1196,21 @@ async def test_three_real_aria2_downloads_of_one_transfer_have_one_estimate(tmp_
             eta = next(item["acquisition_eta"] for item in page["items"] if item["id"] == transfer.id)
             served.append((time.monotonic(), sum(record.sent for record in requests)))
             # "ETA ∞" while a download is moving but not yet measured is
-            # correct; the steady figures are the ones that follow it.
+            # correct; the steady figures are the ones that follow it, once every
+            # writer is measured. Before that a figure is marked ``estimated`` and
+            # counts an unmeasured writer's work at the measured ones' pace
+            # (``acquisition_eta``): with one of three measured, three times the truth.
             if states == ["downloading"] * 3 and eta is not None and not eta["indeterminate"]:
-                seen.append((eta, served[-1]))
-        assert len(seen) == 6, f"no steady estimate while all three downloaded: {seen}"
-        for item, (at, sent) in seen:
+                (early if eta["estimated"] else seen).append((eta, served[-1]))
+        assert len(seen) == 6, f"no steady estimate while all three downloaded: {seen}, before it {early}"
+        for item, (at, sent) in early + seen:
             # The time remaining at the origin's actual pace over the estimate's own window; the
             # estimate is within twice it (as it was within twice the nominal 30 s).
             then = max((row for row in served if row[0] <= at - ETA_WINDOW_SECONDS), key=lambda row: row[0],
                        default=served[0])
             truth = (3 * len(BODY) - sent) / ((sent - then[1]) / (at - then[0]))
-            assert 0 < item["seconds"] <= 2 * truth, (item, truth, seen)
+            assert 0 < item["seconds"] <= 2 * truth * (3 if item["estimated"] else 1), (item, truth, early, seen)
         assert seen[-1][0]["seconds"] < seen[0][0]["seconds"]                # it falls as bytes arrive
-        assert seen[-1][0]["estimated"] is False                             # every writer measured: exact
     finally:
         await stop_daemon(ctx.proc, ctx.service)
         server.close()

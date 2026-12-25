@@ -663,6 +663,18 @@ That is not a proof that it is unreachable.
   image gains a KDC, or DownloadPulse starts using Kerberos, GSSAPI or Negotiate authentication. Disposition:
   **Accepted** by the operator on 2026-12-18 (AUDIT-1.0.18 correctives closeout).
 
+### krb5: CVE-2026-144715 (HIGH; Debian `affected`)
+
+- **What:** an integer overflow and buffer overflow in `kadmind`, the Kerberos administration server, through
+  kadmin set-key requests (Red Hat bug 2601850). First reported by the scan of 2026-12-25, for the same four
+  library packages as the entry above.
+- **Reach:** none here. The image has no `kadmind`, no `krb5-admin-server` package and no `libkadm5` or `libkdb5`.
+- **Evidence:** affected source package present; vulnerable server component **absent from image** (package list
+  and file search of the 1.0.20 candidate `sha256:4e0b6e33…`, amd64; both architectures list the same four
+  packages).
+- **Fix status:** no fixed Debian package in any suite.
+- **Exit:** Debian publishes a fixed `krb5`, or the image gains a Kerberos server. Disposition: *pending operator*.
+
 ### krb5: CVE-2026-144713 (HIGH; Debian `affected`)
 
 - **What:** an attacker who controls a Kerberos realm connected to the local realm can issue tickets whose clients
@@ -784,8 +796,14 @@ That is not a proof that it is unreachable.
     to compute the new file's mode, as the runtime account. With an explicit
     `PUID=0` that read is made as root; it can influence that mode only, and
     writes no ACL. Debian 13 has no fixed package (`no-dsa`, fixed in
-    2.4.0-1; a point release is planned). To be repeated on the exact 1.0.20
-    image, with the operator's decision for it.
+    2.4.0-1; a point release is planned; Debian advises against backporting
+    the single patches). Repeated on the 1.0.20 candidate image
+    `sha256:4e0b6e33…` (2026-12-25): the same programs link it. shadow is now
+    4.17.5; its home-copying code is unchanged, and the entrypoint's own
+    `useradd` and `usermod` calls, run as root, left the target of a symlink
+    planted at the account's home untouched. Carried in 1.0.20 on this
+    evidence under the operator's decision of 2026-12-25 (no fix or mitigation
+    to apply), for that release only.
   - The ncurses flaw is in the `infocmp` CLI, which nothing runs.
   - The perl flaw is in `Archive::Tar`, which the image does not install.
     `perl-base` serves dpkg, and DownloadPulse reads TAR with Python.

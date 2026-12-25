@@ -18,6 +18,8 @@
   in Downloads and on the Dashboard, and no longer moves the rows below it. One list is open at a time.
 - **A file's status explains itself.** Point at a file's status in that list to see the same explanation Details gives.
 - **Languages are listed in one order:** English first, then by their English names.
+- **Security:** the bundled Usenet service uses a newer version of its JSON component (ujson 6.0.0), which fixes a
+  memory leak (CVE-2026-145573).
 - **Files an old download may share are kept.** Before 1.0.19, DownloadPulse could lose the link between a download
   and a file it shared with another one. An old download that may have lost such a link now keeps files of the same
   name.

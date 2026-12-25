@@ -369,7 +369,7 @@
     },
     {
       "name": "ujson",
-      "version": "5.13.0",
+      "version": "6.0.0",
       "license": "BSD-3-Clause AND TCL"
     },
     {

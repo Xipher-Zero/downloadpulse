@@ -57,8 +57,9 @@ def test_details_files_rows_have_exactly_one_renderer():
     assert "t.files.map(" not in app
     assert "t.file_presentations.map(" not in app
     # WS20: Details is the only holder of the newest payload (a language change
-    # re-says dpDetailShown); this owner hands out rows only.
-    assert "window.DPDetailCandidates = Object.freeze({rowsMarkup: rows, displayRows: displayRows});" in owner
+    # re-says dpDetailShown); this owner hands out rows, and the words that explain
+    # the status of a file it is given (1.0.20: the transfer files panel says the same).
+    assert "window.DPDetailCandidates = Object.freeze({rowsMarkup: rows, displayRows: displayRows, statusExplained: statusExplained});" in owner
     assert "latest" not in owner and "DPDetailCandidates?.latest" not in app
     # The owner does not re-fetch or re-render what app.js just rendered from
     # the same payload; it only binds its own disclosures.

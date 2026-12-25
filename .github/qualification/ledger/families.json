@@ -3526,7 +3526,8 @@
       "rationale": "pip-audit stopped the job before Bandit on every 1.0.15 commit from abb3dcf to 080018d1; orjson removed from all four shipped locks in 2493bcc23744c64dc4652f98f11b43a1aa8c4144 (operator-approved), local pip-audit + Bandit clean (corrective C-13).",
       "evidence": [
         "AUDIT-1.0.15 R3-1 (release-1.0.15/audit/evidence R3 Tests security logs: pip-audit orjson advisories stop the job before Bandit)",
-        "Audit correctives B04: orjson removed from all four shipped locks; corrective C-9 (ujson fallback), C-13 (pip-audit no known vulnerabilities on the hashed lock; Bandit high/high exit 0); G9-R round 2 APPROVED"
+        "Audit correctives B04: orjson removed from all four shipped locks; corrective C-9 (ujson fallback), C-13 (pip-audit no known vulnerabilities on the hashed lock; Bandit high/high exit 0); G9-R round 2 APPROVED",
+        "ledger: 51740934649/1 (recurrence with ujson)"
       ],
       "correction": {
         "commit": "2493bcc23744c64dc4652f98f11b43a1aa8c4144",
@@ -3551,6 +3552,11 @@
           "date": "2026-12-13",
           "status": "corrected",
           "note": "closed on the v1.0.15 release commit 82e98c90 (TASK 2)"
+        },
+        {
+          "date": "2026-12-25",
+          "status": "corrected",
+          "note": "Same check, another package: ujson 5.13.0, CVE-2026-145573 (published 2026-12-05), fixed in 6.0.0. The check is right; 1.0.20 takes 6.0.0 in every lock, corrected in the candidate after 2d3ae6c4"
         }
       ]
     },
@@ -6450,6 +6456,152 @@
           "date": "2026-12-23",
           "status": "corrected",
           "note": "correction 96180bb0, passed in its first full run; recorded on 1.0.20 (AUDIT-1.0.20 R3-D3), as 1.0.19 was already released"
+        }
+      ]
+    },
+    {
+      "id": "br-1020-shard-plan-stale-weights",
+      "title": "Browser Runtime: two shards reached the 25-minute job limit on a stale duration table",
+      "status": "established-test-defect",
+      "kind": "deterministic",
+      "domain": "job",
+      "members": [
+        {
+          "case_id": "job:browser-runtime.yml:browser-runtime 3/11",
+          "signature_id": "sha256:42633cd0bc7e8ffd40ceafad1dd16b9800bf80d888aa5d6f29740f6bb05b72f6"
+        },
+        {
+          "case_id": "job:browser-runtime.yml:browser-runtime 5/11",
+          "signature_id": "sha256:42633cd0bc7e8ffd40ceafad1dd16b9800bf80d888aa5d6f29740f6bb05b72f6"
+        }
+      ],
+      "design": "Every case is valid; the plan put about 640 s of growth of the Help and Settings navigation files in two shards",
+      "cause": {
+        "classification": "qualification plan, no hang and no failed case: browser_spec_seconds.json was last measured on 1.0.18. The two shards took 1324 and 1284 s on 96180bb0 and passed; on runners about 20 % slower they passed 1500 s. The inventory job failed for want of their results",
+        "confidence": "established"
+      },
+      "materiality": "No product effect; run 51740934752/1",
+      "rationale": "Re-measured by the table's own procedure; no limit, shard count or case changed. The longest planned shard falls from 1441 to 1006 s of tests by this run's times",
+      "evidence": [
+        "ledger: 51740934752/1",
+        "Browser Runtime 51291947173 (96180bb0, per-file times)"
+      ],
+      "correction": null,
+      "closure": null,
+      "residual": null,
+      "related": [
+        "br-1019-help-compact-sweep-90s"
+      ],
+      "history": [
+        {
+          "date": "2026-12-25",
+          "status": "established-test-defect",
+          "note": "1.0.20 release candidate 2d3ae6c4: new family; corrected in the next candidate: spec table re-measured on both runs"
+        }
+      ]
+    },
+    {
+      "id": "py-1020-aria2-eta-provisional-figure",
+      "title": "aria2 ETA: a figure made before every writer was measured was held to the exact figure's limit",
+      "status": "established-test-defect",
+      "kind": "intermittent",
+      "domain": "pytest",
+      "members": [
+        {
+          "case_id": "tests/test_v114_transfer_eta.py::test_three_real_aria2_downloads_of_one_transfer_have_one_estimate",
+          "signature_id": "sha256:ddf3c9131aa26c1bfc1ad98d369c358808b91fa255d6653cb96e94876d231da1"
+        }
+      ],
+      "design": "The claim is valid; the oracle ignored the figure's own `estimated` mark",
+      "cause": {
+        "classification": "oracle: with one of three writers measured, acquisition_eta counts all remaining work at that writer's pace and marks it estimated, so 78 s for a true 25 s is its documented figure; the next observation was exact",
+        "confidence": "established"
+      },
+      "materiality": "No product effect: once in the full run and in 1 of 8 isolated runs, same figures",
+      "rationale": "Exact figures keep the 2x limit, six of them; estimated ones get three times that, one of three writers' pace",
+      "evidence": [
+        "ledger: 51740934649/1",
+        "release-1.0.20/logs/batch-focused.log (RELEASE-013): corrected case passes; negative control, one writer's rate as the total, fails at 76 s against 24 s"
+      ],
+      "correction": null,
+      "closure": null,
+      "residual": "The residual named in py-aria2-eta-absolute-bound, by another mechanism.",
+      "related": [
+        "py-aria2-eta-absolute-bound"
+      ],
+      "history": [
+        {
+          "date": "2026-12-25",
+          "status": "established-test-defect",
+          "note": "1.0.20 release candidate 2d3ae6c4: new family; corrected in the next candidate"
+        }
+      ]
+    },
+    {
+      "id": "py-1020-english-catalog-asset-version",
+      "title": "The page asked for the English catalog under its 1.0.19 version",
+      "status": "established-product-defect",
+      "kind": "deterministic",
+      "domain": "pytest",
+      "members": [
+        {
+          "case_id": "tests/test_localization_catalogs.py::test_the_english_catalog_asset_is_versioned_by_its_content_and_the_server_reads_the_same_catalog",
+          "signature_id": "sha256:0f3ef62d4a56524b3ee285e05c3c89c720b27b50bbc9c66ef43126f599afe42b"
+        }
+      ],
+      "design": "Valid",
+      "cause": {
+        "classification": "5e66b99b changed en.json without the ?v= in index.html",
+        "confidence": "established"
+      },
+      "materiality": "Small; run 51740934649/1",
+      "rationale": "The test is right; the page is corrected",
+      "evidence": [
+        "ledger: 51740934649/1"
+      ],
+      "correction": null,
+      "closure": null,
+      "residual": null,
+      "related": [],
+      "history": [
+        {
+          "date": "2026-12-25",
+          "status": "established-product-defect",
+          "note": "1.0.20 release candidate 2d3ae6c4: new family; index.html corrected in the next candidate"
+        }
+      ]
+    },
+    {
+      "id": "py-1020-details-row-owner-new-export",
+      "title": "The Details row owner's export line was compared word for word",
+      "status": "established-test-defect",
+      "kind": "deterministic",
+      "domain": "pytest",
+      "members": [
+        {
+          "case_id": "tests/test_pattern_recurrence_contract.py::test_details_files_rows_have_exactly_one_renderer",
+          "signature_id": "sha256:ea0f376bb2ad1d4a95996963d249673b78365364c2afdef5257ab3a0f9144d62"
+        }
+      ],
+      "design": "The claim, one renderer of the rows, is valid and holds",
+      "cause": {
+        "classification": "c2304d22 exports statusExplained as well, the words of a file's status, for the transfer files panel; it renders no row",
+        "confidence": "established"
+      },
+      "materiality": "No product effect; run 51740934649/1",
+      "rationale": "The exact line is updated; every other assertion stays",
+      "evidence": [
+        "ledger: 51740934649/1"
+      ],
+      "correction": null,
+      "closure": null,
+      "residual": null,
+      "related": [],
+      "history": [
+        {
+          "date": "2026-12-25",
+          "status": "established-test-defect",
+          "note": "1.0.20 release candidate 2d3ae6c4: new family; corrected in the next candidate"
         }
       ]
     }

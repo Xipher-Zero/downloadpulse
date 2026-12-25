@@ -446,9 +446,11 @@ splits), so the files of one shard share one backend, and no two shards share
 any. Each shard runs its files with **one** Playwright worker (`--workers=1`), so no two of them
 drive that one backend at once -- the same isolation the classifier's own bounded runs use. The suite runs on
 **eleven** runners. The table is conservative (each file's largest measured time, so it only ever
-rises): it plans about 921 s per shard, while the same files measured 725-873 s per shard on
-Browser Runtime 50149545022, so one worker's measured serial time per shard stays under fifteen
-minutes. The plan is only as good as the table (re-measure it when shard times drift from it), and a failing
+rises): it plans about 1045 s per shard. By their times on Browser Runtime 51291947173 (1.0.19) the same
+files give shards of 767-969 s, and by those on 51740934752, on slower runners, 772-1006 s. The plan is only as
+good as the table: re-measure it when shard times drift from it. Before 1.0.20 it had not been, the Help and
+Settings navigation files had grown by about 640 s together, and 51740934752 reached the 25-minute job limit
+on the two shards that held them, with nothing hung and nothing failed. A failing
 shard's classification fits inside the job only when the suite leaves room for it (section 4:
 otherwise it ends `INCONCLUSIVE` with its evidence).
 
