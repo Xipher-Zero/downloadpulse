@@ -6462,7 +6462,7 @@
     {
       "id": "br-1020-shard-plan-stale-weights",
       "title": "Browser Runtime: two shards reached the 25-minute job limit on a stale duration table",
-      "status": "corrected",
+      "status": "established-test-defect",
       "kind": "deterministic",
       "domain": "job",
       "members": [
@@ -6477,27 +6477,20 @@
       ],
       "design": "Every case is valid; the plan put about 640 s of growth of the Help and Settings navigation files in two shards",
       "cause": {
-        "classification": "qualification plan, no hang and no failed case: browser_spec_seconds.json was last measured on 1.0.18. The two shards took 1324 and 1284 s on 96180bb0 and passed; on runners about 20 % slower they passed 1500 s. The inventory job failed for want of their results",
+        "classification": "the plan's weights. First the table had not followed files that had grown (51740934752). Then, re-measured as the larger of two runs, it mixed file weight with runner speed: shard 3 held 941 s of tests at median speed, the mean being 803, and met a runner 1.51 times slower than the median (all its tests evenly slower, 192 of 199 done, none failed)",
         "confidence": "established"
       },
       "materiality": "No product effect; run 51740934752/1",
       "rationale": "Re-measured by the table's own procedure; no limit, shard count or case changed. The longest planned shard falls from 1441 to 1006 s of tests by this run's times",
       "evidence": [
         "ledger: 51740934752/1",
-        "Browser Runtime 51291947173 (96180bb0, per-file times)"
+        "Browser Runtime 51291947173 (96180bb0, per-file times)",
+        "ledger: 51755482301/1 (its inventory job failed only for the missing shard)",
+        "release-1.0.20/evidence/shard-weights-fit.txt (55 shard runs over two plans; the new plan keeps every one of them inside the limit)"
       ],
-      "correction": {
-        "commit": "4a964404680dd4e5c1824adbfe8c0252bc37bf73",
-        "description": "browser_spec_seconds.json measured again (the larger of the old value and two complete runs); no limit changed"
-      },
-      "closure": {
-        "qualification_runs": [
-          "Browser Runtime 51745866553 (4a964404): shard 3 success in 1104 s, shard 5 in 771 s; the run itself failed in shard 4 on another family"
-        ],
-        "rationale": "Both shards finished inside the unchanged job limit; the longest of the eleven took 1284 s.",
-        "closed_at": "2026-12-25T07:37:40Z"
-      },
-      "residual": null,
+      "correction": null,
+      "closure": null,
+      "residual": "A runner more than about 1.6 times slower than the median can still reach the limit; one of the 55 measured was slower (1.66)",
       "related": [
         "br-1019-help-compact-sweep-90s"
       ],
@@ -6511,6 +6504,11 @@
           "date": "2026-12-25",
           "status": "corrected",
           "note": "correction 4a964404, passed in its first full run"
+        },
+        {
+          "date": "2026-12-25",
+          "status": "established-test-defect",
+          "note": "Reopened: 51755482301 (6f2dd87f) reached the limit on shard 3 again. First correction (4a964404) withdrawn: it kept the largest time over runs, which weighs a file by the runner it met. Prior closure: 51745866553. Second correction in the next candidate"
         }
       ]
     },
@@ -6714,7 +6712,7 @@
     {
       "id": "job-1020-installer-handover-single-sourceforge-mirror",
       "title": "A finished installer handover failed because one SourceForge mirror did not answer",
-      "status": "established-test-defect",
+      "status": "corrected",
       "kind": "intermittent",
       "domain": "job",
       "members": [
@@ -6734,8 +6732,17 @@
         "ledger: 51750089312/1",
         "release-1.0.20/evidence/c3-159985135243.log"
       ],
-      "correction": null,
-      "closure": null,
+      "correction": {
+        "commit": "6f2dd87f6699841b11dd2cccc38452f27a5daa9c",
+        "description": "fetch-nsis.sh: the shared inputs fetch both pinned NSIS files once, before anything is built, trying further mirrors; every use checks the pin"
+      },
+      "closure": {
+        "qualification_runs": [
+          "Desktop Artifacts 51755482274 (6f2dd87f, success)"
+        ],
+        "rationale": "Every installer set was handed over in the first full execution on the corrected commit; the script was also tried with a dead, a corrupting and no mirror",
+        "closed_at": "2026-12-25T09:08:29Z"
+      },
       "residual": "Every mirror being down still stops the run, now before anything is built",
       "related": [],
       "history": [
@@ -6743,6 +6750,11 @@
           "date": "2026-12-25",
           "status": "established-test-defect",
           "note": "1.0.20 release candidate f8da74ac: new family; corrected in the next candidate"
+        },
+        {
+          "date": "2026-12-25",
+          "status": "corrected",
+          "note": "correction 6f2dd87f, passed in its first full run"
         }
       ]
     }

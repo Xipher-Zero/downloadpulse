@@ -445,12 +445,14 @@ own candidate containers. Each shard runs a set of **whole** spec files planned 
 splits), so the files of one shard share one backend, and no two shards share
 any. Each shard runs its files with **one** Playwright worker (`--workers=1`), so no two of them
 drive that one backend at once -- the same isolation the classifier's own bounded runs use. The suite runs on
-**eleven** runners. The table is conservative (each file's largest measured time, so it only ever
-rises): it plans about 1045 s per shard. By their times on Browser Runtime 51291947173 (1.0.19) the same
-files give shards of 767-969 s, and by those on 51740934752, on slower runners, 772-1006 s. The plan is only as
-good as the table: re-measure it when shard times drift from it. Before 1.0.20 it had not been, the Help and
-Settings navigation files had grown by about 640 s together, and 51740934752 reached the 25-minute job limit
-on the two shards that held them, with nothing hung and nothing failed. A failing
+**eleven** runners. The table holds each file's time on a runner of median speed: runners differ by up to two
+times, so times are compared only after each runner's slowness is divided out (fitted over runs with different
+plans, which separates a file's weight from the runner it met). It plans about 803 s of tests per shard, and
+about 140 s of setup comes before them, so a runner about 1.6 times slower than the median still ends inside the
+25-minute job limit. The plan is only as good as the table: re-measure it when shard times drift from it. The
+limit was reached twice in 1.0.20, with nothing hung and nothing failed: in 51740934752 the Help and Settings
+navigation files had grown by about 640 s and the table had not followed, and in 51755482301 the table took each
+file's largest time over runs, which had given shard 3 941 s and left no room for a runner 1.5 times slower. A failing
 shard's classification fits inside the job only when the suite leaves room for it (section 4:
 otherwise it ends `INCONCLUSIVE` with its evidence).
 
