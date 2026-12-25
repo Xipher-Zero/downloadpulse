@@ -10,6 +10,13 @@
   Portuguese ones in a narrow window. The reason under a waiting status may be shortened sooner; point at it with the
   mouse to read all of it.
 
+### Security
+
+- **The desktop installers are built with stricter safeguards.** The Mac that builds the macOS app now runs only this
+  project's own release builds, each in a workspace made for that build and removed after it. When a release is put
+  together, each installer is accepted only from the build made for its own system. This is a precaution: no earlier
+  installer is known to have been affected. Nothing changes in how you install or update.
+
 ## [1.0.20] — Clearer file lists, and website cookies only over an encrypted connection
 
 **Two things to know before you update:**

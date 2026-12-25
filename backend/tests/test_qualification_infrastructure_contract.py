@@ -2082,7 +2082,8 @@ def test_the_deletion_of_downloaded_files_runs_on_every_system_the_installers_ar
     conditional, not allowed to fail, and never green over a skip."""
     steps = yaml.safe_load((ROOT / ".github" / "workflows" / "desktop-artifacts.yml").read_text(encoding="utf-8"))["jobs"]
     found = [step for job in steps.values() for step in job["steps"] if "-m native_deletion" in step.get("run", "")]
-    assert len(found) == 1 and not {"if", "continue-on-error"} & set(found[0]), found
+    # One step, in the one list the three platforms' builds share.
+    assert len(found) == 3 and found[0] == found[1] == found[2] and not {"if", "continue-on-error"} & set(found[0]), found
     run = found[0]["run"]
     assert run.count("-m pytest") == 1 and "get('skipped')" in run and "||" not in run
     marked = {path.name for path in (ROOT / "backend" / "tests").glob("test_*.py")

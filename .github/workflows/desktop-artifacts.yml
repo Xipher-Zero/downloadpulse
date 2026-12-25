@@ -51,18 +51,20 @@
 # summary. The Actions cache carries only shareable build inputs
 # (desktop-inputs-*: icons, the recipes' sources without RAR's package, the
 # sabctools wheel and source, the Windows recipe outputs) -- caches that jobs of
-# eligible pull requests into this branch can restore.
+# eligible pull requests into this branch can restore, and that in this
+# workflow only the inputs job may save (cache-mode below).
 #
 # PUBLICATION needs one explicit approval per commit: the repository variable
 # DESKTOP_INSTALLERS_UPLOAD_SHA set to exactly this run's full commit SHA.
 # Unset or different: no installer or app layout leaves its build runner, no
 # artifact is made. Equal: each platform job, once all its steps passed, hands
 # its smoke-tested outputs to the combined handover as an intermediate artifact
-# of this run (desktop-intermediate-<platform>-<sha>, 1 day); the handover runs
-# once the shared inputs passed, takes exactly the platforms that passed every
-# step (each set waits for only its own builds, so a platform is published as
-# soon as it is done) -- one EXE, DMG or Flatpak each, stamped with this commit and run and
-# matching its builder's SHA256SUMS --, assembles their corresponding source
+# of this run (desktop-intermediate-<platform>-<sha>, 1 day); each set's handover
+# needs only its own builds, so a platform is published as soon as it is done.
+# It takes a build by the artifact id and digest that build's own job hands over,
+# never by a name (packaging/desktop/handover.py): any job of a run may add
+# an artifact or replace one of the same name. It takes one EXE, DMG or Flatpak
+# each, stamped with this commit and run and matching its builder's SHA256SUMS, assembles their corresponding source
 # (DownloadPulse-<version>-desktop-sources-*.tar: the recipes' source archives,
 # patches and recipes -- sources only, never RAR's package --, the MSYS2
 # runtime's and NSIS's sources, the copyleft Python packages, SABnzbd and
@@ -122,6 +124,11 @@ on:
 permissions:
   contents: read
 
+# Every job may restore this run's shared inputs; in this workflow only the job that makes them may save a cache (GitHub enforces it
+# with the job's cache token). A build that could save one could put its own files in the place of the inputs, and a
+# restored cache may overwrite any file of the job that restores it, the handover's own checks included.
+cache-mode: read
+
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
   # The packaging recipes' pinned Debian base.
@@ -134,8 +141,8 @@ jobs:
     name: Shared inputs (icons, macOS sources, Windows tools, sabctools wheel)
     runs-on: ubuntu-24.04
     timeout-minutes: 90
+    cache-mode: write
     outputs:
-      matrix: ${{ steps.plan.outputs.matrix }}
       platforms: ${{ steps.plan.outputs.platforms }}
       sets: ${{ steps.plan.outputs.sets }}
     steps:
@@ -150,26 +157,9 @@ jobs:
             macos|windows|linux) platforms="$CHOICE" ;;
             *) echo "unknown platforms: $CHOICE"; exit 1 ;;
           esac
-          entries=(); sets=()
-          for platform in $platforms; do
-            case "$platform" in
-              macos) entries+=('{"name":"macos-arm64","os":["self-hosted","macOS","ARM64","dp-macos-build"]}') ;;
-              windows) entries+=('{"name":"windows-x64","os":"windows-2025"}') ;;
-              linux) entries+=('{"name":"linux-x64","os":"ubuntu-24.04"}') ;;
-            esac
-          done
-          # The handover's sets: each platform on its own, as soon as its build is done, and the
-          # complete set when this run builds all three.
-          for platform in $platforms; do
-            case "$platform" in
-              macos) sets+=('{"set":"macos","builds":"macos-arm64"}') ;;
-              windows) sets+=('{"set":"windows","builds":"windows-x64"}') ;;
-              linux) sets+=('{"set":"linux","builds":"linux-x64"}') ;;
-            esac
-          done
-          [ "$platforms" != "macos windows linux" ] || sets+=('{"set":"complete","builds":"macos-arm64 windows-x64 linux-x64"}')
-          matrix="{\"include\":[$(IFS=,; echo "${entries[*]}")]}"
-          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          sets=()
+          for platform in $platforms; do sets+=("{\"set\":\"$platform\"}"); done
+          [ "$platforms" != "macos windows linux" ] || sets+=('{"set":"complete"}')
           echo "sets={\"include\":[$(IFS=,; echo "${sets[*]}")]}" >> "$GITHUB_OUTPUT"
           echo "platforms=$platforms" >> "$GITHUB_OUTPUT"
           echo "Building: $platforms" >> "$GITHUB_STEP_SUMMARY"
@@ -219,19 +209,22 @@ jobs:
           key: desktop-inputs-${{ env.RUN_KEY }}
           enableCrossOsArchive: true
 
-  desktop:
-    name: Desktop (${{ matrix.name }})
+  # One job for each platform, not a matrix: only a job of its own has outputs of its own, and the handover takes
+  # each build by the id and digest its own job hands over (packaging/desktop/handover.py). The steps are one list.
+  desktop-macos:
+    name: Desktop (macos-arm64)
     needs: inputs
+    if: contains(needs.inputs.outputs.platforms, 'macos')
     permissions:
       contents: read
-    strategy:
-      fail-fast: false
-      # macos-arm64 on the self-hosted Mac, windows-x64 on windows-2025, linux-x64 on ubuntu-24.04: the ones
-      # this run builds (the inputs job's plan).
-      matrix: ${{ fromJSON(needs.inputs.outputs.matrix) }}
-    runs-on: ${{ matrix.os }}
+    runs-on: [self-hosted, macOS, ARM64, dp-macos-build]
     timeout-minutes: 150
-    steps:
+    env:
+      DP_BUILD: macos-arm64
+    outputs: &build-outputs
+      artifact-id: ${{ steps.hand-over.outputs.artifact-id }}
+      artifact-digest: ${{ steps.hand-over.outputs.artifact-digest }}
+    steps: &build-steps
       # A self-hosted machine keeps its files between runs: a disk image a
       # failed run left attached, or its temporary files, must not reach this one.
       - name: Start from a clean runner (self-hosted Mac)
@@ -627,9 +620,9 @@ jobs:
         if: always()
         shell: bash
         run: |
-          os="${{ matrix.name }}"; d="desktop-build/${os%%-*}"
+          os="$DP_BUILD"; d="desktop-build/${os%%-*}"
           {
-            echo "### ${{ matrix.name }}"
+            echo "### $DP_BUILD"
             echo "- Commit $GITHUB_SHA, run $GITHUB_RUN_ID (attempt $GITHUB_RUN_ATTEMPT), runner ${ImageOS:-?} ${ImageVersion:-?}"
             if [ "${{ vars.DESKTOP_INSTALLERS_UPLOAD_SHA == github.sha }}" = "true" ]; then
               echo "- Upload approved for this commit: its smoke-tested outputs go to the combined handover."
@@ -647,57 +640,61 @@ jobs:
       # the smoke-tested outputs go to the combined handover as an intermediate artifact of this run (1 day;
       # readable by anyone signed in to GitHub until the cleanup job deletes it at the end of the run).
       - name: Hand the smoke-tested outputs to the combined handover (approved commit only)
+        id: hand-over
         if: success() && vars.DESKTOP_INSTALLERS_UPLOAD_SHA == github.sha
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: desktop-intermediate-${{ matrix.name }}-${{ github.sha }}
+          name: desktop-intermediate-${{ env.DP_BUILD }}-${{ github.sha }}
           retention-days: 1
           if-no-files-found: error
           path: desktop-build/
 
-  handover:
-    name: Installers and their corresponding source (approved commit only; ${{ matrix.set }})
-    # Not after the whole desktop matrix: each set starts with the shared inputs and waits for
-    # exactly the builds it carries, so a platform is published as soon as its own build is done
-    # and a slow runner holds back only the complete set.
+  desktop-windows:
+    name: Desktop (windows-x64)
     needs: inputs
-    # Only for the one commit DESKTOP_INSTALLERS_UPLOAD_SHA names in full, once the shared inputs passed:
-    # it publishes each platform that passed every build and smoke check (only those hand over an
-    # intermediate artifact), whatever became of the others; any other run ends with its installers on
-    # their build runners.
-    if: always() && needs.inputs.result == 'success' && vars.DESKTOP_INSTALLERS_UPLOAD_SHA == github.sha
-    strategy:
-      fail-fast: false
-      matrix: ${{ fromJSON(needs.inputs.outputs.sets) }}
+    if: contains(needs.inputs.outputs.platforms, 'windows')
+    permissions:
+      contents: read
+    runs-on: windows-2025
+    timeout-minutes: 150
+    env:
+      DP_BUILD: windows-x64
+    outputs: *build-outputs
+    steps: *build-steps
+
+  desktop-linux:
+    name: Desktop (linux-x64)
+    needs: inputs
+    if: contains(needs.inputs.outputs.platforms, 'linux')
+    permissions:
+      contents: read
     runs-on: ubuntu-24.04
-    # The wait for its builds (the desktop job's own limit, 150 minutes) and then the handover itself.
-    timeout-minutes: 190
+    timeout-minutes: 150
+    env:
+      DP_BUILD: linux-x64
+    outputs: *build-outputs
+    steps: *build-steps
+
+  # One job for each published set, which needs exactly the builds it carries: a platform is published as soon as
+  # its own build is done, and a slow runner holds back only the complete set. Only for the one commit
+  # DESKTOP_INSTALLERS_UPLOAD_SHA names in full; any other run ends with its installers on their build runners.
+  handover-macos:
+    name: Installers and their corresponding source (approved commit only; macos)
+    needs: [inputs, desktop-macos]
+    if: always() && needs.inputs.result == 'success' && contains(needs.inputs.outputs.platforms, 'macos') && vars.DESKTOP_INSTALLERS_UPLOAD_SHA == github.sha
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
     permissions:
       contents: read
       actions: read
-    steps:
-      - name: Wait for the builds this set carries (${{ matrix.builds }})
-        env:
-          GH_TOKEN: ${{ github.token }}
-          BUILDS: ${{ matrix.builds }}
-        run: |
-          # The latest attempt of each of this run's jobs, so a re-run build is the one waited for.
-          while :; do
-            jobs="$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=latest&per_page=100" \
-              --jq '.jobs[] | select(.name | startswith("Desktop (")) | "\(.name)|\(.status)|\(.conclusion)"')"
-            pending=""; failed=""
-            for build in $BUILDS; do
-              line="$(printf '%s\n' "$jobs" | grep -F "Desktop ($build)|" || true)"
-              case "$line" in
-                *"|completed|success") ;;
-                *"|completed|"*) failed="$failed $build" ;;
-                *) pending="$pending $build" ;;
-              esac
-            done
-            if [ -n "$failed" ]; then echo "did not pass:$failed -- nothing to publish for ${{ matrix.set }}"; exit 1; fi
-            [ -n "$pending" ] || break
-            echo "waiting for:$pending"; sleep 60
-          done
+    env:
+      SET: macos
+      PLATFORMS: macos
+      ARTIFACT: desktop-installers-${{ github.sha }}-macos
+    outputs: &handover-outputs
+      artifact-id: ${{ steps.publish.outputs.artifact-id }}
+      artifact-digest: ${{ steps.publish.outputs.artifact-digest }}
+    steps: &handover-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -712,28 +709,18 @@ jobs:
           key: desktop-inputs-${{ env.RUN_KEY }}
           enableCrossOsArchive: true
           fail-on-cache-miss: true
-      - name: The platforms' smoke-tested outputs (this run's intermediate artifacts, of this set's builds)
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: desktop-intermediate-${{ matrix.set == 'complete' && '*' || matrix.builds }}-${{ github.sha }}
-          merge-multiple: true
-          path: desktop-build
-      - name: The platforms that passed (each handed over its smoke-tested outputs)
-        id: passed
+      - name: Each platform's smoke-tested outputs, from its own build job (by that job's artifact id and digest; packaging/desktop/handover.py)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEEDS: ${{ toJSON(needs) }}
         run: |
-          passed=""
-          for os in macos windows linux; do
-            if [ -f "desktop-build/$os/COMMIT" ]; then passed="$passed $os"; echo "$os=true" >> "$GITHUB_OUTPUT"; fi
-          done
-          passed="${passed# }"
-          [ -n "$passed" ] || { echo "no platform passed: nothing to publish"; exit 1; }
-          echo "platforms=$passed" >> "$GITHUB_OUTPUT"
-          [ "$passed" != "macos windows linux" ] || echo "complete=true" >> "$GITHUB_OUTPUT"
-          echo "Passed and published: $passed" >> "$GITHUB_STEP_SUMMARY"
+          read -ra platforms <<<"$PLATFORMS"
+          python3 -I packaging/desktop/handover.py desktop-build "${platforms[@]}"
+          echo "Passed: $PLATFORMS" >> "$GITHUB_STEP_SUMMARY"
       - name: The installers -- exactly one of each, from this commit, matching the SHA256SUMS of the job that built it
         run: |
           version="$(tr -d '[:space:]' < VERSION)"; h="$RUNNER_TEMP/desktop-installers"; mkdir -p "$h"
-          platforms=" ${{ steps.passed.outputs.platforms }} "
+          platforms=" $PLATFORMS "
           for spec in "macos:DownloadPulse-$version-macos-arm64.dmg:*.dmg" "windows:DownloadPulse-$version-windows-x64.exe:*.exe" \
                       "linux:DownloadPulse-$version-linux-x86_64.flatpak:*.flatpak"; do
             IFS=: read -r os expected pattern <<<"$spec"; dir="desktop-build/$os"
@@ -756,7 +743,7 @@ jobs:
       - name: Their corresponding source (the tool builds' own source archives, patches and recipes)
         run: |
           version="$(tr -d '[:space:]' < VERSION)"; name="DownloadPulse-$version-desktop-sources-${GITHUB_SHA:0:12}"
-          platforms=" ${{ steps.passed.outputs.platforms }} "
+          platforms=" $PLATFORMS "
           src="$RUNNER_TEMP/$name"; mkdir -p "$src"/{downloadpulse,macos-and-flatpak-tools,windows-tools,sabnzbd,python}
           # DownloadPulse itself at this commit: the application, the desktop shell glue and every recipe.
           git archive --prefix="downloadpulse-$GITHUB_SHA/" -o "$src/downloadpulse/downloadpulse-$GITHUB_SHA.tar.gz" HEAD
@@ -813,7 +800,7 @@ jobs:
       - name: The sets -- each platform with the corresponding source, and the complete set when all three passed
         run: |
           h="$RUNNER_TEMP/desktop-installers"; sets="$RUNNER_TEMP/sets"; mkdir -p "$sets"
-          for os in ${{ steps.passed.outputs.platforms }}; do
+          for os in $PLATFORMS; do
             mkdir -p "$sets/$os"
             cp "$h"/DownloadPulse-*-desktop-sources-*.tar "$h/BUILD-INFO-$os.json" "$sets/$os/"
             case "$os" in
@@ -823,7 +810,7 @@ jobs:
             esac
             if [ -f "$h/RESULTS-$os.txt" ]; then cp "$h/RESULTS-$os.txt" "$sets/$os/"; fi
           done
-          if [ "${{ steps.passed.outputs.complete }}" = true ]; then cp -r "$h" "$sets/complete"; fi
+          if [ "$SET" = complete ]; then cp -r "$h" "$sets/complete"; fi
       - name: The manifest, then SHA256SUMS over everything delivered (the manifest included; SHA256SUMS lists no hash of itself)
         run: |
           for set in "$RUNNER_TEMP"/sets/*/; do
@@ -837,7 +824,7 @@ jobs:
               echo "- Source commit: $GITHUB_SHA"
               echo "- Source tree: $(git -C "$GITHUB_WORKSPACE" rev-parse 'HEAD^{tree}')"
               echo "- Build run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID (attempt $GITHUB_RUN_ATTEMPT)"
-              echo "- Every build and smoke check of the platforms in it passed (macOS; Windows with its install check; Linux with its Flatpak checks); passed in this run: ${{ steps.passed.outputs.platforms }}"
+              echo "- Every build and smoke check of the platforms in it passed (macOS; Windows with its install check; Linux with its Flatpak checks); passed in this run: $PLATFORMS"
               echo "- Signing: Windows EXE unsigned (no Authenticode); macOS DMG/app ad hoc signed only, not notarized; Flatpak bundle unsigned (no GPG)."
               echo "- Prerequisite not included: the Microsoft Visual C++ x64 Redistributable 14.51+ (the installer sends the user to Microsoft's download)."
               echo "- Corresponding source: the *-desktop-sources-*.tar (SOURCE_OFFER.md, \"The desktop applications\")."
@@ -856,38 +843,63 @@ jobs:
           done
       # Publish (only for the one commit the repository variable DESKTOP_INSTALLERS_UPLOAD_SHA names in full;
       # this repository is public, so anyone signed in to GitHub can download them).
-      - name: Publish macOS
-        if: matrix.set == 'macos' && steps.passed.outputs.macos == 'true' && vars.DESKTOP_INSTALLERS_UPLOAD_SHA == github.sha
+      - name: Publish the set
+        id: publish
+        if: success() && vars.DESKTOP_INSTALLERS_UPLOAD_SHA == github.sha
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: desktop-installers-${{ github.sha }}-macos
+          name: ${{ env.ARTIFACT }}
           retention-days: 14
           if-no-files-found: error
-          path: ${{ runner.temp }}/sets/macos/
-      - name: Publish Windows
-        if: matrix.set == 'windows' && steps.passed.outputs.windows == 'true' && vars.DESKTOP_INSTALLERS_UPLOAD_SHA == github.sha
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: desktop-installers-${{ github.sha }}-windows
-          retention-days: 14
-          if-no-files-found: error
-          path: ${{ runner.temp }}/sets/windows/
-      - name: Publish Linux
-        if: matrix.set == 'linux' && steps.passed.outputs.linux == 'true' && vars.DESKTOP_INSTALLERS_UPLOAD_SHA == github.sha
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: desktop-installers-${{ github.sha }}-linux
-          retention-days: 14
-          if-no-files-found: error
-          path: ${{ runner.temp }}/sets/linux/
-      - name: Publish the complete set (all three passed in this run)
-        if: matrix.set == 'complete' && steps.passed.outputs.complete == 'true' && vars.DESKTOP_INSTALLERS_UPLOAD_SHA == github.sha
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: desktop-installers-${{ github.sha }}
-          retention-days: 14
-          if-no-files-found: error
-          path: ${{ runner.temp }}/sets/complete/
+          path: ${{ runner.temp }}/sets/${{ env.SET }}/
+
+  handover-windows:
+    name: Installers and their corresponding source (approved commit only; windows)
+    needs: [inputs, desktop-windows]
+    if: always() && needs.inputs.result == 'success' && contains(needs.inputs.outputs.platforms, 'windows') && vars.DESKTOP_INSTALLERS_UPLOAD_SHA == github.sha
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      actions: read
+    env:
+      SET: windows
+      PLATFORMS: windows
+      ARTIFACT: desktop-installers-${{ github.sha }}-windows
+    outputs: *handover-outputs
+    steps: *handover-steps
+
+  handover-linux:
+    name: Installers and their corresponding source (approved commit only; linux)
+    needs: [inputs, desktop-linux]
+    if: always() && needs.inputs.result == 'success' && contains(needs.inputs.outputs.platforms, 'linux') && vars.DESKTOP_INSTALLERS_UPLOAD_SHA == github.sha
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      actions: read
+    env:
+      SET: linux
+      PLATFORMS: linux
+      ARTIFACT: desktop-installers-${{ github.sha }}-linux
+    outputs: *handover-outputs
+    steps: *handover-steps
+
+  handover-complete:
+    name: Installers and their corresponding source (approved commit only; complete)
+    needs: [inputs, desktop-macos, desktop-windows, desktop-linux]
+    if: always() && needs.inputs.result == 'success' && needs.inputs.outputs.platforms == 'macos windows linux' && vars.DESKTOP_INSTALLERS_UPLOAD_SHA == github.sha
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      actions: read
+    env:
+      SET: complete
+      PLATFORMS: macos windows linux
+      ARTIFACT: desktop-installers-${{ github.sha }}
+    outputs: *handover-outputs
+    steps: *handover-steps
 
   # Build provenance (AUDIT-1.0.9 R3-4): every published set (each platform's,
   # and the complete set's, whose source archive, MANIFEST.md and SHA256SUMS are
@@ -904,7 +916,7 @@ jobs:
   # build ran on the self-hosted Mac.
   provenance:
     name: Build provenance (approved commit only; ${{ matrix.set }})
-    needs: [inputs, handover]
+    needs: [inputs, handover-macos, handover-windows, handover-linux, handover-complete]
     if: ${{ !cancelled() && needs.inputs.result == 'success' && vars.DESKTOP_INSTALLERS_UPLOAD_SHA == github.sha }}
     strategy:
       fail-fast: false
@@ -917,22 +929,21 @@ jobs:
       id-token: write
       attestations: write
     env:
-      # The handover's published name of this set.
-      SET_ARTIFACT: ${{ matrix.set == 'complete' && format('desktop-installers-{0}', github.sha) || format('desktop-installers-{0}-{1}', github.sha, matrix.set) }}
+      # What this set's own handover job published, by the id and digest it hands over: never by a name.
+      ARTIFACT_ID: ${{ needs[format('handover-{0}', matrix.set)].outputs.artifact-id }}
+      ARTIFACT_DIGEST: ${{ needs[format('handover-{0}', matrix.set)].outputs.artifact-digest }}
     steps:
-      - name: Whether the ${{ matrix.set }} set was published
+      - name: The published ${{ matrix.set }} files
         id: published
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          count="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=$SET_ARTIFACT" --jq '.total_count')"
-          if [ "$count" = 1 ]; then echo "yes=true" >> "$GITHUB_OUTPUT"; else echo "$SET_ARTIFACT was not published: nothing to attest"; fi
-      - name: The published ${{ matrix.set }} files
-        if: steps.published.outputs.yes == 'true'
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: ${{ env.SET_ARTIFACT }}
-          path: ${{ runner.temp }}/published
+          if [ -z "$ARTIFACT_ID" ]; then echo "the ${{ matrix.set }} set was not published: nothing to attest"; exit 0; fi
+          [[ "$ARTIFACT_ID" =~ ^[1-9][0-9]*$ && "$ARTIFACT_DIGEST" =~ ^[0-9a-f]{64}$ ]] || { echo "no usable id and digest"; exit 1; }
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID/zip" > "$RUNNER_TEMP/published.zip"
+          echo "$ARTIFACT_DIGEST  $RUNNER_TEMP/published.zip" | sha256sum -c -
+          python3 -I -m zipfile -e "$RUNNER_TEMP/published.zip" "$RUNNER_TEMP/published"
+          echo "yes=true" >> "$GITHUB_OUTPUT"
       - name: Attest their build provenance
         if: steps.published.outputs.yes == 'true'
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
@@ -948,7 +959,7 @@ jobs:
 
   intermediates:
     name: Delete this run's intermediate artifacts (approved commit only; whatever the handover's outcome)
-    needs: [desktop, handover]
+    needs: [desktop-macos, desktop-windows, desktop-linux, handover-macos, handover-windows, handover-linux, handover-complete]
     if: always() && vars.DESKTOP_INSTALLERS_UPLOAD_SHA == github.sha
     runs-on: ubuntu-24.04
     timeout-minutes: 10

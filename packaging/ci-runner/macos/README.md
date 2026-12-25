@@ -26,7 +26,7 @@ files are what the Mac itself enforces. **They are in effect only once installed
   The image is mounted at `/usr/local/dp-runner-job`, and a job learns of its home there from `HOME` alone. The
   account's record names another, `/Users/dprunner/none`, because macOS lets no service mount anything on the home a
   record names, and once refused a mount above it. That one must not exist, and `/Users/dprunner` is root's alone:
-  after a boot macOS gives a home that exists back to its account. A program that asks the record finds no home. Without the image
+  some time after a boot macOS can give a home that exists back to its account. A program that asks the record finds no home. Without the image
   `/usr/local/dp-runner-job` too is an empty folder only root can enter.
 - **What macOS hides from root is not skipped.** An ordinary process of the account is asked whether it can
   list such a folder or make anything in it. If it can do neither, the folder is passed over. One it can use, or that is
@@ -52,11 +52,15 @@ files are what the Mac itself enforces. **They are in effect only once installed
   Mac does not end that; registering the runner again does, and is done after any suspicion. Only a registration for a
   single job (`config.sh --ephemeral`) would remove it. It is not used: an administrator would have to register the
   runner for every build, or a GitHub credential that can would have to be kept somewhere.
-- **GitHub's job debugger** pauses a job before its first step, this hook included, and takes commands. Who can turn it
-  on for a job here is GitHub's to decide.
+- **GitHub's job debugger** pauses a job before its first step, this hook included, and takes commands. Turning it on takes
+  write access to Actions, and GitHub decides whether it does. Asked for on 2026-12-25, it was not turned on
+  (`docs/SUPPLY_CHAIN_POLICY.md` §8).
 - **Within one job** the build trusts its dependencies, as everywhere (they are pinned: `docs/SUPPLY_CHAIN_POLICY.md`).
 - Not looked at: folders macOS itself protects from deletion (their content is), permissions and attributes of the folders that stay, shared memory, a disk image that
-  is attached but not mounted, and launchd's list of what the account has disabled. No way from these into a build is known.
+  is attached but not mounted, and launchd's list of what the account has disabled. Nor links to other users' files in folders
+  everyone shares, such as `/private/tmp`; folders a job made where `config.json` says a folder may stay; what macOS
+  itself keeps for the account and seals; and a folder the account can use inside one it can neither list nor add to.
+  No way from these into a build is known.
 - A flaw in macOS that gives the account root ends all of this.
 - The runner's own logs of past jobs go with each cleaning; GitHub keeps the jobs' logs.
 

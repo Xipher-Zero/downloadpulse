@@ -674,7 +674,9 @@ That is not a proof that it is unreachable.
   and file search of the 1.0.20 candidate `sha256:4e0b6e33…`, amd64; both architectures list the same four
   packages).
 - **Fix status:** no fixed Debian package in any suite.
-- **Exit:** Debian publishes a fixed `krb5`, or the image gains a Kerberos server. Disposition: *pending operator*.
+- **Exit:** Debian publishes a fixed `krb5`, or the image gains a Kerberos server. Disposition: **not applicable** by the
+  operator's decision of 2026-12-25, as long as the released image holds none of the server's files; each release's
+  record has the search of its own image.
 
 ### krb5: CVE-2026-144713 (HIGH; Debian `affected`)
 
@@ -804,7 +806,10 @@ That is not a proof that it is unreachable.
     `useradd` and `usermod` calls, run as root, left the target of a symlink
     planted at the account's home untouched. Carried in 1.0.20 on this
     evidence under the operator's decision of 2026-12-25 (no fix or mitigation
-    to apply), for that release only.
+    to apply), for that release only. From 1.0.20.1 on it is carried under the operator's
+    decision of the same day without a term: each release's image is scanned, a supported fix is
+    applied when there is one, and it is decided again when a program that uses libacl, or how it
+    is called, changes.
   - The ncurses flaw is in the `infocmp` CLI, which nothing runs.
   - The perl flaw is in `Archive::Tar`, which the image does not install.
     `perl-base` serves dpkg, and DownloadPulse reads TAR with Python.
@@ -1018,15 +1023,33 @@ artifacts with their own supply chain beside the image's (§1–§6).
 - **Residual risk: a copied runner registration.**
   - *Known, from the runner's source (2.338.2), the Mac's file modes and this workflow:* the registration is three files; they
     are the runner's whole identity, and the runner ties them to no machine; the account that runs the jobs can read
-    them; the handover checks a macOS build only against values the build itself supplies, and the published artifact
-    is then attested as this workflow's.
+    them; nothing the handover checks, GitHub's record of the artifact included, shows which machine made a macOS build,
+    and the published artifact is then attested as this workflow's.
   - *Inferred, not tried:* that GitHub would accept a copy from another machine while the Mac is offline and give it a
     release's job. GitHub's side of this is not published. No copy is known to have been taken.
-  - *Held against it:* only release branches' jobs reach the Mac; installers are published only for the commit named
+  - *Held against it:* a job of any other branch or workflow is ended before its first step, unless the job debugger below holds it; installers are published only for the commit named
     below; the registration is renewed when the protection is installed and after any suspicion; before a macOS
     installer is published, the Mac's own record of the job is compared with GitHub's (its README). This finds a false
     build, it does not prevent one. Registrations for a single job would; the project does not use them, for what they
     would need for every build.
+  - *Disposition:* **accepted** by the operator on 2026-12-25 as a standing limit, not for one release. It is decided again
+    when a premise changes: a second person or a token with write access is found, outside contributors' runs need no approval,
+    the supervisor or the home made for each job is gone, or a job that is no release's was admitted. Then the runner is
+    kept offline until the cause is known, before it is registered again.
+- **Residual risk: GitHub's job debugger.** A job can be started again with `enable_debugger` (GitHub's REST API). The runner
+  (2.338.2) then waits for a debugger before the admission check and runs its commands; it has no setting against that.
+  It takes write access to Actions. Asked for once on this runner (2026-12-25), GitHub accepted the request and did not enable
+  the debugger. The repository has one collaborator and a read-only workflow token; which personal tokens and
+  applications of theirs could ask is not known. *Disposition:* **accepted** by the operator on 2026-12-25 (Low), as a standing
+  limit. Decided again when a debugger is seen to work here, or who may write, the runner's abilities or how it is trusted change.
+- **One platform's build cannot stand in for another's.** Any job of a run may add an artifact to it or replace one of the same
+  name, and until 1.0.20.1 the handover took builds by name, so code in one build could have changed the others'
+  installers (no such case is known). Now each build is a job of its own; the handover and the attestation take each archive by the id and
+  SHA-256 its own job hands over, and refuse a missing, replaced or additional file (`packaging/desktop/handover.py`,
+  `test_desktop_handover.py`). No build can replace the inputs all jobs share: only the job that makes them may save a
+  cache in this workflow (`cache-mode`, which GitHub enforces with the job's cache token). *What remains:* a build that is itself hostile can falsify its own platform's installer, and any
+  job can make the handover fail. A hostile job of another workflow on the same branch could still replace that cache;
+  handing the inputs over by artifact id and digest would end that.
 - **Publication is per commit and explicit.** Only the commit the repository variable
   `DESKTOP_INSTALLERS_UPLOAD_SHA` names in full hands its installers and their corresponding source to
   the handover; every other run publishes nothing.

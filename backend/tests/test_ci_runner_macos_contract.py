@@ -247,12 +247,13 @@ def test_the_policy_is_the_one_workflow_job_that_runs_on_the_mac():
              if re.search(r"(?<!-)self-hosted(?!-)", path.read_text(encoding="utf-8"))]   # not --deny-self-hosted-runners
     assert [f".github/workflows/{name}" for name in using] == POLICY["workflows"]
     workflow = yaml.safe_load((ROOT / POLICY["workflows"][0]).read_text(encoding="utf-8"))
-    assert workflow["jobs"]["desktop"]["name"] == "Desktop (${{ matrix.name }})" and POLICY["jobs"] == ["Desktop (macos-arm64)"]
+    on_the_mac = [job for job in workflow["jobs"].values() if "self-hosted" in job["runs-on"]]
+    assert [job["name"] for job in on_the_mac] == POLICY["jobs"] == ["Desktop (macos-arm64)"]
     triggers = workflow.get("on", workflow.get(True))
     assert set(triggers) == set(POLICY["events"])
     assert all(re.fullmatch(POLICY["branches"], branch) for branch in triggers["push"]["branches"])
     # The job's own limit fits the supervisor's.
-    assert workflow["jobs"]["desktop"]["timeout-minutes"] < CONFIG["job_minutes"]
+    assert on_the_mac[0]["timeout-minutes"] < CONFIG["job_minutes"]
 
 
 def test_only_the_accounts_own_entries_are_found_and_links_are_never_followed(tmp_path):

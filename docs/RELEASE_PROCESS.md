@@ -117,7 +117,8 @@ gh workflow run release-promotion.yml -f candidate_sha=SHA -f target_tag=vX.Y.Z 
 ```
 
 Then, as for any release: fast-forward `main`, push the `vX.Y.Z` tag, `python3 release.py X.Y.Z`,
-attach the installers when Desktop Artifacts publishes them. The `main` and tag pushes start the
+attach the installers when Desktop Artifacts publishes them (download the set by the artifact id its handover job
+reports, compare the digest, and run `gh attestation verify` on each file: a name can be taken by another job of the run). The `main` and tag pushes start the
 ordinary promotions of `latest` and `vX.Y.Z`; once arm64 and the full suite pass for `SHA` they move
 both tags to the multi-architecture `sha-<sha>` (a run that times out first is re-dispatched later
 without `hotfix`). Until then `vX.Y.Z` is amd64-only (an arm64 pull of it fails) and `latest`

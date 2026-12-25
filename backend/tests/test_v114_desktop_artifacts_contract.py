@@ -27,8 +27,14 @@ JOBS = WORKFLOW["jobs"]
 NSIS = (ROOT / "packaging" / "desktop" / "windows" / "installer.nsi").read_text(encoding="utf-8")
 
 
+BUILDS = ("desktop-macos", "desktop-windows", "desktop-linux")
+HANDOVERS = {"macos": ["desktop-macos"], "windows": ["desktop-windows"], "linux": ["desktop-linux"], "complete": list(BUILDS)}
+
+
 def _steps(job: str) -> list[dict]:
-    return JOBS[job]["steps"]
+    """A job's steps. The three builds have one list, and so have the four handovers
+    (test_the_builds_and_the_handovers_are_jobs_of_their_own_with_one_list_of_steps_each)."""
+    return JOBS[{"desktop": "desktop-macos", "handover": "handover-macos"}.get(job, job)]["steps"]
 
 
 def _run(job: str) -> str:
@@ -93,7 +99,7 @@ def test_windows_builds_its_installer_with_the_pinned_nsis_and_install_tests_tha
         "$install = Start-Process -FilePath $exe")
     assert "$failed += 'uninstall'" in run and "$failed += 'Usenet check'" in run
     for job, body in JOBS.items():                                             # nowhere else, never kept
-        assert "vc_redist" not in yaml.safe_dump(body) or job == "desktop", job
+        assert "vc_redist" not in yaml.safe_dump(body) or job in BUILDS, job
     builder = (ROOT / "packaging" / "desktop" / "windows" / "build-installer.sh").read_text(encoding="utf-8")
     assert 'if [ -n "${MAKENSIS:-}" ]; then' in builder
 
@@ -108,56 +114,83 @@ def test_caches_carry_only_shareable_inputs_and_no_finished_bytes():
                 assert "desktop-build" not in step["with"]["path"] and "desktop-build" not in step["with"]["key"], job
 
 
+def test_only_the_job_that_makes_the_shared_inputs_may_save_a_cache():
+    """A build that may save one can replace the inputs, and with them any file of the handover that restores them."""
+    assert WORKFLOW["cache-mode"] == "read"
+    assert {job: body["cache-mode"] for job, body in JOBS.items() if "cache-mode" in body} == {"inputs": "write"}
+    assert "needs" not in JOBS["inputs"]                                       # nothing a build made reaches it
+
+
 APPROVED = "vars.DESKTOP_INSTALLERS_UPLOAD_SHA == github.sha"
 
 
+def test_the_builds_and_the_handovers_are_jobs_of_their_own_with_one_list_of_steps_each():
+    """A matrix job's outputs are the matrix's, so any platform's build could set another's. These are three jobs."""
+    where = {"desktop-macos": ("macos-arm64", ["self-hosted", "macOS", "ARM64", "dp-macos-build"]),
+             "desktop-windows": ("windows-x64", "windows-2025"), "desktop-linux": ("linux-x64", "ubuntu-24.04")}
+    assert {job for job in JOBS if job.startswith("desktop")} == set(BUILDS)
+    for job, (name, runner) in where.items():
+        body = JOBS[job]
+        assert (body["name"], body["runs-on"], body["env"]) == (f"Desktop ({name})", runner, {"DP_BUILD": name})
+        assert "strategy" not in body and body["needs"] == "inputs" and body["permissions"] == {"contents": "read"}
+        assert body["if"] == f"contains(needs.inputs.outputs.platforms, '{job.removeprefix('desktop-')}')"
+        assert body["outputs"] == {key: f"${{{{ steps.hand-over.outputs.{key} }}}}" for key in ("artifact-id", "artifact-digest")}
+        assert body["steps"] == _steps("desktop")
+    assert {job for job in JOBS if job.startswith("handover")} == {f"handover-{name}" for name in HANDOVERS}
+    for name in HANDOVERS:
+        assert JOBS[f"handover-{name}"]["steps"] == _steps("handover") and "strategy" not in JOBS[f"handover-{name}"]
+
+
 def test_the_handover_publishes_each_passed_platform_and_the_complete_set_only_for_an_approved_commit():
-    handover = JOBS["handover"]
-    # Each set waits for only its own builds: it needs the shared inputs, not the desktop matrix.
-    assert handover["needs"] == "inputs"
-    assert handover["if"] == f"always() && needs.inputs.result == 'success' && {APPROVED}"
-    assert handover["strategy"] == {"fail-fast": False, "matrix": "${{ fromJSON(needs.inputs.outputs.sets) }}"}
-    assert handover["permissions"] == {"contents": "read", "actions": "read"}
-    wait = _steps("handover")[0]
-    assert wait["env"]["BUILDS"] == "${{ matrix.builds }}"
-    assert "actions/runs/$GITHUB_RUN_ID/jobs?filter=latest" in wait["run"]
-    assert '*"|completed|success") ;;' in wait["run"] and "exit 1" in wait["run"]
+    for name, builds in HANDOVERS.items():
+        handover = JOBS[f"handover-{name}"]
+        # Each set waits for only its own builds.
+        assert handover["needs"] == ["inputs", *builds]
+        built = ("needs.inputs.outputs.platforms == 'macos windows linux'" if name == "complete"
+                 else f"contains(needs.inputs.outputs.platforms, '{name}')")
+        assert handover["if"] == f"always() && needs.inputs.result == 'success' && {built} && {APPROVED}"
+        assert handover["permissions"] == {"contents": "read", "actions": "read"}
+        assert handover["env"] == {
+            "SET": name, "PLATFORMS": "macos windows linux" if name == "complete" else name,
+            "ARTIFACT": "desktop-installers-${{ github.sha }}" + ("" if name == "complete" else f"-{name}")}
+        assert handover["outputs"] == {key: f"${{{{ steps.publish.outputs.{key} }}}}" for key in ("artifact-id", "artifact-digest")}
+        assert f"Installers and their corresponding source (approved commit only; {name})" == handover["name"]
     plan = next(step for step in _steps("inputs") if step.get("id") == "plan")["run"]
-    for entry in ('{"set":"macos","builds":"macos-arm64"}', '{"set":"windows","builds":"windows-x64"}',
-                  '{"set":"linux","builds":"linux-x64"}'):
-        assert entry in plan
-    assert ('[ "$platforms" != "macos windows linux" ] || '
-            'sets+=(\'{"set":"complete","builds":"macos-arm64 windows-x64 linux-x64"}\')') in plan
+    assert '[ "$platforms" != "macos windows linux" ] || sets+=(\'{"set":"complete"}\')' in plan
     uploads = [(job, step) for job, body in JOBS.items() for step in body["steps"]
                if "actions/upload-artifact" in step.get("uses", "")]
-    assert [(job, step["with"]["retention-days"]) for job, step in uploads] == [("desktop", 1)] + [("handover", 14)] * 4   # the intermediate, the handover
-    intermediate = next(step for _job, step in uploads if step["with"]["name"].startswith("desktop-intermediate-"))
+    assert [(job, step["with"]["retention-days"]) for job, step in uploads if job in BUILDS] == [(job, 1) for job in BUILDS]
+    assert {(job, step["with"]["retention-days"]) for job, step in uploads if job not in BUILDS} == {
+        (f"handover-{name}", 14) for name in HANDOVERS} and len(uploads) == 7
+    intermediate = next(step for step in _steps("desktop") if step.get("id") == "hand-over")
     assert intermediate["if"] == f"success() && {APPROVED}"         # only a platform that passed every step
-    assert intermediate["with"]["name"] == "desktop-intermediate-${{ matrix.name }}-${{ github.sha }}"
-    published = {step["with"]["name"]: step["if"] for job, step in uploads if job == "handover"}
-    assert published == {
-        "desktop-installers-${{ github.sha }}-macos":
-            f"matrix.set == 'macos' && steps.passed.outputs.macos == 'true' && {APPROVED}",
-        "desktop-installers-${{ github.sha }}-windows":
-            f"matrix.set == 'windows' && steps.passed.outputs.windows == 'true' && {APPROVED}",
-        "desktop-installers-${{ github.sha }}-linux":
-            f"matrix.set == 'linux' && steps.passed.outputs.linux == 'true' && {APPROVED}",
-        "desktop-installers-${{ github.sha }}":
-            f"matrix.set == 'complete' && steps.passed.outputs.complete == 'true' && {APPROVED}"}
-    passed = next(step for step in _steps("handover") if step.get("id") == "passed")["run"]
-    assert 'if [ -f "desktop-build/$os/COMMIT" ]' in passed
-    assert '[ "$passed" != "macos windows linux" ] || echo "complete=true"' in passed
-    download = next(step for step in _steps("handover") if "actions/download-artifact" in step.get("uses", ""))
-    assert download["with"]["pattern"] == (
-        "desktop-intermediate-${{ matrix.set == 'complete' && '*' || matrix.builds }}-${{ github.sha }}")
+    assert intermediate["with"]["name"] == "desktop-intermediate-${{ env.DP_BUILD }}-${{ github.sha }}"
+    published = next(step for step in _steps("handover") if step.get("id") == "publish")
+    assert published["if"] == f"success() && {APPROVED}" and published["with"]["name"] == "${{ env.ARTIFACT }}"
+    assert published["with"]["path"] == "${{ runner.temp }}/sets/${{ env.SET }}/" and "overwrite" not in published["with"]
     cleanup = JOBS["intermediates"]
-    assert set(cleanup["needs"]) == {"desktop", "handover"} and cleanup["if"] == f"always() && {APPROVED}"
+    assert set(cleanup["needs"]) == {*BUILDS, *(f"handover-{name}" for name in HANDOVERS)} and cleanup["if"] == f"always() && {APPROVED}"
     assert cleanup["permissions"] == {"actions": "write"} and WORKFLOW["permissions"] == {"contents": "read"}
     assert 'startswith("desktop-intermediate-")' in _run("intermediates")
     assert "DESKTOP_INSTALLERS_UPLOAD:" not in yaml.safe_dump(WORKFLOW)
     handover_run = _run("handover")
     assert '[ "$(cat "$dir/COMMIT")" = "$GITHUB_SHA" ]' in handover_run
     assert '[ "$(cat "$dir/RUN")" = "$GITHUB_RUN_ID" ]' in handover_run
+
+
+def test_no_job_takes_an_artifact_by_a_name_or_a_pattern():
+    """Any job of the run can add an artifact, or replace one of the same name. So each is taken by the id and digest its
+    own job hands over (packaging/desktop/handover.py; its cases: test_desktop_handover.py)."""
+    assert not any("actions/download-artifact" in step.get("uses", "") for body in JOBS.values() for step in body["steps"])
+    assert "gh run download" not in yaml.safe_dump(WORKFLOW)
+    steps = _steps("handover")
+    take = next(step for step in steps if "packaging/desktop/handover.py" in step.get("run", ""))
+    assert take["env"] == {"GH_TOKEN": "${{ github.token }}", "NEEDS": "${{ toJSON(needs) }}"} and "if" not in take
+    assert 'python3 -I packaging/desktop/handover.py desktop-build "${platforms[@]}"' in take["run"]
+    # Before anything reads a build, from a checkout of this commit.
+    assert "actions/checkout" in steps[0]["uses"]
+    first = next(i for i, step in enumerate(steps) if "desktop-build/" in step.get("run", ""))
+    assert steps.index(take) < first
 
 
 def _plan(variable: str, sha: str, smoke_passed: dict[str, bool]) -> dict:
@@ -176,18 +209,20 @@ def test_every_published_set_is_attested_by_its_own_job_alone():
     included, from a job of its own that alone holds id-token and attestations
     write, checks nothing out and runs nothing of the build."""
     job = JOBS["provenance"]
-    assert job["needs"] == ["inputs", "handover"]
+    assert job["needs"] == ["inputs", *(f"handover-{name}" for name in HANDOVERS)]
     assert job["if"] == "${{ !cancelled() && needs.inputs.result == 'success' && " + APPROVED + " }}"
     assert job["strategy"] == {"fail-fast": False, "matrix": "${{ fromJSON(needs.inputs.outputs.sets) }}"}
     assert job["permissions"] == {"contents": "read", "actions": "read", "id-token": "write", "attestations": "write"}
     writers = [name for name, other in JOBS.items()
                if {"id-token", "attestations"} & set((other.get("permissions") or {}).keys())]
     assert writers == ["provenance"]
-    assert job["env"]["SET_ARTIFACT"] == ("${{ matrix.set == 'complete' && format('desktop-installers-{0}', github.sha) || "
-                                          "format('desktop-installers-{0}-{1}', github.sha, matrix.set) }}")
-    uploads = {step["with"]["name"] for step in _steps("handover") if "actions/upload-artifact" in step.get("uses", "")}
-    assert uploads == {"desktop-installers-${{ github.sha }}-macos", "desktop-installers-${{ github.sha }}-windows",
-                       "desktop-installers-${{ github.sha }}-linux", "desktop-installers-${{ github.sha }}"}
+    # The set its own handover job published, by id, its bytes checked against that job's digest before anything is signed.
+    assert job["env"] == {key: "${{ needs[format('handover-{0}', matrix.set)].outputs.%s }}" % output
+                          for key, output in (("ARTIFACT_ID", "artifact-id"), ("ARTIFACT_DIGEST", "artifact-digest"))}
+    fetch = next(step for step in job["steps"] if step.get("id") == "published")["run"]
+    assert "actions/artifacts/$ARTIFACT_ID/zip" in fetch and "?name=" not in fetch
+    assert (fetch.index("$ARTIFACT_ID/zip") < fetch.index('echo "$ARTIFACT_DIGEST  $RUNNER_TEMP/published.zip" | sha256sum -c -')
+            < fetch.index("zipfile -e") < fetch.index("yes=true"))
     steps = job["steps"]
     assert not any("actions/checkout" in step.get("uses", "") for step in steps)
     attest = next(step for step in steps if "attest-build-provenance" in step.get("uses", ""))
@@ -657,7 +692,6 @@ def test_a_push_builds_all_three_and_a_dispatch_may_build_one_platform():
     assert plan["env"]["CHOICE"] == "${{ github.event_name == 'workflow_dispatch' && inputs.platforms || 'all' }}"
     for line in ('all) platforms="macos windows linux" ;;', 'macos|windows|linux) platforms="$CHOICE" ;;'):
         assert line in plan["run"]
-    assert JOBS["desktop"]["strategy"]["matrix"] == "${{ fromJSON(needs.inputs.outputs.matrix) }}"
     assert '[[ "$platforms" == *" $os "* ]] || continue' in _run("handover")
 
 
@@ -696,7 +730,7 @@ def test_no_code_signing_service_is_wired_into_the_desktop_build():
     text = (ROOT / ".github" / "workflows" / "desktop-artifacts.yml").read_text()
     for gone in ("signpath", "SIGNPATH_", "desktop-signing-request-", "SIGNING.txt", "steps.signing"):
         assert gone.lower() not in text.lower(), gone
-    assert JOBS["desktop"]["permissions"] == {"contents": "read"}
+    assert all(JOBS[job]["permissions"] == {"contents": "read"} for job in BUILDS)
     assert not (ROOT / "packaging" / "desktop" / "windows" / "signpath-artifact-configuration.xml").exists()
     assert 'startswith("desktop-intermediate-")' in _run("intermediates")
 
