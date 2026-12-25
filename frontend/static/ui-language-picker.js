@@ -7,8 +7,8 @@
  * its rows, their selection mark, keyboard and scrolling, and nothing else.
  *
  * The choices are the locale manifest's (/i18n/manifest.json, the one
- * locale registry): English and every target it marks `supported`, in its
- * order -- never a `planned` or pseudo one. The server decides which language
+ * locale registry): English, then every target it marks `supported` by its
+ * English name -- never a `planned` or pseudo one. The server decides which language
  * an account is shown in (GET /api/account/locale); the list only offers.
  * A flag is a display mark beside the name, fixed per tag, never a region
  * choice: the waved flag artwork of Noto's region-flags (icons/flags/<region>.svg,
@@ -47,10 +47,17 @@
     return manifest;
   }
 
-  /* The languages that may be chosen, in the manifest's order: [{tag, native, dir}]. */
+  const byCodeUnit = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+
+  /* The languages that may be chosen: English (the canonical one) first, the
+   * others by the manifest's English `name`, then by tag. Compared by code unit,
+   * so every reader, browser and manifest order gives the same list, and a
+   * language admitted later finds its own place: [{tag, native, dir}]. */
   async function choices() {
     return Object.entries(await locales())
       .filter(([, info]) => OFFERED.has(info.status))
+      .sort(([a, one], [b, other]) => (other.status === 'canonical') - (one.status === 'canonical') ||
+        byCodeUnit(String(one.name || a), String(other.name || b)) || byCodeUnit(a, b))
       .map(([tag, info]) => ({tag, native: String(info.native || tag), dir: info.dir === 'rtl' ? 'rtl' : 'ltr'}));
   }
 

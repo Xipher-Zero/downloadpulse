@@ -672,9 +672,11 @@ not failures.
 ## 5. The language choice
 
 Two places choose a language, through one list (`ui-language-picker.js`,
-`window.DPLanguagePicker`: the manifest's English and `supported` targets, each
-by its flag and its own `native` name, the flag hidden from assistive
-technology, each name its own `lang`/`dir` run):
+`window.DPLanguagePicker`: the manifest's English, then its `supported` targets
+by their English `name` (compared by code unit, then by tag; the manifest's own
+order does not matter, so an added language finds its place), each by its flag
+and its own `native` name, the flag hidden from assistive technology, each name
+its own `lang`/`dir` run):
 
 - **My Account** (`auth.js`, every account that owns a presentation, the open
   default Admin included): the button beside Email shows the language the

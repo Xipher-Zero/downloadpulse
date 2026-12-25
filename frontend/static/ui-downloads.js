@@ -910,7 +910,6 @@ async function fetchAndRenderTorrents() {
     torrentTotal = _total;
     const paint = () => {
       const tb = document.getElementById('t-tbody');
-      const keepFiles = window.DPFileLists.hold(tb);
       capacityHold = null;
       renderTorrentPagination(torrentTotal, _limit, _offset);
       // A page shown while a reorder is held is a preview: selection is kept.
@@ -923,7 +922,6 @@ async function fetchAndRenderTorrents() {
         fitTransferSummaryLines();
         syncDownloadSelectionUi();
       }
-      keepFiles();
       if (reorder) paintReorder();
       renderedTorrentPage = _requestedPage;
     };
@@ -953,9 +951,8 @@ async function fetchAndRenderTorrents() {
       endTorrentTurn(turn);
       torrentPage = renderedTorrentPage;
       if (turn.shown) replaceTorrentRows(() => {
-        const tb = document.getElementById('t-tbody'), keepFiles = window.DPFileLists.hold(tb);
+        const tb = document.getElementById('t-tbody');
         tb.innerHTML = turn.source;
-        keepFiles();
         fitTransferSummaryLines();
         syncDownloadSelectionUi();
       });
@@ -972,9 +969,8 @@ async function fetchAndRenderTorrents() {
       capacityHold = null;
       const rows = heldRows(hold);
       replaceTorrentRows(() => {
-        const tb = document.getElementById('t-tbody'), keepFiles = window.DPFileLists.hold(tb);
+        const tb = document.getElementById('t-tbody');
         tb.replaceChildren(...rows);
-        keepFiles();
         renderTorrentPagination(hold.total, hold.limit, (hold.page - 1) * hold.limit);
         fitTransferSummaryLines();
         syncDownloadSelectionUi();

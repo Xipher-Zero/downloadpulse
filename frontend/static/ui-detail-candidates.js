@@ -427,7 +427,7 @@
     // through downloadpulse:detail-rendered, never read or drawn here.
   }
 
-  window.DPDetailCandidates = Object.freeze({rowsMarkup: rows, displayRows: displayRows});
+  window.DPDetailCandidates = Object.freeze({rowsMarkup: rows, displayRows: displayRows, statusExplained: statusExplained});
 
   // Candidate styling is loaded through the canonical style.css @import
   // graph, not injected here, so it has one loaded owner.

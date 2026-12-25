@@ -448,6 +448,23 @@ test('D07: an open source chooser keeps the window', async ({page}) => {
   expect(await releasable(page)).toBe(false);
 });
 
+test('D07b: an open list of a transfer\'s files keeps the window, and closing it lets it go', async ({page}) => {
+  await asDesktop(page);
+  // One transfer of two files (a labelled mock: the seeded transfers have one each).
+  await page.route(url => url.pathname === '/api/torrents', route => route.fulfill({json: {total: 1, items: [{id: 1, name: 'Two files',
+    status: 'downloading', presentation_status: 'downloading', progress: 40, size_bytes: 4096, source: 'manual',
+    created_at: '2026-12-06T00:00:00Z', providers: [], actual_file_count: 2}]}}));
+  await page.route(url => /^\/api\/torrents\/\d+\/files$/.test(url.pathname), route => route.fulfill({json: {total: 2, offset: 0, files: []}}));
+  await load(page, '/downloads');
+  await expect.poll(() => releasable(page)).toBe(true);
+  await page.locator('#t-tbody .dp-files-toggle').first().click();
+  await expect(page.locator('.dp-files-menu')).toBeVisible();
+  expect(await releasable(page)).toBe(false);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.dp-files-menu')).toHaveCount(0);
+  await expect.poll(() => releasable(page)).toBe(true);
+});
+
 // ── WS8b3: Activity Log and Statistics ──────────────────────────────────
 const shownEvents = page => page.evaluate(() => [...document.querySelectorAll('#event-list .dp-activity-row')].map(row => row._dpEvent?.id));
 

@@ -12,6 +12,7 @@ on:
       - '1.0.17'
       - '1.0.18'
       - '1.0.19'
+      - '1.0.20'
       - 'staging/**'
   pull_request:
     branches:
@@ -22,6 +23,7 @@ on:
       - '1.0.17'
       - '1.0.18'
       - '1.0.19'
+      - '1.0.20'
       - 'staging/**'
   workflow_dispatch:
     inputs:
@@ -837,13 +839,13 @@ jobs:
           echo "- build provenance: verified (image.yml, source ${GITHUB_SHA})" >> "$GITHUB_STEP_SUMMARY"
 
   # This commit's immutable image is published (a re-run included): move the
-  # rolling development alias 1.0.19-testing to it, if it is still the 1.0.19
-  # tip, one evaluation at a time. Its outcome is the "1.0.19-testing" commit
+  # rolling development alias 1.0.20-testing to it, if it is still the 1.0.20
+  # tip, one evaluation at a time. Its outcome is the "1.0.20-testing" commit
   # status, never this workflow's verdict.
   testing-alias:
     name: Testing alias
     needs: provenance
-    if: github.event_name == 'push' && github.ref == 'refs/heads/1.0.19'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/1.0.20'
     permissions:
       contents: read
       packages: write

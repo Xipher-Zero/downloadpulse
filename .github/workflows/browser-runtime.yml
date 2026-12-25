@@ -12,6 +12,7 @@ on:
       - '1.0.17'
       - '1.0.18'
       - '1.0.19'
+      - '1.0.20'
       - 'staging/**'
       - 'audit/**'
   pull_request:
@@ -23,6 +24,7 @@ on:
       - '1.0.17'
       - '1.0.18'
       - '1.0.19'
+      - '1.0.20'
       - 'staging/**'
   workflow_dispatch:
     inputs:

@@ -7,22 +7,23 @@ const { settingsAtRest } = require('./settings-at-rest');
  *
  * This runs on the image's own manifest, where English and all 19 targets
  * are supported: both lists offer exactly those 20 (LANGUAGES, written out
- * here from the manifest and the approved flag table), never a pseudo locale.
+ * here in the order a reader sees, with the approved flag table), never a pseudo locale.
  * The state the server holds is read back through the API each time (the
  * stored preference and the language shown are separate facts); failures are
  * the server's own answer replaced by the test. The open installation's
  * default Admin; synthetic values only. Each case leaves the account with no
  * language of its own and the default English. */
 
-// [tag, flag (its region's artwork, icons/flags/<region>.svg), native name, direction], in the manifest's order.
+// [tag, flag (its region's artwork, icons/flags/<region>.svg), native name, direction]: English, then by English name.
+// The website pins the same order of its own (its scripts/i18n-check.mjs).
 const LANGUAGES = [
-  ['en', 'us', 'English', 'ltr'], ['es', 'es', 'Español', 'ltr'], ['fr', 'fr', 'Français', 'ltr'],
-  ['de', 'de', 'Deutsch', 'ltr'], ['it', 'it', 'Italiano', 'ltr'], ['pt-BR', 'br', 'Português (Brasil)', 'ltr'],
-  ['nl', 'nl', 'Nederlands', 'ltr'], ['pt-PT', 'pt', 'Português (Portugal)', 'ltr'], ['pl', 'pl', 'Polski', 'ltr'],
-  ['tr', 'tr', 'Türkçe', 'ltr'], ['ru', 'ru', 'Русский', 'ltr'], ['uk', 'ua', 'Українська', 'ltr'],
-  ['id', 'id', 'Bahasa Indonesia', 'ltr'], ['hi', 'in', 'हिन्दी', 'ltr'], ['ja', 'jp', '日本語', 'ltr'],
-  ['ko', 'kr', '한국어', 'ltr'], ['zh-Hans', 'cn', '简体中文', 'ltr'], ['zh-Hant', 'tw', '繁體中文', 'ltr'],
-  ['ar', 'sa', 'العربية', 'rtl'], ['bg', 'bg', 'Български', 'ltr']];
+  ['en', 'us', 'English', 'ltr'], ['ar', 'sa', 'العربية', 'rtl'], ['bg', 'bg', 'Български', 'ltr'],
+  ['zh-Hans', 'cn', '简体中文', 'ltr'], ['zh-Hant', 'tw', '繁體中文', 'ltr'], ['nl', 'nl', 'Nederlands', 'ltr'],
+  ['fr', 'fr', 'Français', 'ltr'], ['de', 'de', 'Deutsch', 'ltr'], ['hi', 'in', 'हिन्दी', 'ltr'],
+  ['id', 'id', 'Bahasa Indonesia', 'ltr'], ['it', 'it', 'Italiano', 'ltr'], ['ja', 'jp', '日本語', 'ltr'],
+  ['ko', 'kr', '한국어', 'ltr'], ['pl', 'pl', 'Polski', 'ltr'], ['pt-BR', 'br', 'Português (Brasil)', 'ltr'],
+  ['pt-PT', 'pt', 'Português (Portugal)', 'ltr'], ['ru', 'ru', 'Русский', 'ltr'], ['es', 'es', 'Español', 'ltr'],
+  ['tr', 'tr', 'Türkçe', 'ltr'], ['uk', 'ua', 'Українська', 'ltr']];
 const listed = (checked = null) => LANGUAGES.map(([tag, flag, native, dir]) =>
   ({value: tag, checked: tag === checked, text: native, flag: `/icons/flags/${flag}.svg`, lang: tag, dir}));
 
@@ -181,6 +182,31 @@ test('LP03: a refused save keeps the list open and says so; a second press while
   expect(await ownLocale(page)).toEqual({locale: 'en', preference: null, default: 'en'});
   await account(page).locator('[data-modal-cancel]').click();
   await expect(account(page).locator('[data-account-view="profile"]')).toBeVisible();
+});
+
+test('LP09: a language admitted later finds its own place, wherever the manifest names it', async ({page}) => {
+  // The served manifest turned round, with Esperanto (synthetic) admitted and Klingon only planned.
+  await page.route('**/i18n/manifest.json', async route => {
+    const manifest = await (await route.fetch()).json();
+    const extra = {eo: {name: 'Esperanto', native: 'Esperanto', dir: 'ltr', status: 'supported'},
+      tlh: {name: 'Klingon', native: 'tlhIngan Hol', dir: 'ltr', status: 'planned'}};
+    manifest.locales = Object.fromEntries([...Object.entries(manifest.locales), ...Object.entries(extra)].reverse());
+    await route.fulfill({json: manifest});
+  });
+  await boot(page);
+  const expected = LANGUAGES.map(([tag]) => tag);
+  expected.splice(expected.indexOf('fr'), 0, 'eo');            // Dutch, Esperanto, French
+  await openAccount(page);
+  await account(page).locator('[data-account-language]').click();
+  expect((await rows(page)).map(row => row.value)).toEqual(['', ...expected]);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await expect(account(page)).toHaveCount(0);
+  await (await openUsers(page)).click();
+  expect((await rows(page)).map(row => row.value)).toEqual(expected);
+  // The list every caller draws from, the setup wizard's included.
+  expect(await page.evaluate(() => window.DPLanguagePicker.choices().then(all => all.map(item => item.tag)))).toEqual(expected);
+  await languageDialog(page).locator('[data-modal-cancel]').click();
 });
 
 async function openUsers(page) {

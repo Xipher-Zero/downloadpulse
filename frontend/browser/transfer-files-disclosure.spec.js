@@ -1,5 +1,5 @@
-// A transfer's files in place (ui-transfer-files.js): the chevron after a
-// multi-file transfer's name and the read-only list it opens beneath the row.
+// A transfer's files (ui-transfer-files.js): the chevron after a multi-file
+// transfer's name and the read-only list it opens, floating beside that name.
 // One contract, run on both tables that draw it. Mocked rows and answers.
 const { test, expect } = require('@playwright/test');
 const { showLocale } = require('./locale-ready');
@@ -27,6 +27,13 @@ const SURFACES = [
   {name: 'Downloads', body: 't-tbody', view: 'torrents', reload: () => loadTorrents()},
   {name: 'Download Activity', body: 'dash-tbody', view: 'dashboard', reload: () => loadRecent()},
 ];
+
+// What each STATES status means for one file, as Details says it
+// (details-file-status-explained.spec.js reads the same sentences there).
+const SAYS = {
+  exhausted: 'Automatic recovery attempts exhausted. Manual intervention is required.',
+  completed: 'This file has finished downloading.',
+};
 
 async function open(page, surface, rows) {
   const state = {rows, reads: [], details: 0, delay: 0, fail: false, first: {}, live: 0, most: 0};
@@ -66,37 +73,53 @@ async function open(page, surface, rows) {
 
 for (const surface of SURFACES) {
   const chevron = (page, id) => page.locator(`#${surface.body} tr[data-torrent-id="${id}"] .dp-files-toggle`);
-  const panel = page => page.locator(`#${surface.body} .dp-files-row`);
+  const panel = page => page.locator('.dp-files-menu');
   const region = page => panel(page).locator('.dp-files');
   const items = page => panel(page).locator('li');
+  // Everything the panel must leave as it is: each row's place and size, their order, what is
+  // selected, and how far the page and the table are scrolled.
+  const underneath = page => page.evaluate(id => {
+    const body = document.getElementById(id), table = body.closest('table'), scrolled = [];
+    for (let node = table; node; node = node.parentElement) scrolled.push(node.scrollTop);
+    const at = node => { const box = node.getBoundingClientRect(); return [box.left, box.top, box.width, box.height]; };
+    return {rows: [...body.children].map(row => [row.dataset.torrentId, ...at(row)]), table: at(table), scrolled,
+      selected: [...body.querySelectorAll('input:checked')].map(box => box.dataset.id)};
+  }, surface.body);
+  // The panel is whole inside the window and touches neither its transfer's chevron nor leaves its side.
+  const placed = (page, id) => page.evaluate(([body, id]) => {
+    const box = document.querySelector('.dp-files-menu').getBoundingClientRect();
+    const at = document.querySelector(`#${body} tr[data-torrent-id="${id}"] .dp-files-toggle`).getBoundingClientRect();
+    return {inside: box.left >= 0 && box.top >= 0 && box.right <= innerWidth && box.bottom <= innerHeight,
+      side: Math.abs(box.top - at.bottom) <= 5 ? 'below' : Math.abs(at.top - box.bottom) <= 5 ? 'above' : 'apart'};
+  }, [surface.body, id]);
   const shot = async (page, name) => {
     if (process.env.DP_EVIDENCE_DIR) await page.screenshot({path: `${process.env.DP_EVIDENCE_DIR}/${surface.body}-${name}.png`});
   };
 
-  test(`${surface.name}: a multi-file transfer opens its files in place, read-only, one at a time`, async ({page}) => {
-    await page.setViewportSize({width: 1440, height: 900});
+  test(`${surface.name}: a multi-file transfer opens its files beside its name, read-only, moving nothing`, async ({page}) => {
+    await page.setViewportSize({width: 1440, height: 1400});   // room below, in either table
     // Three links to one file are one file.
     const {state, errors} = await open(page, surface, [row(1, 20), row(4, 1), row(3, 1, {link_count: 3}), row(2, 2)]);
     await expect(chevron(page, 1)).toHaveAccessibleName('Files (20)');
     await expect(chevron(page, 3)).toHaveCount(0);
-    const heights = () => page.locator(`#${surface.body} tr[data-torrent-id]`).evaluateAll(all =>
-      all.map(item => Math.round(item.getBoundingClientRect().height)));
-    const before = await heights();
-    expect(before[0]).toBe(before[1]);                         // the chevron makes no row taller
+    const before = await underneath(page);
+    expect(before.rows.map(item => item[0])).toEqual(['1', '4', '3', '2']);
+    expect(before.rows[0][4]).toBe(before.rows[1][4]);         // the chevron makes no row taller
     expect(state.reads).toEqual([]);                           // closed, nothing is asked
 
     await chevron(page, 1).click();
     await expect(chevron(page, 1)).toHaveAttribute('aria-expanded', 'true');
     await expect(region(page)).toHaveAccessibleName('Files (20)');
     await expect(items(page)).toHaveCount(20);
-    expect(await chevron(page, 1).getAttribute('aria-controls')).toBe(await region(page).getAttribute('id'));
-    // Beneath its own row; no transfer of its own, nothing to press in it, Details not opened.
-    expect(await panel(page).evaluate(node => node.previousElementSibling.dataset.torrentId)).toBe('1');
-    expect(await panel(page).getAttribute('data-torrent-id')).toBeNull();
+    expect(await chevron(page, 1).getAttribute('aria-controls')).toBe(await panel(page).getAttribute('id'));
+    // Beside its own name, outside the table; nothing to press in it, Details not opened; nothing behind it moved.
+    expect(await placed(page, 1)).toEqual({inside: true, side: 'below'});
+    await expect(page.locator(`#${surface.body} .dp-files`)).toHaveCount(0);
     await expect(panel(page).locator('button,a,input,select')).toHaveCount(0);
+    await expect(region(page)).toBeFocused();
     await items(page).first().click();
     expect(state.details).toBe(0);
-    expect(await heights()).toEqual(before);
+    expect(await underneath(page)).toEqual(before);
     // Each file's own facts; an unknown stays unknown.
     await expect(items(page).nth(0)).toContainText('100%');
     await expect(items(page).nth(0).locator('.badge')).toHaveAttribute('data-dp-status', 'completed');
@@ -124,17 +147,39 @@ for (const surface of SURFACES) {
     await expect(items(page)).toHaveCount(20);
     expect(await region(page).evaluate(node => [node.scrollTop, document.activeElement === node])).toEqual([200, true]);
 
-    // Another one closes it; the keyboard closes that, and focus stays on the chevron.
-    await chevron(page, 2).focus();
-    await page.keyboard.press('Enter');
+    expect(await underneath(page)).toEqual(before);
+
+    // Its own chevron closes it; another's opens that one alone, and Escape gives focus back to it.
+    await chevron(page, 1).click();
+    await expect(panel(page)).toHaveCount(0);
+    await expect(chevron(page, 1)).toBeFocused();
+    await chevron(page, 2).click();
     await expect(items(page)).toHaveCount(2);
+    await chevron(page, 1).click();
+    await expect(items(page)).toHaveCount(20);
     await expect(panel(page)).toHaveCount(1);
-    await expect(chevron(page, 1)).toHaveAttribute('aria-expanded', 'false');
+    await expect(chevron(page, 2)).toHaveAttribute('aria-expanded', 'false');
+    await page.keyboard.press('Escape');
+    await chevron(page, 2).click();
+    await expect(items(page)).toHaveCount(2);
     await page.evaluate(surface.reload);
-    await expect(chevron(page, 2)).toBeFocused();
-    await page.keyboard.press('Space');
+    await expect(chevron(page, 2)).toHaveAttribute('aria-expanded', 'true');
+    await page.keyboard.press('Escape');
     await expect(panel(page)).toHaveCount(0);
     await expect(chevron(page, 2)).toBeFocused();
+    await expect(chevron(page, 2)).toHaveAttribute('aria-expanded', 'false');
+    // The keyboard opens it and leaves it by Tab, back to the chevron.
+    await page.keyboard.press('Enter');
+    await expect(region(page)).toBeFocused();
+    await page.keyboard.press('Shift+Tab');
+    await expect(panel(page)).toHaveCount(0);
+    await expect(chevron(page, 2)).toBeFocused();
+    expect(await underneath(page)).toEqual(before);
+    // A press elsewhere ends it.
+    await page.keyboard.press('Enter');
+    await expect(items(page)).toHaveCount(2);
+    await page.mouse.click(700, 60);                           // the page header's empty middle
+    await expect(panel(page)).toHaveCount(0);
 
     // The rest of the row still opens Details; a transfer that goes takes its list along.
     await chevron(page, 2).click();
@@ -148,15 +193,22 @@ for (const surface of SURFACES) {
   });
 
   test(`${surface.name}: 2,000 files stay bounded, and the last one is reached`, async ({page}) => {
-    await page.setViewportSize({width: 1280, height: 800});
+    await page.setViewportSize({width: 1280, height: 1400});
     const {state, errors} = await open(page, surface, [row(1, 2000), row(2, 3)]);
+    const before = await underneath(page);
+    await chevron(page, 2).click();
+    await expect(items(page)).toHaveCount(3);
+    expect(await underneath(page)).toEqual(before);            // three files or two thousand: the table is the same
     await chevron(page, 1).click();
     await expect(items(page)).toHaveCount(60);
+    expect(await underneath(page)).toEqual(before);
+    state.reads.length = 0;
     await region(page).focus();
     await page.keyboard.press('End');
     const last = items(page).filter({hasText: 'file-1-1999.bin'});
     await expect(last).toBeInViewport();
     await expect(last).toHaveAttribute('aria-posinset', '2000');
+    expect(await underneath(page)).toEqual(before);
     await region(page).evaluate(node => { node.scrollTop = 1000 * node.querySelector('li').offsetHeight; });
     await expect(items(page).filter({hasText: 'file-1-1002.bin'})).toBeInViewport();
     expect(await items(page).count()).toBeLessThanOrEqual(60);
@@ -181,14 +233,14 @@ for (const surface of SURFACES) {
     // An answer for a list closed meanwhile draws nothing in the next one.
     await chevron(page, 1).click();
     state.delay = 400;
-    await chevron(page, 1).click();
     await chevron(page, 2).click();
-    await expect(items(page)).toHaveCount(3);
+    await chevron(page, 1).click();
+    await expect(items(page)).toHaveCount(60);
     await page.waitForTimeout(500);                            // the first answer has come by now
-    await expect(items(page).first()).toContainText('file-2-0.bin');
+    await expect(items(page).first()).toContainText('file-1-0.bin');
     state.delay = 0;
     // Closed: live changes ask for nothing.
-    await chevron(page, 2).click();
+    await chevron(page, 1).click();
     const closed = state.reads.length;
     await burst();
     await page.waitForTimeout(2200);                           // longer than the refresh interval
@@ -223,17 +275,20 @@ for (const surface of SURFACES) {
     await burst();
     await asked;
     await go('help');
+    await expect(panel(page)).toHaveCount(0);                  // another page ends it
     await burst();
     await page.waitForTimeout(2300);                           // the answer, and the refresh interval, are over
     expect(state.reads.length).toBe(before + 1);
-    await expect(items(page).first()).not.toContainText('overtaken.bin');
-    // Back: what it missed, once.
+    await expect(panel(page)).toHaveCount(0);
+    // Back: closed, and opened again it reads what is so now.
     state.delay = 0;
     state.first[1] = {filename: 'current.bin'};
     await go(surface.view);
+    await expect(chevron(page, 1)).toHaveAttribute('aria-expanded', 'false');
+    await chevron(page, 1).click();
     await expect(items(page).first()).toContainText('current.bin');
 
-    // Left within a scroll's own pause: no read for it; back, it stands there and reads that page.
+    // Left within a scroll's own pause: no read for it.
     const settled = state.reads.length;
     await region(page).evaluate(async (node, name) => {
       node.scrollTop = 1000 * node.querySelector('li').offsetHeight;
@@ -243,6 +298,9 @@ for (const surface of SURFACES) {
     await page.waitForTimeout(300);                            // twice the pause
     expect(state.reads.length).toBe(settled);
     await go(surface.view);
+    await chevron(page, 1).click();
+    await expect(items(page)).toHaveCount(60);
+    await region(page).evaluate(node => { node.scrollTop = 1000 * node.querySelector('li').offsetHeight; });
     await expect(items(page).filter({hasText: 'file-1-1002.bin'})).toBeInViewport();
 
     // A hidden window reads nothing until it is shown.
@@ -260,11 +318,12 @@ for (const surface of SURFACES) {
 
     // Rows an owner puts back from their markup bring no second list.
     await page.evaluate(id => {
-      const body = document.getElementById(id), keep = window.DPFileLists.hold(body);
+      const body = document.getElementById(id);
       body.innerHTML = body.innerHTML;
-      keep();
+      document.dispatchEvent(new CustomEvent(id === 't-tbody' ? 'downloadpulse:downloads-rendered' : 'downloadpulse:dashboard-recent-rendered'));
     }, surface.body);
     await expect(panel(page)).toHaveCount(1);
+    await expect(chevron(page, 1)).toHaveAttribute('aria-expanded', 'true');
     await expect(items(page).filter({hasText: 'file-1-1002.bin'})).toBeInViewport();
 
     // Another session, a refusal, and an emptied table each end it.
@@ -295,26 +354,27 @@ for (const surface of SURFACES) {
     const fits = async () => {
       const facts = await page.evaluate(id => {
         const at = node => node.getBoundingClientRect(), body = document.getElementById(id);
-        const row = body.querySelector('tr[data-torrent-id]'), box = at(body.querySelector('.dp-files'));
+        const row = body.querySelector('tr[data-torrent-id]'), menu = at(document.querySelector('.dp-files-menu')), box = at(document.querySelector('.dp-files'));
         const toggle = at(row.querySelector('.dp-files-toggle')), name = at(row.querySelector('.t-name')), cell = at(row.cells[0]);
-        const parts = [...body.querySelector('.dp-files-list li:nth-child(2)').children].map(at);
-        const table = at(body.closest('table'));
+        const parts = [...document.querySelector('.dp-files-list li:nth-child(2)').children].map(at);
+        const names = [...document.querySelectorAll('.dp-files-name')].map(node => at(node).width);
         const inside = (a, b) => a.left >= b.left - 1 && a.right <= b.right + 1;
-        return {page: document.documentElement.scrollWidth - innerWidth, box: inside(box, {left: 0, right: innerWidth}) && inside(box, table),
-          parts: parts.every(part => inside(part, box) && part.width > 0), toggle: inside(toggle, cell),
+        return {page: document.documentElement.scrollWidth - innerWidth, box: inside(menu, {left: 0, right: innerWidth}) && inside(box, menu) && menu.top >= 0 && menu.bottom <= innerHeight,
+          parts: parts.every(part => inside(part, box) && part.width > 0), names: Math.min(...names) >= 90, toggle: inside(toggle, cell),
           after: getComputedStyle(row).direction === 'rtl' ? toggle.right <= name.left + 1 : toggle.left >= name.right - 1,
           overlap: parts.some((part, index) => parts.slice(index + 1).some(other =>
             part.left < other.right - 1 && other.left < part.right - 1))};
       }, surface.body);
-      expect(facts).toEqual({page: expect.any(Number), box: true, parts: true, toggle: true, after: true, overlap: false});
+      expect(facts).toEqual({page: expect.any(Number), box: true, parts: true, names: true, toggle: true, after: true, overlap: false});
       expect(facts.page).toBeLessThanOrEqual(0);
     };
     await fits();
     const reads = state.reads.length;
     await showLocale(page, 'ar');
     await expect(items(page)).toHaveCount(20);
-    expect(await chevron(page, 1).getAttribute('aria-label')).toBe(await region(page).getAttribute('aria-label'));
-    expect(await region(page).getAttribute('aria-label')).not.toContain('Files');
+    const named = await chevron(page, 1).getAttribute('aria-label');
+    expect(named).not.toContain('Files');
+    await expect(region(page)).toHaveAccessibleName(named);
     await fits();
     await shot(page, 'rtl-780');
     await page.setViewportSize({width: 320, height: 640});
@@ -326,5 +386,87 @@ for (const surface of SURFACES) {
     await fits();
     await shot(page, 'ltr-320');
     expect(state.reads.length).toBe(reads);                    // the same files in other words: nothing asked
+  });
+
+  test(`${surface.name}: a file's status explains itself above the list, as in Details, and does nothing to the row`, async ({page}) => {
+    await page.setViewportSize({width: 1440, height: 900});
+    const {state, errors} = await open(page, surface, [row(1, 6)]);
+    state.first[1] = {status: 'error', presentation_status: 'requires_attention', presentation_label: 'Requires attention',
+      presentation_badge_status: 'error', quiescence_reason: 'recovery_exhausted', progress: 12};
+    await chevron(page, 1).click();
+    await expect(items(page)).toHaveCount(6);
+    const tip = page.locator('#dp-tooltip'), mark = items(page).first().locator('.badge');
+    await mark.hover();
+    await expect(tip).toBeVisible();
+    await expect(tip).toHaveText(SAYS.exhausted);
+    // Drawn over the panel: what is at the tooltip's own middle is the tooltip.
+    expect(await tip.evaluate(node => { const box = node.getBoundingClientRect(); node.style.pointerEvents = 'auto';
+      return node.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)); })).toBe(true);
+    await shot(page, 'badge-explained');
+    await page.mouse.move(2, 2);
+    await expect(tip).toBeHidden();
+    // The keyboard reaches it; the first Escape is the explanation's, the second the list's.
+    await region(page).focus();
+    await page.keyboard.press('Tab');
+    await expect(mark).toBeFocused();
+    await expect(tip).toHaveText(SAYS.exhausted);
+    await page.evaluate(() => document.dispatchEvent(new CustomEvent('downloadpulse:execution-activity-changed')));
+    const reads = state.reads.length;
+    state.first[1] = {...state.first[1], progress: 13};
+    await expect.poll(() => state.reads.length, {timeout: 6000}).toBe(reads + 1);
+    await expect(items(page).first()).toContainText('13%');
+    await expect(mark).toBeFocused();                          // drawn again, it keeps the keyboard
+    await page.keyboard.press('Escape');
+    await expect(tip).toBeHidden();
+    await expect(panel(page)).toHaveCount(1);
+    await page.keyboard.press('Escape');
+    await expect(panel(page)).toHaveCount(0);
+    // A finished file says so on hover and is no stop for the keyboard.
+    state.first[1] = {};
+    await chevron(page, 1).click();
+    await expect(items(page).first().locator('.badge')).toHaveAttribute('data-dp-status', 'completed');
+    await expect(items(page).first().locator('.badge')).not.toHaveAttribute('tabindex', /.*/);
+    await items(page).first().locator('.badge').hover();
+    await expect(tip).toHaveText(SAYS.completed);
+    await items(page).first().locator('.badge').click();
+    expect(state.details).toBe(0);
+    expect(errors).toEqual([]);
+  });
+
+  test(`${surface.name}: near the window's end it opens above, and it goes with a chevron scrolled out of the table`, async ({page}) => {
+    await page.setViewportSize({width: 1280, height: 800});
+    const {errors} = await open(page, surface, Array.from({length: 40}, (_, index) => row(index + 1, 20)));
+    // The last chevron the table shows whole, and one far enough down that both sides are possible.
+    const lowest = await page.evaluate(id => {
+      const frame = document.getElementById(id).closest('table').parentElement.getBoundingClientRect();
+      const seen = [...document.querySelectorAll(`#${id} .dp-files-toggle`)].filter(node =>
+        node.getBoundingClientRect().bottom < Math.min(frame.bottom, innerHeight) - 4);
+      return seen.at(-1).closest('tr').dataset.torrentId;
+    }, surface.body);
+    const before = await underneath(page);
+    await chevron(page, lowest).click();
+    await expect(items(page)).toHaveCount(20);
+    expect(await placed(page, lowest)).toEqual({inside: true, side: 'above'});
+    expect(await underneath(page)).toEqual(before);
+    await shot(page, 'above');
+    // The window resized: still beside its name, whole in the window.
+    await page.setViewportSize({width: 1000, height: 780});
+    if (await panel(page).count()) expect((await placed(page, lowest)).inside).toBe(true);
+    await page.keyboard.press('Escape');
+    // The table scrolled: the list follows its name, and ends once that is out of sight.
+    await page.setViewportSize({width: 1280, height: 420});
+    await page.evaluate(surface.reload);
+    await chevron(page, 1).scrollIntoViewIfNeeded();
+    await chevron(page, 1).click();
+    await expect(panel(page)).toHaveCount(1);
+    const away = await page.evaluate(id => {
+      let node = document.getElementById(id).closest('table');
+      while (node && !(node.scrollHeight > node.clientHeight + 200 && /auto|scroll/.test(getComputedStyle(node).overflowY))) node = node.parentElement;
+      (node || document.scrollingElement).scrollTop += 2000;
+      return (node || document.scrollingElement).scrollTop;
+    }, surface.body);
+    expect(away).toBeGreaterThan(100);
+    await expect(panel(page)).toHaveCount(0);
+    expect(errors).toEqual([]);
   });
 }

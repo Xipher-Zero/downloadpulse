@@ -15,6 +15,7 @@ on:
       - '1.0.17'
       - '1.0.18'
       - '1.0.19'
+      - '1.0.20'
       - 'staging/**'
   # The reduced hotfix lane (docs/RELEASE_PROCESS.md, "Reduced hotfix lane"): only this explicit
   # dispatch, from a 1.0.<n> release branch, qualifies the amd64-only hotfix

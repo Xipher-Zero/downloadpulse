@@ -1,12 +1,20 @@
-/* A transfer's files, in place (window.DPFileLists): the one owner of the
- * chevron after a multi-file transfer's name and of the read-only list it opens
- * beneath the row, for Downloads and the Dashboard's Download Activity alike.
+/* A transfer's files, floating over the list (window.DPFileLists): the one owner
+ * of the chevron after a multi-file transfer's name and of the read-only list it
+ * opens beside that name, for Downloads and the Dashboard's Download Activity alike.
  *
  * The chevron shows only for more than one ACTUAL file (the server's
  * actual_file_count: never links, mirrors, aliases or associations). The list
- * is a table row of its own without data-torrent-id, so nothing that counts,
- * measures, orders, selects or drags transfers ever sees it. One is open in
- * each table, known by its transfer's id. It acts on nothing; Details does.
+ * is a body-level panel in the shared menu material (.dp-dropdown-menu), as the
+ * provider picker's: no row is added, moved or resized for it, and nothing
+ * behind it scrolls. One is open at a time, known by its table and its
+ * transfer's id, never by a row's element: rows drawn anew keep it. It acts on
+ * nothing; Details does. A file's badge says what Details' own says
+ * (DPDetailCandidates.statusExplained).
+ *
+ * It closes on Escape, a press or focus elsewhere, its chevron again, another
+ * page, its chevron gone or scrolled out of its table, a refused read, and
+ * another session. While open, a desktop window hidden in the tray is kept
+ * (DPWindowState), as with the picker.
  *
  * Bounds: one page of PAGE files is held and drawn, whatever the transfer's
  * size, and scrolling asks for the page it needs, at most once every
@@ -14,75 +22,108 @@
  * open, live changes re-read that page at most once every REFRESH_MS.
  *
  * Lifecycle: only a list that is shown reads or draws. Closed, its read and
- * timers end. Left -- another page, a hidden window, its rows replaced -- they
- * end too, and it reads again once shown. A list whose transfer is gone, or
- * that this reader may no longer read, closes. An answer that was overtaken by
- * any of these draws nothing. */
+ * timers end; in a hidden window they end too, and it reads again once shown.
+ * An answer that was overtaken by any of these draws nothing. */
 (function () {
   'use strict';
 
-  const PAGE = 60, EDGE = 12, ROW = 48, SCROLL_MS = 150, REFRESH_MS = 2000;
+  const PAGE = 60, EDGE = 12, ROW = 48, VIEW = 324, SCROLL_MS = 150, REFRESH_MS = 2000;
   const T = (key, values) => window.DPI18n.t(key, values);
-  // The one open list of each table body, by its id.
-  const open = new Map();
+  const BODIES = ['t-tbody', 'dash-tbody'];
+  // The one open list.
+  let open = null;
 
   function toggleMarkup(t) {
     const count = Number(t && t.actual_file_count);
     if (!Number.isInteger(count) || count < 2) return '';
     const label = esc(T('details.files.title_count', {count}));
-    return '<button type="button" class="dp-files-toggle" data-dp-stop="click" aria-expanded="false" aria-label="' +
+    return '<button type="button" class="dp-files-toggle" data-dp-stop="click" aria-haspopup="dialog" aria-expanded="false" data-dp-files="' +
+      count + '" aria-label="' +
       label + '" data-tooltip="' + label + '">' + window.DPIcons.svg('chevronRight') + '</button>';
   }
 
-  const rowOf = state => state.body.querySelector(':scope > tr[data-torrent-id="' + state.id + '"]');
+  const rowOf = state => document.getElementById(state.body)?.querySelector(':scope > tr[data-torrent-id="' + state.id + '"]');
   const toggleOf = state => rowOf(state)?.querySelector('.dp-files-toggle') || null;
   const listOf = state => state.panel.querySelector('.dp-files-list');
-  const shown = state => !state.closed && state.panel.isConnected && !document.hidden &&
-    Boolean(state.body.closest('.view')?.classList.contains('active'));
+  const shown = state => !state.closed && !document.hidden &&
+    Boolean(document.getElementById(state.body)?.closest('.view')?.classList.contains('active'));
   const reader = () => {
     const session = window.downloadPulseAuth?.session?.() || null;
     return session ? [session.account_id, session.role, session.account_generation].join() : '';
   };
 
   function build(body, id) {
-    const state = {body, id, reader: reader(), total: 0, offset: 0, files: null, error: '', reading: null, due: 0,
-      timer: null, pace: null, scroll: 0, changed: false, left: false, closed: false};
-    const panel = document.createElement('tr');
-    panel.className = 'dp-files-row';
-    panel.innerHTML = '<td><div class="dp-files" role="region" tabindex="0"><p class="dp-files-note" role="status"></p>' +
-      '<ul class="dp-files-list" role="list"></ul></div></td>';
+    const state = {body, id, reader: reader(), count: 0, total: 0, offset: 0, files: null, error: '', reading: null, due: 0,
+      timer: null, pace: null, scroll: 0, changed: false, closed: false};
+    const panel = document.createElement('div');
+    panel.className = 'dp-dropdown-menu dp-files-menu';
+    panel.id = 'dp-files-menu';
+    panel.tabIndex = -1;
+    panel.setAttribute('role', 'dialog');
+    panel.setAttribute('aria-modal', 'false');
+    panel.setAttribute('aria-labelledby', 'dp-files-title');
+    panel.innerHTML = '<div class="dp-files-title" id="dp-files-title"></div>' +
+      '<div class="dp-files" role="region" aria-labelledby="dp-files-title" tabindex="0"><p class="dp-files-note" role="status"></p>' +
+      // The progress line's own look is the tables' (dp-downloads-styled-tbody).
+      '<ul class="dp-files-list dp-downloads-styled-tbody" role="list"></ul></div>';
     state.panel = panel;
     state.region = panel.querySelector('.dp-files');
-    state.region.id = 'dp-files-' + body.id;
     state.region.addEventListener('scroll', () => {
       if (!shown(state)) return;
       state.scroll = state.region.scrollTop;
       if (!state.pace) state.pace = setTimeout(() => { state.pace = null; reach(state); }, SCROLL_MS);
     }, {passive: true});
+    panel.addEventListener('keydown', event => { if (event.key === 'Tab') leaveByTab(state, event); });
     return state;
   }
 
-  /* The list stands beneath its transfer's row, across the columns shown. */
+  /* The panel follows its transfer's chevron as drawn now; without one, it closes. */
   function attach(state) {
-    const row = rowOf(state), toggle = toggleOf(state);
-    if (!row || !toggle) { close(state); return false; }
-    if (row.nextElementSibling !== state.panel) row.after(state.panel);
-    fit(state);
+    const toggle = toggleOf(state);
+    if (!toggle) { close(state); return false; }
     toggle.setAttribute('aria-expanded', 'true');
-    toggle.setAttribute('aria-controls', state.region.id);
-    state.region.setAttribute('aria-label', toggle.getAttribute('aria-label'));
-    return true;
+    toggle.setAttribute('aria-controls', state.panel.id);
+    state.count = Number(toggle.dataset.dpFiles);
+    const title = state.panel.firstElementChild, words = toggle.getAttribute('aria-label');
+    if (title.textContent !== words) title.textContent = words;
+    if (!state.panel.isConnected) document.body.append(state.panel);
+    place(state);
+    return !state.closed;
   }
-  /* Across the columns shown, and no taller than its table shows at once
-   * beneath the heading and the row (from 780px the table scrolls within its
-   * card; narrower, the page does, and the style sheet's bound is enough). */
-  function fit(state) {
-    const head = state.body.closest('table').tHead, cells = [...head.querySelectorAll('th')];
-    state.panel.firstElementChild.colSpan = Math.max(1, cells.filter(cell => cell.getClientRects().length).length);
-    const room = window.matchMedia('(min-width: 780px)').matches
-      ? state.body.closest('table').parentElement.clientHeight - head.offsetHeight - (rowOf(state)?.offsetHeight || 0) - 14 : 0;
-    if (room > 0) state.region.style.setProperty('--dp-files-room', Math.max(120, room) + 'px');
-    else state.region.style.removeProperty('--dp-files-room');
+  /* Under the name, from its start; above it where that side has more room. Its
+   * height is its files', at most VIEW and the room there, whatever has been
+   * read yet, so an answer moves nothing. A chevron its table (or the window)
+   * no longer shows has nothing beside it: the panel closes. */
+  function place(state) {
+    const toggle = toggleOf(state);
+    if (!toggle) return;
+    const GAP = 4, MARGIN = 8;
+    const at = toggle.getBoundingClientRect(), middle = (at.top + at.bottom) / 2;
+    const table = toggle.closest('table'), frame = table.parentElement.getBoundingClientRect();
+    const top = Math.max(0, frame.top, table.tHead?.getBoundingClientRect().bottom || 0);
+    if (middle < top || middle > Math.min(window.innerHeight, frame.bottom)) { close(state, {focus: true}); return; }
+    const name = (toggle.closest('.dp-transfer-name-line') || toggle).getBoundingClientRect();
+    const {panel, region} = state;
+    const around = panel.offsetHeight - region.offsetHeight, files = Math.min(VIEW, (state.total || state.count) * ROW);
+    const below = window.innerHeight - MARGIN - GAP - at.bottom, above = at.top - GAP - MARGIN;
+    const up = below < around + files && above > below;
+    region.style.height = Math.min(files, Math.max(ROW, (up ? above : below) - around)) + 'px';
+    const height = panel.offsetHeight, width = panel.offsetWidth;
+    const start = getComputedStyle(panel).direction === 'rtl' ? name.right - width : name.left;
+    panel.style.left = Math.round(Math.max(MARGIN, Math.min(start, window.innerWidth - MARGIN - width))) + 'px';
+    panel.style.top = Math.round(Math.max(MARGIN, Math.min(up ? at.top - GAP - height : at.bottom + GAP,
+      window.innerHeight - MARGIN - height))) + 'px';
+  }
+
+  /* Tab goes from the list to its explained badges and, past either end, back
+   * to the chevron. Files not drawn yet are not an end: the list moves on. */
+  function leaveByTab(state, event) {
+    const stops = [state.region, ...state.region.querySelectorAll('[tabindex="0"]')];
+    const back = event.shiftKey, index = stops.indexOf(document.activeElement);
+    if (index < 0 || (back ? index > 0 : index < stops.length - 1)) return;
+    event.preventDefault();
+    if (!back && state.files && state.offset + state.files.length < state.total) state.region.scrollTop += VIEW;
+    else close(state, {focus: true});
   }
 
   /* Its read and its timers end; a read already answered finds itself overtaken. */
@@ -93,66 +134,54 @@
     state.reading = state.timer = state.pace = null;
   }
 
-  /* Left or back: not shown, everything stops; shown again, it stands where it
-   * was scrolled to and reads what it missed. */
+  /* A hidden window: everything stops; shown again, it reads what it missed. */
   function settle(state) {
     if (!shown(state)) {
       if (state.reading || state.pace || state.timer) state.changed = true;
       stop(state);
-      state.left = true;
       return;
     }
-    if (state.left) {
-      state.left = false;
-      fit(state);
-      state.region.scrollTop = state.scroll;
-      reach(state);
-      if (state.reading) state.changed = false;
-    }
+    reach(state);
+    if (state.reading) state.changed = false;
     if (state.changed) changed(state);
   }
 
-  function close(state) {
-    if (open.get(state.body.id) === state) open.delete(state.body.id);
+  /* focus: back to the chevron, moving nothing, when the panel had it. */
+  function close(state, {focus = false} = {}) {
+    if (state.closed) return;
+    if (open === state) open = null;
     state.closed = true;
     stop(state);
-    const toggle = toggleOf(state);
+    const toggle = toggleOf(state), inside = state.panel.contains(document.activeElement);
     if (toggle) { toggle.setAttribute('aria-expanded', 'false'); toggle.removeAttribute('aria-controls'); }
     state.panel.remove();
+    if (focus && inside) toggle?.focus({preventScroll: true});
   }
 
   function toggle(body, id) {
-    const current = open.get(body.id);
-    if (current) close(current);
-    if (current?.id === id) return;
-    const state = build(body, id);
-    open.set(body.id, state);
+    const current = open;
+    if (current) close(current, {focus: true});
+    if (current?.body === body && current.id === id) return;
+    const state = open = build(body, id);
     if (!attach(state)) return;
     draw(state);
+    state.region.focus({preventScroll: true});
     read(state, 0);
   }
 
-  /* An owner about to draw its rows again: the returned call puts the open list
-   * back under its row, where it was scrolled to and with the focus it or its
-   * chevron had -- or closes it, its transfer no longer shown with files. */
-  function hold(body) {
-    const state = open.get(body?.id);
-    const active = document.activeElement;
-    const inside = state?.panel.contains(active), onChevron = state && active !== null && active === toggleOf(state);
-    if (state && shown(state)) state.scroll = state.region.scrollTop;
-    return () => {
-      // Rows an owner put back from their markup may carry a copy of a list: never the list.
-      for (const copy of body?.querySelectorAll(':scope > .dp-files-row') || []) if (copy !== state?.panel) copy.remove();
-      for (const chevron of body?.querySelectorAll('.dp-files-toggle[aria-expanded="true"]') || []) {
+  /* An owner drew its rows again: the open list goes on beside its transfer's
+   * new chevron, or closes, its transfer no longer shown with files. Rows that
+   * stand for a page still on its way say nothing yet. */
+  function redrawn() {
+    // Rows put back from their markup may say a list is open: only the open one's chevron does.
+    for (const id of BODIES) {
+      for (const chevron of document.getElementById(id)?.querySelectorAll('.dp-files-toggle[aria-expanded="true"]') || []) {
+        if (open && chevron === toggleOf(open)) continue;
         chevron.setAttribute('aria-expanded', 'false');
         chevron.removeAttribute('aria-controls');
       }
-      if (!state || state.closed || !attach(state)) return;
-      state.region.scrollTop = state.scroll;
-      settle(state);
-      if (inside) state.region.focus({preventScroll: true});
-      else if (onChevron) toggleOf(state).focus({preventScroll: true});
-    };
+    }
+    if (open && !('dpPlaceholder' in (document.getElementById(open.body)?.dataset || {}))) attach(open);
   }
 
   function fileMarkup(file) {
@@ -160,7 +189,7 @@
     return '<span class="dp-files-name" dir="auto" data-tooltip-overflow="1" data-tooltip="' + name + '">' + name + '</span>' +
       '<span class="dp-files-progress">' + progress(file.progress, file.presentation_status,
         file.active_execution_progress, file.active_execution_basis, null) + '</span>' +
-      '<span class="dp-files-status">' + badge(file.presentation_status, file) + '</span>';
+      '<span class="dp-files-status">' + badge(file.presentation_status, file, window.DPDetailCandidates.statusExplained(file)) + '</span>';
   }
 
   function draw(state) {
@@ -170,7 +199,8 @@
     note.hidden = !words;
     const files = state.files || [];
     list.style.paddingBlock = state.offset * ROW + 'px ' + Math.max(0, state.total - state.offset - files.length) * ROW + 'px';
-    // A file still drawn keeps its element; only what changed is written.
+    // A file still drawn keeps its element, and a badge its focus; only what changed is written.
+    const focused = list.contains(document.activeElement) ? document.activeElement : null, holder = focused?.closest('li');
     const kept = new Map([...list.children].map(item => [item.dataset.dpFile, item]));
     const items = files.map((file, index) => {
       const key = String(file.id), item = kept.get(key) || document.createElement('li');
@@ -183,6 +213,10 @@
     });
     if (items.length !== list.children.length || items.some((item, index) => list.children[index] !== item)) {
       list.replaceChildren(...items);
+    }
+    if (focused && document.activeElement !== focused) {
+      (focused.isConnected ? focused : holder.isConnected && holder.querySelector('[tabindex="0"]') || state.region)
+        .focus({preventScroll: true});
     }
   }
 
@@ -218,16 +252,16 @@
         {signal: request.signal});
     } catch (error) { failure = error; }
     if (!settled()) return;
-    if (failure ? [401, 403, 404].includes(failure.status) : !page || page.total < 2) { close(state); return; }
+    if (failure ? [401, 403, 404].includes(failure.status) : !page || page.total < 2) { close(state, {focus: true}); return; }
     if (failure) {
       state.error = sanitizeErrorMsg(failure.message);
       draw(state);
     } else {
-      const opening = !state.files;
       Object.assign(state, {total: page.total, offset: page.offset, files: page.files, error: ''});
       if (!page.files.length && offset > 0) { read(state, Math.max(0, page.total - PAGE)); return; }
       draw(state);
-      if (opening) state.region.scrollIntoView({block: 'nearest'});
+      place(state);
+      if (state.closed) return;
       reach(state);
     }
     if (state.changed) changed(state);
@@ -244,28 +278,53 @@
       read(state, state.offset);
     }, Math.max(0, state.due - Date.now()));
   }
-  const everyOpen = act => [...open.values()].forEach(act);
+  const withOpen = act => () => { if (open) act(open); };
+  const within = (state, node) => node instanceof Node && (state.panel.contains(node) || Boolean(toggleOf(state)?.contains(node)));
 
   // The chevron's own click, in either table; its row's action stops at it (data-dp-stop).
   document.addEventListener('click', event => {
     const row = event.target instanceof Element && event.target.closest('.dp-files-toggle')?.closest('tr[data-torrent-id]');
-    if (row) toggle(row.parentElement, Number(row.dataset.torrentId));
+    if (row) toggle(row.parentElement.id, Number(row.dataset.torrentId));
   }, true);
-  document.addEventListener('downloadpulse:execution-activity-changed', () => everyOpen(changed));
-  document.addEventListener('downloadpulse:transfer-updated', event =>
-    everyOpen(state => { if (state.id === Number(event.detail?.transferId)) changed(state); }));
-  // Left, back, or its rows drawn anew (also as an empty or failed list).
-  for (const moment of ['downloadpulse:navigation', 'visibilitychange', 'downloadpulse:downloads-rendered',
-    'downloadpulse:dashboard-recent-rendered']) document.addEventListener(moment, () => everyOpen(settle));
-  // The same files in the new words; nothing is read.
-  document.addEventListener('downloadpulse:locale-changed', () => everyOpen(draw));
+  // A press or focus anywhere else ends it, and stays where it went.
+  for (const elsewhere of ['pointerdown', 'focusin']) {
+    document.addEventListener(elsewhere, event => { if (open && !within(open, event.target)) close(open); }, true);
+  }
+  // The Escape that dismissed an explanation within the list is the explanation's;
+  // one that dismissed the chevron's own tooltip still closes the list.
+  document.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || !open) return;
+    const explained = open.panel.matches(':hover') || listOf(open).contains(document.activeElement);
+    if (explained && window.DPTooltip?.dismissedBy(event)) return;
+    event.preventDefault();
+    close(open, {focus: true});
+  });
+  // The page or the table scrolled (never the list itself), or the window's size changed.
+  window.addEventListener('scroll', event => { if (open && !open.panel.contains(event.target)) place(open); },
+    {passive: true, capture: true});
+  window.addEventListener('resize', withOpen(place), {passive: true});
+
+  document.addEventListener('downloadpulse:execution-activity-changed', withOpen(changed));
+  document.addEventListener('downloadpulse:transfer-updated', event => {
+    if (open && open.id === Number(event.detail?.transferId)) changed(open);
+  });
+  document.addEventListener('visibilitychange', withOpen(settle));
+  document.addEventListener('downloadpulse:navigation', withOpen(state => close(state)));
+  for (const drawn of ['downloadpulse:downloads-rendered', 'downloadpulse:dashboard-recent-rendered']) {
+    document.addEventListener(drawn, redrawn);
+  }
+  // The same files in the new words, once the rows are drawn in them; nothing is read.
+  document.addEventListener('downloadpulse:locale-changed', () => queueMicrotask(() => {
+    redrawn();
+    if (open) draw(open);
+  }));
   // Another reader, or none: what the last one was shown goes.
-  document.addEventListener('downloadpulse:session-changed', () => everyOpen(state => {
+  document.addEventListener('downloadpulse:session-changed', withOpen(state => {
     const now = reader();
     if (state.reader && now !== state.reader) close(state);
     else state.reader = now;
   }));
-  window.addEventListener('resize', () => everyOpen(fit), {passive: true});
+  window.DPWindowState?.register('file-list', {releasable: () => !open});
 
-  window.DPFileLists = Object.freeze({toggleMarkup, hold});
+  window.DPFileLists = Object.freeze({toggleMarkup});
 })();
