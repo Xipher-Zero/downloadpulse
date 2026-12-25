@@ -735,3 +735,18 @@ def test_every_interpreter_the_application_starts_writes_no_bytecode():
     assert ssh_channel.remote_shell("/py", spec_fd=3, status_fd=4, tunnel_fd=5)[:2] == ["/py", "-B"]
     sandbox = read("backend/executors/media/sandbox.py")
     assert 'return [self.python, "-I", "-B", str(WORKER)]' in sandbox and '"#!{interpreter} -IB\\n' in sandbox
+
+
+def test_nsis_and_its_source_are_fetched_once_for_the_run_from_any_mirror_against_their_pins():
+    """One mirror that does not answer may not fail a run after its installers are built: the shared
+    inputs fetch both files, every later job takes them from there and checks the pin again."""
+    fetch = [(job, step.get("name", "")) for job in JOBS for step in _steps(job) if "fetch-nsis.sh" in step.get("run", "")]
+    assert [job for job, _name in fetch] == ["inputs"]
+    for job in JOBS:
+        for step in _steps(job):
+            for line in step.get("run", "").splitlines():
+                assert not ("curl" in line and "nsis" in line), (job, line)
+    build = _windows_step("The Windows installer, on this runner")["run"]
+    assert 'cp "desktop-inputs/windows-tools/nsis/$name" "$RUNNER_TEMP/$name"; echo "$digest  $RUNNER_TEMP/$name" | sha256sum -c -' in build
+    script = (ROOT / "packaging" / "desktop" / "windows" / "fetch-nsis.sh").read_text(encoding="utf-8")
+    assert "sha256sum -c -" in script and "use_mirror=" in script and "--connect-timeout" in script and "--max-time" in script

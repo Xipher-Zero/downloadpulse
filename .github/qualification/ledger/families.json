@@ -6664,7 +6664,7 @@
     {
       "id": "br-1020-dashboard-refresh-loses-row-focus",
       "title": "Download Activity lost the focus of a row's control when it drew its rows again",
-      "status": "established-product-defect",
+      "status": "corrected",
       "kind": "intermittent",
       "domain": "browser",
       "members": [
@@ -6685,8 +6685,17 @@
         "release-1.0.20/logs/c3-focus.log (RELEASE-016: the new assertion fails on 4a964404, passes corrected)",
         "release-1.0.20/logs/c3-focus-repeat.log (RELEASE-017: 8 of 8)"
       ],
-      "correction": null,
-      "closure": null,
+      "correction": {
+        "commit": "f8da74ac459e194b3ada8b9cbf50be83f646207a",
+        "description": "ui-dashboard-transfer-presentation.js: every drawing of the list returns focus to the same control of the same transfer; its case refreshes on purpose and waits for the list's own answer"
+      },
+      "closure": {
+        "qualification_runs": [
+          "Browser Runtime 51750089431 (f8da74ac, success)"
+        ],
+        "rationale": "The corrected case passed in the first full execution on the corrected commit; it fails on 4a964404 without depending on timing.",
+        "closed_at": "2026-12-25T08:07:58Z"
+      },
       "residual": null,
       "related": [],
       "history": [
@@ -6694,6 +6703,46 @@
           "date": "2026-12-25",
           "status": "established-product-defect",
           "note": "1.0.20 release candidate 4a964404: new family; corrected in the next candidate"
+        },
+        {
+          "date": "2026-12-25",
+          "status": "corrected",
+          "note": "correction f8da74ac, passed in its first full run"
+        }
+      ]
+    },
+    {
+      "id": "job-1020-installer-handover-single-sourceforge-mirror",
+      "title": "A finished installer handover failed because one SourceForge mirror did not answer",
+      "status": "established-test-defect",
+      "kind": "intermittent",
+      "domain": "job",
+      "members": [
+        {
+          "case_id": "job:desktop-artifacts.yml:Installers and their corresponding source (approved commit only; linux)",
+          "signature_id": "sha256:ec0dc0d49f9538cef3bf0ef438b78182d254d512f4c7a89a5b7ae5815e5620c0"
+        }
+      ],
+      "design": "The handover needs NSIS's pinned source, but each of its four jobs, and the Windows build, fetched it separately from one address, with no limit of its own and no other mirror, after everything had been built",
+      "cause": {
+        "classification": "curl exit 28: no connection to cfhcable.dl.sourceforge.net:443 for 133.6 s, on the mirror SourceForge chose for this job. The installer had already matched its checksums; the complete set, fetching the same file in the same run, succeeded",
+        "confidence": "established"
+      },
+      "materiality": "No product effect: every build, test and the complete installer set of run 51750089312 passed. The required workflow was red for a file unrelated to the candidate",
+      "rationale": "The outage is SourceForge's; that one mirror decides the check is the workflow's defect (rsync's source got a second address for the same reason). No other host has the same bytes, so its mirrors are the alternative",
+      "evidence": [
+        "ledger: 51750089312/1",
+        "release-1.0.20/evidence/c3-159985135243.log"
+      ],
+      "correction": null,
+      "closure": null,
+      "residual": "Every mirror being down still stops the run, now before anything is built",
+      "related": [],
+      "history": [
+        {
+          "date": "2026-12-25",
+          "status": "established-test-defect",
+          "note": "1.0.20 release candidate f8da74ac: new family; corrected in the next candidate"
         }
       ]
     }

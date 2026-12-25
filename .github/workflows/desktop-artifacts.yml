@@ -199,6 +199,8 @@ jobs:
             docker build -f "packaging/$recipe/Dockerfile.windows" -o "desktop-inputs/windows-tools/$recipe" .
             cat "desktop-inputs/windows-tools/$recipe/SHA256SUMS"
           done
+      - name: NSIS and its source (packaging/desktop/windows/fetch-nsis.sh; pinned, fetched once for every job)
+        run: bash packaging/desktop/windows/fetch-nsis.sh desktop-inputs/windows-tools/nsis
       - name: Record
         run: |
           { echo "### Shared inputs ($GITHUB_SHA)"; echo '```'
@@ -515,7 +517,7 @@ jobs:
         shell: bash
         run: |
           read -r digest name url < <(grep -E '^[0-9a-f]{64}  nsis-3\.11\.zip ' packaging/desktop/windows/official.sha256)
-          curl -sSfL -o "$RUNNER_TEMP/$name" "$url"; echo "$digest  $RUNNER_TEMP/$name" | sha256sum -c -
+          cp "desktop-inputs/windows-tools/nsis/$name" "$RUNNER_TEMP/$name"; echo "$digest  $RUNNER_TEMP/$name" | sha256sum -c -
           python -c "import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])" "$RUNNER_TEMP/$name" "$RUNNER_TEMP/nsis"
           export MAKENSIS="$RUNNER_TEMP/nsis/nsis-3.11/makensis.exe"
           mkdir -p "$RUNNER_TEMP/prerequisites" desktop-build/windows
@@ -778,8 +780,8 @@ jobs:
           fi
           # NSIS 3.11, whose stub (LZMA module: CPL-1.0) every Windows installer carries.
           mkdir -p "$src/windows-tools/nsis"
-          read -r digest nsis url < <(grep -E '^[0-9a-f]{64}  nsis-3\.11-src\.tar\.bz2 ' packaging/desktop/windows/official.sha256)
-          curl -sSfL -o "$src/windows-tools/nsis/$nsis" "$url"; echo "$digest  $src/windows-tools/nsis/$nsis" | sha256sum -c -
+          read -r digest nsis _ < <(grep -E '^[0-9a-f]{64}  nsis-3\.11-src\.tar\.bz2 ' packaging/desktop/windows/official.sha256)
+          cp "desktop-inputs/windows-tools/nsis/$nsis" "$src/windows-tools/nsis/$nsis"; echo "$digest  $src/windows-tools/nsis/$nsis" | sha256sum -c -
           # The native shell: Neutralino 6.10.0 at its pinned commit, DownloadPulse's patches, how each is built.
           bash packaging/desktop/neutralino/source.sh "$src/neutralino"
           # The Usenet service (SABnzbd) at the image's pin, hash-checked (its macOS patch is in the DownloadPulse archive).
