@@ -120,6 +120,17 @@ def _desktop(monkeypatch, platform, *, flatpak=True, machine=None):
 
 # ── the record ──────────────────────────────────────────────────────────────
 
+@pytest.mark.parametrize("current, latest", [("1.0.20", "1.0.20.1"), ("1.0.20.1", "1.0.21")])
+def test_a_hotfix_is_offered_with_its_installer_and_the_next_release_from_it(monkeypatch, fresh, current, latest):
+    _desktop(monkeypatch, "win32")
+    monkeypatch.setattr(updates, "read_version", lambda: current)
+    monkeypatch.setattr(updates, "_fetch", GitHub((200, '"e1"', _release(f"v{latest}", assets=[
+        _asset(f"DownloadPulse-{latest}-windows-x64.exe", url=f"{BASE}/download/v{latest}/DownloadPulse-{latest}-windows-x64.exe")]))))
+    record, _notes = asyncio.run(updates.refresh())
+    assert (record["latest"], record["update_available"]) == (latest, True)
+    assert record["installer"]["name"] == f"DownloadPulse-{latest}-windows-x64.exe"
+
+
 def test_the_record_is_the_latest_release_and_a_server_has_no_installer(monkeypatch, fresh):
     monkeypatch.setattr(updates, "_fetch", GitHub((200, '"e1"', _release())))
     record, notes = asyncio.run(updates.refresh())

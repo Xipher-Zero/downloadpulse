@@ -28,6 +28,13 @@ def test_runs_on_publication_or_by_hand_for_the_latest_release_only():
     assert "releases/latest" in WORKFLOW and "is not the latest release" in WORKFLOW
 
 
+def test_a_release_and_its_hotfix_are_release_tags_and_nothing_else_is():
+    pattern = re.search(r'\[\[ "\$TAG" =~ (\S+) \]\]', WORKFLOW).group(1)
+    accepted = subprocess.run(["bash", "-c", f'for t in v1.0.20 v1.0.20.1 1.0.20.1 v1.0 v1.0.20h1 v1.0.20.1.1 v1.0.20-rc1; do'
+                               f' [[ "$t" =~ {pattern} ]] && echo "$t"; done; true'], capture_output=True, text=True, check=True).stdout
+    assert accepted.split() == ["v1.0.20", "v1.0.20.1"]
+
+
 def test_the_bundle_is_verified_before_it_is_signed():
     verify = WORKFLOW.index("gh attestation verify")
     assert WORKFLOW.index("sha256sum -c -") < verify < WORKFLOW.index("publish-repo.sh \"$BUNDLE\"")

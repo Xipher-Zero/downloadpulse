@@ -36,7 +36,7 @@ const SAYS = {
 };
 
 async function open(page, surface, rows) {
-  const state = {rows, reads: [], details: 0, delay: 0, fail: false, first: {}, live: 0, most: 0};
+  const state = {rows, reads: [], details: 0, delay: 0, fail: false, first: {}, far: null, live: 0, most: 0};
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.route('https://fonts.googleapis.com/**', route => route.fulfill({status: 200, contentType: 'text/css', body: ''}));
@@ -60,6 +60,7 @@ async function open(page, surface, rows) {
     const total = state.rows.find(item => item.id === id)?.actual_file_count || 0;
     const files = Array.from({length: Math.max(0, Math.min(limit, total - offset))}, (_, index) => file(id, offset + index));
     if (files[0] && state.first[id]) Object.assign(files[0], state.first[id]);
+    if (state.far && files[state.far.index - offset]) Object.assign(files[state.far.index - offset], state.far.fields);
     return route.fulfill({json: {total, offset, files}}).catch(() => {});
   });
   await page.goto('/');
@@ -386,6 +387,71 @@ for (const surface of SURFACES) {
     await fits();
     await shot(page, 'ltr-320');
     expect(state.reads.length).toBe(reads);                    // the same files in other words: nothing asked
+  });
+
+  test(`${surface.name}: it is as wide as its columns, whatever files are drawn, in the page's language`, async ({page}) => {
+    await page.setViewportSize({width: 1440, height: 1000});
+    const {state, errors} = await open(page, surface, [row(1, 2000)]);
+    // The language's longest label is on one file far outside the first page.
+    const longest = status => { state.far = {index: 1500, fields: {status, presentation_status: status,
+      presentation_badge_status: status, presentation_error_category: null, presentation_retry_at: null, progress: 0}}; };
+    const scroll = async index => {
+      await region(page).evaluate((node, at) => { node.scrollTop = at * node.querySelector('li').offsetHeight; }, index);
+      await expect(items(page).filter({hasText: `file-1-${index + 2}.bin`})).toBeInViewport();
+    };
+    const facts = () => page.evaluate(() => {
+      const at = node => node.getBoundingClientRect(), item = document.querySelector('.dp-files-list li[aria-posinset="1501"]');
+      const menu = at(document.querySelector('.dp-files-menu'));
+      if (!item) return {width: menu.width};
+      const [name, progress, status] = [...item.children].map(at), line = at(item), mark = at(item.querySelector('.badge'));
+      const rtl = getComputedStyle(item).direction === 'rtl';
+      return {width: menu.width, name: name.width, progress: progress.width, inside: menu.left >= 0 && menu.right <= innerWidth,
+        whole: mark.left >= status.left - 1 && mark.right <= status.right + 1,
+        before: rtl ? line.right - name.right : name.left - line.left, after: rtl ? mark.left - line.left : line.right - mark.right};
+    });
+    const checked = async () => {
+      const seen = await facts();
+      expect(seen).toMatchObject({inside: true, whole: true});
+      expect(Math.abs(seen.after - seen.before)).toBeLessThanOrEqual(1);  // as much room after the label as before the name
+      return seen;
+    };
+    longest('waiting_for_slot');
+    await chevron(page, 1).click();
+    await expect(items(page)).toHaveCount(60);
+    const {width} = await facts();
+    await shot(page, 'width-first-page');
+    await scroll(1500);
+    const english = await checked();
+    expect(english.width).toBe(width);                         // drawing the longest label changed nothing
+    expect(Math.abs(english.progress - 170)).toBeLessThanOrEqual(1);
+    expect(Math.abs(english.name - 230)).toBeLessThanOrEqual(16);  // a scrollbar's own width is the name's to give
+    await shot(page, 'width-longest');
+    await scroll(0);
+    expect((await facts()).width).toBe(width);
+
+    // A longer language, narrower windows, and right to left.
+    await scroll(1500);
+    await showLocale(page, 'fr');
+    const french = await checked();
+    expect(french.width).toBeGreaterThan(width);
+    await shot(page, 'width-fr');
+    for (const narrower of [780, 600]) {
+      await page.setViewportSize({width: narrower, height: 1000});
+      expect((await checked()).name).toBeGreaterThanOrEqual(90);
+    }
+    await shot(page, 'width-fr-600');
+    // Through a phone's layout and back: the same width again.
+    await page.setViewportSize({width: 480, height: 1000});
+    expect((await facts()).width).toBe(464);
+    await page.setViewportSize({width: 1440, height: 1000});
+    expect((await checked()).width).toBe(french.width);
+    longest('waiting_for_executor');
+    await showLocale(page, 'ar');
+    await page.evaluate(() => document.dispatchEvent(new CustomEvent('downloadpulse:execution-activity-changed')));
+    await expect(items(page).filter({has: page.locator('[data-dp-status="waiting_for_executor"]')})).toHaveCount(1, {timeout: 6000});
+    await checked();
+    await shot(page, 'width-ar');
+    expect(errors).toEqual([]);
   });
 
   test(`${surface.name}: a file's status explains itself above the list, as in Details, and does nothing to the row`, async ({page}) => {

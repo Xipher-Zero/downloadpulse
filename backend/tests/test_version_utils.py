@@ -25,6 +25,14 @@ def test_release_segments_are_zero_padded_for_comparison():
     assert compare_versions("1.0.1", "1.0") == 1
 
 
+def test_a_hotfix_sorts_between_its_release_and_the_next():
+    assert is_version_newer("v1.0.20.1", "1.0.20") is True
+    assert is_version_newer("1.0.20.2", "1.0.20.1") is True
+    assert is_version_newer("1.0.21", "1.0.20.1") is True
+    assert is_version_newer("1.0.20", "1.0.20.1") is False
+    assert parse_version("1.0.20h1") is None        # a name with letters is no version: never published
+
+
 def test_invalid_version_input_fails_closed():
     assert parse_version("unknown") is None
     assert compare_versions("1.0.11", "unknown") is None

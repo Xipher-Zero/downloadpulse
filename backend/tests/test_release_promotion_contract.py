@@ -156,7 +156,8 @@ def test_qualifiers_run_once_on_the_release_branch_never_again_on_its_promotion(
     # event, qualifying branch) -- never a second qualification of the SHA.
     import yaml
 
-    version = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
+    # A hotfix (1.0.20.1) is developed on its release line's branch (1.0.20).
+    line = ".".join((ROOT / "VERSION").read_text(encoding="utf-8").strip().split(".")[:3])
     for name in (
         "tests.yml",
         "browser-runtime.yml",
@@ -167,7 +168,7 @@ def test_qualifiers_run_once_on_the_release_branch_never_again_on_its_promotion(
     ):
         document = yaml.safe_load(_workflow(name))
         push = document.get("on", document.get(True))["push"]
-        assert version in push["branches"], name
+        assert line in push["branches"], name
         assert "main" not in push["branches"], name
         assert "tags" not in push and "tags-ignore" not in push, name
     promotion = yaml.safe_load(_workflow("release-promotion.yml"))

@@ -6776,7 +6776,7 @@
     {
       "id": "br-1020-shell-crossing-read-before-frame",
       "title": "The 779/780px crossing was judged before the browser had made a frame at the new width",
-      "status": "established-test-defect",
+      "status": "corrected",
       "kind": "intermittent",
       "domain": "browser",
       "members": [
@@ -6800,8 +6800,17 @@
         "ledger: 51760610758/1, 50429857819/1",
         "release-1.0.20/logs/c6-crossing.log (RELEASE-024: 12 of 12; fails with the picker's close listener removed)"
       ],
-      "correction": null,
-      "closure": null,
+      "correction": {
+        "commit": "63d48871d552d46d1e74a57150cd0af972f3c97d",
+        "description": "both cases with this shape judge the shell inside the first frame at the new width"
+      },
+      "closure": {
+        "qualification_runs": [
+          "Browser Runtime 51764387419 (63d48871): all 1,972 executed tests passed first time, the two corrected cases included"
+        ],
+        "rationale": "Established mechanism; the corrected cases passed in the first full execution on the corrected commit.",
+        "closed_at": "2026-12-25T09:59:05Z"
+      },
       "residual": null,
       "related": [
         "br-dependency-branch-playwright-166"
@@ -6811,6 +6820,11 @@
           "date": "2026-12-25",
           "status": "established-test-defect",
           "note": "1.0.20 release candidate 48e70a67: new family; corrected in the next candidate"
+        },
+        {
+          "date": "2026-12-25",
+          "status": "corrected",
+          "note": "correction 63d48871, passed in its first full run"
         }
       ]
     }

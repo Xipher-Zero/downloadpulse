@@ -146,6 +146,15 @@ exact SHA must pass every required workflow.
 
 Do not reuse an existing Git tag. Release tags are never deleted or rewritten: a fix after a release is a new version.
 
+**Hotfix versions.** A hotfix of `X.Y.Z` is `X.Y.Z.N` (`1.0.20.1`), on every surface above, in the tag
+(`vX.Y.Z.N`) and in the installers' names. It sorts after `X.Y.Z` and before the next release, so installations
+are offered it, and offered the next release from it. A name with letters (`X.Y.Zh1`) is not a version: an
+update check that meets one offers nothing. It is developed on its release line's branch (`X.Y.Z`), whose
+workflows already run; it needs no branch of its own. Windows's version field holds four numbers: the
+installer script adds a `.0`, and NSIS 3.11 keeps the first four, so it reads `X.Y.Z.0` or `X.Y.Z.N`. macOS shows the version as it is;
+Apple documents three numbers for its two version keys, and no three numbers lie between `X.Y.Z` and the next
+release, so the fourth is kept (DownloadPulse compares versions itself and is not distributed through the App Store).
+
 ## Preferred GitHub operations
 
 Use direct connector primitives whenever they exist:

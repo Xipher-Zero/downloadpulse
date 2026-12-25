@@ -11,6 +11,11 @@
  * nothing; Details does. A file's badge says what Details' own says
  * (DPDetailCandidates.statusExplained).
  *
+ * Its status column is as wide as the longest label a file can have in the
+ * page's language (DPDetailCandidates.fileStatuses), and the panel as its
+ * columns (ui-transfer-files.css). The files read so far never set a width, so
+ * neither scrolling nor a refresh changes one.
+ *
  * It closes on Escape, a press or focus elsewhere, its chevron again, another
  * page, its chevron gone or scrolled out of its table, a refused read, and
  * another session. While open, a desktop window hidden in the tray is kept
@@ -86,9 +91,22 @@
     state.count = Number(toggle.dataset.dpFiles);
     const title = state.panel.firstElementChild, words = toggle.getAttribute('aria-label');
     if (title.textContent !== words) title.textContent = words;
-    if (!state.panel.isConnected) document.body.append(state.panel);
+    if (!state.panel.isConnected) {
+      document.body.append(state.panel);
+      size(state);
+    }
     place(state);
     return !state.closed;
+  }
+  /* The status column's width: every label a file can have, drawn once unseen. */
+  function size(state) {
+    const labels = document.createElement('div');
+    labels.className = 'dp-files-status dp-files-sizer dp-downloads-styled-tbody';   // as in the list
+    labels.setAttribute('aria-hidden', 'true');
+    labels.innerHTML = window.DPDetailCandidates.fileStatuses.map(status => badge(status, {presentation_status: status})).join('');
+    state.panel.append(labels);
+    state.panel.style.setProperty('--dp-files-status-width', Math.ceil(labels.getBoundingClientRect().width) + 'px');
+    labels.remove();
   }
   /* Under the name, from its start; above it where that side has more room. Its
    * height is its files', at most VIEW and the room there, whatever has been
@@ -302,7 +320,10 @@
   // The page or the table scrolled (never the list itself), or the window's size changed.
   window.addEventListener('scroll', event => { if (open && !open.panel.contains(event.target)) place(open); },
     {passive: true, capture: true});
-  window.addEventListener('resize', withOpen(place), {passive: true});
+  const resized = withOpen(state => { size(state); place(state); });
+  window.addEventListener('resize', resized, {passive: true});
+  // A language's own letters may come with their font only once they are drawn.
+  document.fonts?.addEventListener('loadingdone', resized);
 
   document.addEventListener('downloadpulse:execution-activity-changed', withOpen(changed));
   document.addEventListener('downloadpulse:transfer-updated', event => {
@@ -315,6 +336,7 @@
   }
   // The same files in the new words, once the rows are drawn in them; nothing is read.
   document.addEventListener('downloadpulse:locale-changed', () => queueMicrotask(() => {
+    if (open) size(open);
     redrawn();
     if (open) draw(open);
   }));

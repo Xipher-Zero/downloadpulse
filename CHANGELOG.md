@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.0.20.1] — Security Hotfix
+
+### Fixed
+
+- **A download's file list is no wider than it needs to be.** The panel of files beside a download's name had an empty
+  strip after the status. It now ends as close to the status as it starts before the file name, and its width stays
+  the same while you scroll. The longest French status is no longer cut off, nor are the longest Italian and Brazilian
+  Portuguese ones in a narrow window. The reason under a waiting status may be shortened sooner; point at it with the
+  mouse to read all of it.
+
 ## [1.0.20] — Clearer file lists, and website cookies only over an encrypted connection
 
 **Two things to know before you update:**

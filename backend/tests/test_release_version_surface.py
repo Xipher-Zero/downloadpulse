@@ -35,7 +35,8 @@ def test_release_container_metadata_uses_authoritative_version_file() -> None:
     # The guarded set is exactly the qualification set Release Promotion
     # requires, so a branch cannot be opened for development while one of the
     # gates that must pass before promotion silently ignores it.
-    release_branch = read(ROOT / "VERSION").strip()
+    # A fourth part (1.0.20.1) is a hotfix, developed on its release line's branch (1.0.20).
+    release_branch = ".".join(read(ROOT / "VERSION").strip().split(".")[:3])
     for workflow_name in (
         "tests.yml",
         "browser-runtime.yml",

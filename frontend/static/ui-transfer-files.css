@@ -41,10 +41,11 @@
 
 /* The panel: the shared menu's material (.dp-dropdown-menu), the provider
    picker's title. The list scrolls within it; ui-transfer-files.js places it
-   and sets the list's height. */
+   and sets the list's height and the status column's width, that of the longest
+   label in the page's language. The other columns, gaps and edges are 470px. */
 .dp-files-menu {
   box-sizing: border-box;
-  width: min(700px, calc(100vw - 16px));
+  width: min(470px + var(--dp-files-status-width), 100vw - 16px);
   max-height: none;
   padding: 8px;
   overflow: hidden;
@@ -92,7 +93,7 @@
   box-sizing: border-box;
   height: 48px;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 170px) minmax(0, 230px);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 170px) minmax(0, var(--dp-files-status-width));
   align-items: center;
   column-gap: 14px;
   padding: 0 12px;
@@ -114,9 +115,10 @@
 /* A badge's glow shows past its column; what is kept for screen readers alone
    (a narrow window) stays within it. */
 .dp-files-status { position: relative; min-width: 0; overflow: clip; overflow-clip-margin: 14px; }
+.dp-files-sizer { position: absolute; inset-block-start: 0; inset-inline-start: 0; display: grid; justify-items: start; width: max-content; visibility: hidden; }
 @media (max-width: 779px) {
   .dp-files-list > li {
-    grid-template-columns: minmax(0, 1fr) 72px minmax(0, 200px);
+    grid-template-columns: minmax(0, 1fr) 72px minmax(0, var(--dp-files-status-width));
     column-gap: 10px;
     padding: 0 8px;
   }
@@ -125,6 +127,7 @@
 /* A phone: the name has the room. Each badge is its glyph alone, as in the
    compact tables (ui-transfer-contract.css); its words stay its name. */
 @media (max-width: 559px) {
+  .dp-files-menu { width: calc(100vw - 16px); }
   .dp-files-list > li { grid-template-columns: minmax(0, 1fr) 72px auto; }
   .dp-files-status :is(.badge .dp-status-label, .dp-status-reason) {
     position: absolute;

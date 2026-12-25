@@ -36,6 +36,7 @@
     waiting_for_storage: 'details.file_status.waiting_storage', waiting_for_executor: 'details.file_status.waiting_engine',
     input_required: 'details.file_status.input_required', requires_attention: 'details.file_status.attention', failed: 'details.file_status.failed',
   });
+  const FILE_STATUSES = Object.freeze(Object.keys(FILE_STATUS));
   // ... and what it means for the reason the server recorded for this file, where it says more.
   const FILE_REASON = Object.freeze({
     'requires_attention:recovery_exhausted': 'details.file_status.exhausted',
@@ -427,7 +428,7 @@
     // through downloadpulse:detail-rendered, never read or drawn here.
   }
 
-  window.DPDetailCandidates = Object.freeze({rowsMarkup: rows, displayRows: displayRows, statusExplained: statusExplained});
+  window.DPDetailCandidates = Object.freeze({rowsMarkup: rows, displayRows: displayRows, statusExplained: statusExplained, fileStatuses: FILE_STATUSES});
 
   // Candidate styling is loaded through the canonical style.css @import
   // graph, not injected here, so it has one loaded owner.
