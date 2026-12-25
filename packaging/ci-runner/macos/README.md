@@ -18,8 +18,19 @@ files are what the Mac itself enforces. **They are in effect only once installed
 
 - **One job, one clean account.** The runner is started with `--once`. Before each start, with no runner alive, root
   ends every process of the account and its launchd domain, and removes what the account owns in every place
-  `config.json` lists, its crontab and its at jobs. Then it looks again. Whatever is left, or cannot be read, is a
-  failure; so is another user's file in a folder of the account.
+  `config.json` lists. A crontab or at job of the account cannot be there (both tools refuse it) and macOS lets no
+  service remove one: it quarantines, and `clear` from an administrator's terminal removes it. Then it looks again. Whatever is left is a failure; so is
+  another user's file in a folder of the account.
+- **A home for one job.** The account's home, with its work folder, is a disk image that root makes before the job and
+  destroys after it. macOS protects some folders of a home even from root, so a home cannot be emptied reliably.
+  The image is mounted at `/usr/local/dp-runner-job`, and a job learns of its home there from `HOME` alone. The
+  account's record goes on naming `/Users/dprunner`, an empty folder only root can enter, because macOS lets no service
+  mount anything on the home a record names, and once refused a mount above it. A program that asks the record finds no home. Without the image
+  `/usr/local/dp-runner-job` too is an empty folder only root can enter.
+- **What macOS hides from root is not skipped.** An ordinary process of the account is asked whether it can
+  list such a folder or make anything in it. If it can do neither, the folder is passed over. One it can use, or that is
+  its own, must be empty, by the folder's own count. In a folder of the account, something whose very owner root may
+  not read is a failure, except what macOS itself keeps there (`config.json`, "sealed").
 - **Failure means offline.** The marker `/var/db/dp-runner-quarantine` is root's and outlives a restart.
 - **Only what the account owns is removed.** No link is followed, no other volume entered, no folder removed with
   another account's file in it (that is a failure).
@@ -43,7 +54,7 @@ files are what the Mac itself enforces. **They are in effect only once installed
 - **GitHub's job debugger** pauses a job before its first step, this hook included, and takes commands. Who can turn it
   on for a job here is GitHub's to decide.
 - **Within one job** the build trusts its dependencies, as everywhere (they are pinned: `docs/SUPPLY_CHAIN_POLICY.md`).
-- Not looked at: empty folders, permissions and attributes of the folders that stay, shared memory, a disk image that
+- Not looked at: folders macOS itself protects from deletion (their content is), permissions and attributes of the folders that stay, shared memory, a disk image that
   is attached but not mounted, and launchd's list of what the account has disabled. No way from these into a build is known.
 - A flaw in macOS that gives the account root ends all of this.
 - The runner's own logs of past jobs go with each cleaning; GitHub keeps the jobs' logs.
@@ -66,9 +77,9 @@ in `/Library/LaunchDaemons` at the next boot. Until then the runner is offline, 
 1. Stop the present service and move its plist, with copies of `.env` and `.path`, to a folder of root's (0700).
 2. Install the two programs, `admit.sh`, `config.json` and `admission.json` in `/usr/local/dp-runner-supervisor/`.
    Search the whole data volume for what the account owns and can write, and add what `config.json` lacks.
-3. Look before anything is removed: `dp_runner_supervisor.py check` changes nothing and names what is left. A place
-   macOS shows to nobody, root included, is reported as unreadable: take it out of `config.json` only once it is shown
-   that the account cannot write there either. Then `clear`.
+3. Look before anything is removed: `dp_runner_supervisor.py check` changes nothing and names what is left. Empty the
+   old home by hand, once, and make the folder root's (0700); from here on each job has its own. Then `clear`, also once from launchd, because macOS hides
+   more from a service than from an administrator's terminal.
 4. Register the runner again, so that no registration an earlier job could have read still counts. Its new id goes in
    `admission.json`. The three registration files are root's, readable by the account's own group and nobody else.
 5. In the runner's `.env`, `ACTIONS_RUNNER_HOOK_JOB_STARTED=/usr/local/dp-runner-supervisor/admit.sh` is the only
@@ -77,7 +88,7 @@ in `/Library/LaunchDaemons` at the next boot. Until then the runner is offline, 
 7. Prove it on the Mac before relying on it. Above all: a job outside the policy **with a step `if: always()`** runs
    no step at all (an ordinary step would be skipped even without this protection); a release branch's build is
    admitted, passes and leaves nothing; leftovers made by hand are gone before the next start; a hard link to root's
-   file in the account's home quarantines, and that outlives a restart.
+   file in the account's temporary folder quarantines, and that outlives a restart.
 
 **Back** ends with the runner stopped. Loading the old service again brings its lesser protection back and is a
 decision of its own, never made while the quarantine marker exists.

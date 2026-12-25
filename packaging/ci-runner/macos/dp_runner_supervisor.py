@@ -4,10 +4,13 @@
 Run by launchd as root (net.downloadpulse.ci-runner.plist); it, its configuration and everything it starts are
 root's and not writable by the runner account. It repeats:
 
-  1. clean:   with no runner alive, end every process of the runner account and its launchd domain, and remove
-              what the account owns in the places it can write (config.json, "places"), its crontab and its at jobs;
-  2. verify:  look again. Anything of the account's still there, or anything that could not be read, is a failure;
-  3. admit:   start the runner for one job (Runner.Listener run --once) as the account, and wait for it to end.
+  1. clean:   with no runner alive, end every process of the runner account and its launchd domain, destroy its home
+              (a disk image made for one job), and remove what the account owns in the other places it can write
+              (config.json, "places"), its crontab and its at jobs;
+  2. verify:  look again. Anything of the account's still there is a failure, and so is a folder macOS hides even
+              from root, unless the account is shown to have no use of it either;
+  3. admit:   make an empty home, start the runner for one job (Runner.Listener run --once) as the account, and wait
+              for it to end.
 
 A failure to clean or verify, or a runner not set up to ask admit.sh, writes the quarantine marker (root's) and starts
 nothing more: the runner stays offline until an administrator has looked and `clear` has cleaned and verified again.
@@ -22,9 +25,11 @@ Written for macOS's own /usr/bin/python3 (3.9). README.md beside this file has t
 """
 from __future__ import annotations
 
+import errno
 import fcntl
 import json
 import os
+import plistlib
 import pwd
 import signal
 import stat
@@ -37,9 +42,26 @@ CONFIG = Path("/usr/local/dp-runner-supervisor/config.json")
 KILL_PASSES = 10          # bounded: an account that keeps starting processes is a failure, not a wait
 KILL_PAUSE_SECONDS = 0.5
 RESTART_PAUSE_SECONDS = 30
+DETACH_TRIES, DETACH_PAUSE_SECONDS = 5, 2
 WATCH_SECONDS = 1
 HOOKS = "ACTIONS_RUNNER_HOOK_"
 LOCKS = stat.UF_IMMUTABLE | stat.UF_APPEND | stat.UF_NOUNLINK
+DENIED, GONE = (errno.EPERM, errno.EACCES), errno.ENOENT
+# Asked as the account, of folders root may not look into: what could a job do there? Prints {path: [error or 0, ...]}.
+ASK = """
+import json, os, sys
+def tried(act):
+    try: act()
+    except OSError as error: return error.errno
+    return 0
+def made(path):
+    os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)); tried(lambda: os.unlink(path))
+def folder(path):
+    os.mkdir(path); tried(lambda: os.rmdir(path))
+name = "/dp-ask-" + os.urandom(8).hex()
+print(json.dumps({path: [tried(lambda: os.listdir(path)), tried(lambda: made(path + name)), tried(lambda: folder(path + name))]
+                  for path in json.load(sys.stdin)}))
+"""
 
 
 class Unclean(Exception):
@@ -68,8 +90,11 @@ def load_config(path: Path) -> dict:
     config = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(config["uid"], int) or config["uid"] < 500:
         raise Unclean("the configured account is not an ordinary one")
-    if pwd.getpwuid(config["uid"]).pw_name != config["account"]:
+    record = pwd.getpwuid(config["uid"])
+    if record.pw_name != config["account"]:
         raise Unclean(f"user {config['uid']} is not {config['account']}")
+    if record.pw_dir != config["record_home"]:
+        raise Unclean(f"the account's home on record is {record.pw_dir}, not {config['record_home']}")
     return config
 
 
@@ -122,13 +147,15 @@ def end_processes(uid: int) -> None:
 
 # -- what the account has left ----------------------------------------------------------------------------------
 
-def entries(place: dict, uid: int) -> list[tuple[str, bool, bool]]:
+def entries(place: dict, uid: int, hidden: list[str] | None = None, sealed: list[str] | None = None) -> list[tuple[str, bool, bool]]:
     """(path, is a folder, stays) of everything the account owns within one place and the place itself, deepest first.
 
     Never through a link, never onto another volume. "keep" is how many levels of folders at the top stay (the
-    place itself is 0). A place that does not exist holds nothing; one that cannot be read is a failure. So is
-    another user's entry in a folder of the account: only the account can have put it there (a hard link keeps its
-    file's owner), a build may read it, and it is not ours to delete."""
+    place itself is 0); so does a folder macOS itself protects from deletion, by a flag only root can set. A place
+    that does not exist holds nothing. What macOS lets nobody read goes on the list ``hidden``, for usable() to judge;
+    without that list it is a failure, and so is an entry in a folder of the account whose very owner cannot be read,
+    unless its name is ``sealed`` (config.json: macOS's own). So is another user's entry in a folder of the account: only the account can have
+    put it there (a hard link keeps its file's owner), a build may read it, and it is not ours to delete."""
     top, keep = place["path"], place.get("keep", 0)
     try:
         facts = os.lstat(top)
@@ -139,11 +166,28 @@ def entries(place: dict, uid: int) -> list[tuple[str, bool, bool]]:
     found, volume = [], facts.st_dev
     its_own = facts.st_uid == uid
 
-    def look(folder: str, depth: int, its_own: bool) -> None:
-        with os.scandir(folder) as listing:
+    def unseen(path: str, error: OSError) -> bool:
+        if hidden is None or error.errno not in DENIED:
+            raise error
+        hidden.append(path)
+        return False
+
+    def look(folder: str, depth: int, its_own: bool) -> bool:
+        """False: the folder is hidden. Nobody can remove it either."""
+        try:
+            listing = os.scandir(folder)
+        except PermissionError as error:
+            return unseen(folder, error)
+        with listing:
             for entry in listing:
                 try:
-                    facts = entry.stat(follow_symlinks=False)
+                    try:
+                        facts = entry.stat(follow_symlinks=False)
+                    except PermissionError as error:
+                        if its_own and entry.name not in (sealed or []):
+                            raise Unclean(f"nobody may see what this is, in the account's folder: {entry.path}") from error
+                        unseen(entry.path, error)
+                        continue
                     inside = stat.S_ISDIR(facts.st_mode)
                     if its_own and facts.st_uid != uid:
                         raise Unclean(f"another user's entry in the account's folder: {entry.path}")
@@ -151,12 +195,14 @@ def entries(place: dict, uid: int) -> list[tuple[str, bool, bool]]:
                         if facts.st_uid == uid:
                             raise Unclean(f"a volume of the account is mounted at {entry.path}")
                         continue
-                    if inside:
-                        look(entry.path, depth + 1, facts.st_uid == uid)
+                    if inside and not look(entry.path, depth + 1, facts.st_uid == uid):
+                        continue
                 except FileNotFoundError:             # another user's file, gone meanwhile: nothing is left of it
                     continue
                 if facts.st_uid == uid:
-                    found.append((entry.path, inside, inside and depth + 1 <= keep))
+                    kept = depth + 1 <= keep or getattr(facts, "st_flags", 0) & stat.SF_NOUNLINK
+                    found.append((entry.path, inside, inside and bool(kept)))
+        return True
 
     try:
         look(top, 0, its_own)
@@ -165,16 +211,44 @@ def entries(place: dict, uid: int) -> list[tuple[str, bool, bool]]:
     return found + ([(top, True, True)] if its_own else [])
 
 
-def owned(place: dict, uid: int) -> list[tuple[str, bool]]:
+def owned(place: dict, uid: int, hidden: list[str] | None = None, sealed: list[str] | None = None) -> list[tuple[str, bool]]:
     """What must go: every entry that does not stay."""
-    return [(path, folder) for path, folder, stays in entries(place, uid) if not stays]
+    return [(path, folder) for path, folder, stays in entries(place, uid, hidden, sealed) if not stays]
 
 
-def unlock(place: dict, uid: int) -> None:
+def empty(facts: os.stat_result) -> bool:
+    """An empty folder by APFS's own count, which can be read where the names cannot."""
+    return facts.st_nlink == 2 and facts.st_size == 64
+
+
+def usable(config: dict, hidden: list[str]) -> list[str]:
+    """The hidden folders where a job may have left something. None are, if the account can neither list them nor
+    make anything there; one it can use, or that is its own, must be empty. The account has no process alive but this one."""
+    if not hidden:
+        return []
+    asked = subprocess.run([sys.executable, "-I", "-c", ASK], input=json.dumps(hidden), capture_output=True, text=True, cwd="/",
+                           env={"PATH": "/usr/bin:/bin"}, timeout=120, **identity(config))
+    if asked.returncode != 0:
+        raise Unclean(f"the hidden folders could not be asked about: {asked.stderr[-200:]}")
+    answers, left = json.loads(asked.stdout), []
+    for path in hidden:
+        closed = all(answer in (*DENIED, GONE) for answer in answers[path])
+        try:
+            facts = os.lstat(path)
+        except FileNotFoundError:
+            continue
+        except PermissionError:
+            facts = None
+        if not closed and (facts is None or not empty(facts)) or facts is not None and facts.st_uid == config["uid"] and not empty(facts):
+            left.append(f"{path} (hidden)")
+    return left
+
+
+def unlock(place: dict, uid: int, hidden: list[str] | None = None, sealed: list[str] | None = None) -> None:
     """The account may have locked its files and folders against deletion; a locked folder protects what is in it.
     Only those locks are lifted: other flags are macOS's own, also on folders that stay."""
     if hasattr(os, "lchflags"):
-        for path, _folder, _stays in reversed(entries(place, uid)):
+        for path, _folder, _stays in reversed(entries(place, uid, hidden, sealed)):
             flags = os.lstat(path).st_flags
             if flags & LOCKS:
                 os.lchflags(path, flags & ~LOCKS)
@@ -206,6 +280,83 @@ def identity(config: dict) -> dict:
     return {"user": config["uid"], "group": config["gid"], "extra_groups": os.getgrouplist(config["account"], config["gid"])}
 
 
+# -- the account's home: a disk image for one job -------------------------------------------------------------------
+
+def attached(config: dict) -> list[str]:
+    """The devices of the home's image. A volume can be unmounted and its image still be there to mount again."""
+    ran = subprocess.run(["/usr/bin/hdiutil", "info", "-plist"], stdin=subprocess.DEVNULL, capture_output=True, timeout=120)
+    if ran.returncode != 0:
+        raise Unclean("the attached disk images could not be read")
+    image, devices = os.path.realpath(config["home_image"]), []
+    for one in plistlib.loads(ran.stdout)["images"]:
+        if os.path.realpath(one.get("image-path", "")) == image:
+            names = [entity["dev-entry"] for entity in one.get("system-entities", []) if "dev-entry" in entity]
+            if not names:
+                raise Unclean("the last job's home is attached without a device")
+            devices.append(min(names, key=lambda name: (len(name), name)))
+    return devices
+
+
+def disk(*arguments: str) -> None:
+    ran = subprocess.run(["/usr/bin/hdiutil", *arguments], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120)
+    if ran.returncode != 0:
+        raise Unclean(f"hdiutil {arguments[0]}: {ran.stderr.strip()[-200:]}")
+
+
+def destroy_home(config: dict) -> None:
+    """Both paths are root's to choose and lie in root's folders; the account can only have mounted more on top."""
+    volume, image = config["home_volume"], config["home_image"]
+    for attempt in range(DETACH_TRIES):
+        there = attached(config) or [volume] * os.path.ismount(volume)
+        if not there:
+            break
+        if attempt:
+            time.sleep(DETACH_PAUSE_SECONDS)              # "busy" passes
+        for one in there:
+            try:
+                disk("detach", "-force", one)
+            except (Unclean, subprocess.TimeoutExpired) as error:
+                log(f"not yet: {error}")
+    if attached(config) or os.path.ismount(volume):
+        raise Unclean("the last job's home could not be detached")
+    if os.path.lexists(image):
+        os.unlink(image)
+    # What is left is the mount point. Nobody but root enters it, so without its image the account has no home.
+    if not os.path.lexists(volume):
+        os.mkdir(volume, 0o700)
+    if not stat.S_ISDIR(os.lstat(volume).st_mode):
+        raise Unclean(f"{volume} is not a folder")
+    os.chown(volume, 0, 0)
+    os.chmod(volume, 0o700)
+    if os.listdir(volume):
+        raise Unclean(f"{volume} is not empty without its image")
+
+
+def closed(folder: str) -> bool:
+    if not os.path.lexists(folder):
+        return True
+    facts = os.lstat(folder)
+    return stat.S_ISDIR(facts.st_mode) and facts.st_uid == 0 and not facts.st_mode & 0o077
+
+
+def make_home(config: dict) -> None:
+    """The job learns of this home from HOME alone. macOS lets no service mount anything on the home an account's
+    record names, and once refused a mount above it, so the record names an empty folder that only root can enter."""
+    volume, image = config["home_volume"], config["home_image"]
+    disk("create", "-size", f"{config['home_gigabytes']}g", "-type", "SPARSE", "-fs", "APFS", "-volname", config["account"], image)
+    os.chmod(image, 0o600)
+    disk("attach", "-nobrowse", "-owners", "on", "-mountpoint", volume, image)
+    if not os.path.ismount(volume):
+        raise Unclean("the new home is not mounted")
+    os.chown(volume, 0, 0)
+    os.chmod(volume, 0o755)
+    for folder in (config["home"], config["work"]):
+        os.mkdir(folder, 0o700)
+        os.chown(folder, config["uid"], config["gid"])
+    if not os.path.ismount(volume):
+        raise Unclean("the new home did not stay mounted")
+
+
 def clean(config: dict) -> None:
     uid = config["uid"]
     # As the account, never as root: a volume's name is the account's to choose, and could name another user's.
@@ -216,11 +367,12 @@ def clean(config: dict) -> None:
         except subprocess.TimeoutExpired:
             pass                                          # still there: verify says so
     end_processes(uid)
+    destroy_home(config)
     for path in scheduled(config):
         remove(path, False)
     for place in config["places"]:
-        unlock(place, uid)
-        for path, folder in owned(place, uid):
+        unlock(place, uid, [], config["sealed"])                            # verify judges what is hidden
+        for path, folder in owned(place, uid, [], config["sealed"]):
             try:
                 remove(path, folder)
             except OSError as error:
@@ -233,8 +385,13 @@ def verify(config: dict) -> None:
     left = [f"process {pid}" for pid in processes(uid)]
     left += [f"volume {volume}" for volume in mounts(config["account"])]
     left += scheduled(config)
+    if attached(config) or os.path.ismount(config["home_volume"]) or os.path.lexists(config["home_image"]):
+        left.append("the last job's home")
+    left += [f"{folder} (open to others than root)" for folder in (config["home_volume"], config["record_home"]) if not closed(folder)]
+    hidden: list[str] = []
     for place in config["places"]:
-        left += [path for path, _folder in owned(place, uid)]
+        left += [path for path, _folder in owned(place, uid, hidden, config["sealed"])]
+    left += usable(config, hidden)
     left += [f"process {pid}" for pid in processes(uid)]  # again: none came while the files were looked at
     if left:
         raise Unclean(f"{len(left)} left behind: " + ", ".join(left[:20]))
@@ -256,8 +413,6 @@ def one_job(config: dict) -> int:
     home = config["home"]
     environment = {"HOME": home, "USER": config["account"], "LOGNAME": config["account"], "PATH": config["path"],
                    "LANG": "en_US.UTF-8", "LC_ALL": "en_US.UTF-8"}
-    os.makedirs(config["work"], exist_ok=True)
-    os.chown(config["work"], config["uid"], config["gid"])
     runner = None
     try:
         with open(config["runner_log"], "ab") as words:   # never this service's own log: a job could write to it
@@ -295,6 +450,7 @@ def run(config: dict, rounds: int | None = None) -> int:
             guarded(config)
             clean(config)
             verify(config)
+            make_home(config)
         except Exception as error:    # whatever went wrong, the account was not shown to be clean
             quarantine(config, f"{type(error).__name__}: {error}")
             return 0

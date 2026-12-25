@@ -42,7 +42,7 @@ REPORTED = {"GITHUB_RUN_ID": "77", "GITHUB_REF": "refs/heads/1.0.20", "GITHUB_SH
 def _record():
     run = {"id": 77, "run_attempt": 1, "path": ".github/workflows/desktop-artifacts.yml", "event": "push", "head_branch": "1.0.20",
            "head_sha": SHA, "repository": {"id": 1466334348}, "head_repository": {"id": 1466334348}}
-    job = {"run_id": 77, "run_attempt": 1, "name": "Desktop (macos-arm64)", "status": "in_progress", "runner_id": 21, "head_sha": SHA}
+    job = {"run_id": 77, "run_attempt": 1, "name": "Desktop (macos-arm64)", "status": "in_progress", "runner_id": POLICY["runner_id"], "head_sha": SHA}
     other = {**job, "name": "Desktop (linux-x64)", "runner_id": 1000039345}
     return {"run": run, "jobs": [other, job], "branch": {"ref": "refs/heads/1.0.20"}}
 
@@ -77,7 +77,7 @@ def test_a_release_branchs_desktop_job_on_this_runner_is_admitted_from_githubs_r
     ("run", {"head_branch": "main"}), ("run", {"head_branch": "1.0.20-test"}), ("run", {"head_branch": None}),
     ("run", {"head_repository": {"id": 5}}), ("run", {"head_repository": None}), ("run", {"repository": {"id": 5}}),
     ("run", {"head_sha": "b" * 40}), ("run", {"id": 78}), ("run", {"run_attempt": 2}),
-    ("job", {"runner_id": 22}), ("job", {"runner_id": None}), ("job", {"status": "completed"}), ("job", {"status": "queued"}),
+    ("job", {"runner_id": POLICY["runner_id"] + 1}), ("job", {"runner_id": None}), ("job", {"status": "completed"}), ("job", {"status": "queued"}),
     ("job", {"name": "Another job"}), ("job", {"head_sha": "b" * 40}), ("job", {"run_id": 78}),
     ("branch", None), ("branch", {"ref": "refs/heads/1.0.20-other"}),
 ])
@@ -162,11 +162,80 @@ def test_another_users_entry_in_the_accounts_folder_is_a_finding(tmp_path, monke
         supervisor.owned({"path": str(planted.parent)}, os.getuid())
 
 
+def _fake_folder(monkeypatch, entries):
+    """``entries``: what a folder shows, as (name, mode, uid, flags) or (name, error)."""
+    class Entry:
+        def __init__(self, name, *facts):
+            self.name, self.path, self.facts = name, f"/place/{name}", facts
+
+        def stat(self, follow_symlinks):
+            if len(self.facts) == 1:
+                raise PermissionError(self.facts[0], "")
+            mode, uid, flags = self.facts
+            return SimpleNamespace(st_mode=mode, st_uid=uid, st_flags=flags, st_dev=1)
+
+    class Listing(list):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return None
+
+    def scandir(folder):
+        if folder == "/place/hidden":
+            raise PermissionError(1, "")
+        return Listing(Entry(*entry) for entry in entries) if folder == "/place" else Listing()
+    monkeypatch.setattr(supervisor.os, "lstat", lambda _path: SimpleNamespace(st_mode=stat.S_IFDIR | 0o755, st_uid=0, st_dev=1))
+    monkeypatch.setattr(supervisor.os, "scandir", scandir)
+
+
+def test_a_folder_macos_protects_stays_and_what_it_hides_is_reported_not_skipped(monkeypatch):
+    folder = stat.S_IFDIR | 0o700
+    _fake_folder(monkeypatch, [("macos", folder, 502, stat.SF_NOUNLINK), ("jobs", folder, 502, 0), ("hidden", folder, 502, 0), ("unknown", 1)])
+    hidden = []
+    assert [path for path, _ in supervisor.owned({"path": "/place"}, 502, hidden)] == ["/place/jobs"]
+    assert hidden == ["/place/hidden", "/place/unknown"]
+    with pytest.raises(supervisor.Unclean):
+        supervisor.owned({"path": "/place"}, 502)
+
+
+def test_what_nobody_can_identify_in_the_accounts_own_folder_is_a_finding_unless_named(monkeypatch):
+    _fake_folder(monkeypatch, [("com.apple.LaunchServices.dv", 1)])
+    monkeypatch.setattr(supervisor.os, "lstat", lambda _path: SimpleNamespace(st_mode=stat.S_IFDIR | 0o755, st_uid=502, st_dev=1))
+    hidden = []
+    assert supervisor.owned({"path": "/place"}, 502, hidden, CONFIG["sealed"]) == [("/place", True)][1:]
+    assert hidden == ["/place/com.apple.LaunchServices.dv"]
+    with pytest.raises(supervisor.Unclean, match="nobody may see"):
+        supervisor.owned({"path": "/place"}, 502, [], [])
+
+
+@pytest.mark.parametrize("create, remove, answer", [(None, None, 0), (None, 1, 0), (1, None, 1)])
+def test_a_folder_a_job_can_fill_is_usable_even_if_nothing_can_be_taken_out(create, remove, answer, capsys, monkeypatch):
+    # Library/Containers on the Mac is such a folder: what goes in cannot be taken out again.
+    def act(error):
+        def acted(*_arguments):
+            if error:
+                raise OSError(error, "")
+            return 3
+        return acted
+    fake = SimpleNamespace(**{name: getattr(os, name) for name in ("O_CREAT", "O_EXCL", "O_WRONLY", "urandom")}, listdir=act(1), open=act(create),
+                           close=act(None), mkdir=act(create), unlink=act(remove), rmdir=act(remove))
+    code = supervisor.ASK.replace("import json, os, sys", "import json, sys")
+    monkeypatch.setattr(sys, "stdin", __import__("io").StringIO('["/x"]'))
+    exec(code, {"os": fake})
+    assert json.loads(capsys.readouterr().out) == {"/x": [1, answer, answer]}
+
+
+def test_a_file_never_stays_whatever_its_flags(monkeypatch):
+    _fake_folder(monkeypatch, [("file", stat.S_IFREG | 0o600, 502, stat.SF_NOUNLINK)])
+    assert supervisor.owned({"path": "/place"}, 502) == [("/place/file", False)]
+
+
 def test_only_the_accounts_own_locks_are_lifted_folders_first(monkeypatch):
     # Linux has no such flags: what macOS does with them is proved on the Mac.
     flags = {"/p": stat.UF_IMMUTABLE | stat.UF_HIDDEN, "/p/f": stat.UF_APPEND, "/p/g": stat.UF_HIDDEN}
     changed = []
-    monkeypatch.setattr(supervisor, "entries", lambda _place, _uid: [("/p/g", False, False), ("/p/f", False, False), ("/p", True, True)])
+    monkeypatch.setattr(supervisor, "entries", lambda _place, _uid, _hidden=None, _sealed=None: [("/p/g", False, False), ("/p/f", False, False), ("/p", True, True)])
     monkeypatch.setattr(supervisor.os, "lstat", lambda path: SimpleNamespace(st_flags=flags[path]))
     monkeypatch.setattr(supervisor.os, "lchflags", lambda path, value: changed.append((path, value)), raising=False)
     supervisor.unlock({}, 502)
