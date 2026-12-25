@@ -1,0 +1,8 @@
+{
+  "repository_id": 1466334348,
+  "runner_id": 21,
+  "workflows": [".github/workflows/desktop-artifacts.yml"],
+  "jobs": ["Desktop (macos-arm64)"],
+  "events": ["push", "workflow_dispatch"],
+  "branches": "[0-9]+\\.[0-9]+\\.[0-9]+"
+}

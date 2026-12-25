@@ -666,7 +666,8 @@ That is not a proof that it is unreachable.
 ### krb5: CVE-2026-144715 (HIGH; Debian `affected`)
 
 - **What:** an integer overflow and buffer overflow in `kadmind`, the Kerberos administration server, through
-  kadmin set-key requests (Red Hat bug 2601850). First reported by the scan of 2026-12-25, for the same four
+  kadmin set-key requests (Red Hat bug 2601850). Red Hat rates it Important; the attacker needs an administrator's
+  set-key right in the Kerberos realm (read 2026-12-25). First reported by the scan of 2026-12-25, for the same four
   library packages as the entry above.
 - **Reach:** none here. The image has no `kadmind`, no `krb5-admin-server` package and no `libkadm5` or `libkdb5`.
 - **Evidence:** affected source package present; vulnerable server component **absent from image** (package list
@@ -1008,6 +1009,12 @@ artifacts with their own supply chain beside the image's (§1–§6).
 
 - **Where they are built.** `desktop-artifacts.yml`: Windows and Linux on GitHub-hosted runners, macOS
   on the self-hosted Mac (no secret reaches it). Each platform builds and smoke-tests its own installer.
+- **The self-hosted Mac.** `packaging/ci-runner/macos/` has its protection: a root supervisor that starts the runner
+  for one job at a time, only after the runner account was cleaned and verified, and keeps it offline otherwise; and
+  an admission check that ends the runner before a job's first step unless GitHub's own record names this repository,
+  `desktop-artifacts.yml`, a push or a manual run, and a release branch. It is in effect only once an administrator has installed it there
+  (its README, Activation); the release record says whether that was done. Its limits are listed there: above all,
+  a job can read the runner's registration.
 - **Publication is per commit and explicit.** Only the commit the repository variable
   `DESKTOP_INSTALLERS_UPLOAD_SHA` names in full hands its installers and their corresponding source to
   the handover; every other run publishes nothing.
